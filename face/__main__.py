@@ -24,6 +24,7 @@ from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRIC
 from . import reads
 from . import my_plans
 from . import planning_roles
+from . import graph
 from . import plan_list
 from . import exposure
 from . import dashboard
@@ -2869,6 +2870,7 @@ pools.register(plan, _page, _who, _ctx, _busy, session, roles)
 purchases.register(plan, _page, _who, _ctx, _busy, session, roles)
 my_plans.register(plan, _page, _who, _ctx, _busy, session, roles)
 plan_list.register(plan, _page, _who, _ctx, _busy, session, roles)
+graph.register(plan, _page, _who, _ctx, _busy, session, roles)
 exposure.register(plan, _page, _who, _ctx, _busy, session, roles)
 typed_cost.register(plan, _page, _who, _ctx, _busy, session, roles)
 supply.register(plan, _page, _who, _ctx, _busy, session, roles)

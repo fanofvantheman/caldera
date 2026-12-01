@@ -436,7 +436,7 @@ CONTEXT = [
     Choice("process", "Planning process", lambda who, chosen: [{"value": r["process"], "label": r["process_name"]} for r in q("select process, process_name from dims.ref_process order by ord")], strict=True),
 ]
 
-SHELL = Shell(brand="Caldera", strapline="integrated business planning", home="plan.home", who="select", processes=PROCESSES, links=[("Map", "plan.map"), ("Reports", "plan.reports")],
+SHELL = Shell(brand="Caldera", strapline="integrated business planning", home="plan.home", who="select", processes=PROCESSES, links=[("Map", "plan.map"), ("Graph", "plan.graph"), ("Reports", "plan.reports")],
               context=CONTEXT, skin=SPECIMEN_SKIN if "--skin" in sys.argv[1:] else None)
 
 # the entry file's contract — every column the landing writes; the generator writes the same
