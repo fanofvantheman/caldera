@@ -162,7 +162,8 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg .laylab tspan{letter-spacing:.04em;text-transform:none;font-weight:700;fill:var(--ink)}.pg .laylab:hover{fill:var(--ink)}.pg .laylab.side{opacity:0;paint-order:stroke;stroke:var(--paper);stroke-width:3px}.pg .n:hover .laylab.side{opacity:1}
 .pg .cyc path{fill:none;stroke:rgba(var(--ink-rgb),.4);stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}.pg .cyc .tap{fill:transparent;cursor:pointer}.pg .cyc g:hover path{stroke:var(--ink);stroke-width:1.6}.pg .n.far .cyc{display:none}
 .pg .layer{font-size:6.2px;letter-spacing:.14em;text-transform:uppercase;fill:var(--muted)}.pg .n.far .laylab,.pg .n.far .layer,.pg .n.far .shape.lay{display:none}
-.pg .pie .in{fill:#4d8a66}.pg .pie .out{fill:#b5483f;cursor:pointer}.pg .pie .out:hover{fill:#9c3a32}.pg .pie .pct{font-size:19px;font-weight:600;font-family:var(--serif);letter-spacing:-.01em}.pg .pie .pctl{font-size:7px;fill:var(--muted)}.pg .n.far .pie text{display:none}
+.pg .band .near{fill:#1c1b19;opacity:.06}.pg .band .fence{stroke:#1c1b19;stroke-width:.4;stroke-dasharray:1.2 1;opacity:.6}.pg .band .up{fill:#8d8a80}.pg .band .dn{fill:#b5483f}.pg .band .zero{stroke:var(--ink,#1c1b19);stroke-width:.5}.pg .bandbig{width:100%;max-width:320px;display:block;margin:.2rem 0 .6rem}.pg .bandbig text{font-size:7px;fill:var(--muted)}.pg .bandbig .zero{stroke-width:.6}
+.pg .pie .in{fill:#4d8a66}.pg .pie .out{fill:#b5483f;cursor:pointer}.pg .pie .out:hover{fill:#9c3a32}.pg .pie .pct{font-size:13px;font-weight:600;font-family:var(--serif);letter-spacing:-.01em}.pg .pie .pctl{font-size:5.8px;letter-spacing:.1em;text-transform:uppercase;fill:var(--muted)}.pg .n.far .pie text{display:none}
 .pg-in svg.sp{display:block;width:62%;height:auto;margin:0 auto .3rem}.pg-in svg.hp{width:20px;height:20px;vertical-align:-6px;margin-right:5px}.pg-in .line.hl b{font-family:var(--serif);font-size:13px}
 @keyframes pg-alts{from{opacity:0;transform:translateY(-.4rem)}}@keyframes pg-set{from{opacity:.92}}.pg-ctl.set>b{animation:pg-set .8s ease-out}
 .pg-side table.pick td:first-child{white-space:normal}.pg-side table.pick tbody tr{cursor:pointer}.pg-side table.pick tbody tr:hover td{background:var(--hover)}
@@ -384,8 +385,10 @@ function pstate(k){ const p = MAIN.proc[k]; if (!p) return null; const now = Dat
   else { tone = h <= 36 ? "soon" : p.started ? "going" : "idle"; says = (p.started ? "in progress" : "not started") + (h <= 36 ? ", due soon" : "");
     text = h <= 6 ? (h >= 1 ? Math.floor(h) + "h" : Math.max(1, Math.floor(h * 60)) + "m") + " remaining" : h <= 36 ? (new Date(due).getDate() === new Date(now).getDate() ? "Today" : "Tomorrow") : fmtD(p.due); }
   return {p: p, tone: tone, says: says, text: text}; }
-const ptip = k => { const s = pstate(k), o = OBJ[k]; return o.label + " — integrated business planning, this cycle\\nStatus: " + s.says + "\\nAccountable: " + o.owner + "\\nDue: " + fmtDT(s.p.due) +
-  (s.p.done ? "\\nCompleted: " + fmtDT(s.p.done) : "") + (s.p.locked ? "\\nLocked: nothing more is promoted until it is unlocked" : "") + (s.p.ratified ? "\\nRatified" : "") + (o.review ? "\\n" + ready(k).join(" of ") + " inputs ready" : ""); };
+// hover explains, focus reveals: a tip says what the state means, never the dates and names behind it — those are in the object's Process part
+const PTIP = {done: "Completed: the people accountable have finished this step for the cycle, so what depends on it can rely on it.", late: "Overdue: this step was due and is not complete, so everything that depends on it is working from last cycle's position.",
+  soon: "Due soon: this step is not yet complete and its time is nearly up.", going: "In progress: this step is being worked on and is not yet something to rely on.", idle: "Not started: nobody has begun this step for the cycle yet."};
+const ptip = k => { const s = pstate(k); return "Readiness — where this step of the planning cycle stands. " + PTIP[s.tone] + (s.p.ratified ? " Ratified: it has been signed off and is the agreed position." : s.p.locked ? " Locked: it is held as it stands; nothing more is promoted into it until it is unlocked." : ""); };
 // the badge: a small pill on the outline at the top centre — the date, or how near or how late; a padlock when locked, a tick when ratified
 function pill(s, x, y, scale, anchor, lead0, tail){ const text = (lead0 || "") + s.text + (tail || ""), tw = text.length * 3.45, w = tw + 10 + (s.p.locked ? 8 : 0) + (s.p.ratified ? 8 : 0);
   const x0 = anchor === "start" ? 0 : anchor === "end" ? -w : -w / 2, t = el("g", {class: "due " + s.tone, transform: "translate(" + x.toFixed(1) + " " + y.toFixed(1) + ")" + (scale ? " scale(" + scale + ")" : "")});
@@ -428,29 +431,76 @@ const STACK = PLANTS.length < 2 ? {} : {production: {dim: "plant", members: PLAN
 // a plant — over the plan's periods: outside if in any period its closing balance falls below its planned cover by more than
 // the tolerance, counted once. (Cover is the only inventory policy declared, and it is a floor: nothing says how much is too much,
 // so a balance over its cover is not counted against it.) `lay` — one plant, or every one. By number, or by the value held at the last period.
-function health(lay){ const t = tol(), items = [], last = D.periods.length - 1;
+function health(lay){ const t = tol(), items = [], last = D.periods.length - 1, per = {n: 0, nout: 0, val: 0, valout: 0};
   M.forEach(m => (m.plants || []).forEach(p => { if (lay && p.label !== lay) return; const b = p.balance && p.balance.phys; if (!b) return;
     const pr = inP(m) ? propose(p, P.fence, P.uplift) : null, fin = p.balance.fin; let out = 0;
-    D.periods.forEach((_, i) => { const r = b.req[i], pl = b.plan[i] == null ? null : b.plan[i] + (pr ? pr.cum[i] : 0); if (r != null && pl != null && pl < r - t * Math.abs(r) - 1e-9) out++; });
+    // a period at a time as well: how many periods are assessed and how many fall short, and the value held in each
+    D.periods.forEach((_, i) => { const r = b.req[i], pl = b.plan[i] == null ? null : b.plan[i] + (pr ? pr.cum[i] : 0); if (r == null || pl == null) return;
+      const v = Math.abs(((fin && fin.plan[i]) || 0) + (pr ? pr.cumval[i] : 0)); per.n++; per.val += v; if (pl < r - t * Math.abs(r) - 1e-9){ out++; per.nout++; per.valout += v; } });
     items.push({m: m, plant: p.label, out: out, val: Math.abs(((fin && fin.plan[last]) || 0) + (pr ? pr.cumval[last] : 0))}); }));
   const bad = items.filter(x => x.out), sum = xs => xs.reduce((a, x) => a + x.val, 0);
-  return {n: items.length, nout: bad.length, val: sum(items), valout: sum(bad), bad: bad.sort((a, b) => b.val - a.val)}; }
-const hshare = h => S.basis === "fin" ? (h.val ? 1 - h.valout / h.val : 1) : (h.n ? 1 - h.nout / h.n : 1);
-const htip = h => h.n + " material balances assessed — a material at a plant — over " + D.periods.length + " periods, " + D.periods[0] + " to " + D.periods[D.periods.length - 1] + ". Within tolerance: " + (h.n - h.nout) + ", holding " + num(h.val - h.valout, "$") +
-  ". Outside: " + h.nout + ", holding " + num(h.valout, "$") + ". Outside means closing below planned cover by more than " + tolIn.value + "% in any period.";
-function pie(g, n, h){ const w = hshare(h), cx = n.x - 26, cy = n.y + 6, r = 24, c = el("g", {class: "pie"}); c.appendChild(el("title", {}, htip(h)));
+  return {n: items.length, nout: bad.length, val: sum(items), valout: sum(bad), bad: bad.sort((a, b) => b.val - a.val), per: per}; }
+// ---- lost sales: where a material at a plant closes below zero, the part of the period's consumption it could not supply is a
+// share of the draw; every product at the plant whose bill uses it is short of that share of its production in the period. A
+// product short of two materials is lost once, at the larger share. In cases, and at the plan's net sales a case.
+function lost(lay){ const f = {}; let cases = 0, sales = 0;
+  M.forEach(m => (m.plants || []).forEach(p => { if (lay && p.label !== lay) return; const b = p.balance && p.balance.phys; if (!b || !p.parents) return;
+    const pr = inP(m) ? propose(p, P.fence, P.uplift) : null;
+    D.periods.forEach((_, i) => { if (b.plan[i] == null) return; const pl = b.plan[i] + (pr ? pr.cum[i] : 0), cons = p.moves.consumption[i] || 0; if (pl >= -1e-9 || cons <= 0) return;
+      const fr = Math.min(cons, -pl) / cons; p.parents.forEach(k => { const id = p.label + "|" + k + "|" + i; if (!(f[id] > fr)) f[id] = fr; }); }); }));
+  for (const id in f){ const a = id.split("|"), e = (D.products[a[0]] || {})[a[1]]; if (!e) continue; cases += f[id] * e.c[+a[2]]; sales += f[id] * e.s[+a[2]]; }
+  return {cases: cases, sales: sales}; }
+// ---- against policy over time: each period, what is held above planned cover and what is short of it — never netted. By value
+// (the distance at that period's cost) on Financial; on Physical, where quantities of different materials do not add, by number of balances.
+function band(lay){ const up = D.periods.map(() => 0), dn = D.periods.map(() => 0), fin = S.basis === "fin";
+  M.forEach(m => (m.plants || []).forEach(p => { if (lay && p.label !== lay) return; const b = p.balance && p.balance.phys; if (!b) return;
+    const pr = inP(m) ? propose(p, P.fence, P.uplift) : null;
+    D.periods.forEach((_, i) => { const r = b.req[i]; if (r == null || b.plan[i] == null) return; const d = b.plan[i] + (pr ? pr.cum[i] : 0) - r; if (Math.abs(d) < 1e-9) return;
+      const v = fin ? Math.abs(d) * (p.moves.cost[i] || 0) : 1; if (d > 0) up[i] += v; else dn[i] += v; }); }));
+  return {up: up, dn: dn, max: Math.max(1e-9, ...up, ...dn)}; }
+const btip = () => "Against policy over time — each period, what is held above planned cover (up) and what is short of it (down). The two are never netted: a surplus in one material does not cover a shortage in another. The dashed line is the time fence: before it nothing more can be bought, so a shortage there is a constraint; after it, it can still be acted on." + (S.basis === "fin" ? " Shown by value." : " Shown as the number of balances above and below.");
+// the bars of it, inside a box w wide and h either side of the zero line at (x, y)
+const bars = (b, x, y, w, h) => { const n = b.up.length, s = w / n, bw = s * .62; let o = "";
+  b.up.forEach((u, i) => { const d = b.dn[i], bx = (x - w / 2 + i * s + (s - bw) / 2).toFixed(2);
+    if (u) o += "<rect class='up' x='" + bx + "' y='" + (y - u / b.max * h).toFixed(2) + "' width='" + bw.toFixed(2) + "' height='" + (u / b.max * h).toFixed(2) + "'/>";
+    if (d) o += "<rect class='dn' x='" + bx + "' y='" + y + "' width='" + bw.toFixed(2) + "' height='" + (d / b.max * h).toFixed(2) + "'/>"; });
+  const fn = Math.min(n, P && P.fence != null ? P.fence : 2), fx = x - w / 2 + fn * s;
+  if (fn > 0) o = "<rect class='near' x='" + (x - w / 2) + "' y='" + (y - h - 1) + "' width='" + (fn * s).toFixed(2) + "' height='" + (2 * h + 2) + "'/>" + o + "<line class='fence' x1='" + fx.toFixed(2) + "' x2='" + fx.toFixed(2) + "' y1='" + (y - h - 2) + "' y2='" + (y + h + 2) + "'/>";
+  return o + "<line class='zero' x1='" + (x - w / 2 - 2) + "' x2='" + (x + w / 2 + 2) + "' y1='" + y + "' y2='" + y + "'/>"; };
+const ltip = "Lost sales — what cannot be made, and so cannot be sold, because a material runs out. Where a balance falls below zero, the products that use the material are short in proportion." ;
+const short = (x, u) => { const a = Math.abs(x), t = a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : a >= 1e3 ? [1e3, "k"] : [1, ""], v = a / t[0]; return (u || "") + (v >= 100 || !t[1] ? Math.round(v) : v.toFixed(1)) + t[1]; };
+const lby = () => S.basis === "fin" ? " Valued at the plan's net sales." : " Counted in cases.";
+const share = x => S.basis === "fin" ? (x.val ? 1 - x.valout / x.val : 1) : (x.n ? 1 - x.nout / x.n : 1), hshare = h => share(h);
+const hby = () => S.basis === "fin" ? " Counted by the value held, so a large balance weighs more than a small one." : " Counted by number, each one weighing the same.";
+const ptip2 = h => "Periods in balance — of every period of every material at every plant, the share in which projected stock stays within tolerance of its planned cover. It shows how much of the horizon a problem touches." + hby();
+const htip = h => "Materials in balance — the share of material balances, a material at a plant, whose projected stock stays within tolerance of its planned cover in every period of the horizon. One short period puts a balance outside." + hby();
+// two charts side by side under the object's name: the balances sound throughout, and the periods in balance
+function pie(g, n, h){ one(g, n, share(h), n.x - 44, "materials", htip(h)); one(g, n, share(h.per), n.x + 44, "periods", ptip2(h));
+  // between them, a figure: the sales lost where a material runs out — in cases, or at net sales, by the lens
+  const l = lost(S.layer.balance || null), c = el("g", {class: "pie lost"}); c.appendChild(el("title", {}, ltip + lby()));
+  c.appendChild(el("rect", {x: n.x - 22, y: n.y - 22, width: 44, height: 28, fill: "transparent"}));
+  c.appendChild(el("text", {class: "pct", x: n.x, y: n.y - 9, "text-anchor": "middle"}, S.basis === "fin" ? short(l.sales, "$") : short(l.cases)));
+  c.appendChild(el("text", {class: "pctl", x: n.x, y: n.y - 1, "text-anchor": "middle"}, S.basis === "fin" ? "lost sales" : "cases lost")); g.appendChild(c);
+  // under them, the series against policy: up what is over cover, down what is short, zero through the middle
+  const t = el("g", {class: "band"}); t.innerHTML = "<title>" + esc(btip()) + "</title><rect x='" + (n.x - 46) + "' y='" + (n.y + 31) + "' width='92' height='18' fill='transparent'/>" + bars(band(S.layer.balance || null), n.x, n.y + 40, 86, 8); g.appendChild(t); }
+function one(g, n, w, cx, word, tip){ const cy = n.y - 12, r = 13, c = el("g", {class: "pie"}); c.appendChild(el("title", {}, tip));
   c.appendChild(el("circle", {class: "in", cx: cx, cy: cy, r: r}));
   if (w < .9995){ const a = 2 * Math.PI * (1 - w), o = w <= .0005 ? el("circle", {class: "out", cx: cx, cy: cy, r: r})
       : el("path", {class: "out", d: "M" + cx + "," + cy + "L" + cx + "," + (cy - r) + "A" + r + "," + r + " 0 " + (a > Math.PI ? 1 : 0) + " 1 " + (cx + r * Math.sin(a)).toFixed(2) + "," + (cy - r * Math.cos(a)).toFixed(2) + "Z"});
-    o.appendChild(el("title", {}, htip(h) + " Click for what is outside."));
+    o.appendChild(el("title", {}, "Outside tolerance: short of planned cover. Click to bring the balance forward and see what is outside."));
     o.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); G = null; S.big = n.key; S.sel = null; draw(); }); c.appendChild(o); }
-  c.appendChild(el("text", {class: "pct", x: cx + r + 8, y: cy + 3}, Math.round(w * 100) + "%")); c.appendChild(el("text", {class: "pctl", x: cx + r + 8, y: cy + 13}, S.basis === "fin" ? "of value within" : "within"));
+  c.appendChild(el("text", {class: "pct", x: cx, y: cy + r + 12, "text-anchor": "middle"}, Math.round(w * 100) + "%")); c.appendChild(el("text", {class: "pctl", x: cx, y: cy + r + 18.5, "text-anchor": "middle"}, word)); c.appendChild(el("text", {class: "pctl", x: cx, y: cy + r + 24.5, "text-anchor": "middle"}, "in tolerance"));
   g.appendChild(c); }
 // brought forward: what is outside, largest value first — each a way in to that material
 function healthPart(){ const h = health(S.layer.balance || null); const w = hshare(h), a = 2 * Math.PI * (1 - w), r = 10;
   const chart = "<svg class='hp' viewBox='-11 -11 22 22'><circle r='" + r + "' fill='#4d8a66'/>" + (w >= .9995 ? "" : w <= .0005 ? "<circle r='" + r + "' fill='#b5483f'/>" :
     "<path fill='#b5483f' d='M0,0L0," + -r + "A" + r + "," + r + " 0 " + (a > Math.PI ? 1 : 0) + " 1 " + (r * Math.sin(a)).toFixed(2) + "," + (-r * Math.cos(a)).toFixed(2) + "Z'/>") + "</svg>";
-  let s2 = "<p class='part'>Health</p><p class='line hl'>" + chart + "<b>" + Math.round(w * 100) + "%</b> <span>" + (S.basis === "fin" ? "of the value held is within tolerance" : "within tolerance") + "</span></p><p class='line'><b>" + (h.n - h.nout) + " of " + h.n + "</b> <span>material balances within tolerance · " + Math.round((h.val ? 1 - h.valout / h.val : 1) * 100) + "% of the value held</span></p>";
+  const w2 = share(h.per), a2 = 2 * Math.PI * (1 - w2), chart2 = "<svg class='hp' viewBox='-11 -11 22 22'><circle r='" + r + "' fill='#4d8a66'/>" + (w2 >= .9995 ? "" : w2 <= .0005 ? "<circle r='" + r + "' fill='#b5483f'/>" :
+    "<path fill='#b5483f' d='M0,0L0," + -r + "A" + r + "," + r + " 0 " + (a2 > Math.PI ? 1 : 0) + " 1 " + (r * Math.sin(a2)).toFixed(2) + "," + (-r * Math.cos(a2)).toFixed(2) + "Z'/>") + "</svg>";
+  let s2 = "<p class='part'>Health</p><p class='line hl'>" + chart + "<b>" + Math.round(w * 100) + "%</b> <span>" + (S.basis === "fin" ? "of the value held is in balances sound throughout" : "of material balances sound throughout") + "</span></p><p class='line hl'>" + chart2 + "<b>" + Math.round(w2 * 100) + "%</b> <span>of periods in balance" + (S.basis === "fin" ? ", by the value held in each" : " · " + (h.per.n - h.per.nout) + " of " + h.per.n) + "</span></p><p class='line'><b>" + (h.n - h.nout) + " of " + h.n + "</b> <span>material balances within tolerance · " + Math.round((h.val ? 1 - h.valout / h.val : 1) * 100) + "% of the value held</span></p>";
+  const l = lost(S.layer.balance || null);
+  s2 += "<p class='line'><b>" + num(l.sales, "$") + "</b> <span>lost sales · " + num(l.cases) + " cases that cannot be made where a material runs out</span></p>";
+  s2 += "<p class='line'><span>Against policy, period by period: above planned cover (up) and short of it (down), " + (S.basis === "fin" ? "by value" : "by number of balances") + "</span></p><svg class='bandbig' viewBox='0 0 300 70'><g class='band'>" + bars(band(S.layer.balance || null), 150, 32, 290, 28) + "</g><text x='" + (5 + Math.min(D.periods.length, P && P.fence != null ? P.fence : 2) * 290 / D.periods.length + 3) + "' y='7'>time fence</text><text x='5' y='68'>" + esc(D.periods[0]) + "</text><text x='295' y='68' text-anchor='end'>" + esc(D.periods[D.periods.length - 1]) + "</text></svg>";
   if (h.bad.length) s2 += "<table class='pick'><tbody>" + h.bad.slice(0, 12).map(x => "<tr data-focus='" + esc(x.m.key) + "'><td>" + esc(x.m.label) + " · " + esc(x.plant.replace(/ plant$/, "")) + "</td><td>" + x.out + " periods</td><td>" + num(x.val, "$") + "</td></tr>").join("") + "</tbody></table>" +
     (h.bad.length > 12 ? "<p class='line'><span>and " + (h.bad.length - 12) + " more</span></p>" : "");
   return s2; }
@@ -545,7 +595,7 @@ function stack(g, n, m){ const cur = S.layer[n.key] || null, back = [null].conca
     // it comes to the front from where it stood fanned out
     const take = e => { e.stopPropagation(); clearTimeout(clickT); c._cur = [slot * 15, -slot * 15]; if (lab) S.layer[n.key] = lab; else delete S.layer[n.key]; draw(); };
     c.setAttribute("class", "shape lay lay" + slot); mv(c, "y" + n.key + (lab || "*"), [0, 0], LAY); c.addEventListener("click", take);
-    c.appendChild(el("title", {}, name + " — " + f.fig + (f.sub ? ", " + f.sub.split(" · ")[0] : "") + ". Click to bring it forward.")); g.appendChild(c);
+    c.appendChild(el("title", {}, "One of the parts this object is made up of. Click to bring it forward.")); g.appendChild(c);
     // its name is written on the layer itself, curved along its upper right just inside the edge — hidden behind the layer in
     // front while in line, read in the band that shows when fanned. (A shape that is not round: the name beside it, as before.)
     let t; const says = n.key === "balance" ? Math.round(hshare(health(lab)) * 100) + "%" : f.fig;
@@ -712,7 +762,7 @@ function draw(){
     if (p.far) g.classList.add("far"); if (!S.big && p.o < .12) g.style.pointerEvents = "none"; if (n.ghost) g.classList.add("ghost");
     // a click opens the node, a double-click brings it forward; neither moves the ribbon
     g.addEventListener("click", e => { if (n.ghost){ e.stopPropagation(); if (OBJ[n.key] && e.detail > 1){ clearTimeout(clickT); G = null; S.big = S.big === n.key ? null : n.key; S.sel = null; draw(); } return; } pick(n.key)(e); });
-    if (!n.ghost) g.addEventListener("contextmenu", ask(n.key)); g.appendChild(el("title", {}, ({flow: "a flow", balance: "a balance", assumption: "assumptions"})[n.kind]));
+    if (!n.ghost) g.addEventListener("contextmenu", ask(n.key)); g.appendChild(el("title", {}, ({flow: "A flow — what moves in each period: made, bought, sold or used.", balance: "A balance — what is held at the end of each period, the result of the flows into and out of it.", assumption: "Assumptions — the declared inputs the plan is calculated from.", review: "A review — the point in the cycle where inputs are brought together and agreed."})[n.kind]));
     const big = n.key === S.big;
     if (STACK[n.key] && !big) stack(g, n, m);          // brought forward, a stack does not fan: the arrows step through its layers
     if (n.ghost && !big){ const w = 176, h = 62, a = n.kind === "assumption";
@@ -747,7 +797,7 @@ function draw(){
       const c = el("g", {class: "cyc", transform: "translate(" + n.x + " " + (n.y + (big ? -68 : 59)) + ")" + (big ? " scale(.56)" : "")});
       c.appendChild(el("text", {class: "layer", x: 0, y: 2.2, "text-anchor": "middle"}, name));
       [[-1, "M1.6,-3L-1.6,0L1.6,3", "previous"], [1, "M-1.6,-3L1.6,0L-1.6,3", "next"]].forEach(a => { const b = el("g", {transform: "translate(" + a[0] * half + " 0)"}), to = all[(at0 + a[0] + all.length) % all.length];
-        b.appendChild(el("rect", {class: "tap", x: -7, y: -7, width: 14, height: 14})); b.appendChild(el("path", {d: a[1]})); b.appendChild(el("title", {}, "The " + a[2] + ": " + (to || "Total")));
+        b.appendChild(el("rect", {class: "tap", x: -7, y: -7, width: 14, height: 14})); b.appendChild(el("path", {d: a[1]})); b.appendChild(el("title", {}, "Step through the parts this object is made up of."));
         b.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); if (to) S.layer[n.key] = to; else delete S.layer[n.key]; draw(); }); c.appendChild(b); });
       g.appendChild(c); }
     // where its content stands against the main plan: a mark on the object itself, upper right, none when current
@@ -761,18 +811,18 @@ function draw(){
         if (kind === "me") t.appendChild(el("circle", {class: "d", cy: 3.3, r: .95}));
         t.appendChild(el("title", {}, tip)); t.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); act(); msave(); draw(); }); g.appendChild(t); };
       const o = OBJ[n.key], fwd = () => { G = null; S.big = n.key; S.sel = null; };
-      if (st.up) tok(-1, "pull", "Pull — " + csum(n.key), () => { if (o.derived) fwd(); else if (st.mod){ ASK = "pull:" + n.key; fwd(); } else doPull(n.key); });
+      if (st.up) tok(-1, "pull", "Pull — the main plan holds newer content than you are working from. Click to take it.", () => { if (o.derived) fwd(); else if (st.mod){ ASK = "pull:" + n.key; fwd(); } else doPull(n.key); });
       // push stands on every object that is ours: solid when there is something changed here to promote, open and faint when there is not
-      if (!o.derived && can(n.key)) st.mod ? tok(1, "push", "Push — promote your changes to the main plan. " + csum(n.key), () => promote(n.key))
-        : tok(1, "push idle", o.label + " — yours to promote; nothing is changed here yet.", fwd);
-      else if (st.mod) tok(1, "me", csum(n.key), fwd);
+      if (!o.derived && can(n.key)) st.mod ? tok(1, "push", "Push — this is changed in your plan and is yours to promote to the main plan.", () => promote(n.key))
+        : tok(1, "push idle", "Push — this is yours to promote to the main plan; nothing is changed here yet.", fwd);
+      else if (st.mod) tok(1, "me", "Changed here, and not yours to promote — it stays in your plan as a trial until its owner changes the main plan.", fwd);
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? .56 : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
     svg.appendChild(g); });
   // what is overdue and has been carried out of view stays perceptible: a marker at that side, at its height; a click brings it back
   if (!S.big && COL){ let li = 0; D.nodes.forEach(n => { const ps = OBJ[n.key] && pstate(n.key); if (!ps || ps.tone !== "late") return; const p = spot(n.key); if (p.o > .4) return;
     const left = n.x < S.pan, y = left ? Math.max(p.y, COL.b + (34 + 22 * li++) * COL.per) : p.y;
     const b = pill(ps, left ? COL.l + 150 * COL.per : COL.rg - 150 * COL.per, y, 0, left ? "start" : "end", (left ? "‹ " : "") + n.label + " · ", left ? "" : " ›");
-    b.classList.add("beacon"); b.appendChild(el("title", {}, ptip(n.key))); b.addEventListener("click", e => { e.stopPropagation(); S.pan = n.x; draw(); }); svg.appendChild(b); }); }
+    b.classList.add("beacon"); b.appendChild(el("title", {}, ptip(n.key) + " It has been carried out of view; click to bring it back.")); b.addEventListener("click", e => { e.stopPropagation(); S.pan = n.x; draw(); }); svg.appendChild(b); }); }
   if (S.big){ const n = at(S.big), w = n.kind === "assumption" ? 410 : 252, h = n.kind === "assumption" ? 250 : 300, fo = el("foreignObject", {class: "pg-fo", x: BIG.x - w / 2, y: BIG.y - h / 2, width: w, height: h});
     const box = document.createElement("div"); box.className = "pg-in"; const keep = S.focus; S.focus = null; fill(box, S.big); S.focus = keep;
     box.querySelectorAll("tr[data-focus]").forEach(r => { if (r.dataset.focus === S.focus) r.classList.add("on"); });
@@ -971,7 +1021,7 @@ def _data(version: str, material: str, plant: str) -> dict | None:
     moves = {"opening": col("opening_quantity"), "consumption": col("consumption_quantity"), "contracted": col("contracted_quantity"),
              "additional": col("additional_quantity"), "closing": col("closing_quantity"), "cover": col("cover_target"), "cost": col("average_cost"),
              "cons_value": col("consumption_value")}
-    return {"periods": periods, "series": series, "assumptions": assumptions, "moves": moves, "unit": uom}
+    return {"periods": periods, "series": series, "assumptions": assumptions, "moves": moves, "unit": uom, "parents": [b["parent_material"] for b in bom]}
 
 
 def _pooled(parts: list[tuple[str, dict]]) -> dict:
@@ -1018,9 +1068,26 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             for (code, label), parts in by_material.items():
                 # the layers of the stack: production by plant, as held — the pooled member is their total
                 members.append({"key": code, "label": label, **_pooled(parts), "plants": [{"label": pl, "production": {"phys": d["series"]["production"]["phys"], "fin": None},
-                                            "balance": {"phys": d["series"]["balance"]["phys"], "fin": d["series"]["balance"]["fin"]}, "moves": d["moves"]} for pl, d in parts]})
+                                            "balance": {"phys": d["series"]["balance"]["phys"], "fin": d["series"]["balance"]["fin"]}, "moves": d["moves"], "parents": d["parents"]} for pl, d in parts]})
             cpi = {r["period"]: float(r["value"] or 0) for r in q("select period, value from plan.assumption_in_force where version_id = ? and assumption_code = 'CPI'", version)}
-            d = {"cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": NODES, "links": LINKS, "actions": ACTIONS, "members": members} if members else None
+            # what each plant is planned to make, product by product, in cases and at the plan's net sales a case: what a material
+            # running out puts at risk. Net sales a case is the finance plan's, by period; the product's average where a period has none.
+            products = {}
+            if members:
+                pers = members[0]["periods"]
+                nsp, avg = {}, {}
+                for r in q("select material_code, period, sum(net_sales) s, sum(cases) c from plan.finance_plan where version_id = ? group by 1, 2", version):
+                    if r["c"]:
+                        nsp[(r["material_code"], r["period"])] = float(r["s"] or 0) / float(r["c"])
+                        a = avg.setdefault(r["material_code"], [0.0, 0.0]); a[0] += float(r["s"] or 0); a[1] += float(r["c"])
+                for r in q("select plant_code, material_code, period, sum(quantity) c from plan.production_requirement where version_id = ? group by 1, 2, 3", version):
+                    if r["period"] not in pers or not r["c"]:
+                        continue
+                    e = products.setdefault(plants.get(r["plant_code"], r["plant_code"]), {}).setdefault(r["material_code"], {"c": [0.0] * len(pers), "s": [0.0] * len(pers)})
+                    i, a = pers.index(r["period"]), avg.get(r["material_code"])
+                    price = nsp.get((r["material_code"], r["period"]), (a[0] / a[1]) if a and a[1] else 0.0)
+                    e["c"][i] = round(float(r["c"]), 1); e["s"][i] = round(float(r["c"]) * price)
+            d = {"products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": NODES, "links": LINKS, "actions": ACTIONS, "members": members} if members else None
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:
