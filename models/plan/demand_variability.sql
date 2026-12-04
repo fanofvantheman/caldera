@@ -7,7 +7,7 @@ MODEL (name plan.demand_variability, kind FULL, grain (node_code, material_code)
 WITH last AS (SELECT week_id FROM dims.dim_week WHERE period <= (SELECT MAX(period) FROM dims.dim_period WHERE period_state = 'CLOSED') ORDER BY week_id DESC LIMIT 52),
 weekly AS (
   SELECT n.node_code, s.material_code, s.week_id, SUM(s.cases) AS cases
-  FROM history.shipments s JOIN last USING (week_id) JOIN dims.ref_serving_node n USING (ship_to_code) GROUP BY ALL
+  FROM history.shipments s JOIN last USING (week_id) JOIN dims.ref_serving_node n USING (ship_to_code) WHERE NOT n.direct GROUP BY ALL
   UNION ALL
   SELECT r.plant_code, s.material_code, s.week_id, SUM(s.cases)
   FROM history.shipments s JOIN last USING (week_id) JOIN dims.ref_route r ON r.material_code = s.material_code AND r.is_primary GROUP BY ALL

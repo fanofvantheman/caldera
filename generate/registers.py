@@ -142,6 +142,7 @@ ROLE_ASSIGNMENTS = [
     ("supply.planner@caldera",  "SUPPLY_PLANNER",       "location",     "MEL"),
     ("supply.planner@caldera",  "SUPPLY_PLANNER",       "location",     "SYD"),
     ("supply.planner@caldera",  "SUPPLY_PLANNER",       "location",     "BNE"),
+    ("supply.planner@caldera",  "SUPPLY_PLANNER",       "location",     "ADL"),
     ("supply.planner@caldera",  "MATERIALS_PLANNER",    "material",     "ALL"),
     ("supply.planner@caldera",  "NETWORK_PLANNER",      "location",     "ALL"),
     ("supply.planner@caldera",  "QUALITY",              "location",     "ECH"),

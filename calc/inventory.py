@@ -3,6 +3,7 @@ the production requirement the supply side owes the rest of the plan. The model 
 supply pages and the storage page's stress test call the same function, so a reading on a page is the plan's arithmetic.
 
 Two tiers, the default topology (`location_and_drp.md`): ship-to → its serving DC → the plant that supplies the DC.
+A direct ship-to passes no DC: its cases are demand on the plant that makes the material, in the week they ship.
 
   demand at a DC      the plan's cases at the ship-tos it serves, by week — the demand plan as it stands on the Plan: one
                       number for each figure, no copy kept between stages (DEC-20261119-01)
@@ -73,7 +74,7 @@ def walk(demand: list[float], ss: float, cover: int, opening: float | None = Non
 
 def flow(weeks: list[str], period_of: dict[str, str], demand: dict[tuple, float], sourcing: dict[tuple, list[tuple]], lead: dict[tuple, int],
          sigma: dict[tuple, float], fill: dict[str, float], review_weeks: int = 1, typed: dict[tuple, float] | None = None,
-         hold: dict[tuple, float] | None = None) -> dict:
+         hold: dict[tuple, float] | None = None, direct: dict[tuple, float] | None = None) -> dict:
     """The whole network on one plan.
     demand      (dc, material, week) → cases
     sourcing    (dc, material) → [(plant, share)]
@@ -82,6 +83,7 @@ def flow(weeks: list[str], period_of: dict[str, str], demand: dict[tuple, float]
     fill        material → the fill rate of its class
     typed       (material, plant, period) → a production quantity typed for the period
     hold        (material, plant, week) → production held at this quantity in that week
+    direct      (plant, material, week) → cases shipped from the plant straight to a customer
     Returns {"nodes": {(node, material): [weekly rows]}, "production": {(material, plant): [weekly]}, "sources": {(material, plant, week): {dc: cases}}}."""
     typed, hold = typed or {}, hold or {}
     idx = {w: i for i, w in enumerate(weeks)}
@@ -105,6 +107,9 @@ def flow(weeks: list[str], period_of: dict[str, str], demand: dict[tuple, float]
                 if sent >= 0 and r["receipt"]:
                     orders[(p, m)][sent] += r["receipt"] * share
                     sources[(m, p, weeks[sent])][d] += r["receipt"] * share
+    for (p, m, w), c in (direct or {}).items():
+        if w in idx:
+            orders[(p, m)][idx[w]] += c
     production: dict[tuple, list[dict]] = {}
     for (p, m), dem in orders.items():
         mean = sum(dem) / n if n else 0.0
@@ -165,7 +170,11 @@ def read_inputs(fetch, T, version: str) -> dict:
     fy_of = {r["period"]: int(r["fiscal_year"]) for r in wk}
     demand = {(r["node_code"], r["material_code"], r["week_id"]): float(r["cases"] or 0) for r in fetch(
         f"""select n.node_code, d.material_code, d.week_id, sum(d.cases) cases from {T('plan.unconstrained_demand')} d
-            join {T('dims.ref_serving_node')} n using (ship_to_code) where d.version_id = '{v}' group by all""")}
+            join {T('dims.ref_serving_node')} n using (ship_to_code) where d.version_id = '{v}' and not n.direct group by all""")}
+    direct = {(r["plant_code"], r["material_code"], r["week_id"]): float(r["cases"] or 0) for r in fetch(
+        f"""select r.plant_code, d.material_code, d.week_id, sum(d.cases) cases from {T('plan.unconstrained_demand')} d
+            join {T('dims.ref_serving_node')} n using (ship_to_code) join {T('dims.ref_route')} r on r.material_code = d.material_code and r.is_primary
+            where d.version_id = '{v}' and n.direct group by all""")}
     sourcing: dict[tuple, list] = defaultdict(list)
     for r in fetch(f"select node_code, material_code, plant_code, share from {T('plan.sourcing_rule')}"):
         sourcing[(r["node_code"], r["material_code"])].append((r["plant_code"], float(r["share"])))
@@ -178,7 +187,7 @@ def read_inputs(fetch, T, version: str) -> dict:
         f"select material_code, plant_code, period, quantity from {T('plan.production_act')} where version_id = '{v}'")}
     kinds = {r["node_code"]: r["node_kind"] for r in fetch(f"select node_code, node_kind from {T('dims.dim_node')}")}
     return {"weeks": weeks, "period_of": period_of, "fy_of": fy_of, "demand": demand, "sourcing": dict(sourcing), "lead": lead, "sigma": sigma,
-            "fill": fill, "review_weeks": int(review[0]["review_weeks"]) if review else 1, "typed": typed, "kinds": kinds}
+            "fill": fill, "review_weeks": int(review[0]["review_weeks"]) if review else 1, "typed": typed, "kinds": kinds, "direct": direct}
 
 
 def compute(inp: dict, version: str, demand: dict | None = None, hold: dict | None = None) -> tuple[dict, list[dict]]:
@@ -186,7 +195,7 @@ def compute(inp: dict, version: str, demand: dict | None = None, hold: dict | No
     if not inp:
         return {}, []
     f = flow(inp["weeks"], inp["period_of"], demand if demand is not None else inp["demand"], inp["sourcing"], inp["lead"], inp["sigma"],
-             inp["fill"], inp["review_weeks"], inp["typed"], hold)
+             inp["fill"], inp["review_weeks"], inp["typed"], hold, inp.get("direct"))
     rows = []
     for (node, m), weekly in f["nodes"].items():
         for r in by_period(weekly, inp["weeks"], inp["period_of"]):

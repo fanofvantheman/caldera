@@ -24,34 +24,45 @@ NODES = [
     {"key": "material_assumptions", "kind": "assumption", "label": "Material assumptions", "x": 880, "y": 80},
     # illustrative — before production and after the balance, to give the ribbon a distance to move over. They hold no
     # figure and open nothing (`ghost`); each says "illustrative" on the graph.
-    {"key": "g_orders", "kind": "flow", "label": "Customer orders", "x": -1010, "y": 80, "ghost": True},
-    {"key": "g_market", "kind": "assumption", "label": "Market assumptions", "x": -800, "y": 80, "ghost": True},
+    {"key": "g_market", "kind": "assumption", "label": "Market assumptions", "x": -1180, "y": 80, "ghost": True},
     # innovation: the pipeline of launches and what it is planned on, feeding the demand plan from below the main line
-    {"key": "g_launch", "kind": "assumption", "label": "Launch assumptions", "x": -1290, "y": 445, "ghost": True},
-    {"key": "g_pipeline", "kind": "flow", "label": "Innovation pipeline", "x": -1040, "y": 420, "ghost": True},
+    {"key": "g_launch", "kind": "assumption", "label": "Launch assumptions", "x": -1650, "y": 80, "ghost": True},
+    {"key": "g_pipeline", "kind": "flow", "label": "Innovation pipeline", "x": -1390, "y": 80, "ghost": True},
     # what demand is built from, read from the plan's own demand layers: the fitted baseline, and what promotions add to it
-    {"key": "g_base", "kind": "flow", "label": "Statistical baseline", "x": -1010, "y": 260, "ghost": True, "live": "baseline"},
-    {"key": "g_promo", "kind": "flow", "label": "Trade promotions", "x": -800, "y": 420, "ghost": True, "live": "promos"},
-    {"key": "g_demand", "kind": "flow", "label": "Demand", "x": -630, "y": 260, "ghost": True, "live": "demand"},
+    {"key": "g_base", "kind": "flow", "label": "Statistical baseline", "x": -1390, "y": 260, "ghost": True, "live": "baseline"},
+    {"key": "g_promo", "kind": "flow", "label": "Trade promotions", "x": -1180, "y": 420, "ghost": True, "live": "promos"},
+    {"key": "g_demand", "kind": "flow", "label": "Demand", "x": -1010, "y": 260, "ghost": True, "live": "demand"},
     # a review: the point in the flow at which what feeds it is taken as agreed — a fourth kind, drawn as a diamond
     # the review hangs off demand and stands between nothing: one object, a process — its pack, its meeting, its outcomes inside it
-    {"key": "g_review", "kind": "review", "label": "Demand Review", "x": -440, "y": 80, "ghost": True},
+    {"key": "g_review", "kind": "review", "label": "Demand Review", "x": -820, "y": 80, "ghost": True},
     # distribution, as three concepts: demand (the review), the policies, and the inventory held across the network. The
     # inventory is one balance stacked by location (`live`: which reading); the policies one square stacked by policy
     # (`pal`: what they come to; `pals`: the list behind each layer). Logistics is not drawn yet.
-    {"key": "g_policy", "kind": "assumption", "label": "Stock policies", "x": -430, "y": 430, "ghost": True, "pal": "policy",
+    {"key": "g_policy", "kind": "assumption", "label": "Stock policies", "x": -440, "y": 430, "ghost": True, "pal": "policy",
      "pals": {"Service levels": "service", "Demand variability": "variability", "Replenishment cycle": "cycle"}},
+    # what turns demand into money: the price lists and the terms and rebates, shown under Financial only. One square stacked by its
+    # parts; in total it says what the plan's demand comes to, gross to net
+    {"key": "g_pricing", "kind": "assumption", "label": "Pricing and rebates", "x": -1010, "y": 430, "ghost": True, "pal": "pricing",
+     "pals": {"Price lists": "prices", "Terms and rebates": "terms"}, "basis": "fin"},
+    {"key": "g_routing", "kind": "assumption", "label": "Routings", "x": -820, "y": 430, "ghost": True, "pal": "serving"},
+    {"key": "g_drp", "kind": "flow", "label": "DRP", "x": -630, "y": 260, "ghost": True, "live": "replen"},
+    # the distribution plan: a branch off DRP that ends there. DRP says what has to move; this says whether each location
+    # has the resources to move it — six resources in the one object, read by the tightest, never averaged together
+    {"key": "g_dist", "kind": "flow", "label": "Local Logistics", "x": -470, "y": 75, "ghost": True, "live": "distplan"},
     {"key": "g_goods", "kind": "balance", "label": "Inventory", "x": -250, "y": 260, "ghost": True, "live": "network"},
-    # storage: what is held, in pallets, against the space there is — by storage class. Read from the plan's storage load (`store`:
+    # storage: what is held, in pallets, against the space there is — by location, the storage class within it. Read from the plan's storage load (`store`:
     # which pallets); it does not open like the first slice's objects
-    {"key": "storage", "kind": "balance", "label": "Storage", "x": 1110, "y": 90, "ghost": True, "store": "all"},
-    # what a pallet holds, from the material master: what turns cases and tonnes into pallets (`pal`: which items)
-    {"key": "pallet", "kind": "assumption", "label": "Units per pallet", "x": 1340, "y": 70, "ghost": True, "pal": "all"},
+    {"key": "storage", "kind": "balance", "label": "Storage", "x": -250, "y": 80, "ghost": True, "store": "all"},
+    # the material master: one object for what is kept about each item. Storage draws on two of its attributes — what a
+    # pallet holds and the storage class — and the object says so; a single attribute is not an object of its own
+    {"key": "pallet", "kind": "assumption", "label": "Material master", "x": -10, "y": 70, "ghost": True, "pal": "all", "shared": True},      # `shared`: reference content many objects draw on — not on the graph, shown beside an object that draws on it when that object is opened
+    # `basis`: the one measurement basis an object belongs to — under the other it is not shown, nor its connections.
+    # Presentation only.
     {"key": "g_receipts", "kind": "flow", "label": "Purchase receipts", "x": 1150, "y": 260, "ghost": True},
     {"key": "g_supplier", "kind": "assumption", "label": "Supplier terms", "x": 1000, "y": 440, "ghost": True},
-    {"key": "g_payables", "kind": "balance", "label": "Trade payables", "x": 1560, "y": 260, "ghost": True},
-    {"key": "g_payment", "kind": "assumption", "label": "Payment terms", "x": 1570, "y": 90, "ghost": True},
-    {"key": "g_cash", "kind": "flow", "label": "Cash paid", "x": 1970, "y": 260, "ghost": True},
+    {"key": "g_payables", "kind": "balance", "label": "Trade payables", "x": 1560, "y": 260, "ghost": True, "basis": "fin"},
+    {"key": "g_payment", "kind": "assumption", "label": "Payment terms", "x": 1570, "y": 90, "ghost": True, "basis": "fin"},
+    {"key": "g_cash", "kind": "flow", "label": "Cash paid", "x": 1970, "y": 260, "ghost": True, "basis": "fin"},
 ]
 # a connection: from, to, and — where it is named — the key and label of what passes along it. What passes shows
 # no figure on the graph: it has a name, and a click opens it like a node. `on` hangs an assumption on a connection (at that x
@@ -62,16 +73,24 @@ LINKS = [
     {"from": "bom", "on": "requirements", "at": 380},
     {"from": "opening", "to": "balance"},
     {"from": "material_assumptions", "to": "balance"},
-    {"from": "g_orders", "to": "g_demand"}, {"from": "g_base", "to": "g_demand"}, {"from": "g_promo", "to": "g_demand"}, {"from": "g_market", "to": "g_demand"}, {"from": "g_launch", "to": "g_pipeline"}, {"from": "g_pipeline", "to": "g_demand"},
-    {"from": "g_demand", "to": "g_review"}, {"from": "g_demand", "to": "g_goods"},
-    {"from": "g_policy", "to": "g_goods"}, {"from": "g_goods", "to": "production"},
-    {"from": "balance", "to": "storage"}, {"from": "pallet", "to": "storage"},      # finished goods feed it too: not drawn, it would cross the whole slice
+    {"from": "g_base", "to": "g_demand"}, {"from": "g_base", "to": "g_promo"}, {"from": "g_promo", "to": "g_demand"}, {"from": "g_market", "to": "g_demand"}, {"from": "g_launch", "to": "g_pipeline"}, {"from": "g_pipeline", "to": "g_demand"},
+    {"from": "g_pricing", "to": "g_demand"}, {"from": "g_demand", "to": "g_review"}, {"ck": "c_dem_drp", "from": "g_demand", "to": "g_drp"}, {"ck": "c_drp_inv", "from": "g_drp", "to": "g_goods"}, {"from": "g_drp", "to": "g_dist"},
+    {"from": "g_policy", "on": "c_drp_inv", "at": -440}, {"from": "g_routing", "on": "c_dem_drp", "at": -820}, {"from": "g_goods", "to": "production"},
+    {"from": "g_goods", "to": "storage"}, {"from": "pallet", "to": "storage", "label": "what a pallet holds, storage class"}, {"from": "pallet", "to": "g_dist", "label": "what a pallet holds"},      # the raw materials of the material balance are in it too: not drawn, it would cross the whole slice
     {"from": "balance", "to": "g_receipts"}, {"from": "g_supplier", "to": "g_receipts"}, {"from": "g_receipts", "to": "g_payables"},
     {"from": "g_payment", "to": "g_payables"}, {"from": "g_payables", "to": "g_cash"},
 ]
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are
 # the values the guide opens on — the time fence is an assumption not yet declared anywhere, so a stand-in.
 # `plain` — an action with nothing to choose: it acts on what is declared and says what it did. "*" is the graph itself.
+# The distribution plan's resources: what drives each, the rate that turns movement into a requirement, and the unit it is
+# planned in. Illustrative — declared here until the plan holds them as assumptions of its own. `i`/`o` are pallets in
+# and out in a week, `c` the cases out.
+DIST_RES = [("Receiving", "hours", lambda i, o, c: i * 0.10), ("Picking and packing", "hours", lambda i, o, c: c / 250.0), ("Dispatch", "hours", lambda i, o, c: o * 0.08),
+            ("Material handling", "forklift hours", lambda i, o, c: (i + o) * 0.12), ("Labour", "hours", lambda i, o, c: (i * 0.10 + c / 250.0 + o * 0.08) / 0.85), ("Delivery", "loads", lambda i, o, c: o / 22.0)]
+# what each location can do in a week, in the order of DIST_RES
+DIST_CAP = {"ADL": (30, 160, 24, 60, 228, 10), "BNE": (30, 170, 24, 60, 266, 14), "MEL": (60, 360, 50, 120, 494, 26), "SYD": (60, 340, 50, 120, 494, 24),
+            "ECH": (120, 680, 100, 240, 950, 50), "LOX": (60, 420, 50, 120, 570, 26)}
 ACTIONS = [{"key": "balance_plan", "label": "Balance the plan", "on": ["*", "balance"], "fence": 2, "uplift": 0, "cpi": True, "plain": True},
            {"key": "propose_purchases", "label": "Propose purchases", "on": ["balance"], "fence": 2, "uplift": 5}]
 SOURCE_SAYS = {"contract": "bought on contract", "spot": "bought spot", "campaign": "taken in over the campaign"}
@@ -153,6 +172,8 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
    connections as well as nodes — runs out to nothing towards the edges of the window (the first two layers) */
 .pg-wrap>.pg-canvas>svg{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 9rem,#000 calc(100% - 9rem),transparent 100%),linear-gradient(to bottom,transparent 0,#000 2.5rem,#000 calc(100% - 2.5rem),transparent 100%),linear-gradient(to right,transparent var(--vr,0px),#000 calc(var(--vr,0px) + 70px)),linear-gradient(to bottom,transparent var(--vb,0px),#000 calc(var(--vb,0px) + 50px));-webkit-mask-composite:source-in,source-in,source-over;
   mask-image:linear-gradient(to right,transparent 0,#000 9rem,#000 calc(100% - 9rem),transparent 100%),linear-gradient(to bottom,transparent 0,#000 2.5rem,#000 calc(100% - 2.5rem),transparent 100%),linear-gradient(to right,transparent var(--vr,0px),#000 calc(var(--vr,0px) + 70px)),linear-gradient(to bottom,transparent var(--vb,0px),#000 calc(var(--vb,0px) + 50px));mask-composite:intersect,intersect,add}
+.pg-wrap>.pg-canvas>svg.open{-webkit-mask-image:linear-gradient(to right,transparent var(--vr,0px),#000 calc(var(--vr,0px) + 70px)),linear-gradient(to bottom,transparent var(--vb,0px),#000 calc(var(--vb,0px) + 50px));-webkit-mask-composite:source-over;
+  mask-image:linear-gradient(to right,transparent var(--vr,0px),#000 calc(var(--vr,0px) + 70px)),linear-gradient(to bottom,transparent var(--vb,0px),#000 calc(var(--vb,0px) + 50px));mask-composite:add}
 .pg-mark>small{position:relative;z-index:0;opacity:.55;display:block;margin-bottom:1.3rem;font-size:1.5rem;font-weight:700;letter-spacing:.24em;text-transform:uppercase;color:var(--ink)}
 .pg-ctl{position:relative;z-index:0;pointer-events:auto;margin-bottom:1.2rem;cursor:pointer;width:fit-content}.pg-ctl>*{transition:opacity .2s}.pg-ctl>b{opacity:.2}.pg-ctl>span{opacity:.42}.pg-ctl.near>b{opacity:.55}.pg-ctl.near>span{opacity:.75}.pg-ctl.open,.pg-ctl.edit{z-index:6}.pg-ctl.open>*,.pg-ctl.edit>*{opacity:.92}.pg-ctl[hidden]{display:none}
 .pg-ctl>span{display:block;margin-bottom:.1rem;font-size:1.1rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
@@ -303,12 +324,12 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
 // is acting. `deps` — what an object is worked from — is followed upstream at promotion; `derived` is calculated, never promoted.
 const ME = {{ me|tojson }} || "", MEN = ME.split("@")[0];
 const OBJ = {
-  g_demand: {label: "Demand", owner: "demand planning", may: /demand|^planner\./, deps: ["g_base", "g_promo", "g_orders", "g_market", "g_pipeline"]},
-  g_base: {label: "Statistical baseline", owner: "demand planning", may: /demand|^planner\\./, deps: []}, g_promo: {label: "Trade promotions", owner: "trade marketing", may: /trade/, deps: []},
+  g_demand: {label: "Demand", owner: "demand planning", may: /demand|^planner\./, deps: ["g_base", "g_promo", "g_market", "g_pipeline"]},
+  g_base: {label: "Statistical baseline", owner: "demand planning", may: /demand|^planner\\./, deps: []}, g_promo: {label: "Trade promotions", owner: "trade marketing", may: /trade/, deps: ["g_base"]},
   g_pipeline: {label: "Innovation pipeline", owner: "portfolio marketing", may: /portfolio/, deps: ["g_launch"]},
   g_launch: {label: "Launch assumptions", owner: "portfolio marketing", may: /portfolio/, deps: []},
   // a review holds no content of its own: it shows what feeds it, and how much of that is ready
-  g_review: {label: "Demand Review", owner: "the head of demand", review: true, meet: true, derived: true, deps: ["g_demand", "g_base", "g_promo", "g_orders", "g_market", "g_pipeline", "g_launch"]},
+  g_review: {label: "Demand Review", owner: "the head of demand", review: true, meet: true, derived: true, deps: ["g_demand", "g_base", "g_promo", "g_market", "g_pipeline", "g_launch"]},
   production: {label: "Production quantities", owner: "supply planning", may: /supply|plant/, deps: ["g_demand"]},
   prod_assumptions: {label: "Production assumptions", owner: "supply planning", may: /supply|plant/, deps: []},
   bom: {label: "Bills of materials", owner: "the plant", may: /plant/, deps: []},
@@ -316,11 +337,13 @@ const OBJ = {
   material_assumptions: {label: "Material assumptions", owner: "supply planning", may: /supply/, deps: []},
   g_receipts: {label: "Purchase receipts", derived: true, deps: ["balance"]},
   // the rest of the illustrative objects, so the marks can be seen along the whole ribbon
-  g_orders: {label: "Customer orders", owner: "sales", may: /sales|kam/, deps: []},
   g_market: {label: "Market assumptions", owner: "marketing", may: /marketing/, deps: []},
   g_policy: {label: "Stock policies", owner: "supply planning", may: /supply/, deps: []},
-  g_goods: {label: "Inventory", derived: true, deps: ["g_demand", "g_policy"]},
-  storage: {label: "Storage", derived: true, deps: ["g_goods", "balance", "pallet"]}, pallet: {label: "Units per pallet", owner: "master data", may: /master/, deps: []},
+  g_routing: {label: "Routings", owner: "logistics", may: /logistics/, deps: []},
+  g_pricing: {label: "Pricing and rebates", owner: "finance", may: /finance/, deps: []},
+  g_drp: {label: "DRP", derived: true, deps: ["g_demand", "g_policy", "g_routing"]},
+  g_goods: {label: "Inventory", derived: true, deps: ["g_drp"]}, g_dist: {label: "Local Logistics", owner: "logistics", may: /logistics/, deps: ["g_drp", "pallet"]},
+  storage: {label: "Storage", derived: true, deps: ["g_goods", "balance", "pallet"]}, pallet: {label: "Material master", owner: "master data", may: /master/, deps: []},
   g_supplier: {label: "Supplier terms", owner: "supply planning", may: /supply/, deps: []},
   g_payment: {label: "Payment terms", owner: "finance", may: /finance/, deps: []},
   g_payables: {label: "Trade payables", derived: true, deps: ["g_receipts", "g_payment"]},
@@ -338,7 +361,7 @@ const msave = () => { try { localStorage.setItem(MKEY, JSON.stringify(MAIN)); } 
 if ((MAIN.seed || 0) < 3){ MAIN.seed = 3;
   // the material balance, ours in this example: newer purchases in the main plan, and — the plan balanced, shown on Base — changed here
   if ((MAIN.rev.balance || 1) < 2 && !MAIN.receipts){ MAIN.rev.balance = 2; MAIN.by.balance = "another planner, material purchasing"; MAIN.receipts = {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; }
-  if (!V.p.base) V.p.base = {action: "balance_plan", scope: null, fence: 2, uplift: 0, cpi: true, set: null}; ["g_demand", "bom", "production", "g_orders", "g_market", "g_payment"].forEach(k => { MAIN.rev[k] = Math.max(MAIN.rev[k] || 1, 2); MAIN.by[k] = MAIN.by[k] || "another planner, " + OBJ[k].owner; });
+  if (!V.p.base) V.p.base = {action: "balance_plan", scope: null, fence: 2, uplift: 0, cpi: true, set: null}; ["g_demand", "bom", "production", "g_market", "g_payment"].forEach(k => { MAIN.rev[k] = Math.max(MAIN.rev[k] || 1, 2); MAIN.by[k] = MAIN.by[k] || "another planner, " + OBJ[k].owner; });
   V.c = V.c || {}; const b = V.c.base = V.c.base || {pulled: {}, mod: {}, base: null}; b.mod.material_assumptions = true; b.mod.production = true; b.mod.g_policy = true; b.mod.g_supplier = true; b.mod.g_payment = true;
   try { localStorage.setItem(MKEY, JSON.stringify(MAIN)); localStorage.setItem(VKEY, JSON.stringify(V)); } catch (e) {} }
 // (what was first kept against purchase receipts is the material balance's)
@@ -393,7 +416,7 @@ function promo(){ const k = PR.k, o = OBJ[k], go = b => "<div class='go'>" + b.m
 // above — set up for the demonstration, not read from the sign-offs. started / done / locked / ratified are kept apart.
 if (MAIN.proc && MAIN.proc.g_receipts){ MAIN.proc.balance = MAIN.proc.balance || MAIN.proc.g_receipts; delete MAIN.proc.g_receipts; }
 if (!MAIN.proc){ const inH = h => new Date(Date.now() + h * 36e5).toISOString();
-  MAIN.proc = {g_orders: {due: inH(-50), started: 1, done: inH(-60), locked: 1}, g_market: {due: inH(-26), started: 1}, g_demand: {due: inH(22), started: 1},
+  MAIN.proc = {g_market: {due: inH(-26), started: 1}, g_demand: {due: inH(22), started: 1},
     g_policy: {due: inH(-40), started: 1, done: inH(-44)}, production: {due: inH(74), started: 1}, prod_assumptions: {due: inH(-30), started: 1, done: inH(-48), locked: 1, ratified: 1},
     bom: {due: inH(-30), started: 1, done: inH(-52), locked: 1}, material_assumptions: {due: inH(2.4), started: 1}, balance: {due: inH(120), started: 1}, g_supplier: {due: inH(98)},
     g_payment: {due: inH(-3.2), started: 1}}; msave(); }
@@ -457,18 +480,26 @@ const PLANTS = [...new Set(M.flatMap(m => (m.plants || []).map(p => p.label)))].
 // a stack is by the dimension the object is naturally made up of — not always the organisation: the opening balance is by data source
 const SOURCES = ["SAP", "Dynamics", "Legacy ERP"];
 const STACK = Object.assign(PLANTS.length < 2 ? {} : {production: {dim: "plant", members: PLANTS}, balance: {dim: "plant", members: PLANTS}}, {opening: {dim: "source", members: SOURCES}},
-  D.storage ? {storage: {dim: "storage class", members: D.storage.classes.map(c => c[0].toUpperCase() + c.slice(1))}} : {});
+  D.storage && D.storage.sites.length ? {storage: {dim: "location", members: D.storage.sites}} : {});
 const palOf = n => (n.pals && S.layer[n.key] && n.pals[S.layer[n.key]]) || n.pal;
-for (const n of D.nodes) if (n.pals) STACK[n.key] = {dim: "policy", members: Object.keys(n.pals)};
+for (const n of D.nodes) if (n.pals) STACK[n.key] = {dim: n.palsdim || "policy", members: Object.keys(n.pals)};
 for (const n of D.nodes) if (n.live && D.live && D.live[n.live] && D.live[n.live].members.length > 1) STACK[n.key] = {dim: D.live[n.live].dim, members: D.live[n.live].members};
 // ---- a reading of the plan's distribution: one member's figures, or the total's
-function lv(n, lab){ const L = D.live && D.live[n.live], e = L && (L.by[lab || ""] || L.by[""]); if (!e) return {own: [], peak: 0, fig: "–", sub: "not in this plan", line: ""};
-  return {own: e.s, peak: Math.max(0, ...e.s), fig: e.fig, sub: L.sub, line: e.line}; }
+// a live object's financial measure is the person's own choice where it has more than one (kept in the browser, like the others)
+let LPICK = {}; try { LPICK = JSON.parse(localStorage.getItem("pg-lmeas") || "{}") || {}; } catch (e){ LPICK = {}; }
+const distOn = n => { const L0 = D.live && D.live[n.live]; return !!(L0 && L0.dist && S.basis === "fin" && LPICK[n.key] !== "fin"); };
+function lv(n, lab){ const L0 = D.live && D.live[n.live];
+  if (distOn(n)){ const d = L0.dist.by[lab || ""] || L0.dist.by[""]; return {own: [], peak: d.n ? 1 : 0, fig: d.fig, sub: d.n ? L0.dist.sub : "no budget to compare with", line: d.line, qs: d.s, tip: L0.dist.tip, d: d, says: L0.dist.says}; }
+  const L = L0 && S.basis === "fin" && L0.fin ? L0.fin : L0, e = L && (L.by[lab || ""] || L.by[""]); if (!e) return {own: [], peak: 0, fig: "–", sub: "not in this plan", line: ""};
+  return {own: e.s, peak: Math.max(0, ...e.s), fig: e.fig, sub: L.sub, line: e.top ? e.top + " · " + e.line : e.line, short: e.line, rows: e.rows}; }
 // ---- storage: the pallets of one kind held each period, for one class or all; and how full the space is, which both kinds share
-function store(kind, lab){ const cs = D.storage.classes.filter(c => !lab || c === lab.toLowerCase()), n = D.periods.length, sum = k => D.periods.map((_, i) => cs.reduce((t, c) => t + (D.storage[k][c][i] || 0), 0));
-  const all = sum("raw").map((x, i) => x + sum("fin")[i]), own = kind === "all" ? all : sum(kind), cap = sum("cap"), peak = Math.max(0, ...own), full = Math.max(0, ...all.map((x, i) => cap[i] ? x / cap[i] : 0));
-  return {own: own, peak: peak, full: full, raw: Math.max(0, ...sum("raw")), fin: Math.max(0, ...sum("fin")), fig: peak > 0 ? short(peak) : "–", sub: peak > 0 ? "pallets at the fullest" : "nothing held"}; }
-const STIP = "Storage — the pallets held, raw materials and finished goods together, at the fullest period of the plan, and how full the space is then. The two share one space, so they are counted as one; the finished goods come from the finished goods balance, though no line is drawn from it.";
+function store(kind, lab){ const B = D.storage.by[lab || ""] || D.storage.by[""] || {raw: {}, fin: {}, cap: {}, end: {}}, cs = D.storage.classes, col = (k, c) => D.periods.map((_, i) => ((B[k][c] || [])[i] || 0)), sum = k => D.periods.map((_, i) => cs.reduce((t, c) => t + ((B[k][c] || [])[i] || 0), 0));
+  const all = sum("raw").map((x, i) => x + sum("fin")[i]), own = kind === "all" ? sum("end") : sum(kind), cap = sum("cap"), peak = Math.max(0, ...own), avg = a => a.length ? a.reduce((t, x) => t + x, 0) / a.length : 0, full = Math.max(0, ...all.map((x, i) => cap[i] ? x / cap[i] : 0));
+  // one level below the location: each storage class it has space for — the most it holds, and how full that makes the class's space
+  const cls = cs.map(c => { const h = col("raw", c).map((x, i) => x + col("fin", c)[i]), k = col("cap", c); return {c: c, end: avg(col("end", c)), use: avg(col("end", c).map((x, i) => k[i] ? x / k[i] : 0)), peak: Math.max(0, ...h), cap: Math.max(0, ...k), full: Math.max(0, ...h.map((x, i) => k[i] ? x / k[i] : 0))}; }).filter(x => x.cap > 0 || x.peak > 0);
+  return {own: own, peak: peak, full: full, cls: cls, raw: Math.max(0, ...sum("raw")), fin: Math.max(0, ...sum("fin")), held: avg(own), use: own.map((x, i) => cap[i] ? x / cap[i] : 0), space: Math.max(0, ...cap),
+    fig: peak > 0 ? Math.round(avg(own.map((x, i) => cap[i] ? x / cap[i] : 0)) * 100) + "%" : "–", sub: peak > 0 ? "of space used at period end" : "nothing held"}; }
+const STIP = "Storage — how much of the space is used: the pallets held at the end of each period, raw materials and finished goods together, over the space there is. The two share one space, so they are counted as one; the raw materials come from the material balance, though no line is drawn from it.";
 // ---- how current the opening position is: for each source, the date its stock position is of and when it was last brought in.
 // Acted: no model holds either, so the main plan's are staged once and a refresh moves only the dates. A source not loaded is null.
 const iso = back => new Date(Date.now() - back * 864e5).toISOString();
@@ -566,6 +597,8 @@ function pickMenu(slot){ return e => { e.preventDefault(); e.stopPropagation(); 
   menu.innerHTML = "<p class='mh'>Show here</p>" + Object.keys(MEAS).filter(k => MEAS[k].kind === SLOTS[slot].kind).map(k => "<button type='button' data-meas='" + slot + ":" + k + "'" + (k === cur ? " class='cur'" : "") + ">" +
     esc(MEAS[k].name) + "<small>" + esc(MEAS[k].says) + "</small></button>").join("") + (changed ? "<button type='button' class='rs' data-meas='reset'>Restore defaults</button>" : "");
   menu.style.left = e.pageX + "px"; menu.style.top = e.pageY + "px"; menu.hidden = false; }; }
+document.addEventListener("click", e => { const b = e.target.closest("[data-lmeas]"); if (!b) return; const a = b.dataset.lmeas.split(":"); if (a[1] === "dist") delete LPICK[a[0]]; else LPICK[a[0]] = a[1];
+  try { localStorage.setItem("pg-lmeas", JSON.stringify(LPICK)); } catch (x){} draw(); });
 document.addEventListener("click", e => { const b = e.target.closest("[data-meas]"); if (!b) return;
   if (b.dataset.meas === "reset") PICK = {}; else { const a = b.dataset.meas.split(":"); if (a[1] === SLOTS[a[0]].def) delete PICK[a[0]]; else PICK[a[0]] = a[1]; }
   try { localStorage.setItem("pg-measures", JSON.stringify(PICK)); } catch (x){} draw(); });
@@ -691,11 +724,12 @@ const at = k => D.nodes.find(n => n.key === k);
 const LAY = (e, v) => e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ")");
 // which way a stack fans: to the side with more room — the nearer other object, at about its height or above, decides
 function fanLeft(n){ const p = spot(n.key); let l = 1e9, r = 1e9;
-  D.nodes.forEach(o => { if (o.key === n.key || (S.big && o.ghost)) return; const q = spot(o.key), dy = q.y - p.y; if (dy > 70 * p.s || dy < -230 * p.s) return; const dx = q.x - p.x; if (dx > 0) r = Math.min(r, dx); else l = Math.min(l, -dx); });
+  D.nodes.forEach(o => { if (o.key === n.key || (S.big && o.ghost)) return; const q = spot(o.key), dy = q.y - p.y; if (dy > 70 * p.s || dy < -230 * p.s) return; const dx = q.x - p.x; if (Math.abs(dx) < 60 * p.s) return;      // straight above or below: in the way of both sides alike, so it decides nothing
+    if (dx > 0) r = Math.min(r, dx); else l = Math.min(l, -dx); });
   return l > r; }
 function stack(g, n, m){ const L = fanLeft(n), sg = L ? -1 : 1; if (L) g.classList.add("fl"); const cur = S.layer[n.key] || null, back = [null].concat(STACK[n.key].members).filter(x => x !== cur).slice(0, 3), R = 78;
   const shape = () => n.kind === "assumption" ? el("rect", {x: n.x - 88, y: n.y - 31, width: 176, height: 62}) : n.kind === "flow" ? el("circle", {cx: n.x, cy: n.y, r: R}) : el("polygon", {points: hex(n.x, n.y, R + 8)});
-  const out = lab => { if (n.pal){ return {fig: D.pallets[(lab && n.pals[lab]) || n.pal].says, sub: ""}; } if (n.live){ const x = lv(n, lab); return {fig: x.fig + " cases", sub: ""}; } if (n.store){ const x = store(n.store, lab); return {fig: x.peak > 0 ? x.fig + " pallets" : "nothing held", sub: ""}; } if (n.key === "opening"){ const c = curr(lab); return {fig: c.miss && lab ? "not loaded" : "as at " + c.as + " · refreshed " + c.ref, sub: ""}; } const keep = S.layer[n.key]; if (lab) S.layer[n.key] = lab; else delete S.layer[n.key]; let f; try { f = figure(n.key, m); } finally { if (keep) S.layer[n.key] = keep; else delete S.layer[n.key]; } return f; };
+  const out = lab => { if (n.pal){ return {fig: D.pallets[(lab && n.pals[lab]) || n.pal].says, sub: ""}; } if (n.live){ const x = lv(n, lab); return {fig: x.fig + (/^[$+−–]|%$/.test(x.fig) ? "" : " cases"), sub: ""}; } if (n.store){ const x = store(n.store, lab); return {fig: x.peak > 0 ? x.fig + " used" : "nothing held", sub: ""}; } if (n.key === "opening"){ const c = curr(lab); return {fig: c.miss && lab ? "not loaded" : "as at " + c.as + " · refreshed " + c.ref, sub: ""}; } const keep = S.layer[n.key]; if (lab) S.layer[n.key] = lab; else delete S.layer[n.key]; let f; try { f = figure(n.key, m); } finally { if (keep) S.layer[n.key] = keep; else delete S.layer[n.key]; } return f; };
   const ex = n.kind === "assumption" ? 90 : 58, ey = n.kind === "assumption" ? -33 : -58;      // the upper right of the shape, where a fanned layer's edge shows
   back.slice().reverse().forEach((lab, ri) => { const slot = back.length - ri, c = shape(), f = out(lab), name = lab || "Total";
     // it comes to the front from where it stood fanned out
@@ -806,8 +840,9 @@ function glide(was){
   requestAnimationFrame(step);
 }
 // where a node is drawn: at home — or, one brought forward, that one large in the middle and the rest small around the edge
-const BIG = {x: 500, y: 275, s: 2.5, q: 1, o: 1};
-const carrier = l => D.links.find(c => c.key === l.on);
+// an opened object stands alone, in its own shape, at about three quarters of the canvas height, its neighbours either side — set right of My plan's context
+const BIGS = {assumption: 2.94, flow: 2.4, balance: 2.52, review: 2}, bigOf = n => ({x: 752, y: 265, s: BIGS[n.kind] || 2.5, q: 1, o: 1}), bk = n => 1.4 / (BIGS[n.kind] || 2.5);
+const carrier = l => D.links.find(c => (c.key || c.ck) === l.on);
 // immediate to the node brought forward: shares a connection with it; an assumption hung on a connection is immediate to the node that connection leaves
 const nearL = l => { const ends = l.on ? [l.from, carrier(l).from] : [l.from, l.to]; return ends.indexOf(S.big) >= 0; };
 const near = k => D.links.some(l => nearL(l) && (l.on ? [l.from, carrier(l).from] : [l.from, l.to]).indexOf(k) >= 0);
@@ -820,6 +855,10 @@ const ends = (l, f) => { const a = f(l.from), z = f(l.to); return [meet(l.from, 
 // ---- the ribbon: the model runs on past the canvas; S.pan is the place along it at the middle. Within FOCAL of it a node
 // is drawn as it is; beyond, it is gathered in towards the edge — smaller, fainter, narrowed a little as if turned away
 // (q), nearer the middle line — and never jumps: every one of these falls away smoothly with the distance.
+// an object that belongs to one measurement basis is not shown under the other, nor any connection to it (`basis` on the node)
+const vis = n => (!n.basis || n.basis === S.basis) && (!n.shared || !!S.big);      // shared reference content shows only around an opened object
+const lvis = l => vis(at(l.from)) && (l.to ? vis(at(l.to)) : vis(at(carrier(l).from)) && vis(at(carrier(l).to)));
+const pmax = () => Math.max(...D.nodes.filter(vis).map(n => n.x));
 const FOCAL = 400, EDGE = 300, PMIN = Math.min(...D.nodes.map(n => n.x)), PMAX = Math.max(...D.nodes.map(n => n.x));
 let QUICK = false;                             // a redraw while the ribbon is being moved by hand: no glide, it follows the hand
 function ribbon(n){ const z = S.zoom || 1, dx = n.x - S.pan, u = Math.abs(dx) * z, far = Math.max(0, u - FOCAL), e = Math.exp(-far / 320);   // z: the zoom, about the middle
@@ -836,11 +875,35 @@ function colbox(){ const sr = svg.getBoundingClientRect(), mr = document.getElem
   svg.style.setProperty("--vr", (mr.right - sr.left + 16).toFixed(0) + "px"); svg.style.setProperty("--vb", (mr.bottom - sr.top + 12).toFixed(0) + "px");
   const m = svg.getScreenCTM(); return m ? {r: (mr.right - m.e) / m.a, b: (mr.bottom - m.f) / m.d, per: 1 / m.a, l: (sr.left - m.e) / m.a, rg: (sr.right - m.e) / m.a, t: (sr.top - m.f) / m.d, bt: (sr.bottom - m.f) / m.d} : null; }
 const gl = l => !!(at(l.from).ghost || (l.to && at(l.to).ghost));
-function spot(k){ const n = at(k); if (!S.big) return ribbon(n); if (k === S.big) return BIG;
-  const b = at(S.big), dx = n.x - b.x, dy = n.y - b.y, t = 1 / Math.hypot(dx / 440, dy / 228); return {x: 500 + dx * t, y: 250 + dy * t, s: near(k) ? .75 : .5, q: 1, o: near(k) ? 1 : .5}; }
+// opened, an object keeps what it is directly connected to: small, what feeds it on the left and what it feeds on the right
+function sides(){ const b = at(S.big), ks = D.nodes.filter(o => o.key !== S.big && vis(o) && near(o.key)), inn = o => D.links.some(l => l.from === o.key && nearL(l)), out = {};
+  // a neighbour stands on the side it stands on the graph, and as high or low; straight above or below, on the side its connection runs
+  const left = o => o.x !== b.x ? o.x < b.x : inn(o), want = o => 265 + 185 * Math.sin(Math.atan2(o.y - b.y, Math.max(1, Math.abs(o.x - b.x)))), H = {flow: 78, balance: 75, assumption: 31, review: 80};
+  [[ks.filter(left), 420], [ks.filter(o => !left(o)), 1085]].forEach(c => { const col = c[0].sort((p, q) => want(p) - want(q) || p.x - q.x); if (!col.length) return;
+    const need = col.reduce((t, o) => t + 2 * H[o.kind] * .8, 0) + 10 * (col.length - 1), sc = .8 * Math.min(1, 470 / need); let y = 15;      // more than fit: the side's neighbours drawn smaller together
+    col.forEach(o => { const h = H[o.kind] * sc, cy = Math.max(want(o), y + h); out[o.key] = {x: c[1], y: cy, s: sc, q: 1, o: 1}; y = cy + h + 10; });
+    const over = y - 10 - 485; if (over > 0) col.forEach(o => { out[o.key].y -= over; }); });
+  return out; }
+function spot(k){ const n = at(k); if (!S.big) return ribbon(n); if (k === S.big) return bigOf(n); return sides()[k] || {x: 752, y: 265, s: .5, q: 1, o: 0}; }
+// Moving the ribbon by hand does not redraw the graph: the objects already drawn are moved to where they now stand, and only
+// the connections and the overdue markers are drawn again. It is redrawn in full when an object comes into view or leaves
+// it, and once the hand has stopped — so a move costs the same however much the objects hold.
+let DRAWN = null, settle = 0;
+const inview = () => D.nodes.filter(n => spot(n.key).o >= .01).map(n => n.key).join();
+function slide(){
+  if (S.pan > pmax()) S.pan = pmax();
+  if (S.big || !DRAWN || !DRAWN.links || !DRAWN.beacons || DRAWN.sig !== inview()) return draw();
+  D.nodes.forEach(n => { const g = DRAWN.nodes[n.key]; if (!g) return; const p = vis(n) ? spot(n.key) : Object.assign({}, spot(n.key), {o: 0}), v = [p.x, p.y, p.s, p.q, p.o];
+    g._to = v; g._cur = v; g._apply(g, v); g.classList.toggle("far", !!p.far); g.style.pointerEvents = p.o < .12 ? "none" : ""; });
+  DRAWN.links(); DRAWN.beacons(); gliding++;
+  clearTimeout(settle); settle = setTimeout(() => { QUICK = true; try { draw(); } finally { QUICK = false; } }, 220);
+}
 function draw(){
   if (!QUICK){ try { localStorage.setItem("pg-lens", JSON.stringify(S)); } catch (e) {}
     vkeep(); vmark(); }                          // while the ribbon follows the hand nothing is kept or rewritten: only the drawing moves
+  if (S.big && !vis(at(S.big))) S.big = null;
+  if (S.pan > pmax()) S.pan = pmax();
+  delete S.net;
   const m = mem();
   crumb.hidden = !m && !(P && !G);
   crumb.innerHTML = (m ? "<b>" + esc(m.label) + "</b> · <a href='#' data-focus=''>every material</a>" : "") + (m && P && !G ? " · " : "") +
@@ -849,37 +912,51 @@ function draw(){
   document.getElementById("pg-tolbox").hidden = T() !== "periods";
   COL = colbox();
   const was = {}; svg.querySelectorAll("[data-k]").forEach(e => { was[e.dataset.k] = e._cur; });
-  svg.replaceChildren(); svg.oncontextmenu = ask("*");
+  svg.replaceChildren(); svg.oncontextmenu = ask("*"); DRAWN = {nodes: {}, sig: inview()};
   svg.onclick = e => { if (e.target.closest("foreignObject")) return; clearTimeout(clickT); if (e.detail > 1 && S.big){ S.big = null; draw(); } else if (S.sel){ S.sel = null; draw(); } };
-  const R = 78, carried = {}, dim = l => S.big ? (nearL(l) ? " near" : " back") : "";
-  D.links.forEach(l => { if (!l.to || (S.big && gl(l))) return; const [a, z] = ends(l, spot), [a0, z0] = ends(l, home), o = S.big ? (nearL(l) ? 1 : .45) : Math.min(spot(l.from).ol, spot(l.to).ol);
+  const R = 78, dim = l => S.big ? (nearL(l) ? " near" : " back") : "";
+  // connections and the overdue markers are drawn into layers of their own, so that moving the ribbon can redraw them alone
+  const LL = el("g"), links = L => { const carried = {};
+  D.links.forEach(l => { if (!l.to || S.big) return; const [a, z] = ends(l, spot), [a0, z0] = ends(l, home), o = (S.big ? (nearL(l) ? 1 : .45) : Math.min(spot(l.from).ol, spot(l.to).ol)) * (lvis(l) ? 1 : 0);
+    if (!S.big && Math.min(spot(l.from).ol, spot(l.to).ol) < .01 && !l.ck && !l.key) return;      // out of view: not drawn at all — moving the ribbon costs what is in view, not what the plan holds
     const k = "l" + D.links.indexOf(l);
-    if (!l.key){ svg.appendChild(mv(el("line", {class: "link" + dim(l)}), k, [a.x, a.y, z.x, z.y, o], LINE)); return; }
+    if (!l.key){ if (l.ck) carried[l.ck] = {a: a, z: z, a0: a0, z0: z0}; L.appendChild(mv(el("line", {class: "link" + dim(l)}), k, [a.x, a.y, z.x, z.y, o], LINE)); return; }
     carried[l.key] = {a: a, z: z, a0: a0, z0: z0}; const g = el("g", {class: "n" + dim(l) + (S.sel === l.key ? " sel" : "")}); g.addEventListener("click", pick(l.key));
     g.appendChild(mv(el("line", {class: "link"}), k, [a.x, a.y, z.x, z.y, o], LINE));
     g.appendChild(mv(el("line", {class: "hit"}), k + "h", [a.x, a.y, z.x, z.y, o], LINE));
     if (!S.big) g.appendChild(el("text", {class: "via", x: (a.x + z.x) / 2 + 60 * Math.min(1, Math.abs(z.x - a.x) / 600), y: a.y - 9, "text-anchor": "middle", style: "opacity:" + o.toFixed(3) + ";font-size:" + (9.5 * Math.min(1.4, S.zoom || 1)).toFixed(1) + "px"}, l.label));
     else if (nearL(l)){ const f = l.to === S.big ? .58 : .42; g.appendChild(el("text", {class: "via", x: a.x + (z.x - a.x) * f, y: a.y + (z.y - a.y) * f - 8, "text-anchor": "middle"}, l.label)); }
-    svg.appendChild(g); });
-  D.links.forEach(l => { if (!l.on) return; const a = spot(l.from), c = carried[l.on], oo = S.big ? (nearL(l) ? 1 : .45) : Math.min(a.ol, spot(carrier(l).from).ol, spot(carrier(l).to).ol), t = (l.at - c.a0.x) / (c.z0.x - c.a0.x), x = c.a.x + (c.z.x - c.a.x) * t, y = c.a.y + (c.z.y - c.a.y) * t;
+    L.appendChild(g); });
+  D.links.forEach(l => { if (S.big || !l.on || !carried[l.on]) return; const a = spot(l.from), c = carried[l.on], oo = (S.big ? (nearL(l) ? 1 : .45) : Math.min(a.ol, spot(carrier(l).from).ol, spot(carrier(l).to).ol)) * (lvis(l) ? 1 : 0), t = (l.at - c.a0.x) / (c.z0.x - c.a0.x), x = c.a.x + (c.z.x - c.a.x) * t, y = c.a.y + (c.z.y - c.a.y) * t;
     const k = "l" + D.links.indexOf(l);
-    svg.appendChild(mv(el("line", {class: "link" + dim(l)}), k, [a.x, a.y, x, y, oo], LINE)); svg.appendChild(mv(el("circle", {class: "dot" + dim(l), r: 3}), k + "d", [x, y, oo], DOT)); });
+    L.appendChild(mv(el("line", {class: "link" + dim(l)}), k, [a.x, a.y, x, y, oo], LINE)); L.appendChild(mv(el("circle", {class: "dot" + dim(l), r: 3}), k + "d", [x, y, oo], DOT)); }); };
+  links(LL); svg.appendChild(LL); DRAWN.links = () => { LL.replaceChildren(); links(LL); };
+  if (S.big){ const b = bigOf(at(S.big)), sd = sides(); Object.keys(sd).forEach(k => { const l = D.links.find(x => nearL(x) && (x.from === k || x.to === k || (x.on && carrier(x).from === k))), g = el("g", {class: "n near"});      // pointing at a connection says what it is
+      if (l) g.appendChild(el("title", {}, at(l.from).label + (l.on ? " — applied where " + at(carrier(l).from).label + " feeds " + at(carrier(l).to).label : " → " + at(l.to).label) + (l.label ? ": " + l.label : "")));
+      g.appendChild(mv(el("line", {class: "link"}), "bl" + k, [sd[k].x, sd[k].y, b.x, b.y, 1], LINE)); g.appendChild(mv(el("line", {class: "hit"}), "bh" + k, [sd[k].x, sd[k].y, b.x, b.y, 1], LINE)); svg.appendChild(g); }); }
+  svg.classList.toggle("open", !!S.big);
   D.nodes.slice().sort((a, b) => (a.key === S.big) - (b.key === S.big)).forEach(n => {
-    if (S.big && n.ghost && n.key !== S.big) return; const p = spot(n.key), g = el("g", {class: "n k-" + n.kind + (S.big ? (n.key === S.big ? " big" : near(n.key) ? " near" : " back") : "") + (S.sel === n.key ? " sel" : "")});
-    mv(g, "n" + n.key, [p.x, p.y, p.s, p.q, p.o], (e, v) => { e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ") scale(" + (v[2] * v[3]).toFixed(3) + " " + v[2].toFixed(3) + ") translate(" + -n.x + " " + -n.y + ")"); e.style.opacity = v[4].toFixed(3); });
+    if (S.big && n.key !== S.big && !(vis(n) && near(n.key))) return;      // opened, an object keeps its direct connections and nothing else
+     const p = vis(n) ? spot(n.key) : Object.assign({}, spot(n.key), {o: 0}); if (!S.big && spot(n.key).o < .01) return;      // out of view: not drawn at all (an object hidden by the basis is still drawn, unseen, so it can fade in)
+    const g = el("g", {class: "n k-" + n.kind + (S.big ? (n.key === S.big ? " big" : near(n.key) ? " near" : " back") : "") + (S.sel === n.key ? " sel" : "")});
+    mv(g, "n" + n.key, [p.x, p.y, p.s, p.q, p.o], (e, v) => { e.setAttribute("transform", "translate(" + v[0].toFixed(1) + " " + v[1].toFixed(1) + ") scale(" + (v[2] * v[3]).toFixed(3) + " " + v[2].toFixed(3) + ") translate(" + -n.x + " " + -n.y + ")"); e.style.opacity = v[4].toFixed(3); }); DRAWN.nodes[n.key] = g;
     if (p.far) g.classList.add("far"); if (!S.big && p.o < .12) g.style.pointerEvents = "none"; if (n.ghost && !n.store && !n.pal && !n.live) g.classList.add("ghost");
     // a click opens the node, a double-click brings it forward; neither moves the ribbon
-    g.addEventListener("click", e => { if (n.ghost){ e.stopPropagation(); if (OBJ[n.key] && e.detail > 1){ clearTimeout(clickT); G = null; S.big = S.big === n.key ? null : n.key; S.sel = null; draw(); } return; } pick(n.key)(e); });
+    g.addEventListener("click", e => { if (S.big && n.key !== S.big){ e.stopPropagation(); clearTimeout(clickT); G = null; S.big = n.key; S.sel = null; draw(); return; }      // a neighbour of the open object: one click opens it instead
+      if (n.ghost){ e.stopPropagation(); if (OBJ[n.key] && e.detail > 1){ clearTimeout(clickT); G = null; S.big = S.big === n.key ? null : n.key; S.sel = null; draw(); } return; } pick(n.key)(e); });
     if (!n.ghost) g.addEventListener("contextmenu", ask(n.key)); g.appendChild(el("title", {}, ({flow: "A flow — what moves in each period: made, bought, sold or used.", balance: "A balance — what is held at the end of each period, the result of the flows into and out of it.", assumption: "Assumptions — the declared inputs the plan is calculated from.", review: "A review — the point in the cycle where inputs are brought together and agreed."})[n.kind]));
     const big = n.key === S.big;
     if (STACK[n.key] && !big) stack(g, n, m);          // brought forward, a stack does not fan: the arrows step through its layers
-    if ((n.store || n.live) && !big){ const x = n.store ? store(n.store, S.layer[n.key] || null) : lv(n, S.layer[n.key] || null), q = el("g", {class: "pie"}); q.appendChild(el("title", {}, n.store ? STIP : (D.live[n.live] || {}).tip || ""));
+    if ((n.store || n.live) && !big){ const x = n.store ? store(n.store, S.layer[n.key] || null) : lv(n, S.layer[n.key] || null), q = el("g", {class: "pie"}); q.appendChild(el("title", {}, n.store ? STIP : x.tip || (D.live[n.live] || {}).tip || ""));
+      if (n.live && D.live[n.live] && D.live[n.live].dist && S.basis === "fin") q.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); const L0 = D.live[n.live], on = distOn(n);
+        menu.innerHTML = "<p class='mh'>Show here</p>" + [["dist", L0.dist.name, "over or under budget, each quarter"], ["fin", L0.fin.name, "the value held, each period"]].map(a => "<button type='button' data-lmeas='" + n.key + ":" + a[0] + "'" + ((a[0] === "dist") === on ? " class='cur'" : "") + ">" + esc(a[1]) + "<small>" + esc(a[2]) + "</small></button>").join("");
+        menu.style.left = e.pageX + "px"; menu.style.top = e.pageY + "px"; menu.hidden = false; });
       g.appendChild(n.kind === "flow" ? el("circle", {class: "shape", cx: n.x, cy: n.y, r: R}) : el("polygon", {class: "shape", points: hex(n.x, n.y, R + 8)}));
       g.appendChild(el("text", {class: "name", x: n.x, y: n.y - 34, "text-anchor": "middle"}, n.label));
       q.appendChild(el("rect", {x: n.x - 50, y: n.y - 24, width: 100, height: 70, fill: "transparent"}));
       q.appendChild(el("text", {class: "pct", x: n.x, y: n.y - 9, "text-anchor": "middle"}, x.fig)); q.appendChild(el("text", {class: "pctl", x: n.x, y: n.y - 1, "text-anchor": "middle"}, x.sub));
-      if (x.peak > 0){ q.appendChild(el("text", {class: "pctl", x: n.x, y: n.y + 9, "text-anchor": "middle"}, n.store ? "space " + Math.round(x.full * 100) + "% full at most" : x.line));
-        const t = el("g", {class: "band"}); t.innerHTML = bars({up: x.own, dn: x.own.map(() => 0), max: Math.max(1e-9, x.peak)}, n.x, n.y + 44, 86, 22).replace(/<rect class='near'[^>]*>|<line class='fence'[^>]*>/g, ""); q.appendChild(t); }
+      if (x.peak > 0){ q.appendChild(el("text", {class: "pctl", x: n.x, y: n.y + 9, "text-anchor": "middle"}, n.store ? short(x.held) + " pallets · " + Math.round(x.full * 100) + "% at the fullest" : x.short || x.line));
+        const t = el("g", {class: "band"}); t.innerHTML = (x.qs ? bars({up: x.qs.map(v => Math.max(0, v || 0)), dn: x.qs.map(v => Math.max(0, -(v || 0))), max: Math.max(10, ...x.qs.map(v => Math.abs(v || 0)))}, n.x, n.y + 38, 86, 11) : bars(n.store ? {up: x.use, dn: x.use.map(() => 0), max: Math.max(1, ...x.use)} : {up: x.own, dn: x.own.map(() => 0), max: Math.max(1e-9, x.peak)}, n.x, n.y + 44, 86, 22)).replace(/<rect class='near'[^>]*>|<line class='fence'[^>]*>/g, ""); q.appendChild(t); }
       g.appendChild(q);
     } else if (n.ghost && !big){ const w = 176, h = 62, a = n.kind === "assumption";
       g.appendChild(a ? el("rect", {class: "shape", x: n.x - w / 2, y: n.y - h / 2, width: w, height: h}) : n.kind === "flow" ? el("circle", {class: "shape", cx: n.x, cy: n.y, r: R}) : n.kind === "review" ? el("polygon", {class: "shape", points: dia(n.x, n.y, 80)}) : el("polygon", {class: "shape", points: hex(n.x, n.y, R + 8)}));
@@ -894,7 +971,7 @@ function draw(){
       } else {
       g.appendChild(el("text", {class: "name", x: n.x, y: n.y - 5, "text-anchor": "middle"}, n.label));
       g.appendChild(el("text", {class: "sub", x: n.x, y: n.y + 13, "text-anchor": "middle"}, n.pal ? D.pallets[palOf(n)].says : "illustrative")); }
-    } else if (big){ const w = 176, h = 110;
+    } else if (big){ const w = 170, h = 110;
       g.appendChild(n.kind === "assumption" ? el("rect", {class: "shape", x: n.x - w / 2, y: n.y - h / 2, width: w, height: h}) : n.kind === "flow" ? el("circle", {class: "shape", cx: n.x, cy: n.y, r: R}) : n.kind === "review" ? el("polygon", {class: "shape", points: dia(n.x, n.y, 120)}) : el("polygon", {class: "shape", points: hex(n.x, n.y, R + 8)}));
     } else if (n.kind === "assumption"){
       const w = 176, h = 62;
@@ -920,9 +997,9 @@ function draw(){
     }
     if (CTX[n.key]) g.classList.add("ctx");
     if (STACK[n.key]){ const fg = g.querySelector(".shape:not(.lay)"), cur = S.layer[n.key] || null; mv(fg, "y" + n.key + (cur || "*"), [0, 0], LAY);
-      const all = [null].concat(STACK[n.key].members), at0 = all.indexOf(cur), name = cur || "Total", half = Math.max(...all.map(x => (x || "Total").length)) * 2.5 + 10;   // set by the longest name, so the arrows never move
-      const c = el("g", {class: "cyc", transform: "translate(" + n.x + " " + (n.y + (big ? -68 : n.kind === "assumption" ? 22 : 59)) + ")" + (big ? " scale(.56)" : "")});
-      c.appendChild(el("text", {class: "layer", x: 0, y: 2.2, "text-anchor": "middle"}, name));
+      const all = [null].concat(STACK[n.key].members), at0 = all.indexOf(cur), name = cur || "Total", cap = big ? 999 : n.kind === "assumption" ? 78 : n.kind === "flow" ? 40 : 42, half = Math.min(cap, Math.max(...all.map(x => (x || "Total").length)) * 2.5 + 10);   // set by the longest name, so the arrows never move — and never past the shape: a name too long for the room is drawn narrower
+      const c = el("g", {class: "cyc", transform: "translate(" + n.x + " " + (n.y + (big ? -68 : n.kind === "assumption" ? 22 : 59)) + ")" + (big ? " scale(" + bk(n).toFixed(3) + ")" : "")});
+      c.appendChild(el("text", Object.assign({class: "layer", x: 0, y: 2.2, "text-anchor": "middle"}, name.length * 5 > 2 * (half - 8) ? {textLength: 2 * (half - 8), lengthAdjust: "spacingAndGlyphs"} : {}), name));
       [[-1, "M1.6,-3L-1.6,0L1.6,3", "previous"], [1, "M-1.6,-3L1.6,0L-1.6,3", "next"]].forEach(a => { const b = el("g", {transform: "translate(" + a[0] * half + " 0)"}), to = all[(at0 + a[0] + all.length) % all.length];
         b.appendChild(el("rect", {class: "tap", x: -7, y: -7, width: 14, height: 14})); b.appendChild(el("path", {d: a[1]})); b.appendChild(el("title", {}, "Step through the parts this object is made up of."));
         b.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); setLayer(n.key, to); draw(); }); c.appendChild(b); });
@@ -933,7 +1010,7 @@ function draw(){
       // main plan. On the right, solid: push — an arrow up — where it is changed here and ours to promote; a stroke and a point
       // where it is changed here and not ours. A token is also the way to do it: pull takes it, push starts the promotion.
       const sx = n.kind === "assumption" ? (big ? 80 : 76) : n.kind === "flow" ? 55.2 : n.kind === "review" ? (big ? 60 : 40) : 62.5, sy = n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -55.2 : n.kind === "review" ? (big ? -60 : -40) : -40.7;
-      const tok = (side, kind, tip, act) => { const t = el("g", {class: "sync " + kind, transform: "translate(" + (n.x + side * sx) + " " + (n.y + sy) + ")" + (big ? " scale(.56)" : "")});
+      const tok = (side, kind, tip, act) => { const t = el("g", {class: "sync " + kind, transform: "translate(" + (n.x + side * sx) + " " + (n.y + sy) + ")" + (big ? " scale(" + bk(n).toFixed(3) + ")" : "")});
         t.appendChild(el("circle", {r: 7.2})); t.appendChild(el("path", {d: kind === "pull" ? "M0,-3.5V3.1M-2.7,.5L0,3.2L2.7,.5" : kind.indexOf("push") === 0 ? "M0,3.5V-3.1M-2.7,-.5L0,-3.2L2.7,-.5" : "M0,-3.7V.9"}));
         if (kind === "me") t.appendChild(el("circle", {class: "d", cy: 3.3, r: .95}));
         t.appendChild(el("title", {}, tip)); t.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); act(); msave(); draw(); }); g.appendChild(t); };
@@ -943,14 +1020,17 @@ function draw(){
       if (!o.derived && can(n.key)) st.mod ? tok(1, "push", "Push — this is changed in your plan and is yours to promote to the main plan.", () => promote(n.key))
         : tok(1, "push idle", "Push — this is yours to promote to the main plan; nothing is changed here yet.", fwd);
       else if (st.mod) tok(1, "me", "Changed here, and not yours to promote — it stays in your plan as a trial until its owner changes the main plan.", fwd);
-      const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? .56 : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
+      const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
     svg.appendChild(g); });
   // what is overdue and has been carried out of view stays perceptible: a marker at that side, at its height; a click brings it back
-  if (!S.big && COL){ let li = 0; D.nodes.forEach(n => { const ps = OBJ[n.key] && pstate(n.key); if (!ps || ps.tone !== "late") return; const p = spot(n.key); if (p.o > .4) return;
+  const BB = el("g"), beacons = B => {
+    if (!S.big && COL){ let li = 0; D.nodes.forEach(n => { const ps = OBJ[n.key] && pstate(n.key); if (!ps || ps.tone !== "late" || !vis(n)) return; const p = spot(n.key); if (p.o > .4) return;
     const left = n.x < S.pan, y = left ? Math.max(p.y, COL.b + (34 + 22 * li++) * COL.per) : p.y;
     const b = pill(ps, left ? COL.l + 150 * COL.per : COL.rg - 150 * COL.per, y, 0, left ? "start" : "end", (left ? "‹ " : "") + n.label + " · ", left ? "" : " ›");
-    b.classList.add("beacon"); b.appendChild(el("title", {}, ptip(n.key) + " It has been carried out of view; click to bring it back.")); b.addEventListener("click", e => { e.stopPropagation(); S.pan = n.x; draw(); }); svg.appendChild(b); }); }
-  if (S.big){ const n = at(S.big), w = n.kind === "assumption" ? 410 : 252, h = n.kind === "assumption" ? 250 : 300, fo = el("foreignObject", {class: "pg-fo", x: BIG.x - w / 2, y: BIG.y - h / 2, width: w, height: h});
+    b.classList.add("beacon"); b.appendChild(el("title", {}, ptip(n.key) + " It has been carried out of view; click to bring it back.")); b.addEventListener("click", e => { e.stopPropagation(); S.pan = n.x; draw(); }); B.appendChild(b); }); } };
+  beacons(BB); svg.appendChild(BB); DRAWN.beacons = () => { BB.replaceChildren(); beacons(BB); };
+  if (S.big){ const n = at(S.big), BIG = bigOf(n), k = BIG.s / 2.5, z = Math.min(k, 1.2), w = (n.kind === "assumption" ? 396 : 252) * k / z, h = (n.kind === "assumption" ? 250 : 300) * k / z,      // the larger shape gives more room, and type a little larger — not the same content magnified
+      fo = el("foreignObject", {class: "pg-fo", x: BIG.x - w / 2, y: BIG.y - h / 2, width: w, height: h, transform: "translate(" + BIG.x + " " + BIG.y + ") scale(" + z.toFixed(3) + ") translate(" + -BIG.x + " " + -BIG.y + ")"});
     const box = document.createElement("div"); box.className = "pg-in"; const keep = S.focus; S.focus = null; fill(box, S.big); S.focus = keep;
     box.querySelectorAll("tr[data-focus]").forEach(r => { if (r.dataset.focus === S.focus) r.classList.add("on"); });
     const acts = D.actions.filter(a => a.on.indexOf(S.big) >= 0), h3 = box.querySelector("h3"), part = t => "<p class='part'>" + t + "</p>";
@@ -986,11 +1066,17 @@ function fill(box, k){
   if (at(k) && at(k).ghost){ const o = OBJ[k]; let h = "<h3>" + esc((o && o.review && o.label) || at(k).label) + "</h3>";
     if (o && o.review){ const rd = ready(k); h += (o.meet ? "<p class='fig'>" + esc(meets(k)) + " <span>when it meets</span></p><p class='line'><span>One process: a pack is prepared, the meeting works from it, and its outcomes are recorded. Demand feeds the rest of the plan as it stands, whether or not the review has met.</span></p><p class='line'><b>Pack</b> <span>" + rd[0] + " of " + rd[1] + " inputs ready</span></p>" : "<p class='fig'>" + rd[0] + " of " + rd[1] + " <span>inputs ready</span></p>") + "<table><tbody>" +
       o.deps.map(d => { const s = pstate(d); return "<tr><td>" + esc(OBJ[d].label) + "</td><td>" + (s ? esc(s.says) + " · " + esc(s.text) : "calculated") + "</td></tr>"; }).join("") + "</tbody></table>" + (o.meet ? "<p class='line'><b>Meeting</b> <span>" + esc(meets(k)) + "</span></p><p class='line'><b>Outcomes</b> <span>none yet — the review has not met</span></p>" : ""); }
-    else if (at(k).pal){ const pl = D.pallets[palOf(at(k))]; h += "<p class='line'><span>" + esc(pl.intro || "What a pallet of each item holds, and the storage class it is kept in — from the material master. It is what turns cases and tonnes into pallets.") + "</span></p><table><tbody>" +
+    else if (at(k).pal){ const pl = D.pallets[palOf(at(k))]; h += "<p class='line'><span>" + esc(pl.intro || "") + "</span></p><table><tbody>" +
       pl.rows.map(r => "<tr>" + r.map(c => "<td>" + esc(c) + "</td>").join("") + "</tr>").join("") + "</tbody></table>" + (pl.more ? "<p class='line'><span>" + esc(pl.more) + "</span></p>" : ""); }
-    else if (at(k).live){ const L = (D.live || {})[at(k).live], x = lv(at(k), S.layer[k] || null); h += "<p class='fig'>" + esc(x.fig) + " <span>" + esc(x.sub) + "</span></p><p class='line'><span>" + esc(x.line) + (x.line ? ". " : "") + esc(L ? L.says : "") + "</span></p>" +
-      (L && L.members.length > 1 ? "<table><tbody>" + L.members.map(mb => "<tr><td>" + esc(mb) + "</td><td>" + esc(L.by[mb].fig) + "</td><td>" + esc(L.by[mb].line) + "</td></tr>").join("") + "</tbody></table>" : ""); }
-    else if (at(k).store){ const x = store(at(k).store, S.layer[k] || null); h += "<p class='fig'>" + esc(x.fig) + " <span>" + esc(x.sub) + "</span></p><p class='line'><span>" + (x.peak > 0 ? "The space is " + Math.round(x.full * 100) + "% full at its fullest. Raw materials reach " + short(x.raw) + " pallets and finished goods " + short(x.fin) + ", not necessarily in the same period." : "Space is declared for this class and nothing is planned into it.") + " Read from the plan's storage load, summed over the sites.</span></p>"; }
+    else if (at(k).live){ const L = (D.live || {})[at(k).live], x = lv(at(k), S.layer[k] || null); h += "<p class='fig'>" + esc(x.fig) + " <span>" + esc(x.sub) + "</span></p><p class='line'><span>" + esc(x.line) + (x.line ? ". " : "") + esc(x.says || (L ? L.says : "")) + "</span></p>" +
+      (x.d && x.d.n ? "<p class='line'><b>" + esc(x.d.lah[0]) + "</b> low · <b>" + esc(x.d.lah[1]) + "</b> average · <b>" + esc(x.d.lah[2]) + "</b> high</p>" +
+        "<p class='part'>Quarter by quarter</p><table><thead><tr><th>Quarter end</th><th>Plan</th><th>Budget</th><th>Variance</th></tr></thead><tbody>" + x.d.rows.map(r => "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td><td>" + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>").join("") + "</tbody></table>" : "") +
+      (x.d && x.d.left_out.length ? "<p class='line'><span>Left out, the budget does not reach them: " + esc(x.d.left_out[0]) + (x.d.left_out.length > 1 ? " to " + esc(x.d.left_out[x.d.left_out.length - 1]) : "") + " (" + x.d.left_out.length + " quarters).</span></p>" : "") +
+      (x.rows ? "<p class='part'>By resource</p><table><tbody>" + x.rows.map(r => "<tr>" + r.map(c => "<td>" + esc(c) + "</td>").join("") + "</tr>").join("") + "</tbody></table>" : "") +
+      (L && L.members.length > 1 ? "<p class='part'>By " + esc(L.dim) + "</p>" : "") +
+      (L && L.members.length > 1 ? "<table><tbody>" + L.members.map(mb => { const e = lv(at(k), mb); return "<tr><td>" + esc(mb) + "</td><td>" + esc(e.fig) + "</td><td>" + esc(e.line) + "</td></tr>"; }).join("") + "</tbody></table>" : ""); }
+    else if (at(k).store){ const x = store(at(k).store, S.layer[k] || null); h += "<p class='fig'>" + esc(x.fig) + " <span>" + esc(x.sub) + "</span></p><p class='line'><span>" + (x.peak > 0 ? short(x.held) + " pallets held at the end of a period, on average, in space for " + short(x.space) + ". Within a period the space is at most " + Math.round(x.full * 100) + "% full: raw materials reach " + short(x.raw) + " pallets and finished goods " + short(x.fin) + ", not necessarily in the same period." : "Space is declared here and nothing is planned into it.") + " Read from the plan's storage load, " + (S.layer[k] ? "at " + esc(S.layer[k]) : "summed over every location") + ".</span></p>" +
+      (x.cls.length ? "<p class='part'>By storage class</p><table><tbody>" + x.cls.map(c => "<tr><td>" + c.c[0].toUpperCase() + c.c.slice(1) + "</td><td>" + (c.cap > 0 ? Math.round(c.use * 100) + "% used at period end" : "no space declared") + "</td><td>" + (c.peak > 0 ? short(c.end) + " of " + short(c.cap) + " pallets · " + Math.round(c.full * 100) + "% at the fullest" : "nothing held") + "</td></tr>").join("") + "</tbody></table>" : ""); }
     else h += "<p class='line'><span>Illustrative on this graph: it holds no figures yet.</span></p>";
     box.innerHTML = h; return; }
   const m = mem();
@@ -1043,11 +1129,11 @@ tolIn.addEventListener("input", draw);
   const inMark = e => { const r = mk.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
   // while the ribbon is being moved nothing fans out: passing over an object is not interest in it
   let mt = 0; const moving = () => { svg.classList.add("moving"); clearTimeout(mt); mt = setTimeout(() => svg.classList.remove("moving"), 250); };
-  const to = (x, smooth) => { x = Math.max(PMIN, Math.min(PMAX, x)); if (x === S.pan) return; S.pan = x; moving();
-    if (smooth){ draw(); return; } if (!raf) raf = requestAnimationFrame(() => { raf = 0; QUICK = true; try { draw(); } finally { QUICK = false; } }); };
+  const to = (x, smooth) => { x = Math.max(PMIN, Math.min(pmax(), x)); if (x === S.pan) return; S.pan = x; moving();
+    if (smooth){ draw(); return; } if (!raf) raf = requestAnimationFrame(() => { raf = 0; QUICK = true; try { slide(); } finally { QUICK = false; } }); };
   // the wheel over the canvas zooms, about the middle (a pinch on a trackpad too); sideways, or with shift, it moves the ribbon
   const zoom = (z, smooth) => { z = Math.max(.5, Math.min(2.2, z)); if (z === S.zoom) return; S.zoom = z; moving();
-    if (smooth){ draw(); return; } if (!raf) raf = requestAnimationFrame(() => { raf = 0; QUICK = true; try { draw(); } finally { QUICK = false; } }); };
+    if (smooth){ draw(); return; } if (!raf) raf = requestAnimationFrame(() => { raf = 0; QUICK = true; try { slide(); } finally { QUICK = false; } }); };
   cv.addEventListener("wheel", e => { if (S.big) return; const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
     if (d){ e.preventDefault(); to(S.pan + d * 1.1 / S.zoom); return; } if (!e.deltaY) return;
     e.preventDefault(); zoom(S.zoom * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015))); }, {passive: false});
@@ -1094,6 +1180,28 @@ def _f(x) -> float | None:
 
 def _g(x, d: int = 2) -> str:
     return "–" if x is None else f"{float(x):,.{d}f}".rstrip("0").rstrip(".") if d else f"{float(x):,.0f}"
+
+
+# a temporal measure pattern: a balance's variance to its budget, quarter by quarter. A quarter is read at its end — the closing
+# figure of its last period — because a balance is not added over periods.
+def variance_by_quarter(periods: list, plan: list, budget: list, money) -> dict:
+    """One scope's series: each quarter's closing figure against the budget's, as a percentage; the low, average and high. A
+    quarter the budget does not reach (none, or nil) has no variance and is named."""
+    last = {}                                          # quarter → index of its last period on the page
+    for i, p in enumerate(periods):
+        last[f"FY{p[2:4]} Q{(int(p[-2:]) - 1) // 3 + 1}"] = i
+    sign = lambda x: ("+" if x > 0 else "−" if x < 0 else "") + f"{abs(x):.0f}%"
+    labels, ser, rows, out = list(last), [], [], []
+    for lab, i in last.items():
+        a, b = plan[i], budget[i]
+        if not b:
+            ser.append(None); out.append(lab)
+            continue
+        ser.append(round((a - b) / b * 100, 1)); rows.append([lab, money(a), money(b), sign((a - b) / b * 100)])
+    pct = [x for x in ser if x is not None]
+    return {"fig": sign(sum(pct) / len(pct)) if pct else "–", "s": ser, "labels": labels, "n": len(pct), "left_out": out,
+            "line": f"{len(pct)} of {len(labels)} quarters have a budget" if pct else "no budget for these quarters",
+            "lah": [sign(min(pct)), sign(sum(pct) / len(pct)), sign(max(pct))] if pct else [], "rows": rows}
 
 
 def _data(version: str, material: str, plant: str) -> dict | None:
@@ -1221,24 +1329,31 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     i, a = pers.index(r["period"]), avg.get(r["material_code"])
                     price = nsp.get((r["material_code"], r["period"]), (a[0] / a[1]) if a and a[1] else 0.0)
                     e["c"][i] = round(float(r["c"]), 1); e["s"][i] = round(float(r["c"]) * price)
-            # storage: pallets of materials and of finished goods by class and period, and the working space, summed over the sites
-            storage = {"classes": ["ambient", "chilled", "frozen"], "raw": {}, "fin": {}, "cap": {}}
+            # storage: pallets of materials and of finished goods, and the working space — by location first ("" the total), by class within it
+            storage = {"classes": ["ambient", "chilled", "frozen"], "sites": [], "by": {}}
             if members:
                 pers = members[0]["periods"]
-                for c in storage["classes"]:
-                    for kk in ("raw", "fin", "cap"):
-                        storage[kk][c] = [0.0] * len(pers)
-                for r in q("select storage_class, period, sum(greatest(coalesce(input_pallets, 0), 0)) i, sum(greatest(coalesce(finished_pallets, 0), 0)) f, sum(coalesce(working_pallets, 0)) w from plan.storage_load where version_id = ? group by 1, 2", version):
-                    if r["period"] in pers and r["storage_class"] in storage["raw"]:
+                blank = lambda: {kk: {c: [0.0] * len(pers) for c in storage["classes"]} for kk in ("raw", "fin", "cap", "end")}
+                skind = {r["node_code"]: r["node_kind"] for r in q("select node_code, node_kind from dims.dim_node")}
+                slab = lambda c: plants.get(c, c) if skind.get(c) == "plant" else plants.get(c, c).split(" DC")[0]
+                storage["by"][""] = blank()
+                for r in q("select node_code, storage_class, period, sum(greatest(coalesce(input_pallets, 0), 0)) i, sum(greatest(coalesce(finished_pallets, 0), 0)) f, sum(coalesce(working_pallets, 0)) w, sum(greatest(coalesce(end_pallets, 0), 0)) e from plan.storage_load where version_id = ? group by 1, 2, 3", version):
+                    if r["period"] in pers and r["storage_class"] in storage["classes"]:
                         i = pers.index(r["period"])
-                        storage["raw"][r["storage_class"]][i] = round(float(r["i"] or 0), 1); storage["fin"][r["storage_class"]][i] = round(float(r["f"] or 0), 1); storage["cap"][r["storage_class"]][i] = round(float(r["w"] or 0), 1)
+                        for lab in ("", slab(r["node_code"])):
+                            b = storage["by"].setdefault(lab, blank())
+                            b["raw"][r["storage_class"]][i] = round(b["raw"][r["storage_class"]][i] + float(r["i"] or 0), 1); b["fin"][r["storage_class"]][i] = round(b["fin"][r["storage_class"]][i] + float(r["f"] or 0), 1); b["cap"][r["storage_class"]][i] = round(b["cap"][r["storage_class"]][i] + float(r["w"] or 0), 1); b["end"][r["storage_class"]][i] = round(b["end"][r["storage_class"]][i] + float(r["e"] or 0), 1)
+                storage["sites"] = sorted((k for k in storage["by"] if k), key=lambda k: (not k.endswith(" plant"), k))
             # what a pallet holds, item by item, from the master's storage attributes
-            rs = q("""select a.item_kind, coalesce(m.material_name, im.material_name, a.item_code) AS label, a.storage_class, a.units_per_pallet, a.unit
+            rs = q("""select a.item_kind, coalesce(m.material_name, im.material_name, a.item_code) AS label, a.storage_class, a.units_per_pallet, a.unit,
+                             m.units_per_case, m.case_net_kg, im.base_uom
                       from dims.ref_storage_attribute a left join dims.dim_material m on m.material_code = a.item_code
                       left join dims.dim_input_material im on im.material_code = a.item_code order by case when a.item_kind = 'input' then 0 else 1 end, 2""")
             nin = sum(1 for r in rs if r["item_kind"] == "input")
             pallets = {"all": {"says": f"{len(rs) - nin} products · {nin} materials" if rs else "none declared",
-                               "rows": [[r["label"], f"{_g(r['units_per_pallet'], 0)} {(r['unit'] or '').split(' — ')[0]}", r["storage_class"] or ""] for r in rs[:16]],
+                               "intro": "What is kept about each product and material: its pack, what a pallet of it holds, and the storage class it is kept in. Storage draws on the last two — they turn cases and tonnes into pallets, by class. Local Logistics draws on what a pallet holds, to count movements in pallets.",
+                               "rows": [[r["label"], (f"{_g(r['units_per_case'], 0)} a case · {float(r['case_net_kg']):g} kg" if r["units_per_case"] else f"kept in {r['base_uom']}" if r["base_uom"] else ""),
+                                         f"{_g(r['units_per_pallet'], 0)} {(r['unit'] or '').split(' — ')[0]} a pallet", r["storage_class"] or ""] for r in rs[:16]],
                                "more": f"and {len(rs) - 16} more" if len(rs) > 16 else ""}}
             # distribution: the inventory plan at the centres and the plants, by period, and what it is solved from
             live = {}
@@ -1275,8 +1390,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     ("dc_stock", False, held, "distribution centre", "cases held at period end",
                      "Distribution stock — the finished goods held at the distribution centres at the end of each period, and how many days of demand that covers. It is what stands between a customer's order and a wait for the plant.",
                      "Each centre holds the demand over its next review and transit time, plus a safety stock sized for the service level of each product's class. Read from the plan's inventory plan, in cases."),
-                    ("replen", False, moved, "distribution centre", "cases a period, on average",
-                     "Replenishment — what the plants send the distribution centres in each period to bring each centre back to the stock it should hold. It is the demand the plants see.",
+                    ("replen", False, moved, "location", "cases a period, on average",
+                     "DRP — distribution requirements planning: what has to be moved to keep the network stocked. It shows the cases the plants send the distribution centres in each period to bring each centre back to the stock it should hold — the demand the plants see.",
                      "Each week a centre pulls what restores its stock policy, from the plant its sourcing rule names, sent the transit time earlier. Read from the plan's inventory plan, in cases."),
                     ("plant_goods", True, held, "plant", "cases held at period end",
                      "Finished goods — the stock held at the plants at the end of each period, and how many days of demand that covers. What it takes to restore it is what production is asked to make.",
@@ -1284,23 +1399,88 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     by = {lab: fn(e) for (p_, lab), e in acc.items() if p_ == isp}
                     if by:
                         live[key] = {"dim": dim, "members": sorted((k for k in by if k), key=lambda k: (k != "Central", k.endswith(" plant"), k)), "sub": sub, "tip": tip, "says": says, "by": by}
+                # the distribution plan: each resource's requirement at each location, period by period, against what the location can do
+                use = {}                                  # node → resource index → [use of capacity, by period]
+                for r in q("""select f.node_code, f.period, max(f.weeks) w, sum(f.demand) c, sum(f.receipt / a.units_per_pallet) i, sum(f.demand / a.units_per_pallet) o
+                              from plan.inventory_flow f join dims.ref_storage_attribute a on a.item_code = f.material_code where f.version_id = ? group by 1, 2""", version):
+                    if r["period"] in pers and r["node_code"] in DIST_CAP and r["w"]:
+                        w = float(r["w"])
+                        for j, (_, _, fn) in enumerate(DIST_RES):
+                            use.setdefault(r["node_code"], {}).setdefault(j, [0.0] * len(pers))[pers.index(r["period"])] = fn(float(r["i"] or 0) / w, float(r["o"] or 0) / w, float(r["c"] or 0) / w) / DIST_CAP[r["node_code"]][j]
+                if use:
+                    site = lambda nc: plants.get(nc, nc) if kind.get(nc) == "plant" else dcn(plants.get(nc, nc))
+                    pc = lambda x: f"{x * 100:.0f}%"
+                    by, cells = {}, [(nc, j, u) for nc, d in use.items() for j, u in d.items()]
+                    for nc, d in use.items():
+                        top = max(d, key=lambda j: max(d[j])); ok = sum(1 for u in d.values() if max(u) <= 1)
+                        by[site(nc)] = {"s": [round(max(u[i] for u in d.values()) * 100) for i in range(len(pers))], "fig": pc(max(d[top])),
+                                        "line": f"{ok} of {len(d)} within capacity", "top": f"Tightest: {DIST_RES[top][0].lower()}",
+                                        "rows": [[DIST_RES[j][0], f"{pc(sum(u) / len(u))} average · {pc(max(u))} fullest", f"of {DIST_CAP[nc][j]:,} {DIST_RES[j][1].split()[-1]}"] for j, u in sorted(d.items())]}
+                    tn, tj, tu = max(cells, key=lambda c: max(c[2])); ok = sum(1 for c in cells if max(c[2]) <= 1)
+                    rows = []
+                    for j, (lab, _, _) in enumerate(DIST_RES):
+                        cs = [(nc, u) for nc, jj, u in cells if jj == j]; wn, wu = max(cs, key=lambda c: max(c[1]))
+                        rows.append([lab, f"{pc(max(wu))} fullest, {site(wn)}", f"{sum(1 for _, u in cs if max(u) <= 1)} of {len(cs)} within"])
+                    by[""] = {"s": [round(max(c[2][i] for c in cells) * 100) for i in range(len(pers))], "fig": pc(max(tu)),
+                              "line": f"{ok} of {len(cells)} within capacity", "top": f"Tightest: {DIST_RES[tj][0].lower()} at {site(tn)}", "rows": rows}
+                    live["distplan"] = {"dim": "location", "members": sorted((k for k in by if k), key=lambda k: (k.endswith(" plant"), k)), "sub": "of capacity used, the tightest resource",
+                                        "tip": "Local Logistics — whether each location has the resources to move what DRP requires: receiving, picking and packing, dispatch, material handling, labour and delivery. It shows the tightest resource at its fullest period; unlike resources are never averaged together.",
+                                        "says": "Each resource's requirement is worked from the plan's movements at a location — pallets in, pallets and cases out — by a rate, and set against what the location can do in a week. The rates and capacities are illustrative.", "by": by}
+                # inventory under the financial basis: its value at standard cost, and how it stands against the business plan's
+                bud = q("select version_id from dims.ctl_version where version_kind = 'business_plan' order by plan_through desc limit 1")
+                if "network" in live and bud:
+                    fm = lambda x: f"${x / 1e6:,.1f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}k"
+                    val = {}                              # (is budget, label) → value by period, None where the version holds none
+                    for r in q("""select f.version_id, f.node_code, f.period, sum(f.closing * c.sc) v from plan.inventory_flow f
+                                  join (select material_code, avg(std_cost) sc from plan.standard_cost group by 1) c using (material_code)
+                                  where f.version_id in (?, ?) group by 1, 2, 3""", version, bud[0]["version_id"]):
+                        if r["period"] in pers:
+                            isb = r["version_id"] == bud[0]["version_id"] and r["version_id"] != version
+                            for lab in ("", "Central" if kind.get(r["node_code"]) == "plant" else dcn(plants.get(r["node_code"], r["node_code"]))):
+                                e = val.setdefault((isb, lab), [None] * len(pers))
+                                e[pers.index(r["period"])] = (e[pers.index(r["period"])] or 0.0) + float(r["v"] or 0)
+                    labs = [""] + live["network"]["members"]
+                    live["network"]["fin"] = {"sub": "inventory value at period end", "name": "Inventory value",
+                                              "by": {lab: {"s": [round(x or 0) for x in e], "fig": fm(sum(x or 0 for x in e) / len(pers)), "line": "at standard cost"}
+                                                     for lab in labs for e in [val.get((False, lab), [None] * len(pers))]}}
+                    live["network"]["dist"] = {"sub": "average inventory variance to budget", "name": "Variance to budget",
+                        "tip": "Inventory against budget — the value held at the end of each quarter, compared with the business plan's for the same quarter. A bar a quarter: up where the plan holds more than budget, down where it holds less. The figure is the average.",
+                        "says": "Each quarter's closing stock, valued at standard cost, against the business plan's at the same quarter end and the same scope.",
+                        "by": {lab: variance_by_quarter(pers, [x or 0.0 for x in val.get((False, lab), [None] * len(pers))], val.get((True, lab), [None] * len(pers)), fm) for lab in labs}}
             if pers:
                 lay = {}
-                for r in q("select layer_no, period, sum(cases) c from plan.demand_stack where version_id = ? group by 1, 2", version):
+                # by planning unit — the level at which demand is planned, a demand planner each — and in total ("")
+                for r in q("""select d.layer_no, coalesce(a.planning_unit_name, 'Other') u, d.period, sum(d.cases) c from plan.demand_stack d
+                              left join dims.dim_account a using (account_code) where d.version_id = ? group by 1, 2, 3""", version):
                     if r["period"] in pers:
                         for k in (r["layer_no"], 0):
-                            lay.setdefault(k, [0.0] * len(pers))[pers.index(r["period"])] += float(r["c"] or 0)
+                            for u in ("", r["u"]):
+                                lay.setdefault(k, {}).setdefault(u, [0.0] * len(pers))[pers.index(r["period"])] += float(r["c"] or 0)
                 for key, no, tip, says in (
                     ("baseline", 1, "Statistical baseline — the demand the history alone would predict, before anyone has added what they know. Everything else in demand is an addition to it or a correction of it.",
-                     "Fitted from what has shipped, product by delivery point. Read from the plan's demand layers, in cases."),
+                     "Fitted from what has shipped, product by delivery point, with promotion weeks and the week after each taken out — so it holds no promotional uplift, and promotions are measured against it. Read from the plan's demand layers, in cases."),
                     ("promos", 6, "Trade promotions — the cases the planned promotions add to the baseline, in the periods they run. It is what trade marketing is answerable for in the demand.",
-                     "The uplift of each planned promotion, over the baseline it runs on. Read from the plan's demand layers, in cases."),
+                     "What each planned promotion adds, net, over the statistical baseline in its window; its return is worked on the same baseline cases. The two are planned side by side — neither waits for the other. Read from the plan's demand layers, in cases."),
                     ("demand", 0, "Demand — what customers are expected to take in each period: the baseline with everything the business has added to it. It is what the rest of the plan is worked out from.",
                      "The total of the plan's demand layers, in cases, before any limit of supply.")):
                     if no in lay:
-                        e = lay[no]
-                        live[key] = {"dim": "", "members": [], "sub": "cases a period, on average", "tip": tip, "says": says,
-                                     "by": {"": {"s": [round(x) for x in e], "fig": sh(sum(e) / len(pers)), "line": f"{sh(sum(e))} over the plan"}}}
+                        units = sorted(u for u in lay[0] if u)          # every unit on every object, so one choice holds across the three
+                        live[key] = {"dim": "planning unit", "members": units, "sub": "cases a period, on average", "tip": tip, "says": says,
+                                     "by": {u: {"s": [round(x) for x in e], "fig": sh(sum(e) / len(pers)), "line": f"{sh(sum(e))} over the plan"}
+                                            for u in [""] + units for e in [lay[no].get(u, [0.0] * len(pers))]}}
+                # the same objects under the financial basis: net sales, from the plan's own valuation of every demand line
+                fin = {}
+                for r in q("""select f.layer_no, coalesce(a.planning_unit_name, 'Other') u, f.period, sum(f.net_sales) c from plan.demand_financialised f
+                              left join dims.dim_account a using (account_code) where f.version_id = ? group by 1, 2, 3""", version):
+                    if r["period"] in pers:
+                        for k in (r["layer_no"], 0):
+                            for u in ("", r["u"]):
+                                fin.setdefault(k, {}).setdefault(u, [0.0] * len(pers))[pers.index(r["period"])] += float(r["c"] or 0)
+                for key, no in (("baseline", 1), ("promos", 6), ("demand", 0)):
+                    if key in live and no in fin:
+                        live[key]["fin"] = {"sub": "net sales a period, on average",
+                                            "by": {u: {"s": [round(x) for x in e], "fig": "$" + sh(sum(e) / len(pers)), "line": f"${sh(sum(e))} over the plan"}
+                                                   for u in [""] + live[key]["members"] for e in [fin[no].get(u, [0.0] * len(pers))]}}
             def lst(says, intro, rows):
                 return {"says": says, "intro": intro, "rows": rows[:16], "more": f"and {len(rows) - 16} more" if len(rows) > 16 else ""}
             dcl = lambda c: plants.get(c, c).split(" DC")[0]
@@ -1309,10 +1489,46 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             pallets["service"] = lst(" · ".join(f"{r['service_class']} {float(r['fill_rate']):.0%}" for r in sl) or "none declared",
                 "The share of demand each class of product is stocked to be met from the shelf — the one declared figure the stock policy is worked out from, at the centres and at the plants. A product's class comes from its share of the plan's cases; how variable it is does not enter.",
                 [[f"Class {r['service_class']}", f"{float(r['fill_rate']):.0%}", (r["says"] or "").replace("materials", "products"), f"{cls.get(r['service_class'], 0)} products"] for r in sl])
-            sv = q("select node_code, count(*) n, min(transit_days) a, max(transit_days) b from dims.ref_serving_node group by 1 order by 1")
-            pallets["serving"] = lst(f"{sum(r['n'] for r in sv)} delivery points · {len(sv)} centres" if sv else "none declared",
-                "Which distribution centre delivers to each customer delivery point. It is what turns the demand plan into demand on each centre; no customer is served direct from a plant.",
-                [[dcl(r["node_code"]), f"{r['n']} delivery points", f"{r['a']} days away" if r["a"] == r["b"] else f"{r['a']} to {r['b']} days away"] for r in sv])
+            # pricing and rebates: what the plan's demand comes to, gross to net; the price lists; the terms
+            money = lambda x: f"${x / 1e6:,.1f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}k" if abs(x) >= 1e3 else f"${x:,.0f}"
+            g2n = [r for r in q("select band, measure, period, sum(amount) a from plan.gross_to_net where version_id = ? group by 1, 2, 3", version) if r["period"] in pers]
+            gross = sum(float(r["a"] or 0) for r in g2n if r["measure"] == "gross_at_list"); net = sum(float(r["a"] or 0) for r in g2n if r["measure"] == "net_sales")
+            bands = {}
+            for r in g2n:
+                if r["band"] not in ("gross", "net"):
+                    bands[r["band"]] = bands.get(r["band"], 0.0) + float(r["a"] or 0)
+            bname = {"on_invoice": "Discounts on the invoice", "volume_terms": "Rebates", "service": "Warehouse allowance", "promotion": "Promotional funding", "payment": "Settlement discount", "compliance": "Returns and claims"}
+            pallets["pricing"] = lst(f"{money(gross)} at list · {money(net)} net" if gross else "not in this plan",
+                "What the plan's demand is worth: every case at the list price in force for its customer, less what the terms and the promotions give away. Calculated from the demand plan, the price lists and the terms — nothing here is typed.",
+                [["Gross sales at list", money(gross), ""]] + [[bname.get(b, b), "−" + money(a), f"{a / gross:.1%} of gross"] for b, a in sorted(bands.items(), key=lambda x: -x[1]) if gross]
+                + [["Net sales", money(net), f"{net / gross:.1%} of gross" if gross else ""]])
+            pl = q("select price_list, count(distinct material_code) n, avg(price_per_case) p from history.price_list where valid_to is null group by 1 order by 1")
+            pallets["prices"] = lst(f"{len(pl)} price lists" if pl else "none loaded",
+                "The list price of a case of each product, by price list — each customer buys on one. It is what turns cases into gross sales.",
+                [[r["price_list"].replace("PL_", "").capitalize(), f"{r['n']} products", f"${float(r['p']):.2f} a case, on average"] for r in pl])
+            tm = q("select instrument_kind, driver_basis, count(*) n, count(distinct account_code) a, min(rate) lo, max(rate) hi from plan.terms group by 1, 2 order by 1")
+            rate = lambda r, x: f"{float(x):.1%}" if r["driver_basis"].startswith("pct") else money(float(x)) + (" a case" if r["driver_basis"] == "per_case" else "")
+            pallets["terms"] = lst(f"{sum(r['n'] for r in tm)} terms · {len({r['account_code'] for r in q('select distinct account_code from plan.terms')})} customers" if tm else "none loaded",
+                "What each customer is given off the list price by agreement: discounts on the invoice, rebates paid afterwards, allowances and the yearly promotional fund. It is what turns gross sales into net.",
+                [[r["instrument_kind"].replace("_", " ").capitalize(), f"{r['a']} customer{'' if r['a'] == 1 else 's'}", rate(r, r["lo"]) if r["lo"] == r["hi"] else f"{rate(r, r['lo'])} to {rate(r, r['hi'])}"] for r in tm])
+            sv = q("""select case when direct then '~' else node_code end node_code, count(*) n, min(transit_days) a, max(transit_days) b,
+                             max(case when direct then mode end) "mode" from dims.ref_serving_node group by 1 order by 1""")
+            nd = sum(r["n"] for r in sv if r["node_code"] == "~")
+            pallets["serving"] = lst(f"{sum(r['n'] for r in sv)} delivery points · {len(sv) - (1 if nd else 0)} centres" + (f" · {nd} direct" if nd else "") if sv else "none declared",
+                "Which distribution centre delivers to each customer delivery point. It is what turns the demand plan into demand on each centre. A direct delivery point passes no centre: it is supplied from the plant that makes each product, and its demand falls straight on that plant.",
+                [["Direct from the plants" if r["node_code"] == "~" else dcl(r["node_code"]), f"{r['n']} delivery points",
+                  (f"{r['a']} days away" if r["a"] == r["b"] else f"{r['a']} to {r['b']} days away") + (f" · {r['mode']}" if r["node_code"] == "~" and r["mode"] else "")] for r in sv])
+            # the routing itself, a layer a centre (and one for the direct points): which delivery points are on it
+            rpals = {}
+            for r in q("""select s.ship_to_name, s.state, n.node_code, n.direct, n.transit_days, n.mode from dims.ref_serving_node n
+                          join dims.dim_ship_to s using (ship_to_code) order by n.direct, n.node_code, s.ship_to_name"""):
+                lab = "Direct" if r["direct"] else dcl(r["node_code"])
+                rpals.setdefault(lab, []).append([r["ship_to_name"], r["state"], f"{r['transit_days']} day{'' if r['transit_days'] == 1 else 's'} · {r['mode']}" if r["transit_days"] is not None else ""])
+            for lab, rows in rpals.items():
+                pallets["serving:" + lab] = lst(f"{len(rows)} delivery point{'' if len(rows) == 1 else 's'}",
+                    "The delivery points supplied direct from the plants, through no centre — each product from the plant that makes it." if lab == "Direct"
+                    else f"The customer delivery points {lab} delivers to. A centre delivers everything a delivery point takes: the routing is by delivery point, not by product.", rows)
+            rpals = {lab: "serving:" + lab for lab in rpals}
             ssr = q("""select node_code, sum(safety_stock) / count(distinct period) ss, sum(demand) d, sum(w) w from
                        (select node_code, period, sum(safety_stock) safety_stock, sum(demand) demand, max(weeks) w from plan.inventory_flow where version_id = ? group by 1, 2) group by 1 order by 1""", version)
             sst = sum(float(r["ss"] or 0) for r in ssr)
@@ -1335,7 +1551,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             pallets["sourcing"] = lst(f"{len({r['plant_code'] for r in so})} plants · {len({r['node_code'] for r in so})} centres" if so else "none declared",
                 "Which plant supplies each centre with each product, and in what share. By default it is the plant that makes the product; a declared rule replaces it.",
                 [[f"{dcl(r['node_code'])} from {plants.get(r['plant_code'], r['plant_code'])}", f"{r['n']} products"] for r in so])
-            d = {"live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": NODES, "links": LINKS, "actions": ACTIONS, "members": members} if members else None
+            d = {"live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "actions": ACTIONS, "members": members} if members else None
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:

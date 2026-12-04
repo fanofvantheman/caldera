@@ -41,7 +41,7 @@ def _season(cat: str, fiscal_week: int) -> float:
 
 def generate_demand(materials: list[Material], weeks: list[Week], rng: random.Random, first_fy: int) -> list[dict]:
     acct_of = {s[0]: s[1] for s in SHIP_TOS}
-    weight = {s[0]: max(s[5], 60) for s in SHIP_TOS}
+    weight = {s[0]: (s[6] if len(s) > 6 else max(s[5], 60)) for s in SHIP_TOS}      # a declared share where a ship-to serves no stores
     rows: list[dict] = []
     for m in materials:
         eligible = [s for s in SHIP_TOS if account_ranges(acct_of[s[0]], m)]

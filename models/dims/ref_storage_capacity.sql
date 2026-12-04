@@ -18,5 +18,7 @@ SELECT * FROM (VALUES
   ('SYD', 'ambient', 'own',      950, NULL, 0.90),
   ('SYD', 'ambient', 'overflow', 3000, 2.80, 0.90),
   ('BNE', 'ambient', 'own',      420, NULL, 0.90),
-  ('BNE', 'ambient', 'overflow', 2000, 2.80, 0.90)
+  ('BNE', 'ambient', 'overflow', 2000, 2.80, 0.90),
+  ('ADL', 'ambient', 'own',      420, NULL, 0.90),
+  ('ADL', 'ambient', 'overflow', 2000, 2.80, 0.90)
 ) AS t (node_code, storage_class, tier, pallets, rate_per_pallet_week, working_limit)

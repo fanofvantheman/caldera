@@ -10,9 +10,9 @@ Pareto-shaped — a fifth of the materials carry about four-fifths of the cases 
 Two plants that make and store: Echuca in northern Victoria (the tomato hall with the sauce and passata line, beans and
 spaghetti, spreads, and part of the fruit hall) and Loxton in the Riverland, South Australia (the rest of the fruit
 hall and the snack cup hall). Canned fruit is made at both, each with its own lines, rates and capacity, so a DC can be
-served from the nearer plant or the further one. Three third-party DCs store and ship — Melbourne, Sydney and
-Brisbane — each replenished from both plants and each serving the customers' DCs in its own region; no customer is
-served direct from a plant. One reporting entity for the plan's supply and revenue: the plants are a supply network,
+served from the nearer plant or the further one. Four third-party DCs store and ship — Melbourne, Sydney,
+Brisbane and Adelaide — each replenished from both plants and each serving the customers' DCs in its own region; two Perth
+customers are served direct from the plants by rail container. One reporting entity for the plan's supply and revenue: the plants are a supply network,
 not a consolidation. The cost side has two legal entities (`costs.py`) — a dimension of the cost lines, not a consolidation.
 
 Everything here is deterministic and legible: the catalogue is built from a product × format × variant recipe, volume
@@ -520,19 +520,51 @@ PLANNING_UNITS = [
 UNIT_OF = {a: (u, n) for u, n, accts in PLANNING_UNITS for a in accts}
 
 SHIP_TOS = [
-    ("WES-NSW", "WES", "Westbrook DC Minchinbury",    "NSW", "SYD", 380),
-    ("WES-VIC", "WES", "Westbrook DC Melbourne",      "VIC", "MEL", 300),
-    ("WES-QLD", "WES", "Westbrook DC Brisbane",       "QLD", "BNE", 260),
-    ("WES-WA",  "WES", "Westbrook DC Perth",          "WA",  "MEL", 120),
-    ("CAR-NSW", "CAR", "Carters DC Eastern Creek",       "NSW", "SYD", 300),
-    ("CAR-VIC", "CAR", "Carters DC Truganina",           "VIC", "MEL", 260),
-    ("CAR-QLD", "CAR", "Carters DC Brisbane",            "QLD", "BNE", 200),
-    ("MER-VIC", "MER", "Merritt DC Laverton",          "VIC", "MEL", 450),
-    ("MER-NSW", "MER", "Merritt DC Huntingwood",       "NSW", "SYD", 500),
-    ("ALS-VIC", "ALS", "Alders DC Derrimut",             "VIC", "MEL", 180),
-    ("ALS-NSW", "ALS", "Alders DC Minchinbury",          "NSW", "SYD", 200),
-    ("CRS-VIC", "CRS", "Crestway Docklands",             "VIC", "MEL", 4),
-    ("BRD-VIC", "BRD", "Bradfield DC Melbourne",         "VIC", "MEL", 0),
+    # (ship_to_code, account_code, name, state, serving_node, stores_served[, share])
+    # the two major grocers have a DC in every state and a second in their largest; South Australia and Western Australia
+    # are served from our Adelaide DC, Tasmania from Melbourne. A customer's stores sum to the same however many DCs
+    # they are split over, so adding a DC moves volume between its DCs and never between customers. `share` — a seventh
+    # value — is the weight of a ship-to that serves no stores (a foodservice branch, a club warehouse).
+    ("WES-NSW",  "WES", "Westbrook DC Minchinbury",   "NSW", "SYD", 250),
+    ("WES-NSW2", "WES", "Westbrook DC Warnervale",    "NSW", "SYD", 80),
+    ("WES-VIC",  "WES", "Westbrook DC Melbourne",     "VIC", "MEL", 200),
+    ("WES-VIC2", "WES", "Westbrook DC Wodonga",       "VIC", "MEL", 60),
+    ("WES-QLD",  "WES", "Westbrook DC Brisbane",      "QLD", "BNE", 160),
+    ("WES-QLD2", "WES", "Westbrook DC Townsville",    "QLD", "BNE", 60),
+    ("WES-WA",   "WES", "Westbrook DC Perth",         "WA",  "ADL", 110),
+    ("WES-SA",   "WES", "Westbrook DC Adelaide",      "SA",  "ADL", 80),
+    ("WES-TAS",  "WES", "Westbrook DC Launceston",    "TAS", "MEL", 60),
+    ("CAR-NSW",  "CAR", "Carters DC Eastern Creek",   "NSW", "SYD", 180),
+    ("CAR-NSW2", "CAR", "Carters DC Goulburn",        "NSW", "SYD", 60),
+    ("CAR-VIC",  "CAR", "Carters DC Truganina",       "VIC", "MEL", 200),
+    ("CAR-QLD",  "CAR", "Carters DC Brisbane",        "QLD", "BNE", 80),
+    ("CAR-QLD2", "CAR", "Carters DC Townsville",      "QLD", "BNE", 60),
+    ("CAR-WA",   "CAR", "Carters DC Perth",           "WA",  "ADL", 60),
+    ("CAR-SA",   "CAR", "Carters DC Adelaide",        "SA",  "ADL", 60),
+    ("CAR-TAS",  "CAR", "Carters DC Launceston",      "TAS", "MEL", 60),
+    ("MER-VIC",  "MER", "Merritt DC Laverton",        "VIC", "MEL", 330),
+    ("MER-NSW",  "MER", "Merritt DC Huntingwood",     "NSW", "SYD", 380),
+    ("MER-QLD",  "MER", "Merritt DC Crestmead",       "QLD", "BNE", 120),
+    ("MER-SA",   "MER", "Merritt DC Gepps Cross",     "SA",  "ADL", 60),
+    # direct: served by rail container from the plant that makes each material, through no DC of ours. The serving
+    # node names the nearer plant; a material made at the other is loaded there.
+    ("MER-WA",   "MER", "Merritt DC Canning Vale",    "WA",  "LOX", 60),
+    ("ALS-VIC",  "ALS", "Alders DC Derrimut",         "VIC", "MEL", 60),
+    ("ALS-NSW",  "ALS", "Alders DC Minchinbury",      "NSW", "SYD", 80),
+    ("ALS-NSW2", "ALS", "Alders DC Prestons",         "NSW", "SYD", 60),
+    ("ALS-QLD",  "ALS", "Alders DC Stapylton",        "QLD", "BNE", 60),
+    ("ALS-SA",   "ALS", "Alders DC Regency Park",     "SA",  "ADL", 60),
+    ("ALS-WA",   "ALS", "Alders DC Jandakot",         "WA",  "LOX", 60),
+    ("CRS-VIC",  "CRS", "Crestway Docklands",         "VIC", "MEL", 0, 15),
+    ("CRS-NSW",  "CRS", "Crestway Auburn",            "NSW", "SYD", 0, 15),
+    ("CRS-QLD",  "CRS", "Crestway North Lakes",       "QLD", "BNE", 0, 15),
+    ("CRS-SA",   "CRS", "Crestway Kilburn",           "SA",  "ADL", 0, 15),
+    ("BRD-VIC",  "BRD", "Bradfield Melbourne",        "VIC", "MEL", 0, 10),
+    ("BRD-NSW",  "BRD", "Bradfield Sydney",           "NSW", "SYD", 0, 10),
+    ("BRD-QLD",  "BRD", "Bradfield Brisbane",         "QLD", "BNE", 0, 10),
+    ("BRD-SA",   "BRD", "Bradfield Adelaide",         "SA",  "ADL", 0, 10),
+    ("BRD-WA",   "BRD", "Bradfield Perth",            "WA",  "ADL", 0, 10),
+    ("BRD-TAS",  "BRD", "Bradfield Hobart",           "TAS", "MEL", 0, 10),
     ("EXPJ-POR","EXPJ","Port of Yokohama (FOB Melbourne)", "JP", "MEL", 0),
 ]
 
@@ -581,9 +613,10 @@ NODES = [
     ("MEL", "Melbourne DC (3PL, Laverton)","3pl_dc",     "store,ship",      "3pl",   "VIC", "open"),
     ("SYD", "Sydney DC (3PL, Erskine Park)","3pl_dc",    "store,ship",      "3pl",   "NSW", "open"),
     ("BNE", "Brisbane DC (3PL, Larapinta)","3pl_dc",     "store,ship",      "3pl",   "QLD", "open"),
+    ("ADL", "Adelaide DC (3PL, Gillman)",  "3pl_dc",     "store,ship",      "3pl",   "SA",  "open"),
 ]
 PLANTS = ("ECH", "LOX")
-DCS = ("MEL", "SYD", "BNE")
+DCS = ("MEL", "SYD", "BNE", "ADL")
 
 # plant → area → line. Area codes carry the plant: each hall is a member of the location structure in its own right.
 PLANT_AREAS = [
@@ -615,26 +648,24 @@ LINE_PLANT = {l[0]: l[1] for l in LINES}
 
 # lanes: from node → to node or ship-to; mode; transit days; cost per pallet. Both plants reach every DC; the cost per
 # pallet follows the distance (about $25 a pallet plus 4.5 cents a pallet-kilometre), so the further plant is a dearer
-# source and the choice is a trade-off. Each DC serves the customers' DCs in its region — never a plant direct.
+# source and the choice is a trade-off. Each DC serves the customers' DCs in its region; two Perth customers are served direct from the plants.
 _KM = {("ECH", "MEL"): 220, ("ECH", "SYD"): 860, ("ECH", "BNE"): 1_600,
-       ("LOX", "MEL"): 530, ("LOX", "SYD"): 1_150, ("LOX", "BNE"): 1_720}
+       ("ECH", "ADL"): 650,
+       ("LOX", "MEL"): 530, ("LOX", "SYD"): 1_150, ("LOX", "BNE"): 1_720, ("LOX", "ADL"): 250}
+_LAST_LEG = {("ADL", "WA"): ("rail interstate", 4, 95.0), ("MEL", "TAS"): ("sea ferry", 3, 85.0), "EXPJ-POR": ("sea container", 18, 60.0),
+             "WES-NSW2": ("road regional", 1, 28.0), "CAR-NSW2": ("road regional", 1, 30.0), "WES-VIC2": ("road regional", 1, 30.0),
+             "WES-QLD2": ("road regional", 2, 52.0), "CAR-QLD2": ("road regional", 2, 52.0)}
 LANES = [
     *[(f, t, "node", "road linehaul", 1 if km < 600 else 2 if km < 1_200 else 3, round(25 + 0.045 * km, 1))
       for (f, t), km in _KM.items()],
-    ("MEL", "WES-VIC", "ship_to", "road local",    1, 22.0),
-    ("MEL", "CAR-VIC", "ship_to", "road local",    1, 22.0),
-    ("MEL", "MER-VIC", "ship_to", "road local",    1, 22.0),
-    ("MEL", "ALS-VIC", "ship_to", "road local",    1, 22.0),
-    ("MEL", "CRS-VIC", "ship_to", "road local",    1, 24.0),
-    ("MEL", "BRD-VIC", "ship_to", "road local",    1, 24.0),
-    ("MEL", "WES-WA",  "ship_to", "rail interstate", 6, 110.0),
-    ("MEL", "EXPJ-POR","ship_to", "sea container",   18, 60.0),
-    ("SYD", "WES-NSW", "ship_to", "road local",    1, 22.0),
-    ("SYD", "CAR-NSW", "ship_to", "road local",    1, 22.0),
-    ("SYD", "MER-NSW", "ship_to", "road local",    1, 22.0),
-    ("SYD", "ALS-NSW", "ship_to", "road local",    1, 22.0),
-    ("BNE", "WES-QLD", "ship_to", "road local",    1, 24.0),
-    ("BNE", "CAR-QLD", "ship_to", "road local",    1, 24.0),
+    # node → ship-to: built from each ship-to's serving node — local road within its city, regional road within its
+    # state, rail to Perth, the ferry to Tasmania, a container to Japan
+    *[(s[4], s[0], "ship_to", *_LAST_LEG.get(s[0], _LAST_LEG.get((s[4], s[3]), ("road local", 1, 22.0 if s[4] in ("MEL", "SYD", "ADL") else 24.0))))
+      for s in SHIP_TOS if s[4] in DCS],
+    ("LOX", "MER-WA",  "ship_to", "rail container", 5, 88.0),
+    ("ECH", "MER-WA",  "ship_to", "rail container", 6, 96.0),
+    ("LOX", "ALS-WA",  "ship_to", "rail container", 5, 88.0),
+    ("ECH", "ALS-WA",  "ship_to", "rail container", 6, 96.0),
 ]
 
 # ---------------------------------------------------------------------------------------------
