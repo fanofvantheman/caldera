@@ -18,3 +18,4 @@ __pycache__/
 .cache/
 data/shared/
 data/workspaces/
+data/facts/

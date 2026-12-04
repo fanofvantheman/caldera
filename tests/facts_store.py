@@ -1,0 +1,90 @@
+"""Checks of the fact store (`facts.store`): run `uv run python -m tests.facts_store` from build/. Prints one line a check."""
+from __future__ import annotations
+
+import gzip
+import pathlib
+import tempfile
+
+from facts.store import Conflict, Store, key_of, parts_of
+
+D, S = key_of("demand", "Canned fruit", "MEL"), key_of("service", "C")
+
+
+def run() -> int:
+    bad = 0
+
+    def check(name, ok):
+        nonlocal bad
+        bad += 0 if ok else 1
+        print(("ok   " if ok else "FAIL ") + name)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        st = Store(tmp)
+        c1, ch = st.commit("committed/p", {D: [["a", "w1", 10.0], ["b", "w1", 5.0]], S: [["a", 0.95]]}, "run")
+        check("a first commit names every fact as changed", sorted(ch) == sorted([D, S]))
+        check("a key reads back as its parts", parts_of(D) == ["demand", "Canned fruit", "MEL"])
+        check("rows read back, in a settled order whatever order they were given", st.rows(c1, D) == [["a", "w1", 10.0], ["b", "w1", 5.0]]
+              and Store(tmp).content([["b", "w1", 5.0], ["a", "w1", 10.0]]) == st.get(st.facts(c1)[D])["content"])
+        c1b, ch = st.commit("committed/p", {D: [["b", "w1", 5.0], ["a", "w1", 10.0]], S: [["a", 0.95]]}, "run")
+        check("committing the same content again changes nothing and makes no new state", c1b == c1 and ch == [])
+        n_before = sum(1 for _ in pathlib.Path(tmp, "objects").rglob("*.gz"))
+
+        mine = c1                                 # a person's state starts as the committed one: no copy
+        m1 = st.change(mine, D, [["a", "w1", 11.0], ["b", "w1", 5.5]], "ann", {"move": "pct", "pct": 10})
+        check("a change writes one content, one version and one state — nothing else", sum(1 for _ in pathlib.Path(tmp, "objects").rglob("*.gz")) == n_before + 3)
+        check("the changed fact is the person's own; the other is still the committed version", st.changed(m1) == [D] and st.facts(m1)[S] == st.facts(c1)[S])
+        check("the committed state is untouched by it", st.rows(c1, D) == [["a", "w1", 10.0], ["b", "w1", 5.0]] and st.ref("committed/p") == c1)
+        v = st.get(st.facts(m1)[D])
+        check("the version says what it was made from, by whom and how", v["base"] == st.facts(c1)[D] and v["who"] == "ann" and v["how"]["pct"] == 10 and v["local"])
+        m2 = st.change(m1, D, [["a", "w1", 12.0], ["b", "w1", 6.0]], "ann", {"move": "pct", "pct": 20})
+        check("a second change to the same fact still stands on the committed version, not on the first change", st.get(st.facts(m2)[D])["base"] == st.facts(c1)[D])
+        m3 = st.change(m2, D, [["a", "w1", 10.0], ["b", "w1", 5.0]], "ann")
+        check("changing a fact back to what it stands on is no change at all", st.changed(m3) == [] and st.facts(m3)[D] == st.facts(c1)[D])
+        check("reset puts a fact back on what it was made from", st.facts(st.revert(m2, [D], "ann")) == st.facts(c1))
+        check("two people making the same change share its content", st.get(st.facts(st.change(c1, D, [["a", "w1", 12.0], ["b", "w1", 6.0]], "bob"))[D])["content"] == st.get(st.facts(m2)[D])["content"])
+
+        c2, ch = st.commit("committed/p", {D: [["a", "w1", 30.0], ["b", "w1", 5.0]], S: [["a", 0.95]]}, "run")
+        check("a new commit versions only the fact that changed", ch == [D] and st.facts(c2)[S] == st.facts(c1)[S] and st.get(st.facts(c2)[D])["base"] == st.facts(c1)[D])
+        check("the person's state still reads as it did: a commit does not reach it", st.rows(m2, D) == [["a", "w1", 12.0], ["b", "w1", 6.0]])
+        check("and it knows the committed plan has moved on for that fact only", st.behind(m2, c2) == [D] and st.behind(m2, c1) == [])
+        try:
+            st.push("committed/p", m2, [D], "ann"); refused = False
+        except Conflict as e:
+            refused = e.keys == [D]
+        check("a push made from a version the committed plan has left is refused, naming the fact", refused and st.ref("committed/p") == c2)
+        m4 = st.pull(m2, c2, [D], "ann")
+        check("pull takes the committed version and drops the person's own", st.facts(m4)[D] == st.facts(c2)[D] and st.changed(m4) == [])
+        m5 = st.change(m4, S, [["a", 0.97]], "ann", {"move": "level", "level": 0.97})
+        c3, m6 = st.push("committed/p", m5, [S], "ann")
+        check("a push from the current committed version lands", st.ref("committed/p") == c3 and st.rows(c3, S) == [["a", 0.97]] and st.facts(c3)[D] == st.facts(c2)[D])
+        check("after it the person holds the committed version, nothing of their own", st.changed(m6) == [] and st.facts(m6)[S] == st.facts(c3)[S] and st.behind(m6, c3) == [])
+        check("the committed version records who pushed and from what", st.get(st.facts(c3)[S])["who"] == "ann" and st.get(st.facts(c3)[S])["how"]["pushed_from"] == st.facts(m5)[S])
+        check("every move of the committed name is kept, in order", [h["to"] for h in st.history("committed/p")] == [c1, c2, c3])
+        check("an earlier committed state still reads whole", st.rows(c1, D) == [["a", "w1", 10.0], ["b", "w1", 5.0]] and st.rows(c1, S) == [["a", 0.95]])
+        try:
+            st.move("committed/p", c1, c1, "x"); stale = False
+        except Conflict:
+            stale = True
+        check("a name moves only from the state it was read at", stale and st.ref("committed/p") == c3)
+        st.move("mine/p/ann", m6, None, "ann")
+        check("a person's state has a name of its own", st.ref("mine/p/ann") == m6)
+        try:
+            st.ref("../outside"); escaped = True
+        except ValueError:
+            escaped = False
+        check("a name cannot reach outside the store", not escaped)
+
+        oid = st.facts(c1)[D]
+        path = st._path(oid)
+        path.write_bytes(gzip.compress(b'{"t":"version","content":"tampered"}'))
+        try:
+            Store(tmp).get(oid); caught = False
+        except ValueError:
+            caught = True
+        check("an object altered on disk is caught when read", caught)
+    print(f"{'FAILED' if bad else 'passed'}: {bad} failing")
+    return bad
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())
