@@ -1,0 +1,29 @@
+# What the demonstration of "My plan" on the planning graph sets up.
+#
+# Each arrival is content that reaches the main plan from someone else while the presenter is working in their own
+# plan. An arrival marked `waiting: true` is already there when the demonstration opens: Reset on the page puts the
+# presenter's own plan back as built and the main plan as built with the waiting arrivals in it. The others are applied
+# only when the presenter asks for them from the page. The build reads this file each time, so a change here needs no restart.
+# Another file can be given to the build with the environment variable CALDERA_DEMO_SCENARIO.
+#
+# change.kind:  baseline    a product category's statistical baseline, by pct percent
+#               adjustment  demand planning's adjustment to a category, by points (percentage points of its baseline)
+#               service     a service class's level, by points
+name: A newer statistical forecast
+arrivals:
+  - key: forecast
+    label: A newer statistical forecast arrives
+    object: g_base
+    from: the statistical forecast run
+    waiting: true
+    change: {kind: baseline, category: Canned fruit, pct: 4}
+  - key: adjustment
+    label: Demand planning raises canned tomatoes
+    object: g_demand
+    from: another planner, demand planning
+    change: {kind: adjustment, category: Canned tomatoes, points: 3}
+  - key: service
+    label: Class C service level is raised
+    object: g_policy
+    from: another planner, supply planning
+    change: {kind: service, class: C, points: 1}

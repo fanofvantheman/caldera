@@ -3,8 +3,12 @@ together for the calculation (`calc.inventory`), and changed by a planner in the
 
 A fact here is a unit someone owns and pulls as one:
 
-    ["demand", category, location]     cases by material and week, on the location that serves it
-    ["direct", category, plant]        the same, for customers supplied straight from a plant
+    ["baseline", category, location]   the statistical baseline: cases by material and week, on the location that serves it
+                                       (a fourth part, "direct": customers supplied straight from a plant)
+    ["mix", category, location]        who takes it: each planning unit's share by period, of the baseline and of what is added
+    ["uplift", category, location]     trade promotions' own: each promotion's rate on the baseline, by material and week
+    ["layers", category, location]     demand planning's own: the adjustments to the baseline — a rate by material and week,
+                                       and one rate for the whole category there (material and week "*")
     ["service", class]                 the fill rate of each material in a service class
     ["sourcing", location]             which plant supplies each material there, and its share
     ["variability", location]          how variable each material's demand is there
@@ -20,10 +24,12 @@ from collections import defaultdict
 
 from .store import Store, key_of, parts_of
 
-ITEMS = {"g_demand": ("demand", "direct"), "g_policy": ("service",), "g_routing": ("sourcing", "lead"), "pallet": ("ref",), "g_dist": ("capacity",)}      # the kinds of fact an object on the graph holds
+ITEMS = {"g_base": ("baseline", "mix"), "g_promo": ("uplift",), "g_demand": ("layers",), "g_policy": ("service",), "g_routing": ("sourcing", "lead"), "pallet": ("ref",), "g_dist": ("capacity",)}      # the kinds of fact an object on the graph holds
 # the calculated objects: the readings each holds in a state, and the objects each is worked from. This is the dependency
 # graph a recalculation is carried out over — one asked of an object is resolved upstream through it. Pull never reaches them.
-CALC = {"g_drp": {"holds": ("replen", "dc_demand"), "from": ("g_demand", "g_policy", "g_routing")},
+CALC = {"g_promo": {"holds": ("promos",), "from": ("g_base",)},      # what promotions add, worked from the baseline held
+        "g_demand": {"holds": ("demand",), "from": ("g_base", "g_promo")},      # the baseline, what promotions add and the adjustments, put together
+        "g_drp": {"holds": ("replen", "dc_demand"), "from": ("g_demand", "g_policy", "g_routing")},
         "g_goods": {"holds": ("network", "dc_stock", "plant_goods"), "from": ("g_drp",)},
         "g_dist": {"holds": ("distplan",), "from": ("g_drp", "pallet")}}      # also holds facts (ITEMS): its capacity is its owner's, its utilisation calculated
 _WHOLE: dict[str, dict] = {}                      # inputs put back together, by the inputs' own name: they never change, so neither does this
@@ -33,10 +39,26 @@ def split(sc: dict) -> dict[str, list[list]]:
     """Cut the inputs as read (`inp`) and their naming (`cat`, `cls`, `upp`, `plants`) into facts: key → rows."""
     inp, cat, cls = sc["inp"], sc["cat"], sc["cls"]
     out: dict[str, list[list]] = defaultdict(list)
-    for (node, m, w), v in inp["demand"].items():
-        out[key_of("demand", cat.get(m) or "", node)].append([m, w, v])
-    for (plant, m, w), v in (inp.get("direct") or {}).items():
-        out[key_of("direct", cat.get(m) or "", plant)].append([m, w, v])
+    # the demand side, from rows (location, direct, material, week, planning unit, period, baseline, total, promotions)
+    B, P, O, mix = defaultdict(float), defaultdict(float), defaultdict(float), defaultdict(lambda: defaultdict(float))
+    for node, direct, m, w, unit, period, b, c, p in sc["dem"]:
+        g = (cat.get(m) or "", node, bool(direct))
+        B[g + (m, w)] += b; P[g + (m, w)] += p; O[g + (m, w)] += c - b - p
+        for layer, v in (("b", b), ("p", p), ("o", c - b - p)):
+            mix[g][(layer, period, unit)] += v
+    fk = lambda kind, g: key_of(kind, g[0], g[1], *(["direct"] if g[2] else []))
+    for k, b in B.items():
+        g, m, w = k[:3], k[3], k[4]
+        out[fk("baseline", g)].append([m, w, b])
+        out[fk("uplift", g)]; out[fk("layers", g)]          # held, empty or not, wherever there is a baseline
+        for kind, v in (("uplift", P[k]), ("layers", O[k])):
+            if abs(v) > 1e-9:
+                out[fk(kind, g)].append([m, w, v / b, 0.0] if b else [m, w, 0.0, v])
+    for g, d in mix.items():
+        tot = defaultdict(float)
+        for (layer, period, unit), v in d.items():
+            tot[(layer, period)] += v
+        out[fk("mix", g)] = [[layer, period, unit, v / tot[(layer, period)]] for (layer, period, unit), v in d.items() if abs(tot[(layer, period)]) > 1e-9 and v]
     for m, f in inp["fill"].items():
         out[key_of("service", cls.get(m) or "")].append([m, f])
     for (node, m), ps in inp["sourcing"].items():
@@ -65,13 +87,18 @@ def assemble(st: Store, sid: str) -> dict:
     inp = {"demand": {}, "direct": {}, "fill": {}, "sourcing": defaultdict(list), "sigma": {}, "lead": {}, "typed": {}, "kinds": {},
            "weeks": [], "period_of": {}, "fy_of": {}, "review_weeks": 1}
     sc = {"inp": inp, "cat": {}, "cls": {}, "upp": {}, "plants": {}, "cap": {}}
+    base, up, lay, mix = {}, {}, {}, {}           # the demand side as held, by (category, location, direct)
     for key in ins:
         p, rows = parts_of(key), st.rows(sid0, key)
         kind = p[0]
-        if kind == "demand":
-            inp["demand"].update({(p[2], m, w): v for m, w, v in rows})
-        elif kind == "direct":
-            inp["direct"].update({(p[2], m, w): v for m, w, v in rows})
+        if kind in ("baseline", "uplift", "layers", "mix"):
+            g = (p[1], p[2], len(p) > 3)
+            if kind == "baseline":
+                base[g] = {(m, w): b for m, w, b in rows}
+            elif kind == "mix":
+                mix[g] = rows
+            else:
+                (up if kind == "uplift" else lay)[g] = {(m, w): (r, a) for m, w, r, a in rows}
         elif kind == "service":
             inp["fill"].update({m: f for m, f in rows}); sc["cls"].update({m: p[1] for m, _ in rows})
         elif kind == "sourcing":
@@ -94,6 +121,23 @@ def assemble(st: Store, sid: str) -> dict:
         elif kind == "ref":
             sc[{"category": "cat", "pallet": "upp", "names": "plants"}[p[1]]] = {a: b for a, b in rows}
     inp["sourcing"] = dict(inp["sourcing"])
+    # demand is composed, never held: the baseline, what promotions add to it (a rate on it), and the adjustments (a rate on
+    # it by material and week, and one for the whole category at the location). `dside` keeps the three apart by period.
+    comp, zero = {}, (0.0, 0.0)
+    for g in set(base) | set(up) | set(lay):
+        bs, u, l = base.get(g, {}), up.get(g, {}), lay.get(g, {})
+        star = l.get(("*", "*"), zero)[0]
+        tgt = inp["direct"] if g[2] else inp["demand"]
+        for k in set(bs) | set(u) | set(l):
+            if k == ("*", "*"):
+                continue
+            b = bs.get(k, 0.0); ur, ua = u.get(k, zero); lr, la = l.get(k, zero)
+            pv, ov = b * ur + ua, b * (lr + star) + la
+            tgt[(g[1], k[0], k[1])] = b + pv + ov
+            per = inp["period_of"].get(k[1])
+            if per:
+                c = comp.setdefault((g, per), [0.0, 0.0, 0.0]); c[0] += b; c[1] += pv; c[2] += ov
+    sc["dside"] = (comp, mix)
     if len(_WHOLE) > 12:
         _WHOLE.clear()
     _WHOLE[sid] = sc
@@ -109,9 +153,13 @@ def _base_rows(st: Store, sid: str, key: str) -> list[list]:
 
 
 def move_demand(st: Store, sid: str, category: str, pct: float, who: str) -> str:
-    """Demand for a product category at `pct` percent over the committed version it stands on, everywhere it is held."""
-    for key in keys_of(st, sid, ("demand", "direct"), category):
-        sid = st.change(sid, key, [[m, w, v * (1 + pct / 100)] for m, w, v in _base_rows(st, sid, key)], who, {"move": "pct", "pct": pct})
+    """Demand for a product category at `pct` percent of its baseline over what the committed adjustments already hold,
+    everywhere it is held: demand planning's own adjustment, a rate on the baseline for the whole category at a location."""
+    for key in keys_of(st, sid, ("layers",), category):
+        base = _base_rows(st, sid, key)
+        star = next((r for m, w, r, a in base if m == "*"), 0.0)
+        rows = [x for x in base if x[0] != "*"] + ([["*", "*", star + pct / 100, 0.0]] if star + pct / 100 else [])
+        sid = st.change(sid, key, rows, who, {"move": "pct", "pct": pct})
     return sid
 
 
@@ -140,7 +188,7 @@ def moves(st: Store, sid: str) -> dict:
     out = {"demand": {}, "service": {}, "capacity": {}}
     for key in st.changed(sid):
         p, how = parts_of(key), st.get(st.facts(sid)[key])["how"]
-        if p[0] in ("demand", "direct") and how.get("move") == "pct":
+        if p[0] == "layers" and how.get("move") == "pct":
             out["demand"][p[1]] = how["pct"]
         elif p[0] == "service" and how.get("move") == "level":
             out["service"][p[1]] = how["level"]
