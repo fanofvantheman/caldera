@@ -1,5 +1,6 @@
 /* Roles (DEC-20261124-07 point 4): a role type at one member of each of its dimensions, with its own number — unique,
-   never reused — and a name. A role of a single type names no member. The latest row per number stands. */
+   never reused — and a name. A role of a single type names no member. The latest row per number stands; a status of 'deleted' is a role deleted
+   (DEC-20261124-09), not live, its number kept so it is never used again. */
 MODEL (name dims.planning_role, kind FULL, grain (role_no), audits (planning_role_fits_type));
 WITH acts AS (
   SELECT role_no::TEXT AS role_no, type_code::TEXT AS type_code, role_name::TEXT AS role_name, COALESCE(purpose::TEXT, '') AS purpose,

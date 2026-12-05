@@ -2779,17 +2779,16 @@ def accuracy():
 
 
 # ---- run ----
-RUN = """<h1>Run and health<small>load the landing, evaluate every model and every check</small></h1>
-<div class="cards"><div class="card stat"><b>{{ pending|length }}</b><span>files placed since the last run</span></div>
-<div class="card stat"><b>{{ receipts|length }}</b><span>recent acts</span></div></div>
-<form method="post" action="{{ url_for('plan.run_now') }}"><button class="primary" {{ 'disabled' if not may_run }}>Run</button>
-<span class="hint">{{ 'as ' + who if may_run else who + ' may not run the plan' }}</span></form>
-{% if run_log %}<h2>Last run</h2><pre>{{ run_log }}</pre>{% endif %}
-{% if pending %}<h2>Waiting for the next run</h2><table><thead><tr><th>File</th></tr></thead><tbody>{% for p in pending %}<tr><td><code>{{ p.name }}</code></td></tr>{% endfor %}</tbody></table>{% endif %}
-{% if health %}<h2>Health</h2><table><thead><tr><th>Worklist</th><th>Severity</th><th class="n">Items</th><th>What to do</th><th>Whose</th></tr></thead><tbody>
-{% for h in health %}<tr><td>{{ h.name }}</td><td><span class="severity">{{ h.severity }}</span></td><td class="n">{{ h['items'] }}</td><td>{{ h.what_to_do }}</td><td>{{ h.whose }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-<h2>Recent acts</h2><table><thead><tr><th>At</th><th>Act</th><th>By</th><th>Subject</th><th>Placed</th></tr></thead><tbody>
-{% for r in receipts %}<tr><td>{{ r.at }}</td><td>{{ r.act }}</td><td>{{ r.by }}</td><td><code>{{ r.subject }}</code></td><td class="{{ 'ok' if r.placed else 'no' }}">{{ '✓' if r.placed else '✕' }}</td></tr>{% endfor %}</tbody></table>"""
+RUN = """<h1 title="Load the landing, evaluate every model and every check">Run and health</h1>
+<div class="make"><div><form class="card lead" method="post" action="{{ url_for('plan.run_now') }}"><h2>Run the plan</h2>
+<p class="hint">{{ pending|length }} file{{ '' if pending|length == 1 else 's' }} placed since the last run{{ ' — the run takes them in' if pending }}.</p>
+<div class="actions"><button class="primary" {{ 'disabled' if not may_run }}>Run</button><span class="hint">{{ 'as ' + who if may_run else who + ' may not run the plan' }}</span></div></form>
+{% if run_log %}<h2>Last run</h2><pre>{{ run_log }}</pre>{% endif %}</div>
+<div class="stands quiet">{% if health %}<h2>Health<span class="count">{{ health|length }}</span></h2><div class="scroll"><table><thead><tr><th>Worklist</th><th>Severity</th><th class="n">Items</th><th>What to do</th><th>Whose</th></tr></thead><tbody>
+{% for h in health %}<tr><td>{{ h.name }}</td><td><span class="severity">{{ h.severity }}</span></td><td class="n">{{ h['items'] }}</td><td>{{ h.what_to_do }}</td><td>{{ h.whose }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if pending %}<h2 style="margin-top:1rem">Waiting for the next run<span class="count">{{ pending|length }}</span></h2><div class="scroll"><table><thead><tr><th>File</th></tr></thead><tbody>{% for p in pending %}<tr><td><code>{{ p.name }}</code></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<h2 style="margin-top:1rem">Recent acts<span class="count">{{ receipts|length }}</span></h2><div class="scroll"><table><thead><tr><th>At</th><th>Act</th><th>By</th><th>Subject</th><th>Placed</th></tr></thead><tbody>
+{% for r in receipts %}<tr><td>{{ r.at }}</td><td>{{ r.act }}</td><td>{{ r.by }}</td><td><code>{{ r.subject }}</code></td><td class="{{ 'ok' if r.placed else 'no' }}">{{ '✓' if r.placed else '✕' }}</td></tr>{% endfor %}</tbody></table></div></div></div>"""
 
 
 def _may_run(who: str) -> bool:

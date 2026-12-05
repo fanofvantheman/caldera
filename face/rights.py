@@ -43,15 +43,17 @@ ROLES = """<h1>Roles<small>the set we ship, and your own beside it — each a na
 <td class="small">{% for h in r.holders %}<div>{{ h.principal }} · {{ h.scope_dimension }} {{ h.scope_node }} · {{ h.kind }}</div>{% else %}<span class="muted">nobody yet</span>{% endfor %}</td>
 {% if may %}<td class="acts small">{% if r.own %}<a href="{{ url_for('plan.role_compose', role=r.role_code) }}">change…</a>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table>"""
 
-COMPOSE = """<h1>Compose a role<small>a named set of the plan's rights — your own, beside the roles we ship, and held to the same checks</small></h1>
+COMPOSE = """<h1 title="A named set of the plan's rights — your own, beside the roles we ship, and held to the same checks">Compose a role</h1>
 {% if not may %}<p class="lede">Roles are composed by {{ holders|join(', ') or 'nobody yet' }}.</p>{% else %}
-<form method="post" action="{{ url_for('plan.role_compose_do') }}">
+<form class="card lead" method="post" action="{{ url_for('plan.role_compose_do') }}"><h2>{{ 'Change ' ~ role.role_name if role.role_code else 'A role of your own' }}</h2>
 <div class="form-row"><label class="small">name <input name="role_name" required value="{{ role.role_name or '' }}" placeholder="Sales budget holder"></label>
 <label class="small grow">what it is for <input name="description" value="{{ role.description or '' }}" placeholder="who holds it and what they stand behind"></label>{% if role.role_code %}<input type="hidden" name="role_code" value="{{ role.role_code }}">{% endif %}</div>
 {% for g in groups %}<fieldset><legend>{{ g.label }}</legend>{% for r in g.rights %}<label class="small pick"><input type="checkbox" name="verb" value="{{ r.verb }}" {{ 'checked' if r.verb in chosen }}> {{ r.said }} <span class="muted">· {{ r.class_said }}</span></label>{% endfor %}</fieldset>{% endfor %}
-<p><button class="primary" onclick="this.textContent='Composing…'">{{ 'Change the role' if role.role_code else 'Compose the role' }}</button> <span class="hint">it grants nothing until someone is assigned it; in force after the run that follows</span></p></form>{% endif %}
+<div class="actions"><button class="primary" onclick="this.textContent='Composing…'">{{ 'Change the role' if role.role_code else 'Compose the role' }}</button> <span class="hint">it grants nothing until someone is assigned it; in force after the run that follows</span></div></form>{% endif %}
 {% if last and last.act == 'role.compose' %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<div class="stands quiet" style="margin-top:1.4rem"><h2>Your own roles<span class="count">{{ own|length }}</span></h2>{% if own %}<table><thead><tr><th>Role</th><th>What it is for</th><th>Composed</th>{% if may %}<th></th>{% endif %}</tr></thead><tbody>
+{% for r in own %}<tr><td><b>{{ r.role_name }}</b></td><td class="small muted">{{ r.description or '' }}</td><td class="small">{{ r.composed_by }}, {{ (r.composed_on or '')[:10] }}</td>{% if may %}<td class="acts small"><a href="{{ url_for('plan.role_compose', role=r.role_code) }}">change…</a></td>{% endif %}</tr>{% endfor %}</tbody></table>{% else %}<p class="hint">None yet — the roles we ship are listed under <a href="{{ url_for('plan.roles_list') }}">Roles</a>.</p>{% endif %}</div>
 <style>fieldset{border:1px solid var(--rule);margin:.6rem 0;padding:.4rem .8rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));gap:.2rem .8rem}legend{font-weight:600}.pick{display:block}.form-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.form-row .grow{flex:1;display:flex;flex-direction:column}.form-row label{display:flex;flex-direction:column;gap:.2rem}</style>"""
 
 
@@ -122,7 +124,8 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             role = (q("select * from dims.ctl_role_definition where role_code = ? and own", code) or [{}])[0] if code else {}
             chosen = {r["action"] for r in q("select action from dims.ctl_role_action where role_code = ?", role["role_code"])} if role else set()
             return page(COMPOSE, title="Compose a role", active="roles_compose", may=roles.may(who, VERB), holders=reads.holders(VERB),
-                        groups=grouped(rights(), "group"), role=role, chosen=chosen, last=session.last, receipt_acts=("role.",))
+                        groups=grouped(rights(), "group"), role=role, chosen=chosen, last=session.last, receipt_acts=("role.",),
+                        own=q("select * from dims.ctl_role_definition where own order by role_name"))
         except Busy as e:
             return busy("Compose a role", e)
 

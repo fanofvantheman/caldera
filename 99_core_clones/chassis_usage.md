@@ -11,7 +11,7 @@ The wheel sits beside this file and is declared in `pyproject.toml`:
 dependencies = ["chassis", ...]
 
 [tool.uv.sources]
-chassis = { path = "99_core_clones/chassis-0.19.0-py3-none-any.whl" }
+chassis = { path = "99_core_clones/chassis-0.20.0-py3-none-any.whl" }
 ```
 
 `uv sync` installs it. A new wheel version: replace the file, bump the path, `uv lock && uv sync`.
@@ -46,6 +46,7 @@ chassis.configure(root=ROOT, db="data/caldera.duckdb", receipts="data/receipts",
 | `chassis.run.Runner` | `Runner().run()` — the configured commands in order, stop at the first failure, the log returned; `health(q, surface)` reads a run-health surface if the build has one |
 | `chassis.app` | `create_app(shell, session, roles, blueprints)` — registers the acting-as endpoint when the shell selects (the choice also set as the `chassis_who` cookie and taken back when the face has nobody chosen, so a restart or reload keeps who you are acting as), and carries the shell's context on every address; `serve(app, port, watch)` with `--no-reload` honoured |
 | `chassis.ingest` | `rows`, `columns`, `log_resource(master, placed, name, numeric, integer)`, `set_resource([(path, face)], ...)` — dlt resources over the two landing kinds (`chassis[ingest]` extra) |
+| `static/face.css` (the one stylesheet) | a page of an act: `.make` (the act's panel, then what stands), `.card.lead` (the act, heavier), `.stands.quiet` (what already stands, on the soft ground); `.ctx` / `.ctxrow` (filters directly above the table they narrow); `.inplace .edit` (a cell edited in place, shown editable only under the pointer or in focus); `.field`, `.fields`, `.applying` |
 
 ## Run
 

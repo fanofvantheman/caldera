@@ -12,18 +12,27 @@ as a model; what follows — a person's authority over a fact, in a place — is
 names is held through it. Registered on the plan's blueprint by `register(...)`, called from `face/__main__.py`.
 
 Each step is read within one planning process (DEC-20261124-08), a selection of the context carried in the address
-(`?process=`): the process is set on a fact and on a role type, and an entitlement, a role and an assignment inherit it."""
+(`?process=`): the process is set on a fact and on a role type, and an entitlement, a role and an assignment inherit it.
+
+A save places its register and returns (DEC-20261124-10): the screens read the four registers from their files as they
+stand — the generated set-up and every act placed since — never from the last run, and a run started in the background
+takes them into the rest of the plan. Deleting (DEC-20261124-09) is a row in the same register: a role type whose
+cardinality reads `deleted`, a role whose status does, an assignment that ends the day before it begins."""
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import re
+import subprocess
+import threading
+import time
 
-from chassis import receipts
+from chassis import CONFIG, receipts
 from chassis.landing import LogLanding
-from chassis.warehouse import Busy, q
-from flask import redirect, request, url_for
+from chassis.warehouse import Busy
+from flask import jsonify, redirect, request, url_for
 
-from . import figures
+from . import figures, session as _session, steady_q as q
 from .words import said
 
 VERB = "register.roles.maintain"
@@ -46,21 +55,17 @@ STEPS = (("types", "Role types", "the kinds of job", "plan.planning_types"), ("e
          ("roles", "Roles", "each type in a business context", "plan.planning_roles"), ("assignments", "Assignments", "who fills each role", "plan.planning_assignments"))
 
 FLOW = """{% macro flow(on) %}<div class="flow">{% for k, name, says, ep in steps %}{% if not loop.first %}<span class="arrow">→</span>{% endif %}<a href="{{ url_for(ep, process=process) }}" class="{{ 'on' if k == on }}"><span class="step">{{ loop.index }}</span><b>{{ name }}</b><span class="small muted">{{ says }}</span></a>{% endfor %}</div>
-<style>.procs{display:flex;gap:.4rem;align-items:center;margin:0 0 .7rem}.procs a{border:1px solid var(--line,#ccc);border-radius:999px;padding:.2rem .8rem;text-decoration:none;color:inherit}.procs a.on{border-color:var(--ink);background:var(--ink);color:var(--paper,#fff)}.procs .muted{margin-right:.3rem}
-.flow{display:flex;align-items:stretch;gap:.6rem;margin:0 0 1.2rem}.flow a{flex:1;display:flex;flex-direction:column;gap:.15rem;border:1px solid var(--line,#ccc);border-radius:.6rem;padding:.55rem .8rem;text-decoration:none;color:inherit}.flow a.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);background:var(--panel)}.flow .arrow{align-self:center;color:var(--muted)}
+{% set fail %}The changes saved are not yet applied to the rest of the plan: the run stopped{{ ' at ' ~ applying.failed if applying.failed }}. What was saved stands, and the next save tries again — <a href="{{ url_for('plan.run') }}">Run and health</a> has the log.{% endset %}
+{% if applying.running %}<p class="applying hint" data-applying data-poll="{{ url_for('plan.planning_applying') }}">Applying the changes to the rest of the plan — who may enter what elsewhere follows when it is done.</p>{% elif applying.failed %}<p class="applying hint no">{{ fail }}</p>{% endif %}
+<template id="applying-failed">{{ fail }}</template>
+<script>(function(){var p=document.querySelector('[data-applying]');if(!p)return;var t=setInterval(function(){fetch(p.dataset.poll).then(function(r){return r.json();}).then(function(j){if(j.running)return;clearInterval(t);if(j.failed){p.innerHTML=document.getElementById('applying-failed').innerHTML.replace(/the run stopped[^.]*\\./,'the run stopped at '+j.failed+'.');p.classList.add('no');}else{p.remove();}}).catch(function(){});},3000);})();</script>
+<style>.procs{display:flex;gap:.4rem;align-items:center;margin:0 0 .7rem}.procs a{border:1px solid var(--rule);border-radius:999px;padding:.2rem .8rem;text-decoration:none;color:inherit}.procs a.on{border-color:var(--ink);background:var(--ink);color:var(--paper)}.procs .muted{margin-right:.3rem}
+.flow{display:flex;align-items:stretch;gap:.6rem;margin:0 0 1.2rem}.flow a{flex:1;display:flex;flex-direction:column;gap:.15rem;border:1px solid var(--rule);border-radius:.6rem;padding:.55rem .8rem;text-decoration:none;color:inherit}.flow a.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);background:var(--panel)}.flow .arrow{align-self:center;color:var(--muted)}
 .step{display:inline-block;border:1px solid var(--ink);border-radius:999px;width:1.5rem;height:1.5rem;line-height:1.4rem;text-align:center;font-size:.8rem}
-.field{display:flex;flex-direction:column;gap:.2rem;margin:.5rem 0}.field input,.field textarea,.field select{font:inherit;padding:.3rem .45rem}.fields{display:grid;grid-template-columns:9rem 1fr;gap:1rem}
 .tick{display:grid;grid-template-columns:1.4rem 9rem 1fr;gap:.2rem .4rem;align-items:baseline;margin:.3rem 0}.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.4rem;align-items:start}
-.actions{display:flex;gap:.8rem;align-items:center;margin-top:.8rem}tr.type td{background:var(--soft);font-weight:600}tr.type td .small{font-weight:400}td.in{padding-left:1.6rem}td.no{font-variant-numeric:tabular-nums;white-space:nowrap}
-.indent{margin:.4rem 0 0 1.8rem;padding-left:.9rem;border-left:2px solid var(--ink)}
-.make{display:grid;grid-template-columns:minmax(20rem,28rem) minmax(0,1fr);gap:1.8rem;align-items:start}.make>div>.card:first-child{margin-top:0}.make .scroll{overflow-x:auto}.make h2{margin-top:0}@media (max-width:900px){.make{grid-template-columns:1fr}}
-.make>div>.card.lead{border:1px solid var(--ink);box-shadow:0 1px 0 var(--ink);padding:1.1rem 1.2rem}.card.lead h2{margin:0 0 .8rem;font-size:1.35rem}
-.stands.quiet{background:var(--soft);border-radius:.6rem;padding:.8rem 1rem;font-size:.9rem}.stands.quiet h2{font-size:1rem;margin:0 0 .6rem}.stands.quiet .ctx{background:transparent;padding:0}.stands.quiet .card{background:var(--panel)}.stands.quiet h3{font-size:.95rem}
-.ctx{background:var(--soft);border-radius:.5rem;padding:.6rem .7rem;margin:0 0 1rem}.ctx .cap{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.ctxrow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.6rem;margin-top:.4rem}
-.ctx label{display:flex;flex-direction:column;gap:.15rem;background:var(--panel);border:1px solid var(--line,#ccc);border-radius:.4rem;padding:.4rem .6rem;font-size:.8rem;color:var(--muted)}.ctx select{font:inherit;font-size:.95rem;border:0;background:transparent;color:var(--ink);padding:0;width:100%}.pn{display:none}.allproc .pn{display:inline}
-table.own th{vertical-align:bottom;position:sticky;top:0;z-index:2;background:var(--soft);min-width:5.5rem;white-space:normal}table.own td:first-child{min-width:13rem;position:sticky;left:0;z-index:1;background:var(--panel)}table.own th:first-child{left:0;z-index:3}.ownwrap{overflow:auto;max-height:75vh}table.own td.prepare{box-shadow:inset 0 0 0 1px var(--ink)}table.own select.cell{font:inherit;font-size:.85rem;background:transparent;color:inherit;border:0}table.own td.prepare select.cell{font-weight:700}</style>
-<style>.inplace .edit{font:inherit;background-color:transparent;color:inherit;border:1px solid transparent;border-radius:.3rem;padding:.15rem .3rem;margin-left:-.3rem;max-width:100%;cursor:text}.inplace select.edit{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:1.3rem;background-repeat:no-repeat;background-position:right .4rem center;background-size:.6rem}.inplace input.edit{width:100%;min-width:12rem}
-.inplace .edit:focus{outline:0}.inplace .edit:hover,.inplace input.edit:focus,.inplace select.edit:focus-visible{border-color:var(--ink);background-color:var(--panel)}.inplace select.edit:hover,.inplace select.edit:focus-visible{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E")}.inplace .edit.changed{border-color:var(--ink);background-color:var(--panel)}</style><script>document.addEventListener('DOMContentLoaded',function(){[].forEach.call(document.querySelectorAll('form.inplace'),function(f){var es=[].slice.call(f.querySelectorAll('.edit'));
+tr.type td{background:var(--soft);font-weight:600}tr.type td .small{font-weight:400}td.in{padding-left:1.6rem}td.no{font-variant-numeric:tabular-nums;white-space:nowrap}
+.indent{margin:.4rem 0 0 1.8rem;padding-left:.9rem;border-left:2px solid var(--ink)}.pn{display:none}.allproc .pn{display:inline}
+table.own th{vertical-align:bottom;position:sticky;top:0;z-index:2;background:var(--soft);min-width:5.5rem;white-space:normal}table.own td:first-child{min-width:13rem;position:sticky;left:0;z-index:1;background:var(--panel)}table.own th:first-child{left:0;z-index:3}.ownwrap{overflow:auto;max-height:75vh}table.own td.prepare{box-shadow:inset 0 0 0 1px var(--ink)}</style><script>document.addEventListener('DOMContentLoaded',function(){[].forEach.call(document.querySelectorAll('form.inplace'),function(f){var es=[].slice.call(f.querySelectorAll('.edit'));
 function was(e){if(e.tagName!=='SELECT')return e.defaultValue;var d=[].filter.call(e.options,function(o){return o.defaultSelected;})[0]||e.options[0];return d?d.value:'';}
 function say(){var n=0;es.forEach(function(e){var c=e.value!==was(e);e.classList.toggle('changed',c);if(c)n++;});var b=f.querySelector('.savebar'),c=b&&b.querySelector('.savecount');if(c){c.textContent=n?n+' change'+(n==1?'':'s')+' not saved':'nothing changed';b.classList.toggle('dirty',n>0);}}
 f.addEventListener('input',say);f.addEventListener('change',say);f.addEventListener('click',function(e){if(e.target.closest('[data-discard="reset"]')){es.forEach(function(x){x.value=was(x);});setTimeout(say,0);}});setTimeout(say,0);});});</script>{% endmacro %}
@@ -88,38 +93,52 @@ P_TYPES = FLOW + figures.SAVE_BAR + """{{ flow('types') }}<div class="make"><div
 {% for d, dn in dims %}<div class="tick"><input type="checkbox" name="dim" value="{{ d }}" id="d-{{ d }}"><label for="d-{{ d }}">{{ dn }}</label><label class="small">level <select name="level_{{ d }}">{% for lv, (ln, _) in levels[d].items() %}<option value="{{ lv }}">{{ ln }}</option>{% endfor %}</select></label></div>{% endfor %}</div>
 <div class="actions"><button class="primary" onclick="this.textContent='Creating…'">Create role type</button></div></form>
 <script>(function(){var f=document.querySelector('form[action$="/planning/types/add"]');if(!f)return;function show(){document.getElementById('dims').hidden=!f.querySelector('#c-multiple').checked;}f.addEventListener('change',show);show();})();</script>
-{% else %}<p class="hint">Role types are created by {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}{{ receipt(last) }}
+{% else %}<p class="hint">Role types are created by {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}
+{% if last and last.placed and last.act == 'planning.type.add' %}{% set nt = types|selectattr('type_name', 'equalto', last.subject)|first %}{% if nt %}<p class="next"><a href="{{ url_for('plan.planning_entitlements', process=process, type=nt.type_code) }}"><b>Next, {{ nt.type_name }}'s entitlements →</b></a></p>{% endif %}{% endif %}{{ receipt(last) }}
 </div><div class="stands quiet"><h2>Role types<span class="count" data-n="type">{{ types|length }}</span></h2>{{ ctx() }}
 <form class="inplace" method="post" action="{{ url_for('plan.planning_types_set') }}"><input type="hidden" name="process" value="{{ process }}">
-<div class="scroll"><table><thead><tr><th>Domain</th><th>Role type</th><th>Cardinality</th><th>Dimension</th><th>Level</th><th title="Set at step 2">Owns</th><th class="n" title="Created at step 3">Roles</th><th>Not covered</th></tr></thead><tbody>
+<div class="scroll"><table><thead><tr><th>Domain</th><th>Role type</th><th>Cardinality</th><th>Dimension</th><th>Level</th><th title="Set at step 2">Owns</th><th class="n" title="Created at step 3">Roles</th><th>Not covered</th>{% if may %}<th></th>{% endif %}</tr></thead><tbody>
 {% for t in types %}<tr {{ at(t, 'type') }}><td class="small{{ ' muted' if not t.domain }}">{% if may %}<select class="edit" name="d|{{ t.type_code }}"><option value="">Not categorised</option>{% for d in domains if d.process == process %}<option value="{{ d.domain }}" {{ 'selected' if d.domain == t.domain }}>{{ d.domain_name }}</option>{% endfor %}</select>{% else %}{{ t.domain_name }}{% endif %}</td>
 <td>{% if may %}<input class="edit" name="n|{{ t.type_code }}" value="{{ t.type_name }}" style="font-weight:700">{% else %}<b>{{ t.type_name }}</b>{% endif %}{% if t.purpose %}<div class="small muted">{{ t.purpose }}</div>{% endif %}</td><td class="small">{{ 'Multiple' if t.cardinality == 'multiple' else 'Single' }}</td>
 <td class="small">{{ t.dims|map(attribute='dim_name')|join(' × ') }}</td><td class="small">{{ t.dims|map(attribute='level_name')|join(' × ') }}</td>
-<td class="small">{{ t.prepares|join('; ') }}</td><td class="n">{{ t.n_roles }}</td><td class="small">{{ t.gaps|join('; ') }}</td></tr>{% endfor %}
+<td class="small">{{ t.prepares|join('; ') }}</td><td class="n">{{ t.n_roles }}</td><td class="small">{{ t.gaps|join('; ') }}</td>{% if may %}<td class="acts"><button class="act" formaction="{{ url_for('plan.planning_type_delete') }}" formnovalidate name="type_code" value="{{ t.type_code }}" title="Delete {{ t.type_name }} — a role type with no role and no fact it owns">Delete</button></td>{% endif %}</tr>{% endfor %}
 </tbody></table></div>
 {% if may %}{{ save_bar(discard='reset', note='saved by ' ~ who) }}{% endif %}</form></div></div>"""
 
-P_ENT = FLOW + figures.SAVE_BAR + """{{ flow('entitlements') }}<h2 title="One role type owns each planning fact; every other role type reads it">Entitlements<span class="count">{{ facts|length }} planning facts</span></h2>
+P_ENT = FLOW + figures.SAVE_BAR + """{{ flow('entitlements') }}<h2 title="One role type owns each planning fact; every other role type reads it">Entitlements{% if one %} of {{ one.type_name }}{% endif %}<span class="count">{{ facts|length }} planning facts</span></h2>
 <form class="ctx" method="get" action="{{ url_for('plan.planning_entitlements') }}"><input type="hidden" name="process" value="{{ process }}"><span class="cap">Filter</span><div class="ctxrow">
 <label>Role type<select name="type" onchange="this.form.submit()"><option value="">All role types</option>{% for t in every_type %}<option value="{{ t.type_code }}" {{ 'selected' if one and one.type_code == t.type_code }}>{{ t.type_name }}</option>{% endfor %}</select></label></div></form>
-{% if one %}<p class="small"><span class="muted">facts shown:</span> {% if all_facts %}<a href="{{ url_for('plan.planning_entitlements', process=process, type=one.type_code) }}">those it owns</a> · <b>every fact</b>{% else %}<b>those it owns</b> · <a href="{{ url_for('plan.planning_entitlements', process=process, type=one.type_code, facts='all') }}">every fact</a>{% endif %}</p>{% endif %}
-<form method="post" action="{{ url_for('plan.planning_entitlements_set') }}"><input type="hidden" name="process" value="{{ process }}">{% if one %}<input type="hidden" name="type" value="{{ one.type_code }}">{% if all_facts %}<input type="hidden" name="facts" value="all">{% endif %}{% endif %}
-<div class="ownwrap"><table class="own"><thead><tr><th>Planning fact</th>{% if one %}<th>Owned by</th>{% endif %}{% for t in types %}<th><div class="cap">{{ t.domain_name }}</div>{{ t.type_name }}<div class="small muted">{{ 'Multiple' if t.cardinality == 'multiple' else 'Single' }} · {{ t.n_roles }} role{{ '' if t.n_roles == 1 else 's' }}{% if t.dims %}, by {{ t.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th>{% endfor %}</tr></thead><tbody>
-{% for f in facts %}<tr><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td>{% if one %}<td class="small{{ ' muted' if not f.prepared_by }}">{{ f.prepared_by or 'nobody' }}</td>{% endif %}
-{% for t in types %}{% set o = cells.get((f.fact, t.type_code)) == 'prepare' %}<td class="{{ 'prepare' if o }}">{% if may %}<label class="owner"><input type="radio" name="o|{{ f.fact }}" value="{{ t.type_code }}" {{ 'checked' if o }}><span>Owner</span></label>{% else %}{{ 'Owner' if o else '—' }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+<form method="post" action="{{ url_for('plan.planning_entitlements_set') }}"><input type="hidden" name="process" value="{{ process }}">{% if one %}<input type="hidden" name="type" value="{{ one.type_code }}">{% endif %}
+{% if one %}<div class="ownwrap"><table class="own one"><thead><tr><th>Planning fact</th><th>Owned by now</th><th><div class="cap">{{ one.domain_name }}</div>{{ one.type_name }}<div class="small muted">{{ 'Multiple' if one.cardinality == 'multiple' else 'Single' }} · {{ one.n_roles }} role{{ '' if one.n_roles == 1 else 's' }}{% if one.dims %}, by {{ one.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th></tr></thead><tbody>
+{% for f in facts %}{% set o = cells.get((f.fact, one.type_code)) == 'prepare' %}<tr class="{{ 'mine' if o }}"><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td><td class="small{{ ' muted' if not f.prepared_by }}">{{ f.prepared_by or 'nobody' }}</td>
+<td class="{{ 'prepare' if o }}">{% if o %}<span class="ownmark">Owner</span>{% if may %}<select class="give" name="o|{{ f.fact }}" data-fact="{{ f.fact_name }}" data-from="{{ one.type_name }}"><option value="{{ one.type_code }}" selected>Give to…</option>{% for t in every_type if t.type_code != one.type_code %}<option value="{{ t.type_code }}">Give to {{ t.type_name }}</option>{% endfor %}</select>{% endif %}
+{% elif may %}<label class="take"><input type="checkbox" name="o|{{ f.fact }}" value="{{ one.type_code }}" data-fact="{{ f.fact_name }}" data-from="{{ f.prepared_by or 'nobody' }}" data-to="{{ one.type_name }}"><span>Take from {{ f.prepared_by or 'nobody' }}</span></label>{% else %}<span class="muted">reads it</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
-{% if may %}{{ save_bar(discard='reset', note='saved by ' ~ who) }}{% endif %}</form>
-<style>table.own th .cap{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:400}table.own td{text-align:center}table.own td:first-child,table.own td.small{text-align:left}label.owner{display:flex;gap:.35rem;align-items:center;justify-content:center;cursor:pointer;min-height:1.6rem}label.owner input{opacity:0;margin:0}table.own td:hover label.owner input,label.owner input:focus-visible{opacity:1}label.owner span{visibility:hidden;font-weight:700;font-size:.85rem}label.owner input:checked+span{visibility:visible}</style>
+{% else %}<div class="ownwrap"><table class="own"><thead><tr><th>Planning fact</th>{% for t in types %}<th><div class="cap">{{ t.domain_name }}</div><a href="{{ url_for('plan.planning_entitlements', process=process, type=t.type_code) }}" title="Open {{ t.type_name }}'s entitlements">{{ t.type_name }}</a><div class="small muted">{{ 'Multiple' if t.cardinality == 'multiple' else 'Single' }} · {{ t.n_roles }} role{{ '' if t.n_roles == 1 else 's' }}{% if t.dims %}, by {{ t.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th>{% endfor %}</tr></thead><tbody>
+{% for f in facts %}<tr><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td>
+{% for t in types %}{% set o = cells.get((f.fact, t.type_code)) == 'prepare' %}<td class="{{ 'prepare' if o }}">{% if may %}<label class="owner"><input type="radio" name="o|{{ f.fact }}" value="{{ t.type_code }}" {{ 'checked' if o }} data-fact="{{ f.fact_name }}" data-to="{{ t.type_name }}"><span>Owner</span></label>{% else %}{{ 'Owner' if o else '—' }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% if may %}{% call save_bar(discard='reset', note='saved by ' ~ who) %}<ul class="moves" hidden></ul>{% endcall %}{% endif %}</form>
+{{ receipt(last) }}
+<style>table.own th .cap{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:400}table.own th a{color:inherit}table.own td{text-align:center}table.own td:first-child,table.own td.small{text-align:left}label.owner{display:flex;gap:.35rem;align-items:center;justify-content:center;cursor:pointer;min-height:1.6rem}label.owner input{opacity:0;margin:0}table.own td:hover label.owner input,label.owner input:focus-visible{opacity:1}label.owner span{visibility:hidden;font-weight:700;font-size:.85rem}label.owner input:checked+span{visibility:visible}
+table.own.one td:last-child{text-align:left;min-width:16rem}table.own.one .ownmark{font-weight:700;font-size:.85rem;margin-right:.6rem}table.own.one select.give{font:inherit;font-size:.85rem;border:1px solid var(--line,#ccc);border-radius:.3rem;background:var(--panel);color:inherit;padding:.1rem .3rem}
+label.take{display:inline-flex;gap:.4rem;align-items:center;cursor:pointer;font-size:.85rem;border:1px solid var(--line,#ccc);border-radius:999px;padding:.12rem .7rem}label.take:hover{border-color:var(--ink)}label.take input{margin:0}label.take:has(input:checked){border-color:var(--ink);background:var(--ink);color:var(--paper,#fff)}
+.savebar .moves{flex-basis:100%;order:-1;margin:0;padding:0 0 0 1.1rem;font-size:.85rem}</style>
 <h2>What follows</h2>
 <table><thead><tr><th>Role type</th><th>Owns</th><th>Through its roles</th><th>Waits on</th><th>Is waited on by</th></tr></thead><tbody>
 {% for r in follows %}<tr><td><b>{{ r.type_name }}</b></td><td class="small">{{ r.prepares|join('; ') }}</td><td class="small{{ ' muted' if not r.roles }}">{{ r.roles|join(' · ') or 'no role defined yet' }}</td>
 <td class="small">{% for o, fs in r.waits_on.items() %}{{ o }} <span class="muted">({{ fs|join(', ') }})</span>{{ '; ' if not loop.last }}{% else %}<span class="muted">nobody — set on its own</span>{% endfor %}</td>
-<td class="small">{% for o, fs in r.waited_by.items() %}{{ o }} <span class="muted">({{ fs|join(', ') }})</span>{{ '; ' if not loop.last }}{% else %}<span class="muted">nobody</span>{% endfor %}</td></tr>{% endfor %}
+<td class="small">{% for o, fs in r.waited_by.items() %}{{ o }} <span class="muted">({{ fs|join(', ') }})</span>{{ '; ' if not loop.last }}{% else %}<span class="muted">nobody</span>{% endfor %}</td></tr>{% else %}<tr><td colspan="5" class="muted">{{ one.type_name ~ ' owns no fact yet' if one else 'No role type owns a fact yet' }}</td></tr>{% endfor %}
 </tbody></table>
-{{ receipt(last) }}
-<script>(function(){var f=document.querySelector('form[action$="/planning/entitlements/set"]');if(!f)return;var rs=[].slice.call(f.querySelectorAll('label.owner input'));
-function say(){var n=0;rs.forEach(function(r){if(r.checked&&!r.defaultChecked)n++;r.closest('td').className=r.checked?'prepare':'';});var b=f.querySelector('.savebar'),c=b&&b.querySelector('.savecount');if(c){c.textContent=n?n+' fact'+(n==1?'':'s')+' moved and not saved':'nothing changed';b.classList.toggle('dirty',n>0);}}
-f.addEventListener('change',say);f.addEventListener('click',function(e){if(e.target.closest('[data-discard="reset"]')){rs.forEach(function(r){r.checked=r.defaultChecked;});say();}});setTimeout(say,0);})();</script>"""
+<script>(function(){var f=document.querySelector('form[action$="/planning/entitlements/set"]');if(!f)return;var ins=[].slice.call(f.querySelectorAll('label.owner input,label.take input,select.give'));
+function owner(fact){var c=[].filter.call(f.querySelectorAll('label.owner input'),function(r){return r.dataset.fact===fact&&r.defaultChecked;})[0];return c?c.dataset.to:'nobody';}
+function moves(){var out=[];ins.forEach(function(e){if(e.tagName==='SELECT'){var d=[].filter.call(e.options,function(o){return o.defaultSelected;})[0];if(d&&e.value!==d.value)out.push(e.dataset.fact+': from '+e.dataset.from+' to '+e.options[e.selectedIndex].text.replace(/^Give to /,''));}
+else if(e.type==='checkbox'){if(e.checked)out.push(e.dataset.fact+': from '+e.dataset.from+' to '+e.dataset.to);}
+else if(e.checked&&!e.defaultChecked)out.push(e.dataset.fact+': from '+owner(e.dataset.fact)+' to '+e.dataset.to);});return out;}
+function say(){[].forEach.call(f.querySelectorAll('label.owner input'),function(r){if(r.checked)r.closest('td').className='prepare';else r.closest('td').className='';});
+var m=moves(),b=f.querySelector('.savebar'),c=b&&b.querySelector('.savecount'),ul=b&&b.querySelector('.moves');if(!c)return;c.textContent=m.length?m.length+' fact'+(m.length==1?'':'s')+' moved and not saved':'nothing changed';b.classList.toggle('dirty',m.length>0);
+ul.innerHTML='';m.forEach(function(x){var li=document.createElement('li');li.textContent=x;ul.appendChild(li);});ul.hidden=!m.length;}
+f.addEventListener('change',say);f.addEventListener('click',function(e){if(e.target.closest('[data-discard="reset"]')){ins.forEach(function(x){if(x.tagName==='SELECT'){[].forEach.call(x.options,function(o){o.selected=o.defaultSelected;});}else x.checked=x.defaultChecked;});say();}});setTimeout(say,0);})();</script>"""
 
 P_ROLES = FLOW + figures.SAVE_BAR + """{{ flow('roles') }}<div class="make"><div id="new">
 {% if may %}<div class="card lead"><h2>Create a role</h2>
@@ -135,10 +154,10 @@ P_ROLES = FLOW + figures.SAVE_BAR + """{{ flow('roles') }}<div class="make"><div
 {% else %}<p class="hint">Roles are created by {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}{{ receipt(last) }}
 </div><div class="stands quiet"><h2>Roles<span class="count" data-n="role">{{ n_roles }}</span></h2>{{ ctx() }}
 <form class="inplace" method="post" action="{{ url_for('plan.planning_roles_set') }}"><input type="hidden" name="process" value="{{ process }}">
-<div class="scroll"><table><thead><tr><th>No.</th><th>Domain</th><th>Role type</th>{% for d, dn in dims %}<th>{{ dn }}</th>{% endfor %}<th>Role name</th><th title="Assigned at step 4">Held by</th></tr></thead><tbody>
-{% for t in types %}{% for r in t.roles %}<tr {{ at(t, 'role') }}><td class="no">{{ r.role_no }}</td><td class="small{{ ' muted' if not t.domain }}">{{ t.domain_name }}</td><td><b>{{ t.type_name }}</b>{{ pn(t) }}</td>{% for d, dn in dims %}<td>{% set td = t.dims|selectattr('dim', 'equalto', d)|first %}{% if may and td %}<select class="edit" name="m|{{ r.role_no }}|{{ d }}">{% for m in td.members %}<option value="{{ m.code }}" {{ 'selected' if m.code == r[d] }}>{{ m.name }}</option>{% endfor %}</select>{% elif may %}<select class="edit" name="m|{{ r.role_no }}|{{ d }}" title="Optional: {{ t.type_name|lower }} is not told apart by {{ dn|lower }}"><option value=""></option>{% for g in extra[d] if g.members %}<optgroup label="{{ g.level_name }}">{% for m in g.members %}<option value="{{ m.code }}" {{ 'selected' if m.code == r[d] }}>{{ m.name }}</option>{% endfor %}</optgroup>{% endfor %}</select>{% else %}{{ r.place.get(d, '') }}{% endif %}</td>{% endfor %}<td class="small{{ '' if may else ' muted' }}">{% if may %}<input class="edit" name="t|{{ r.role_no }}" value="{{ r.role_name }}">{% else %}{{ r.role_name }}{% endif %}</td><td class="small{{ ' muted' if not r.held }}">{{ r.held|join(', ') or 'nobody yet' }}</td></tr>{% endfor %}
-{% if not t.roles %}<tr {{ at(t) }}><td class="no"></td><td class="small{{ ' muted' if not t.domain }}">{{ t.domain_name }}</td><td><b>{{ t.type_name }}</b>{{ pn(t) }}</td><td class="small muted" colspan="{{ dims|length + 2 }}"><i>no role yet</i></td></tr>
-{% elif t.gaps %}<tr {{ at(t) }}><td class="no"></td><td></td><td class="small muted">{{ t.type_name }}</td>{% for d, dn in dims %}<td class="small muted">{% if t.dims and t.dims[0].dim == d %}<i>not covered: {{ t.gaps|join('; ') }}</i>{% endif %}</td>{% endfor %}<td colspan="2"></td></tr>{% endif %}{% endfor %}
+<div class="scroll"><table><thead><tr><th>No.</th><th>Domain</th><th>Role type</th>{% for d, dn in dims %}<th>{{ dn }}</th>{% endfor %}<th>Role name</th><th title="Assigned at step 4">Held by</th>{% if may %}<th></th>{% endif %}</tr></thead><tbody>
+{% for t in types %}{% for r in t.roles %}<tr {{ at(t, 'role') }}><td class="no">{{ r.role_no }}</td><td class="small{{ ' muted' if not t.domain }}">{{ t.domain_name }}</td><td><b>{{ t.type_name }}</b>{{ pn(t) }}</td>{% for d, dn in dims %}<td>{% set td = t.dims|selectattr('dim', 'equalto', d)|first %}{% if may and td %}<select class="edit" name="m|{{ r.role_no }}|{{ d }}">{% for m in td.members %}<option value="{{ m.code }}" {{ 'selected' if m.code == r[d] }}>{{ m.name }}</option>{% endfor %}</select>{% elif may %}<select class="edit" name="m|{{ r.role_no }}|{{ d }}" title="Optional: {{ t.type_name|lower }} is not told apart by {{ dn|lower }}"><option value=""></option>{% for g in extra[d] if g.members %}<optgroup label="{{ g.level_name }}">{% for m in g.members %}<option value="{{ m.code }}" {{ 'selected' if m.code == r[d] }}>{{ m.name }}</option>{% endfor %}</optgroup>{% endfor %}</select>{% else %}{{ r.place.get(d, '') }}{% endif %}</td>{% endfor %}<td class="small{{ '' if may else ' muted' }}">{% if may %}<input class="edit" name="t|{{ r.role_no }}" value="{{ r.role_name }}">{% else %}{{ r.role_name }}{% endif %}</td><td class="small{{ ' muted' if not r.held }}">{{ r.held|join(', ') or 'nobody yet' }}</td>{% if may %}<td class="acts"><button class="act" formaction="{{ url_for('plan.planning_role_delete') }}" formnovalidate name="role_no" value="{{ r.role_no }}" title="Delete role {{ r.role_no }} — a role nobody is assigned">Delete</button></td>{% endif %}</tr>{% endfor %}
+{% if not t.roles %}<tr {{ at(t) }}><td class="no"></td><td class="small{{ ' muted' if not t.domain }}">{{ t.domain_name }}</td><td><b>{{ t.type_name }}</b>{{ pn(t) }}</td><td class="small muted" colspan="{{ dims|length + (3 if may else 2) }}"><i>no role yet</i></td></tr>
+{% elif t.gaps %}<tr {{ at(t) }}><td class="no"></td><td></td><td class="small muted">{{ t.type_name }}</td>{% for d, dn in dims %}<td class="small muted">{% if t.dims and t.dims[0].dim == d %}<i>not covered: {{ t.gaps|join('; ') }}</i>{% endif %}</td>{% endfor %}<td colspan="{{ 3 if may else 2 }}"></td></tr>{% endif %}{% endfor %}
 </tbody></table></div>
 {% if may %}{{ save_bar(discard='reset', note='saved by ' ~ who) }}{% endif %}</form>
 
@@ -154,7 +173,7 @@ P_ASG = FLOW + """{{ flow('assignments') }}<div class="make"><div>
 </div><div class="stands quiet"><h2>Assignments<span class="count" data-n="asg">{{ rows|length }}</span></h2>{{ ctx(rows|map(attribute='person')|unique|sort) }}
 <div class="scroll"><table><thead><tr><th>Person</th><th>Domain</th><th>Role</th><th>From</th><th>To</th><th>Owns</th><th></th></tr></thead><tbody>
 {% for a in rows %}<tr class="{{ 'muted' if not a.live }}" {{ at(a, 'asg') }}><td>{{ a.person }}</td><td class="small{{ ' muted' if not a.domain }}">{{ a.domain_name }}</td><td><span class="small muted">{{ a.role_no }}</span> {{ a.role_name }}{{ pn(a) }}</td><td class="small">{{ a.valid_from or '' }}</td><td class="small{{ ' muted' if not a.valid_to }}">{{ a.valid_to or 'open' }}</td><td class="small">{{ a.prepares|join('; ') }}</td>
-<td class="acts">{% if may and a.live %}<form class="inline" method="post" action="{{ url_for('plan.planning_assignment_end') }}"><input type="hidden" name="process" value="{{ a.process }}"><input type="hidden" name="person" value="{{ a.person }}"><input type="hidden" name="role_no" value="{{ a.role_no }}"><button class="act">End</button></form>{% endif %}</td></tr>{% endfor %}
+<td class="acts">{% if may and a.live %}<form class="inline" method="post" action="{{ url_for('plan.planning_assignment_end') }}"><input type="hidden" name="process" value="{{ a.process }}"><input type="hidden" name="person" value="{{ a.person }}"><input type="hidden" name="role_no" value="{{ a.role_no }}"><button class="act" title="It held until yesterday: kept here as history">End</button></form>{% endif %}{% if may %}<form class="inline" method="post" action="{{ url_for('plan.planning_assignment_delete') }}"><input type="hidden" name="process" value="{{ a.process }}"><input type="hidden" name="person" value="{{ a.person }}"><input type="hidden" name="role_no" value="{{ a.role_no }}"><button class="act" title="It should never have been there: it leaves this list">Delete</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 <div class="two" style="margin-top:1.2rem"><div class="card"><h3 style="margin-top:0">Roles nobody holds</h3>{% if empty %}<table><thead><tr><th>Role</th><th>Left without an owner</th></tr></thead><tbody>
 {% for r in empty %}<tr {{ at(r) }}><td><span class="small muted">{{ r.role_no }}</span> {{ r.role_name }}</td><td class="small{{ ' muted' if not r.prepares }}">{{ r.prepares|join('; ') or '—' }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="hint">Every role is held.</p>{% endif %}</div>
@@ -185,6 +204,133 @@ def domains() -> list[dict]:
     return q("select process, domain, domain_name, ord from dims.ref_domain order by process, ord")
 
 
+# ── the four registers as they stand: the generated set-up and every act placed since, the latest row per key ─────────
+def _latest(landing: LogLanding, key: tuple[str, ...]) -> list[dict]:
+    """What the register's model reads, read here from the files themselves, ordered as the model orders them."""
+    rows = []
+    master = CONFIG.root / "data" / "generated" / landing.group / f"{landing.table}.csv"
+    if master.exists():
+        with master.open(newline="", encoding="utf-8") as f:
+            rows += [{**r, "source_file": master.name, "file_row_number": i} for i, r in enumerate(csv.DictReader(f), start=2)]
+    rows += landing.rows()
+    best: dict = {}
+    for r in rows:
+        k = tuple(r.get(c) or "" for c in key)
+        o = (r.get("set_on") or "", r["source_file"], r["file_row_number"])
+        if k not in best or o > best[k][0]:
+            best[k] = (o, r)
+    return [r for _, r in best.values()]
+
+
+def _e(v) -> str | None:
+    return v if v not in (None, "") else None
+
+
+def _day(v) -> dt.date | None:
+    try:
+        return dt.date.fromisoformat(v) if v else None
+    except ValueError:
+        return None
+
+
+def reg_types() -> list[dict]:
+    """Every role type standing — one whose latest row is a deletion is not."""
+    out = []
+    for r in _latest(TYPES, ("type_code",)):
+        if r.get("cardinality") == "deleted":
+            continue
+        out.append({"type_code": r["type_code"], "type_name": r["type_name"], "purpose": r.get("purpose") or "", "cardinality": r.get("cardinality") or "single",
+                    "site_level": _e(r.get("site_level")), "customer_level": _e(r.get("customer_level")), "cost_centre_level": _e(r.get("cost_centre_level")),
+                    "process": r.get("process") or DEFAULT_PROCESS, "domain": _e(r.get("domain")), "set_by": r.get("set_by"), "set_on": r.get("set_on")})
+    return out
+
+
+def reg_roles() -> list[dict]:
+    """Every role ever numbered, live or deleted — a number is never reused."""
+    tproc = {t["type_code"]: t["process"] for t in reg_types()}
+    out = [{"role_no": r["role_no"], "type_code": r["type_code"], "role_name": r.get("role_name") or "", "purpose": r.get("purpose") or "",
+            "site": _e(r.get("site")), "customer": _e(r.get("customer")), "cost_centre": _e(r.get("cost_centre")),
+            "live": (r.get("status") or "live") == "live", "process": tproc.get(r["type_code"]), "set_by": r.get("set_by"), "set_on": r.get("set_on")}
+           for r in _latest(ROLES, ("role_no",))]
+    return sorted(out, key=lambda r: r["role_no"])
+
+
+def reg_assignments() -> list[dict]:
+    """Every assignment standing — ended ones kept as history, deleted ones (ending before they begin) not."""
+    today, out = dt.date.today(), []
+    for r in _latest(ASSIGNMENTS, ("person", "role_no")):
+        vf, vt = _day(r.get("valid_from")), _day(r.get("valid_to"))
+        if vf and vt and vt < vf:
+            continue
+        out.append({"person": r["person"], "role_no": r["role_no"], "valid_from": vf, "valid_to": vt, "set_by": r.get("set_by"), "set_on": r.get("set_on"),
+                    "live": (vf is None or vf <= today) and (vt is None or vt >= today)})
+    return sorted(out, key=lambda a: (not a["live"], a["role_no"], a["person"]))
+
+
+def reg_cells() -> list[dict]:
+    """Every entitlement standing: a fact, a role type, its level; an empty cell is none."""
+    return [{"fact": r["fact"], "type_code": r["type_code"], "level": r.get("level") or ""} for r in _latest(ENTITLEMENTS, ("fact", "type_code"))
+            if (r.get("level") or "") in ("read", "review", "prepare")]
+
+
+# ── the run that follows a save, in the background: one at a time, saves made meanwhile taken by one run after it ────
+APPLY: dict = {"running": False, "again": False, "failed": None, "who": ""}
+_LOCK = threading.Lock()
+
+
+def apply_later(who: str) -> None:
+    with _LOCK:
+        APPLY["who"] = who
+        if APPLY["running"]:
+            APPLY["again"] = True
+            return
+        APPLY.update(running=True, again=False)
+    threading.Thread(target=_apply, daemon=True).start()
+
+
+def _commands() -> list[list[str]]:
+    """The four registers loaded whole and every model after them evaluated — always all four, so a run that stopped
+    part-way is made good by the next, whatever it had already loaded."""
+    from ingest.pipeline import READ_BY
+    regs = [x.table for x in (TYPES, ENTITLEMENTS, ROLES, ASSIGNMENTS)]
+    models = list(dict.fromkeys(m for r in regs for m in READ_BY[r]))
+    return [["uv", "run", "python", "-m", "ingest.pipeline", "--only", *regs],
+            ["uv", "run", "sqlmesh", "plan", "prod", *[x for m in models for x in ("--restate-model", f"{m}+")], "--auto-apply", "--no-prompts"]]
+
+
+def _run_once() -> tuple[bool, str]:
+    """One run; a page reading the warehouse at the moment the run opens it is waited for, a few times, not failed on."""
+    for attempt in range(4):
+        time.sleep(1.5)                                   # the page the save returns to reads first
+        log, ok = [], True
+        for cmd in _commands():
+            r = subprocess.run(cmd, cwd=CONFIG.root, capture_output=True, text=True)
+            log.append(r.stdout + r.stderr)
+            if r.returncode:
+                ok = False
+                break
+        out = "\n".join(log)
+        if ok or "lock" not in out.lower():
+            return ok, out
+    return ok, out
+
+
+def _apply() -> None:
+    while True:
+        ok, log = _run_once()
+        log = log[-1500:]
+        receipts.act("run", APPLY["who"], "planning roles", ok, "run completed — the planning roles apply across the plan" if ok else "run stopped — see the log")
+        if not ok:
+            _session.run_log = "✗ the planning roles' run\n" + log
+        with _LOCK:
+            APPLY["failed"] = None if ok else dt.datetime.now().strftime("%H:%M")
+            if APPLY["again"]:
+                APPLY["again"] = False
+                continue
+            APPLY["running"] = False
+            return
+
+
 def current_process() -> str:
     """The process the screens read: from the address or the form, else integrated business planning."""
     p = request.values.get("process") or DEFAULT_PROCESS
@@ -195,15 +341,18 @@ def state(process: str) -> dict:
     """The four steps as they stand within one process, and what is read across them. A role and an assignment are of
     the process of their type."""
     dom = {d["domain"]: d for d in domains() if d["process"] == process}
-    types = q("select * from dims.planning_role_type where process = ?", process)
+    types = [t for t in reg_types() if t["process"] == process]
     for t in types:
         t["domain_name"] = dom[t["domain"]]["domain_name"] if t.get("domain") in dom else "Not categorised"
     types.sort(key=lambda t: (dom[t["domain"]]["ord"] if t.get("domain") in dom else 99, t["type_name"]))
-    roles = q("select r.* from dims.planning_role r join dims.planning_role_type t using (type_code) where r.live and t.process = ? order by r.role_no", process)
-    asg = q("""select a.* from dims.planning_assignment a join dims.planning_role r using (role_no) join dims.planning_role_type t on t.type_code = r.type_code
-             where t.process = ? order by a.live desc, a.role_no, a.person""", process)
+    tcodes = {t["type_code"] for t in types}
+    every_role = reg_roles()
+    roles = [r for r in every_role if r["live"] and r["type_code"] in tcodes]
+    rnos = {r["role_no"] for r in roles}
+    asg = [a for a in reg_assignments() if a["role_no"] in rnos]
     facts = q("select * from dims.ref_fact where process = ? order by ord", process)
-    cells = {(r["fact"], r["type_code"]): r["level"] for r in q("select fact, type_code, level from dims.planning_entitlement where process = ? and type_process = ?", process, process)}
+    fnames = {f["fact"] for f in facts}
+    cells = {(c["fact"], c["type_code"]): c["level"] for c in reg_cells() if c["fact"] in fnames and c["type_code"] in tcodes}
     names = {f["fact"]: f["fact_name"] for f in facts}
     extra = {d: every_member(d) for d, _ in DIMS}
     label: dict = {(d, m["code"]): m["name"] for d, g in extra.items() for lv in g for m in lv["members"]}
@@ -241,7 +390,7 @@ def state(process: str) -> dict:
             d = t["dims"][0]
             used = {r[d["dim"]] for r in t["roles"]}
             t["gaps"] = [m["name"] for m in d["members"] if m["code"] not in used]
-    return {"types": types, "roles": roles, "asg": asg, "facts": facts, "cells": cells, "names": names, "extra": extra, "label": label}
+    return {"types": types, "roles": roles, "asg": asg, "facts": facts, "cells": cells, "names": names, "extra": extra, "label": label, "every_role": every_role}
 
 
 def everything() -> tuple[dict, dict]:
@@ -251,21 +400,26 @@ def everything() -> tuple[dict, dict]:
     return s, {k: s[k] for k in ("types", "roles", "asg")}
 
 
+def holders(verb: str) -> list[str]:
+    return [r["principal"] for r in q("select distinct principal from dims.effective_entitlements where action = ? order by 1", verb)]
+
+
 def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> None:
-    from . import reads
     scoped["planning"] = {"what": "planning roles", "says": "run completed — the planning roles stand as set"}
 
     def show(tpl: str, title: str, active: str, **kw):
         who = who_fn(); ps = processes(); pr = current_process()
-        return page(tpl, title=title, active=active, width="none", steps=STEPS, may=roles.may(who, VERB), holders=reads.holders(VERB), last=session.last,
-                    receipt_acts=("planning.",), dims=DIMS, levels=LEVELS, domains=domains(), processes=ps, process=pr, process_name=next((p["process_name"] for p in ps if p["process"] == pr), pr), **kw)
+        return page(tpl, title=title, active=active, width="none", steps=STEPS, may=roles.may(who, VERB), holders=holders(VERB), last=session.last,
+                    receipt_acts=("planning.",), dims=DIMS, levels=LEVELS, domains=domains(), processes=ps, process=pr, process_name=next((p["process_name"] for p in ps if p["process"] == pr), pr),
+                    applying=APPLY, **kw)
 
     def who_may(who: str) -> dict:
         may = roles.may(who, VERB)
         return {"check": "who may set up planning roles", "ok": may,
-                "says": f"{who} holds {said(VERB)}" if may else f"{who} does not hold {said(VERB)} — set up by {', '.join(reads.holders(VERB)) or 'nobody yet'}"}
+                "says": f"{who} holds {said(VERB)}" if may else f"{who} does not hold {said(VERB)} — set up by {', '.join(holders(VERB)) or 'nobody yet'}"}
 
     def done(act: str, who: str, subject: str, checks: list, place, ok_says: str, back: str):
+        """Placed and back at once; the run follows in the background (DEC-20261124-10)."""
         placed = receipts.judge(checks)
         if placed:
             place()
@@ -273,10 +427,13 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         if not placed:
             session.say("not saved: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
             return redirect(back)
-        if run_plan(who, "planning"):
-            session.say(ok_says, True)
-            return redirect(back)
-        return redirect(url_for("plan.run"))
+        apply_later(who)
+        session.say(ok_says, True)
+        return redirect(back)
+
+    @bp.get("/planning/applying")
+    def planning_applying():
+        return jsonify(running=APPLY["running"], failed=APPLY["failed"])
 
     now = lambda: dt.datetime.now().isoformat(timespec="seconds")
 
@@ -293,7 +450,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         f = request.form; who = who_fn(); pr = current_process(); s = state(pr)
         name, card = (f.get("type_name") or "").strip(), f.get("cardinality") or "single"
         code = re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_")
-        elsewhere = {r["type_code"] for r in q("select type_code from dims.planning_role_type where process <> ?", pr)}
+        elsewhere = {t["type_code"] for t in reg_types() if t["process"] != pr}
         if code in elsewhere:                                 # a type of the same name in another process is another type (DEC-20261124-08 point 4)
             code = f"{pr.upper()}_{code}"
         domain = (f.get("domain") or "").strip()
@@ -344,6 +501,26 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         return done("planning.types.set", who, f"{len(rows)} role types", checks, lambda: TYPES.place(rows, who),
                     f"{len(rows)} role type{'s' if len(rows) != 1 else ''} changed — {'; '.join(says)}", url_for("plan.planning_types", process=pr))
 
+    @bp.post("/planning/types/delete")
+    def planning_type_delete():
+        """A role type deleted (DEC-20261124-09): only with no role and no fact it owns; its other cells go with it."""
+        f = request.form; who = who_fn(); pr = current_process(); s = state(pr)
+        t = next((x for x in s["types"] if x["type_code"] == f.get("type_code")), None)
+        roles_ = [f"{r['role_no']} {r['role_name']}" for r in (t["roles"] if t else [])]
+        owns = t["prepares"] if t else []
+        checks = [who_may(who),
+                  {"check": "a role type", "ok": bool(t), "says": t["type_name"] if t else "a role type that stands"},
+                  {"check": "no role of it", "ok": bool(t) and not roles_, "says": "it has no role" if not roles_ else "delete its roles first: " + "; ".join(roles_)},
+                  {"check": "no fact it owns", "ok": bool(t) and not owns, "says": "it owns no fact" if not owns else "give these to another role type first, at step 2: " + "; ".join(owns)}]
+        def place():
+            at = now()
+            TYPES.place([{**{k: t.get(k) or "" for k in TYPES.columns}, "cardinality": "deleted", "set_by": who, "set_on": at}], who)
+            gone = [{"fact": fa, "type_code": tc, "level": "", "set_by": who, "set_on": at} for (fa, tc) in s["cells"] if tc == t["type_code"]]
+            if gone:
+                ENTITLEMENTS.place(gone, who)
+        return done("planning.type.delete", who, t["type_name"] if t else "a role type", checks, place,
+                    f"{t['type_name'] if t else ''} deleted", url_for("plan.planning_types", process=pr))
+
     # ── 2 · entitlements ─────────────────────────────────────────────────────────────────────────────────────────────
     def follows(s: dict) -> tuple[set, list]:
         prep = {f: t for (f, t), lv in s["cells"].items() if lv == "prepare"}
@@ -374,17 +551,15 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             for f in s["facts"]:
                 f["kind_says"] = "calculated" if f["kind"] == "calculated" else "standing"
                 f["prepared_by"] = tname.get(prep.get(f["fact"]))
-            # ownership alone is shown and set (ambiguity #137): the matrix opens, the role view narrows it to one type
+            # ownership alone is shown and set (ambiguity #137): the matrix opens; opened on one type, the page is that
+            # type's entry — every fact, the ones it owns first, the act written out in its cell (ambiguity #264)
             one = next((t for t in s["types"] if t["type_code"] == request.args.get("type")), None)
-            owns = bool(one and one["type_code"] in prep.values())
-            all_facts = request.args.get("facts") == "all" or bool(one and not owns)
             facts, types = s["facts"], s["types"]
             if one:
                 types = [one]
                 fol = [r for r in fol if r["type_name"] == one["type_name"]]
-                if not all_facts:
-                    facts = [f for f in facts if prep.get(f["fact"]) == one["type_code"]]
-            return show(P_ENT, "Entitlements", "planning_roles", facts=facts, types=types, every_type=s["types"], one=one, all_facts=all_facts,
+                facts = sorted(facts, key=lambda f: prep.get(f["fact"]) != one["type_code"])
+            return show(P_ENT, "Entitlements", "planning_roles", facts=facts, types=types, every_type=s["types"], one=one,
                         cells=s["cells"], follows=fol)
         except Busy as e:
             return busy("Entitlements", e)
@@ -394,7 +569,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         f = request.form; who = who_fn(); s = state(current_process())
         tname = {t["type_code"]: t["type_name"] for t in s["types"]}
         fproc = {r["fact"]: r["process"] for r in q("select fact, process from dims.ref_fact")}
-        tproc = {r["type_code"]: r["process"] for r in q("select type_code, process from dims.planning_role_type")}
+        tproc = {t["type_code"]: t["process"] for t in reg_types()}
         changed, across = {}, []
         for name, tc in f.items():                            # one mark a fact: the role type that owns it
             tag, _, fact = name.partition("|")
@@ -427,7 +602,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
 
     # ── 3 · roles ────────────────────────────────────────────────────────────────────────────────────────────────────
     def next_no() -> str:
-        used = [int(r["role_no"]) for r in q("select role_no from dims.planning_role") if str(r["role_no"]).isdigit()]
+        used = [int(r["role_no"]) for r in reg_roles() if str(r["role_no"]).isdigit()]
         return str(max(used) + 1 if used else 1000)
 
     @bp.get("/planning/roles")
@@ -450,7 +625,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             and all((d, v) in s["label"] for d, v in place_.items() if d not in own)
         ctx = " × ".join(s["label"].get((d, place_[d]), place_[d]) for d, _ in DIMS if place_.get(d))
         clash = [r["role_no"] for r in (t["roles"] if t else []) if all((r.get(d) or "") == place_.get(d, "") for d, _ in DIMS)]
-        ever = {str(r["role_no"]) for r in q("select role_no from dims.planning_role")}
+        ever = {str(r["role_no"]) for r in reg_roles()}
         name = (f.get("role_name") or "").strip() or (f"{t['type_name']}, {ctx}" if t and ctx else (t["type_name"] if t else ""))
         checks = [who_may(who),
                   {"check": "a role type", "ok": bool(t), "says": t["type_name"] if t else "a role is of a role type"},
@@ -515,6 +690,24 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         return done("planning.roles.set", who, f"{len(rows)} roles", checks, lambda: ROLES.place(rows, who),
                     f"{len(rows)} role{'s' if len(rows) != 1 else ''} changed — {'; '.join(says)}", url_for("plan.planning_roles", process=current_process()))
 
+    @bp.post("/planning/roles/delete")
+    def planning_role_delete():
+        """A role deleted (DEC-20261124-09): only when nobody is assigned it, ended assignments included; its number is
+        not used again."""
+        f = request.form; who = who_fn(); s = state(current_process())
+        r = next((x for x in s["roles"] if x["role_no"] == f.get("role_no")), None)
+        def when(a: dict) -> str:
+            if a["live"]:
+                return ""
+            return f" (ended {a['valid_to']})" if a["valid_to"] and a["valid_to"] < dt.date.today() else f" (from {a['valid_from']})"
+        held = [a["person"].split("@")[0] + when(a) for a in s["asg"] if r and a["role_no"] == r["role_no"]]
+        checks = [who_may(who),
+                  {"check": "a role", "ok": bool(r), "says": f"{r['role_no']} {r['role_name']}" if r else "a role that stands"},
+                  {"check": "nobody assigned it", "ok": bool(r) and not held, "says": "nobody is assigned it" if not held else "delete its assignments first, at step 4: " + ", ".join(held)}]
+        return done("planning.role.delete", who, f"{r['role_no']} {r['role_name']}" if r else "a role", checks,
+                    lambda: ROLES.place([{**{k: r.get(k) or "" for k in ROLES.columns}, "status": "deleted", "set_by": who, "set_on": now()}], who),
+                    f"role {r['role_no'] if r else ''} deleted — its number is not used again", url_for("plan.planning_roles", process=current_process()))
+
     # ── 4 · assignments ──────────────────────────────────────────────────────────────────────────────────────────────
     @bp.get("/planning/assignments")
     def planning_assignments():
@@ -557,3 +750,18 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
     @bp.post("/planning/assignments/end")
     def planning_assignment_end():
         return _assign(True)
+
+    @bp.post("/planning/assignments/delete")
+    def planning_assignment_delete():
+        """An assignment deleted (DEC-20261124-09): it should never have been there, so it leaves the screens — written
+        as one that ends the day before it begins. Ending it keeps it as history."""
+        f = request.form; who = who_fn(); s = state(current_process())
+        person, no = (f.get("person") or "").strip(), (f.get("role_no") or "").strip()
+        a = next((x for x in s["asg"] if x["person"] == person and x["role_no"] == no), None)
+        role = next((r for r in s["roles"] if r["role_no"] == no), None)
+        vf = (a["valid_from"] if a and a["valid_from"] else dt.date.today())
+        checks = [who_may(who),
+                  {"check": "an assignment", "ok": bool(a), "says": f"{person} · {no} {role['role_name'] if role else ''}" if a else f"{person} is not assigned {no}"}]
+        return done("planning.assignment.delete", who, f"{person} · {no}", checks,
+                    lambda: ASSIGNMENTS.place([{"person": person, "role_no": no, "valid_from": vf.isoformat(), "valid_to": (vf - dt.timedelta(days=1)).isoformat(), "set_by": who, "set_on": now()}], who),
+                    f"{person}'s assignment to {role['role_name'] if role else no} deleted", url_for("plan.planning_assignments", process=current_process()))

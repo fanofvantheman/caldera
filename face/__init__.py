@@ -17,10 +17,10 @@ import sys
 import chassis
 from chassis.roles import WarehouseRoles
 from chassis.session import Session, default_holder
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from chassis.ui import Area, Choice, Process, Section, Shell, Tab
-from chassis.warehouse import q
+from chassis.warehouse import Busy, q
 
 from flask import request
 
@@ -31,7 +31,40 @@ chassis.configure(root=ROOT, db="data/caldera.duckdb", receipts="data/receipts",
                   run_commands=[["uv", "run", "python", "-m", "ingest.pipeline"],
                                 ["uv", "run", "sqlmesh", "plan", "prod", "--restate-model", "*", "--auto-apply", "--no-prompts"]])
 
-roles = WarehouseRoles(q)
+_answered: dict = {}
+
+
+def steady_q(sql: str, *params) -> list[dict]:
+    """The warehouse read, and — while a run holds the file — what the same question last answered. For questions whose
+    answer a run does not move in seconds (who may do what, the structures a set-up screen offers), so a page that does not
+    read the plan's figures stays open while a run started in the background writes (DEC-20261124-10 point 3)."""
+    try:
+        rows = q(sql, *params)
+    except Busy:
+        if (sql, params) in _answered:
+            return _answered[(sql, params)]
+        raise
+    _answered[(sql, params)] = rows
+    return rows
+
+
+def _steady(name: str, fn):
+    """A function of the context block, answered as it last answered the same arguments while a run holds the warehouse."""
+    if fn is None:
+        return None
+
+    def call(*args):
+        k = (name, repr(args))
+        try:
+            _answered[k] = fn(*args)
+        except Busy:
+            if k not in _answered:
+                raise
+        return _answered[k]
+    return call
+
+
+roles = WarehouseRoles(steady_q)
 session = Session(default=default_holder("layer.1.enter", roles.actions_held))
 
 READ = ["read.plan"]
@@ -435,6 +468,8 @@ CONTEXT = [
     # the planning process the planning roles are set up in: one at a time, never both side by side (ambiguity #141)
     Choice("process", "Planning process", lambda who, chosen: [{"value": r["process"], "label": r["process_name"]} for r in q("select process, process_name from dims.ref_process order by ord")], strict=True),
 ]
+# while a run holds the warehouse, the block offers what it offered last, rather than nothing (DEC-20261124-10 point 3)
+CONTEXT = [replace(c, **{f: _steady(f"{c.key}.{f}", getattr(c, f)) for f in ("options", "default", "note", "known")}) for c in CONTEXT]
 
 SHELL = Shell(brand="Caldera", strapline="integrated business planning", home="plan.home", who="select", processes=PROCESSES, links=[("Map", "plan.map"), ("Graph", "plan.graph"), ("Reports", "plan.reports")],
               context=CONTEXT, skin=SPECIMEN_SKIN if "--skin" in sys.argv[1:] else None)
