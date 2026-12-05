@@ -80,6 +80,16 @@ LINKS = [
     {"from": "balance", "to": "g_receipts"}, {"from": "g_supplier", "to": "g_receipts"}, {"from": "g_receipts", "to": "g_payables"},
     {"from": "g_payment", "to": "g_payables"}, {"from": "g_payables", "to": "g_cash"},
 ]
+# the parts of the plan, for finding one's way along the ribbon: a name and the objects that make it up. Where a part
+# stands is the middle of its objects, so nothing here is a position; one whose objects are not shown is not named
+PROCESSES = [
+    {"label": "Innovation", "of": ["g_launch", "g_pipeline"]},
+    {"label": "Demand", "of": ["g_base", "g_promo", "g_demand", "g_market", "g_pricing", "g_review"]},
+    {"label": "Distribution", "of": ["g_routing", "g_drp", "g_dist", "g_policy", "g_goods", "storage"]},
+    {"label": "Supply", "of": ["production", "prod_assumptions", "bom"]},
+    {"label": "Purchasing", "of": ["balance", "opening", "material_assumptions", "g_receipts", "g_supplier"]},
+    {"label": "Financial", "of": ["g_payables", "g_payment", "g_cash"]},
+]
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are
 # the values the guide opens on — the time fence is an assumption not yet declared anywhere, so a stand-in.
 # `plain` — an action with nothing to choose: it acts on what is declared and says what it did. "*" is the graph itself.
@@ -197,7 +207,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-in .ops{margin:4px 0 2px}.pg-in a[data-c],.pg-in a[data-mv],.pg-in a[data-take]{color:var(--ink);cursor:pointer;text-decoration:underline;text-underline-offset:2px}.pg-in .off{color:var(--faint)}.pg-in .sim{margin-top:5px;color:var(--muted);font-size:8px}.pg-in .sim a{color:var(--muted)}
 .pg-in .line.ask{font-weight:600}.pg-side .pr td,.pg-side .pr th{text-align:left;white-space:normal}.pg-side .rec{font-size:.75rem;color:var(--muted);margin-top:.6rem}
 .pg .due{cursor:help}.pg .due rect{fill:#8d8c86}.pg .due.going rect{fill:#4f78a8}.pg .due.soon rect{fill:#c0862a}.pg .due.late rect{fill:#b5483f}.pg .due.done rect{fill:#4d8a66}
-.pg .due text{font-size:6.6px;font-weight:600;letter-spacing:.03em;fill:#fff}.pg .due path{fill:none;stroke:#fff;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}.pg .due.beacon{cursor:pointer}
+.pg .due text{font-size:6.6px;font-weight:600;letter-spacing:.03em;fill:#fff}.pg .due path{fill:none;stroke:#fff;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}.pg-goto{position:absolute;left:1.6rem;right:1.6rem;bottom:.9rem;z-index:5;display:flex;justify-content:space-between;pointer-events:none;font-family:var(--serif);font-size:.95rem}.pg-goto a{pointer-events:auto;color:var(--muted);text-decoration:none;margin-right:1.4rem}.pg-goto span:last-child a{margin:0 0 0 1.4rem}.pg-goto a:hover{color:var(--ink)}
 .pg .shape.lay{cursor:pointer;stroke:rgba(var(--ink-rgb),.3);filter:none;vector-effect:non-scaling-stroke;transform-box:fill-box;transform-origin:center;transition:translate .3s cubic-bezier(.3,.7,.2,1) .25s,scale .3s cubic-bezier(.3,.7,.2,1) .25s}
 .pg .n:hover .shape.lay{transition-delay:.42s;stroke:rgba(var(--ink-rgb),.55)}.pg .n:hover .shape.lay:hover{stroke:var(--ink)}
 .pg .curr.miss .cl{fill:#b5483f}.pg .curr .cl{font-size:5.8px;letter-spacing:.1em;text-transform:uppercase;fill:var(--muted)}.pg .curr .cv{font-size:10px;font-weight:600;font-family:var(--serif);letter-spacing:-.01em;text-transform:uppercase}
@@ -219,7 +229,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
-  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-mark" id="pg-mark"><small>My plan</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
+  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small>My plan</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
@@ -992,6 +1002,7 @@ function slide(){
 const arrivalsOf = k => ((D.demo || {}).arrivals || []).filter(x => x.object === k);
 function demoLine(){ const el0 = document.getElementById("pg-demo"), as = (D.demo || {}).arrivals || []; if (!el0) return;
   el0.innerHTML = "Demonstration · " + as.map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a> · ").join("") + "<a href='#' data-demoreset>Reset</a>"; }
+document.addEventListener("click", e => { const t = e.target.closest("[data-goto]"); if (!t) return; e.preventDefault(); e.stopPropagation(); S.pan = Math.max(PMIN, Math.min(pmax(), +t.dataset.goto)); draw(); });
 document.addEventListener("click", e => { const t = e.target.closest("[data-arrive],[data-demoreset]"); if (!t) return; e.preventDefault(); e.stopPropagation();
   if (t.dataset.arrive !== undefined) act({act: "arrive", id: t.dataset.arrive}); else act({act: "reset"}).then(() => location.reload()); });
 function recalcCtl(){ const el0 = document.getElementById("pg-recalc"), st = (D.calcs || []).filter(k => sinceOf(k).length > 0);
@@ -1135,12 +1146,13 @@ function draw(){ recalcCtl(); demoLine();
       if (cd && OWNS(n.key) && sinceOf(n.key).length) tok(1, "me", "Its calculation is out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since it was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}), true);
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
     svg.appendChild(g); });
-  // what is overdue and has been carried out of view stays perceptible: a marker at that side, at its height; a click brings it back
-  const BB = el("g"), beacons = B => {
-    if (!S.big && COL){ let li = 0; D.nodes.forEach(n => { const ps = OBJ[n.key] && pstate(n.key); if (!ps || ps.tone !== "late" || !vis(n)) return; const p = spot(n.key); if (p.o > .4) return;
-    const left = n.x < S.pan, y = left ? Math.max(p.y, COL.b + (34 + 22 * li++) * COL.per) : p.y;
-    const b = pill(ps, left ? COL.l + 150 * COL.per : COL.rg - 150 * COL.per, y, 0, left ? "start" : "end", (left ? "‹ " : "") + n.label + " · ", left ? "" : " ›");
-    b.classList.add("beacon"); b.appendChild(el("title", {}, ptip(n.key) + " It has been carried out of view; click to bring it back.")); b.addEventListener("click", e => { e.stopPropagation(); S.pan = n.x; draw(); }); B.appendChild(b); }); } };
+  // the foot of the canvas names the parts of the plan that lie to each side, in the order they stand; a click goes there.
+  // The part the middle of the canvas is in is not named. (What is overdue and out of view is not marked here: one mechanism, one meaning.)
+  const BB = el("g"), beacons = () => { const z = S.zoom || 1, box = document.getElementById("pg-goto");
+    const ps = S.big ? [] : (D.procs || []).map(p => { const ns = p.of.map(at).filter(n => n && vis(n)); return ns.length ? {label: p.label, x: ns.reduce((t, n) => t + n.x, 0) / ns.length} : null; })
+      .filter(p => p && Math.abs(p.x - S.pan) * z > 330).sort((p, q) => p.x - q.x);
+    const side = f => ps.filter(f).map(p => "<a href='#' data-goto='" + p.x.toFixed(0) + "'>" + (p.x < S.pan ? "‹ " + esc(p.label) : esc(p.label) + " ›") + "</a>").join(""), h = "<span>" + side(p => p.x < S.pan) + "</span><span>" + side(p => p.x > S.pan) + "</span>";
+    if (box._h !== h){ box._h = h; box.innerHTML = h; } };
   beacons(BB); svg.appendChild(BB); DRAWN.beacons = () => { BB.replaceChildren(); beacons(BB); };
   if (S.big){ const n = at(S.big), BIG = bigOf(n), k = BIG.s / 2.5, z = Math.min(k, 1.2), w = (n.kind === "assumption" ? 396 : 252) * k / z, h = (n.kind === "assumption" ? 250 : 300) * k / z,      // the larger shape gives more room, and type a little larger — not the same content magnified
       fo = el("foreignObject", {class: "pg-fo", x: BIG.x - w / 2, y: BIG.y - h / 2, width: w, height: h, transform: "translate(" + BIG.x + " " + BIG.y + ") scale(" + z.toFixed(3) + ") translate(" + -BIG.x + " " + -BIG.y + ")"});
@@ -1260,7 +1272,7 @@ tolIn.addEventListener("input", draw);
   cv.addEventListener("mousemove", e => { const r = cv.getBoundingClientRect(), Z = Math.min(110, r.width * .085), x = e.clientX - r.left;
     let v = x < Z ? -(1 - x / Z) : x > r.width - Z ? 1 - (r.width - x) / Z : 0;
     if (v && (S.big || drag || document.querySelector("#pg-mark .pg-ctl.open, #pg-mark [contenteditable=true]") ||
-        inMark(e) || (e.target.closest && e.target.closest(".pg-crumb")))) v = 0;
+        inMark(e) || (e.target.closest && e.target.closest(".pg-crumb,.pg-goto a")))) v = 0;
     edge = Math.sign(v) * v * v * 8; if (edge && !loop) loop = requestAnimationFrame(tick); });
   cv.addEventListener("mouseleave", () => { edge = 0; });
   document.addEventListener("click", e => { if (dragged){ dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);   // the end of a drag is not a click
@@ -2120,7 +2132,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         else:
                             live[k] = x
             d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist if pers else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
-                 "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "actions": ACTIONS, "members": members} if members else None
+                 "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "procs": PROCESSES, "actions": ACTIONS, "members": members} if members else None
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:
