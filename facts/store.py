@@ -155,6 +155,24 @@ class Store:
         except FileNotFoundError:
             return []
 
+    # ---- the course a state was reached by, and the difference between two states
+    def course(self, sid: str, stop=None) -> list[str]:
+        """A state and every state it was made from, latest first, as far as the first one `stop` holds (included)."""
+        out = []
+        while sid:
+            out.append(sid)
+            if stop and sid in stop:
+                break
+            sid = self.get(sid).get("parent")
+        return out
+
+    def differ(self, a: str, b: str) -> list[str]:
+        """The keys whose content differs between two states — held by one alone, or held by both with different rows. A
+        fact changed and changed back is no difference: it is content that is compared, not the version it came in."""
+        fa, fb = self.facts(a), self.facts(b)
+        cid = lambda v: self.get(v)["content"] if v else None
+        return sorted(k for k in set(fa) | set(fb) if fa.get(k) != fb.get(k) and cid(fa.get(k)) != cid(fb.get(k)))
+
     # ---- what is done with states. Each returns a new state; none changes one.
     def commit(self, name: str, contents: dict[str, list[list]], who: str, note: str = "", how: dict | None = None) -> tuple[str, list[str]]:
         """Make `contents` the committed state under `name`: every fact given, whole. A fact whose content has not changed

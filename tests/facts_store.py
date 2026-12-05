@@ -101,6 +101,11 @@ def run() -> int:
         check("a calculation cannot replace a fact", not over)
         check("a rule is named by its text: the same text is the same rule, other text another", st.rule("distribution", {"calc.py": "v1"}) == rule and st.rule("distribution", {"calc.py": "v2"}) != rule)
 
+        x1 = st.change(k3, S, st.rows(k3, S) + [["zz", 1]], "ann")
+        x2 = st.change(x1, S, st.rows(k3, S), "ann")
+        check("a state's course runs back through every state it was made from, as far as asked", st.course(x2)[:2] == [x2, x1] and k3 in st.course(x2) and st.course(x2, {x1}) == [x2, x1])
+        check("two states differ where content differs: a fact changed and changed back is no difference", st.differ(k3, x1) == [S] and st.differ(k3, x2) == [])
+
         oid = st.facts(c1)[D]
         path = st._path(oid)
         path.write_bytes(gzip.compress(b'{"t":"version","content":"tampered"}'))

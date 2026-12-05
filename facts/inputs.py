@@ -209,6 +209,39 @@ def standing(st: Store, sid: str, committed: str) -> dict:
     return out
 
 
+def between(st: Store, was: str, now: str) -> list[dict]:
+    """The facts whose content differs between two states, each in its own measure: [{item, kind, scope, was, now, unit, mine}].
+    A baseline in cases over the plan; an adjustment as its rate on the whole category; a service level; a capacity by
+    resource. Anything else is said to differ, without a figure."""
+    rows = lambda sid, k: st.rows(sid, k) if k in st.facts(sid) else []
+    item = lambda kind: next((i for i, ks in ITEMS.items() if kind in ks), "")
+    groups: dict = defaultdict(list)
+    for k in st.differ(was, now):
+        p = parts_of(k)
+        if p[0] != "calculated":
+            groups[(p[0], p[1] if p[0] in ("baseline", "mix", "uplift", "layers", "service") and len(p) > 1 else "")].append(k)
+    out = []
+    for (kind, scope), ks in sorted(groups.items()):
+        e = {"item": item(kind), "kind": kind, "scope": scope, "was": None, "now": None, "unit": "",
+             "mine": any(k in st.facts(now) and st.get(st.facts(now)[k])["local"] for k in ks)}      # whether `now` holds it as the person's own change
+        if kind == "baseline":
+            e.update(was=sum(r[2] for k in ks for r in rows(was, k)), now=sum(r[2] for k in ks for r in rows(now, k)), unit="cases")
+        elif kind == "layers":
+            star = lambda sid: next((r[2] for r in rows(sid, ks[0]) if r[0] == "*"), 0.0)
+            if star(was) != star(now):
+                e.update(was=star(was) * 100, now=star(now) * 100, unit="points")
+        elif kind == "service":
+            lvl = lambda sid: min((r[1] for r in rows(sid, ks[0])), default=None)
+            e.update(was=lvl(was), now=lvl(now), unit="level")
+        elif kind == "capacity":
+            cap = lambda sid: {j: sum(c for k in ks for jj, c in rows(sid, k) if jj == j) for j in {r[0] for k in ks for r in rows(sid, k)}}
+            a, b = cap(was), cap(now)
+            out += [dict(e, scope=str(j), was=a.get(j), now=b.get(j), unit="capacity") for j in sorted(set(a) | set(b)) if a.get(j) != b.get(j)]
+            continue
+        out.append(e)
+    return out
+
+
 # ---- the dependency graph, and what is carried out over it
 def upstream(obj: str) -> tuple[list[str], list[str]]:
     """What an object is worked from, followed all the way up: (the calculated objects, itself included and in the order

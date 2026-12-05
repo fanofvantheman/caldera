@@ -185,6 +185,9 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl .alts{animation:pg-alts .24s ease-out both;display:flex;flex-direction:column;align-items:flex-start;gap:.55rem;margin:.7rem 0 2.2rem;line-height:1.1}
 .pg-ctl .alts a{font-family:var(--serif);font-size:2.6rem;white-space:nowrap;letter-spacing:-.01em;color:var(--muted);text-decoration:none;cursor:pointer}.pg-ctl .alts a:hover{color:var(--ink)}
 .pg-ctl .alts a.do{font-family:var(--sans);font-size:1.2rem;margin-top:.3rem}.pg-ctl .alts .note{font-style:normal;font-size:1rem;color:var(--muted)}
+.pg-ctl .alts a.st,.pg-ctl .alts .df{font-family:var(--sans);font-size:1.15rem;letter-spacing:0;white-space:normal;max-width:30rem;line-height:1.25;color:var(--ink)}.pg-ctl .alts a.st i,.pg-ctl .alts .df i{font-style:normal;color:var(--muted);margin-left:.5rem;font-size:.95rem}
+.pg-ctl .alts a.st.ahead{color:var(--muted)}.pg-ctl .alts a.st.here{font-weight:700;cursor:default}.pg-ctl .alts a.st.here::before{content:"● ";font-size:.7em;vertical-align:.15em}.pg-ctl .alts .df b{font-weight:600}
+.pg-canvas.drill .pg-ctl .alts a.st,.pg-canvas.drill .pg-ctl .alts .df{font-size:.95rem}
 .pg-ctl input{width:7rem;font:inherit;color:inherit;background:none;border:0;border-bottom:1px dotted var(--muted);padding:0;outline:0;text-align:left;-moz-appearance:textfield}
 .pg-ctl input::-webkit-inner-spin-button{display:none}
 
@@ -253,6 +256,7 @@ function propose(m, fence, uplift, cpi){
 // nothing is written to the warehouse. A version holds the action shown on it (P); the figures beneath are the same plan.
 const VKEY = "pg-versions:" + {{ plan_code|tojson }};
 let V = {cur: "base", list: [{id: "base", name: "Base"}], p: {}, n: 0};
+let AGAINST = "ref", KEPT = null, VFROM = {};      // what Changed since is measured against; the version a left course was just kept as; a new version's origin, until the server has it
 // A person's own state has its home on the server (`D.mine`): the page opens from it. The browser's copy only stands in
 // where the server holds none yet. It is sent back a moment after each change.
 try { const v = (D && D.mine) || JSON.parse(localStorage.getItem(VKEY) || "null"); if (v && v.list && v.list.some(x => x.id === v.cur)) V = v; } catch (e) {}
@@ -273,7 +277,7 @@ function vkeep(){ V.p[V.cur] = packP(); try { localStorage.setItem(VKEY, JSON.st
 function vswitch(id){ if (!V.list.some(x => x.id === id)) return; vkeep(); V.cur = id; P = unpackP(V.p[id]); G = null;
   if (P && P.set && S.focus && !P.set[S.focus]) S.focus = null; draw(); }
 function vnew(){ vkeep(); const id = "v" + Date.now().toString(36); V.n = (V.n || 0) + 1;
-  V.list.push({id: id, name: "Version " + V.n, tint: tint()}); V.p[id] = V.p[V.cur]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); V.cur = id; G = null; draw(); vrename(); }
+  V.list.push({id: id, name: "Version " + V.n, tint: tint()}); V.p[id] = V.p[V.cur]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); VFROM[id] = V.cur; V.cur = id; G = null; draw(); vrename(); }
 function vdrop(){ if (V.cur === "base") return; const id = V.cur; V.list = V.list.filter(x => x.id !== id); delete V.p[id]; if (V.c) delete V.c[id];
   V.cur = "base"; P = unpackP(V.p.base); G = null; draw(); }
 function vrename(){ if (V.cur === "base") return; OPEN = null; controls(); const b = document.getElementById("pg-vname");
@@ -299,6 +303,27 @@ function controls(){ const b0 = document.getElementById("pg-vname"); if (b0 && b
   if (OPEN === "version") va = V.list.filter(x => x.id !== V.cur).map(x => "<a data-ver='" + esc(x.id) + "'>" + esc(x.name) + "</a>").join("") + "<a class='do' data-vnew>New version</a><i class='note'>Versions are kept in this browser for now.</i>";
   if (OPEN === "version!") va = "<a class='do' data-vnew>New version from " + esc(c.name) + "</a>" + (c.id === "base" ? "" : "<a class='do' data-vren>Rename</a><a class='do' data-vdrop>Discard " + esc(c.name) + "</a>");
   let h = ctl("version", "Version", c.name, va, "pg-vname");
+  const H = D.hist, hs = (H && H.steps) || [];
+  if (hs.length > 1){ const n = hs.length - 1, i = hs.findIndex(x => x.here), tm = x => new Date(x).toLocaleTimeString("en-AU", {hour: "2-digit", minute: "2-digit"});
+    // History: the person's steps in this version, latest first. Choosing one makes the plan the plan as it stood after it.
+    const ha = OPEN !== "history" ? null : hs.slice(0, 14).map(x => "<a class='st" + (x.here ? " here" : "") + (x.ahead ? " ahead" : "") + "'" + (x.here ? "" : " data-go='" + esc(x.id) + "' title='" + (x.ahead ? "Go forward to this step again" : "Go back: the plan as it stood after this step") + "'") + ">" + esc(x.say) + "<i>" + tm(x.at) + (x.ahead ? " · ahead" : "") + "</i></a>").join("") +
+      (hs.length > 14 ? "<i class='note'>and " + (hs.length - 14) + " earlier</i>" : "") + (KEPT ? "<i class='note'>The course you left is kept as " + esc(KEPT) + ".</i>" : i > 0 ? "<i class='note'>Nothing is lost by going back. Doing something new from here keeps the steps ahead as a version of their own.</i>" : "");
+    h += ctl("history", "History", i > 0 ? "Step " + (n - i) + " of " + n : n + (n === 1 ? " step" : " steps"), ha); }
+  if (hs.length > 1 || V.list.length > 1){ if (AGAINST !== "ref" && AGAINST !== "main" && !V.list.some(x => x.id === AGAINST && x.id !== V.cur)) AGAINST = "ref";
+    const tm = x => new Date(x).toLocaleTimeString("en-AU", {hour: "2-digit", minute: "2-digit"}), own = !!(H && H.ref && H.ref.kind === "ref");
+    const name = AGAINST === "ref" ? (own ? "Reference " + tm(H.ref.at) : "Main plan") : AGAINST === "main" ? "Main plan" : V.list.find(x => x.id === AGAINST).name;
+    let sa = null;
+    if (OPEN === "since"){ const Z = D.since && D.since.asked === AGAINST ? D.since : null, arrow = (a, b) => a + " → " + b, sg = x => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(Math.round(x * 10) / 10);
+      const fact = f => { const v = f.was == null || f.now == null ? (f.was == null && f.now == null ? "differs" : f.now == null ? "not held here" : "held here only") : f.unit === "cases" ? arrow(short(f.was), short(f.now)) + " cases" : f.unit === "points" ? arrow(sg(f.was), sg(f.now)) + " points" : f.unit === "level" ? arrow(pct1(f.was), pct1(f.now)) : f.unit === "capacity" ? (f.was ? sg((f.now / f.was - 1) * 100) + "%" : "differs") : "differs";
+        return "<span class='df'><b>" + esc(f.label) + "</b>" + (f.what ? " — " + esc(f.what) : "") + ": " + v + (Z.against.kind === "main" && !f.mine ? "<i>newer in the main plan</i>" : "") + "</span>"; };
+      const calc = x => "<span class='df'><b>" + esc(x.label) + "</b>: " + (x.was == null || x.now == null ? "differs" : arrow(short(x.was), short(x.now)) + (x.was ? "<i>" + sg((x.now / x.was - 1) * 100) + "%</i>" : "")) + "</span>";
+      const out = (D.calcs || []).filter(k => sinceOf(k).length > 0).length;
+      sa = (!Z ? "<i class='note'>Working it out…</i>" : (Z.facts.map(fact).join("") + Z.calc.map(calc).join("") || "<i class='note'>Nothing differs.</i>") + (Z.stale.length ? "<i class='note'>It was set with figures out of step: " + esc(Z.stale.join(", ")) + ".</i>" : "")) +
+        (AGAINST !== "ref" ? "<a class='do' data-against='ref'>Against " + (own ? "my reference" : "the main plan") + "</a>" : "") + (AGAINST !== "main" && (AGAINST !== "ref" || own) ? "<a class='do' data-against='main'>Against the main plan</a>" : "") +
+        V.list.filter(x => x.id !== V.cur && x.id !== AGAINST).map(x => "<a class='do' data-against='" + esc(x.id) + "'>Against " + esc(x.name) + "</a>").join("") +
+        "<a class='do' data-mark title='Mark where you stand now. Nothing is undone and nothing recalculated: from here on, Changed since is measured from this point.'>Set reference here</a>" +
+        (out ? "<i class='note'>" + out + " figure" + (out === 1 ? " is" : "s are") + " out of step with your plan. Recalculate first, or the reference keeps " + (out === 1 ? "it as it is" : "them as they are") + ".</i>" : ""); }
+    h += ctl("since", "Changed since", name, sa); }
   for (const k in LENS){ const L = LENS[k]; if (L.when && !L.when()) continue;
     const cur = L.opts.find(o => o[0] === S[k]) || L.opts[0];
     h += ctl(k, L.label, cur[1], OPEN === k ? L.opts.filter(o => o !== cur).map(o => "<a data-pick='" + o[0] + "'>" + esc(o[1]) + "</a>").join("") : null); }
@@ -311,11 +336,14 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
   const under = e => e.target === svg ? document.elementsFromPoint(e.clientX, e.clientY).find(x => x !== mk && mk.contains(x)) || null : (mk.contains(e.target) && e.target !== mk ? e.target : null);
   const click = t => { menu.hidden = true; if (editing()) return; if (t.closest("#pg-tolbox")){ tolIn.focus(); return; }
     if (t.closest("#pg-recalc")){ act({act: "recalc", item: "all"}); return; }
-    const a = t.closest("[data-pick],[data-ver],[data-vnew],[data-vren],[data-vdrop]"), c = t.closest("[data-ctl]");
+    const a = t.closest("[data-pick],[data-ver],[data-vnew],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark]"), c = t.closest("[data-ctl]");
+    if (a && a.dataset.go !== undefined){ act({act: "go", id: a.dataset.go}); return; }      // the list stays open: steps are walked back and forward
+    if (a && a.dataset.against !== undefined){ AGAINST = a.dataset.against; D.since = null; controls(); act({act: "none"}); return; }
+    if (a && a.dataset.mark !== undefined){ AGAINST = "ref"; D.since = null; act({act: "mark"}); return; }
     if (a){ OPEN = null; const d = a.dataset;
       if (d.pick !== undefined){ S[c.dataset.ctl] = d.pick; SET = c.dataset.ctl; draw(); } else if (d.ver !== undefined){ SET = "version"; vswitch(d.ver); } else if (d.vnew !== undefined) vnew(); else if (d.vren !== undefined) vrename(); else vdrop();
       return; }
-    if (c){ OPEN = OPEN && OPEN.replace("!", "") === c.dataset.ctl ? null : c.dataset.ctl; controls(); } };
+    if (c){ OPEN = OPEN && OPEN.replace("!", "") === c.dataset.ctl ? null : c.dataset.ctl; controls(); if (OPEN === "since") act({act: "none"}); } };
   cv.addEventListener("click", e => { const t = under(e); if (!t) return; e.stopPropagation(); click(t); }, true);
   cv.addEventListener("contextmenu", e => { const t = under(e); if (!t) return; e.preventDefault(); e.stopPropagation(); if (editing()) return;
     if (t.closest("[data-ctl='version']")){ OPEN = "version!"; controls(); } }, true);
@@ -388,9 +416,11 @@ const upstream = k => { const out = []; (function go(x){ OBJ[x].deps.forEach(d =
 // plan (`D.own`). Nothing of it is kept in the browser.
 const DKEYS = ["replen", "network", "distplan", "dc_demand", "dc_stock", "plant_goods", "baseline", "promos", "demand"];
 let ACTING = 0, DSTATE = D.sstate || "base", DASK = null;
-function act(a){ const body = Object.assign({state: V.cur, periods: D.periods}, a), n = ++ACTING;
+function keepV(id){ V.n = (V.n || 0) + 1; const nm = "Version " + V.n; V.list.push({id: id, name: nm, tint: tint()}); V.p[id] = V.p[V.cur]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); KEPT = nm; vkeep(); }
+function act(a){ const body = Object.assign({state: V.cur, periods: D.periods}, a), n = ++ACTING; if (OPEN === "since") body.since = AGAINST; if (VFROM[body.state]) body.from = VFROM[body.state];
   return fetch("graph/act", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json()).then(j => { if (n !== ACTING || j.busy || j.conflict) return;
-    DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; DSTATE = body.state; DASK = null; flags(); draw(); }).catch(() => { DASK = null; }); }
+    DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; DSTATE = body.state; DASK = null;
+    if (j.hist){ D.hist = j.hist; if (a.act !== "none" && a.act !== "go") KEPT = null; if (j.hist.kept) keepV(j.hist.kept); } D.since = j.since || null; delete VFROM[body.state]; flags(); draw(); }).catch(() => { DASK = null; }); }
 const flags = () => {};                       // how an object stands is the server's to say (`D.own`, `D.calc`), not kept here
 // facts held on the server (`OWNS`) and what is calculated from them there (`CALCD`). A fact's marks are measured against the
 // main plan: newer there (up), changed here (mod). A calculated object's "!" is measured against this plan alone: what it is
@@ -1584,17 +1614,92 @@ def _committed(plan_code: str, version: str) -> str:
     return st.ref(name)
 
 
-def _own(plan_code: str, version: str, who: str, state: str) -> tuple[str, str | None, str]:
+def _own(plan_code: str, version: str, who: str, state: str, start: str | None = None) -> tuple[str, str | None, str]:
     """A person's own state of the plan, by the name of the state they are in: (its name in the store, the state it points
     at — None until they first change something — and the committed state). Until then theirs is the committed state itself."""
-    name = f"mine/{_safe(plan_code)}/{_safe(version)}/{_safe(who)}/{_safe(state or 'base')}"
+    name = _mine_name(plan_code, version, who, state)
     st, committed = _store(), _committed(plan_code, version)
     if not st.ref(name):                          # theirs from the moment it is opened: the committed plan moving on does not move it
+        src = st.ref(_mine_name(plan_code, version, who, start)) if start else None      # a version made from another starts as that one stands
         try:
-            st.move(name, committed, None, who, "opened")
+            st.move(name, src or committed, None, who, "fork" if src else "opened")
         except Exception:
             pass
     return name, st.ref(name), committed
+
+
+def _mine_name(plan_code: str, version: str, who: str, state: str, kind: str = "mine") -> str:
+    return f"{kind}/{_safe(plan_code)}/{_safe(version)}/{_safe(who)}/{_safe(state or 'base')}"
+
+
+def _steps(st, plan_code: str, version: str, who: str, name: str, at: str) -> list[dict]:
+    """A person's steps in the state they are in, latest first: one for each act they made — where their named state came to
+    rest — with the act's own words. The steps ahead of where they stand, after going back, are kept and marked."""
+    label, opened = {}, {}
+    for f in sorted((st.root / "refs" / _mine_name(plan_code, version, who, "x")).parent.glob("*.log")):      # every one of the person's versions of this plan
+        for e in st.history(f"{_mine_name(plan_code, version, who, 'x').rsplit('/', 1)[0]}/{f.stem}"):
+            a, _, say = str(e.get("note") or "").partition("|")
+            if a in ("go", "opened", "fork", "kept", "reset"):
+                opened.setdefault(e["to"], a)
+            else:
+                label[e["to"]] = {"say": say or {"move": "A change", "pull": "Pulled from the main plan", "revert": "Reset to the main plan's", "recalc": "Recalculated"}.get(a, a), "at": e["at"]}
+    stop = {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}
+    tip = next((e["to"] for e in reversed(st.history(name)) if not str(e.get("note") or "").startswith("go")), at)
+    chain = st.course(tip, stop)
+    if at not in chain:
+        chain = st.course(at, stop)
+    out, ahead = [], True
+    for sid in chain:
+        if sid == at:
+            ahead = False
+        if sid in label or sid in (at, chain[-1]):
+            first = sid in stop or (sid == chain[-1] and sid not in label)
+            out.append({"id": sid, "say": "Opened from the main plan" if first else label.get(sid, {}).get("say") or "As it stood", "at": label.get(sid, {}).get("at") or st.get(sid)["at"],
+                        "here": sid == at, "ahead": ahead})
+    return out
+
+
+def _reference(st, plan_code: str, version: str, who: str, state: str, at: str, committed: str) -> dict:
+    """The reference in force where a person stands: the latest they set at or before it. Going back past one leaves the one
+    before in force; with none of their own, it is the main plan."""
+    stop = {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}
+    back = set(st.course(at, stop))
+    for e in reversed(st.history(_mine_name(plan_code, version, who, state, "mark"))):
+        if e["to"] in back:
+            return {"kind": "ref", "id": e["to"], "at": e["at"]}
+    return {"kind": "main", "id": committed, "at": ""}
+
+
+def _figures(sid: str, pers: list[str]) -> dict:
+    """A state's calculated readings: as it holds them, and — any it does not hold yet — as the calculation has them now."""
+    from facts import inputs as FI
+    held, _ = FI.worked(_store(), sid, _rule(), list(pers))
+    need = any(r not in held for c in FI.CALC.values() for r in c["holds"])
+    return dict(_worked_now(sid, pers) if need else {}, **held)
+
+
+def _since(sid: str, was: str, pers: list[str]) -> dict:
+    """The net difference between where a person stands and another state: each fact whose content differs, in its own
+    measure, and each calculated object whose figure differs, by its total over the plan."""
+    from facts import inputs as FI
+    st, lab = _store(), {n["key"]: n["label"] for n in NODES}
+    facts = []
+    for d in FI.between(st, was, sid):
+        what = (DIST_RES[int(d["scope"])][0] + " capacity") if d["kind"] == "capacity" and str(d["scope"]).isdigit() else f"class {d['scope']} service level" if d["kind"] == "service" else d["scope"]
+        facts.append(dict(d, label=lab.get(d["item"], d["item"]), what=what))
+    calc = []
+    if pers:
+        a, b = _figures(was, pers), _figures(sid, pers)
+        tot = lambda x: sum(float(v or 0) for v in x["by"][""]["s"]) if isinstance(x, dict) and isinstance((x.get("by") or {}).get(""), dict) and isinstance(x["by"][""].get("s"), list) else None
+        for o, c in FI.CALC.items():
+            r = c["holds"][0]
+            if a.get(r) == b.get(r):
+                continue
+            x, y = tot(a.get(r)), tot(b.get(r))
+            if x is None or y is None or abs(x - y) > 1e-6 * max(1.0, abs(x)):
+                calc.append({"item": o, "label": lab.get(o, o), "was": x, "now": y})
+    stale = [lab.get(o, o) for o, c in FI.worked(st, was, _rule(), list(pers))[1].items() if c["since"]]
+    return {"facts": facts, "calc": calc, "stale": stale}
 
 
 def _demo() -> dict:
@@ -1706,9 +1811,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             who = who_fn()
             st = _store()
             code = (v or {}).get("plan_code") or version or "no plan"
-            name, at, committed = _own(code, version, who, body.get("state"))
+            name, at, committed = _own(code, version, who, body.get("state"), body.get("from"))
             cur = sid = at or committed
             act, item = body.get("act"), body.get("item")
+            lab = {n["key"]: n["label"] for n in NODES}
+            say, kept = "", None
             pers, rule = [str(x) for x in (body.get("periods") or [])][:80], _rule()
 
             def hold(s):                          # before anything it is worked from changes, what is calculated is placed in the state as it stands
@@ -1751,25 +1858,47 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 todo = [o for o, c in FI.worked(st, sid, rule, pers)[1].items() if c["since"]] if item == "all" else [item]
                 if todo:
                     sid = FI.work(st, sid, todo, _worked_now(sid, pers), who, rule, pers, alone=item == "all")
+                    say = "Recalculated " + ", ".join(lab.get(o, o) for o in todo)
             elif act == "move" and body.get("kind") == "demand":
                 pct = max(-50.0, min(100.0, float(FI.moves(st, sid)["demand"].get(str(body.get("id")), 0)) + float(body.get("by") or 0)))
                 sid = FI.move_demand(st, sid, str(body.get("id")), pct, who)
+                say = f"{lab.get('g_demand', 'Demand')} — {body.get('id')} {float(body.get('by') or 0):+g}%, now {pct:+g}%"
             elif act == "move" and body.get("kind") == "capacity":
                 j = max(0, min(len(DIST_RES) - 1, int(body.get("id") or 0)))
                 pct = max(-50.0, min(100.0, float(FI.moves(st, sid)["capacity"].get(str(j), 0)) + float(body.get("by") or 0)))
                 sid = FI.move_capacity(st, sid, j, pct, who)
+                say = f"{lab.get('g_dist', 'Local Logistics')} — {DIST_RES[j][0]} capacity {float(body.get('by') or 0):+g}%, now {pct:+g}%"
             elif act == "move" and body.get("kind") == "service":
                 ks = FI.keys_of(st, sid, ("service",), str(body.get("id")))
                 if ks:
                     level = max(0.8, min(0.995, round(min(f for _, f in st.rows(sid, ks[0])) + float(body.get("by") or 0) / 100, 3)))
                     sid = FI.set_service(st, sid, str(body.get("id")), level, who)
+                    say = f"{lab.get('g_policy', 'Stock policies')} — class {body.get('id')} service level set to {level:.1%}"
             elif act == "pull" and (item in FI.ITEMS or item == "all"):      # facts only: a calculated object is never pulled, it is worked again
                 sid = FI.pull(st, sid, committed, item, who)
+                say = f"Pulled {lab.get(item, 'everything')} from the main plan"
             elif act == "revert" and (item in FI.ITEMS or item == "all"):
                 sid = st.revert(sid, FI.keys_of(st, sid, tuple(k for i, ks in FI.ITEMS.items() if item in (i, "all") for k in ks)), who)
+                say = f"Reset {lab.get(item, 'everything')} to the main plan's"
+            elif act == "go" and any(x["id"] == body.get("id") for x in _steps(st, code, version, who, name, cur)):
+                sid = str(body.get("id"))             # back to a step, or forward again to one gone back over: the plan as it stood after it
+            elif act == "mark":                       # where the person stands, as their reference: nothing is undone and nothing recalculated
+                mname = _mine_name(code, version, who, body.get("state"), "mark")
+                st.move(mname, sid, st.ref(mname), who, "set")
             if sid != cur:
-                st.move(name, sid, at, who, str(act))
-            return jsonify(_reading(sid, committed, pers))
+                if act in ("move", "pull", "revert", "recalc"):
+                    ahead = [x for x in _steps(st, code, version, who, name, cur) if x["ahead"]]
+                    if ahead:                         # something new from an earlier step: the course left behind is set aside as a version of the person's own
+                        import time
+                        kept = "k" + format(int(time.time() * 1000), "x")
+                        st.move(_mine_name(code, version, who, kept), ahead[0]["id"], None, who, "kept")
+                st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
+            out = dict(_reading(sid, committed, pers), hist={"steps": _steps(st, code, version, who, name, sid), "ref": _reference(st, code, version, who, body.get("state"), sid, committed), "kept": kept})
+            if body.get("since"):
+                ag = str(body.get("since"))
+                ref = {"kind": "main", "id": committed, "at": ""} if ag == "main" else out["hist"]["ref"] if ag == "ref" else {"kind": "version", "id": st.ref(_mine_name(code, version, who, ag)) or committed, "at": "", "version": ag}
+                out["since"] = dict(_since(sid, ref["id"], pers), against=ref, asked=ag)
+            return jsonify(out)
         except Conflict as e:
             return jsonify({"conflict": str(e)}), 409
         except Busy:
@@ -1981,13 +2110,16 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if pers:
                 _, at, committed = _own((v or {}).get("plan_code") or version or "no plan", version, who_fn(), (mine or {}).get("cur") or "base")
                 own = _reading(at or committed, committed, pers)
+                hcode = (v or {}).get("plan_code") or version or "no plan"
+                hname, hstate = _mine_name(hcode, version, who_fn(), (mine or {}).get("cur") or "base"), (mine or {}).get("cur") or "base"
+                hist = {"steps": _steps(_store(), hcode, version, who_fn(), hname, at or committed), "ref": _reference(_store(), hcode, version, who_fn(), hstate, at or committed, committed), "kept": None}
                 for k, x in own.items():          # the demand side keeps what it is named and valued by; its figures are the state's
                     if k in live and x:
                         if k in ("baseline", "promos", "demand"):
                             live[k] = dict(live[k], by=x["by"])
                         else:
                             live[k] = x
-            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
+            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist if pers else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
                  "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "actions": ACTIONS, "members": members} if members else None
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
