@@ -196,7 +196,8 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl .alts a{font-family:var(--serif);font-size:2.6rem;white-space:nowrap;letter-spacing:-.01em;color:var(--muted);text-decoration:none;cursor:pointer}.pg-ctl .alts a:hover{color:var(--ink)}
 .pg-ctl .alts a.do{font-family:var(--sans);font-size:1.2rem;margin-top:.3rem}.pg-ctl .alts .note{font-style:normal;font-size:1rem;color:var(--muted)}
 .pg-ctl .alts a.st,.pg-ctl .alts .df{font-family:var(--sans);font-size:1.15rem;letter-spacing:0;white-space:normal;max-width:30rem;line-height:1.25;color:var(--ink)}.pg-ctl .alts a.st i,.pg-ctl .alts .df i{font-style:normal;color:var(--muted);margin-left:.5rem;font-size:.95rem}
-.pg-ctl .alts a.st.ahead{color:var(--muted)}.pg-ctl .alts a.st.here{font-weight:700;cursor:default}.pg-ctl .alts a.st.here::before{content:"● ";font-size:.7em;vertical-align:.15em}.pg-ctl .alts .df b{font-weight:600}
+.pg-ctl .alts a.st.ahead{color:var(--muted)}.pg-ctl .alts .strow{display:flex;align-items:baseline;gap:1rem}.pg-ctl .alts a.fk{font-family:var(--sans);font-size:.85rem;letter-spacing:0;color:var(--muted);text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.pg-ctl .alts a.st i.tg{color:var(--ink);border:1px solid rgba(var(--ink-rgb),.35);border-radius:999px;padding:0 .5rem;font-size:.8rem}
+.pg-ctl .alts .refset{display:flex;align-items:baseline;gap:.7rem;margin-top:.3rem}.pg-ctl .alts .refset a.do{margin-top:0}.pg-ctl .alts .refset input{font:inherit;font-family:var(--sans);font-size:1rem;width:11rem;padding:.15rem .4rem;border:0;border-bottom:1px solid rgba(var(--ink-rgb),.4);background:none;color:var(--ink);user-select:text}.pg-ctl .alts a.st.here{font-weight:700;cursor:default}.pg-ctl .alts a.st.here::before{content:"● ";font-size:.7em;vertical-align:.15em}.pg-ctl .alts .df b{font-weight:600}
 .pg-canvas.drill .pg-ctl .alts a.st,.pg-canvas.drill .pg-ctl .alts .df{font-size:.95rem}
 .pg-ctl input{width:7rem;font:inherit;color:inherit;background:none;border:0;border-bottom:1px dotted var(--muted);padding:0;outline:0;text-align:left;-moz-appearance:textfield}
 .pg-ctl input::-webkit-inner-spin-button{display:none}
@@ -307,6 +308,7 @@ const LENS = {view: {label: "Planning perspective", opts: [["req", "Requirements
 let SET = null;                                // the control whose value was just taken: it settles back, once
 let OPEN = null;                               // the control open: a lens, "version", or "version!" — what may be done with the version
 function controls(){ const b0 = document.getElementById("pg-vname"); if (b0 && b0.contentEditable === "true") return;
+  if (document.activeElement && document.activeElement.matches("[data-refname]") && document.activeElement.value) return;      // a name being typed is not written over
   const c = vcur();
   const ctl = (key, label, value, alts, id) => "<div class='pg-ctl" + (alts ? " open" : "") + (SET === key ? " set" : "") + "' data-ctl='" + key + "'><span>" + label + "</span><b" + (id ? " id='" + id + "'" : "") + ">" + esc(value) + "</b>" + (alts ? "<div class='alts'>" + alts + "</div>" : "") + "</div>";
   let va = null;
@@ -316,12 +318,14 @@ function controls(){ const b0 = document.getElementById("pg-vname"); if (b0 && b
   const H = D.hist, hs = (H && H.steps) || [];
   if (hs.length > 1){ const n = hs.length - 1, i = hs.findIndex(x => x.here), tm = x => new Date(x).toLocaleTimeString("en-AU", {hour: "2-digit", minute: "2-digit"});
     // History: the person's steps in this version, latest first. Choosing one makes the plan the plan as it stood after it.
-    const ha = OPEN !== "history" ? null : hs.slice(0, 14).map(x => "<a class='st" + (x.here ? " here" : "") + (x.ahead ? " ahead" : "") + "'" + (x.here ? "" : " data-go='" + esc(x.id) + "' title='" + (x.ahead ? "Go forward to this step again" : "Go back: the plan as it stood after this step") + "'") + ">" + esc(x.say) + "<i>" + tm(x.at) + (x.ahead ? " · ahead" : "") + "</i></a>").join("") +
+    const ha = OPEN !== "history" ? null : hs.slice(0, 14).map(x => "<span class='strow'><a class='st" + (x.here ? " here" : "") + (x.ahead ? " ahead" : "") + "'" + (x.here ? "" : " data-go='" + esc(x.id) + "' title='" + (x.ahead ? "Go forward to this step again" : "Go back: the plan as it stood after this step") + "'") + ">" + esc(x.say) + "<i>" + tm(x.at) + (x.ahead ? " · ahead" : "") + "</i>" + (x.tags || []).map(t => "<i class='tg'>" + esc(t) + "</i>").join("") + "</a><a class='fk' data-fork='" + esc(x.id) + "' title='Start a version of your own as the plan stood after this step. This version stays as it is.'>New version from here</a></span>").join("") +
       (hs.length > 14 ? "<i class='note'>and " + (hs.length - 14) + " earlier</i>" : "") + (KEPT ? "<i class='note'>The course you left is kept as " + esc(KEPT) + ".</i>" : i > 0 ? "<i class='note'>Nothing is lost by going back. Doing something new from here keeps the steps ahead as a version of their own.</i>" : "");
     h += ctl("history", "History", i > 0 ? "Step " + (n - i) + " of " + n : n + (n === 1 ? " step" : " steps"), ha); }
-  if (hs.length > 1 || V.list.length > 1){ if (AGAINST !== "ref" && AGAINST !== "main" && !V.list.some(x => x.id === AGAINST && x.id !== V.cur)) AGAINST = "ref";
+  if (hs.length > 1 || V.list.length > 1){ const refs = (H && H.refs) || [], tagOf = a => refs.find(r => "tag:" + r.tag === a);
+    if (AGAINST !== "ref" && AGAINST !== "main" && !tagOf(AGAINST) && !V.list.some(x => x.id === AGAINST && x.id !== V.cur)) AGAINST = "ref";
     const tm = x => new Date(x).toLocaleTimeString("en-AU", {hour: "2-digit", minute: "2-digit"}), own = !!(H && H.ref && H.ref.kind === "ref");
-    const name = AGAINST === "ref" ? (own ? "Reference " + tm(H.ref.at) : "Main plan") : AGAINST === "main" ? "Main plan" : V.list.find(x => x.id === AGAINST).name;
+    const cmp = AGAINST === "ref" ? (own ? H.ref : null) : tagOf(AGAINST) || null;      // the named reference being compared with, if it is one
+    const name = cmp ? cmp.name : AGAINST === "ref" || AGAINST === "main" ? "Main plan" : V.list.find(x => x.id === AGAINST).name, here = (hs.find(x => x.here) || {}).id;
     let sa = null;
     if (OPEN === "since"){ const Z = D.since && D.since.asked === AGAINST ? D.since : null, arrow = (a, b) => a + " → " + b, sg = x => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(Math.round(x * 10) / 10);
       const fact = f => { const v = f.was == null || f.now == null ? (f.was == null && f.now == null ? "differs" : f.now == null ? "not held here" : "held here only") : f.unit === "cases" ? arrow(short(f.was), short(f.now)) + " cases" : f.unit === "points" ? arrow(sg(f.was), sg(f.now)) + " points" : f.unit === "level" ? arrow(pct1(f.was), pct1(f.now)) : f.unit === "capacity" ? (f.was ? sg((f.now / f.was - 1) * 100) + "%" : "differs") : "differs";
@@ -329,9 +333,12 @@ function controls(){ const b0 = document.getElementById("pg-vname"); if (b0 && b
       const calc = x => "<span class='df'><b>" + esc(x.label) + "</b>: " + (x.was == null || x.now == null ? "differs" : arrow(short(x.was), short(x.now)) + (x.was ? "<i>" + sg((x.now / x.was - 1) * 100) + "%</i>" : "")) + "</span>";
       const out = (D.calcs || []).filter(k => sinceOf(k).length > 0).length;
       sa = (!Z ? "<i class='note'>Working it out…</i>" : (Z.facts.map(fact).join("") + Z.calc.map(calc).join("") || "<i class='note'>Nothing differs.</i>") + (Z.stale.length ? "<i class='note'>It was set with figures out of step: " + esc(Z.stale.join(", ")) + ".</i>" : "")) +
-        (AGAINST !== "ref" ? "<a class='do' data-against='ref'>Against " + (own ? "my reference" : "the main plan") + "</a>" : "") + (AGAINST !== "main" && (AGAINST !== "ref" || own) ? "<a class='do' data-against='main'>Against the main plan</a>" : "") +
+        (AGAINST !== "ref" && own && !(cmp && cmp.tag === H.ref.tag) ? "<a class='do' data-against='ref'>Against " + esc(H.ref.name) + ", the one in force</a>" : "") + (AGAINST !== "main" && (AGAINST !== "ref" || own) ? "<a class='do' data-against='main'>Against the main plan</a>" : "") +
         V.list.filter(x => x.id !== V.cur && x.id !== AGAINST).map(x => "<a class='do' data-against='" + esc(x.id) + "'>Against " + esc(x.name) + "</a>").join("") +
-        "<a class='do' data-mark title='Mark where you stand now. Nothing is undone and nothing recalculated: from here on, Changed since is measured from this point.'>Set reference here</a>" +
+        refs.filter(r => (!cmp || r.tag !== cmp.tag) && !(AGAINST !== "ref" && own && r.tag === H.ref.tag)).map(r => "<a class='do' data-against='tag:" + esc(r.tag) + "'>Against " + esc(r.name) + "</a>").join("") +
+        (cmp && cmp.id !== here ? "<a class='do' data-mark='" + esc(cmp.tag) + "' title='The name now marks where you stand. The step it was on is still in History.'>Move " + esc(cmp.name) + " to here</a>" : "") +
+        (cmp ? "<a class='do' data-fork='" + esc(cmp.id) + "' title='Start a version of your own as the plan stood at this reference. This version stays as it is.'>New version from " + esc(cmp.name) + "</a>" : "") +
+        "<span class='refset'><input data-refname maxlength='40' placeholder='Reference " + (refs.length + 1) + "'><a class='do' data-mark='' title='Name where you stand now. Nothing is undone and nothing recalculated: from here on, Changed since is measured from this point.'>Set reference here</a></span>" +
         (out ? "<i class='note'>" + out + " figure" + (out === 1 ? " is" : "s are") + " out of step with your plan. Recalculate first, or the reference keeps " + (out === 1 ? "it as it is" : "them as they are") + ".</i>" : ""); }
     h += ctl("since", "Changed since", name, sa); }
   for (const k in LENS){ const L = LENS[k]; if (L.when && !L.when()) continue;
@@ -346,10 +353,13 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
   const under = e => e.target === svg ? document.elementsFromPoint(e.clientX, e.clientY).find(x => x !== mk && mk.contains(x)) || null : (mk.contains(e.target) && e.target !== mk ? e.target : null);
   const click = t => { menu.hidden = true; if (editing()) return; if (t.closest("#pg-tolbox")){ tolIn.focus(); return; }
     if (t.closest("#pg-recalc")){ act({act: "recalc", item: "all"}); return; }
-    const a = t.closest("[data-pick],[data-ver],[data-vnew],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark]"), c = t.closest("[data-ctl]");
+    if (t.matches("[data-refname]")){ t.focus(); return; }
+    const a = t.closest("[data-pick],[data-ver],[data-vnew],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark],[data-fork]"), c = t.closest("[data-ctl]");
+    if (a && a.dataset.fork !== undefined){ OPEN = null; vfork(a.dataset.fork); return; }
     if (a && a.dataset.go !== undefined){ act({act: "go", id: a.dataset.go}); return; }      // the list stays open: steps are walked back and forward
     if (a && a.dataset.against !== undefined){ AGAINST = a.dataset.against; D.since = null; controls(); act({act: "none"}); return; }
-    if (a && a.dataset.mark !== undefined){ AGAINST = "ref"; D.since = null; act({act: "mark"}); return; }
+    if (a && a.dataset.mark !== undefined){ const inp = document.querySelector("#pg-ctls [data-refname]"), nm = inp ? inp.value : ""; if (inp){ inp.value = ""; inp.blur(); }
+      AGAINST = "ref"; D.since = null; act(a.dataset.mark ? {act: "mark", id: a.dataset.mark} : {act: "mark", name: nm}); return; }
     if (a){ OPEN = null; const d = a.dataset;
       if (d.pick !== undefined){ S[c.dataset.ctl] = d.pick; SET = c.dataset.ctl; draw(); } else if (d.ver !== undefined){ SET = "version"; vswitch(d.ver); } else if (d.vnew !== undefined) vnew(); else if (d.vren !== undefined) vrename(); else vdrop();
       return; }
@@ -426,6 +436,9 @@ const upstream = k => { const out = []; (function go(x){ OBJ[x].deps.forEach(d =
 // plan (`D.own`). Nothing of it is kept in the browser.
 const DKEYS = ["replen", "network", "distplan", "dc_demand", "dc_stock", "plant_goods", "baseline", "promos", "demand"];
 let ACTING = 0, DSTATE = D.sstate || "base", DASK = null;
+// a version started on purpose from a step: the store starts it there, then the person is taken to it — the one they were in is not moved
+function vfork(sid){ vkeep(); const id = "v" + Date.now().toString(36), from = V.cur; V.n = (V.n || 0) + 1;
+  act({act: "fork", id: sid, to: id}).then(() => { V.list.push({id: id, name: "Version " + V.n, tint: tint()}); V.p[id] = V.p[from]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); V.cur = id; G = null; draw(); vrename(); }); }
 function keepV(id){ V.n = (V.n || 0) + 1; const nm = "Version " + V.n; V.list.push({id: id, name: nm, tint: tint()}); V.p[id] = V.p[V.cur]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); KEPT = nm; vkeep(); }
 function act(a){ const body = Object.assign({state: V.cur, periods: D.periods}, a), n = ++ACTING; if (OPEN === "since") body.since = AGAINST; if (VFROM[body.state]) body.from = VFROM[body.state];
   return fetch("graph/act", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json()).then(j => { if (n !== ACTING || j.busy || j.conflict) return;
@@ -1671,15 +1684,39 @@ def _steps(st, plan_code: str, version: str, who: str, name: str, at: str) -> li
     return out
 
 
+def _tags(st, plan_code: str, version: str, who: str) -> list[dict]:
+    """A person's named references in this plan: each a name on a step. They are the person's and the plan's, not a
+    version's, so one stands wherever its step lies on the course of the version the person is in."""
+    base, out = _mine_name(plan_code, version, who, "x", "tag").rsplit("/", 1)[0], []
+    mine, stop, live = _mine_name(plan_code, version, who, "x").rsplit("/", 1)[0], {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}, set()
+    for f in (st.root / "refs" / mine).glob("*.log"):      # the steps of every version of theirs, those ahead of where they stand included
+        tip = next((e["to"] for e in reversed(st.history(f"{mine}/{f.stem}")) if not str(e.get("note") or "").startswith("go")), None)
+        live.update(st.course(tip, stop) if tip else ())
+    for f in sorted((st.root / "refs" / base).glob("*.log")):
+        h = st.history(f"{base}/{f.stem}")
+        if h and h[-1]["to"] in live:             # one whose step is on none of their versions any more is not listed
+            out.append({"tag": f.stem, "name": str(h[0].get("note") or "").partition("|")[2] or "Reference", "id": h[-1]["to"], "at": h[-1]["at"]})
+    return out
+
+
 def _reference(st, plan_code: str, version: str, who: str, state: str, at: str, committed: str) -> dict:
-    """The reference in force where a person stands: the latest they set at or before it. Going back past one leaves the one
-    before in force; with none of their own, it is the main plan."""
+    """The reference in force where a person stands: the latest they set, or moved, at or before it. Going back past one
+    leaves the one before in force; with none of their own, it is the main plan."""
     stop = {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}
     back = set(st.course(at, stop))
-    for e in reversed(st.history(_mine_name(plan_code, version, who, state, "mark"))):
-        if e["to"] in back:
-            return {"kind": "ref", "id": e["to"], "at": e["at"]}
+    on = [t for t in _tags(st, plan_code, version, who) if t["id"] in back]
+    if on:
+        return dict(max(on, key=lambda t: t["at"]), kind="ref")
     return {"kind": "main", "id": committed, "at": ""}
+
+
+def _hist(st, plan_code: str, version: str, who: str, state: str, name: str, at: str, committed: str, kept=None) -> dict:
+    """What the page is told of a person's course: their steps, each with the references on it; every reference of theirs
+    in this plan; the one in force."""
+    tags, steps = _tags(st, plan_code, version, who), _steps(st, plan_code, version, who, name, at)
+    for x in steps:
+        x["tags"] = [t["name"] for t in tags if t["id"] == x["id"]]
+    return {"steps": steps, "refs": tags, "ref": _reference(st, plan_code, version, who, state, at, committed), "kept": kept}
 
 
 def _figures(sid: str, pers: list[str]) -> dict:
@@ -1894,9 +1931,21 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 say = f"Reset {lab.get(item, 'everything')} to the main plan's"
             elif act == "go" and any(x["id"] == body.get("id") for x in _steps(st, code, version, who, name, cur)):
                 sid = str(body.get("id"))             # back to a step, or forward again to one gone back over: the plan as it stood after it
-            elif act == "mark":                       # where the person stands, as their reference: nothing is undone and nothing recalculated
-                mname = _mine_name(code, version, who, body.get("state"), "mark")
-                st.move(mname, sid, st.ref(mname), who, "set")
+            elif act == "mark":                       # a name on the step the person stands at: nothing is undone and nothing recalculated
+                import time
+                tags, tid = _tags(st, code, version, who), str(body.get("id") or "")
+                if tid and any(t["tag"] == tid for t in tags):      # one already set, brought to where the person stands
+                    tname = _mine_name(code, version, who, tid, "tag")
+                    st.move(tname, sid, st.ref(tname), who, "moved")
+                else:
+                    said = " ".join(str(body.get("name") or "").split())[:40] or f"Reference {len(tags) + 1}"
+                    st.move(_mine_name(code, version, who, "t" + format(int(time.time() * 1000), "x"), "tag"), sid, None, who, "set|" + said)
+            elif act == "fork" and body.get("to"):    # a version started on purpose from a step: the one the person is in is not moved
+                at_ = str(body.get("id") or sid)
+                if at_ == sid or any(x["id"] == at_ for x in _steps(st, code, version, who, name, cur)) or any(t["id"] == at_ for t in _tags(st, code, version, who)):
+                    nname = _mine_name(code, version, who, str(body.get("to")))
+                    if not st.ref(nname):
+                        st.move(nname, at_, None, who, "fork")
             if sid != cur:
                 if act in ("move", "pull", "revert", "recalc"):
                     ahead = [x for x in _steps(st, code, version, who, name, cur) if x["ahead"]]
@@ -1905,10 +1954,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         kept = "k" + format(int(time.time() * 1000), "x")
                         st.move(_mine_name(code, version, who, kept), ahead[0]["id"], None, who, "kept")
                 st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
-            out = dict(_reading(sid, committed, pers), hist={"steps": _steps(st, code, version, who, name, sid), "ref": _reference(st, code, version, who, body.get("state"), sid, committed), "kept": kept})
+            out = dict(_reading(sid, committed, pers), hist=_hist(st, code, version, who, body.get("state"), name, sid, committed, kept))
             if body.get("since"):
                 ag = str(body.get("since"))
-                ref = {"kind": "main", "id": committed, "at": ""} if ag == "main" else out["hist"]["ref"] if ag == "ref" else {"kind": "version", "id": st.ref(_mine_name(code, version, who, ag)) or committed, "at": "", "version": ag}
+                tg = next((t for t in out["hist"]["refs"] if "tag:" + t["tag"] == ag), None)
+                ref = {"kind": "main", "id": committed, "at": ""} if ag == "main" else out["hist"]["ref"] if ag == "ref" else dict(tg, kind="ref") if tg else {"kind": "version", "id": st.ref(_mine_name(code, version, who, ag)) or committed, "at": "", "version": ag}
                 out["since"] = dict(_since(sid, ref["id"], pers), against=ref, asked=ag)
             return jsonify(out)
         except Conflict as e:
@@ -2124,7 +2174,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 own = _reading(at or committed, committed, pers)
                 hcode = (v or {}).get("plan_code") or version or "no plan"
                 hname, hstate = _mine_name(hcode, version, who_fn(), (mine or {}).get("cur") or "base"), (mine or {}).get("cur") or "base"
-                hist = {"steps": _steps(_store(), hcode, version, who_fn(), hname, at or committed), "ref": _reference(_store(), hcode, version, who_fn(), hstate, at or committed, committed), "kept": None}
+                hist = _hist(_store(), hcode, version, who_fn(), hstate, hname, at or committed, committed)
                 for k, x in own.items():          # the demand side keeps what it is named and valued by; its figures are the state's
                     if k in live and x:
                         if k in ("baseline", "promos", "demand"):
