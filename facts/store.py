@@ -88,6 +88,14 @@ class Store:
     def rows(self, sid: str, key: str) -> list[list]:
         return self.get(self.get(self.facts(sid)[key])["content"])["rows"]
 
+    def calculated(self, vid: str) -> bool:
+        """Whether a version is calculated content: placed in a state with how it was made, never exchanged between states."""
+        return bool(self.get(vid).get("lineage"))
+
+    def inputs(self, sid: str) -> dict[str, str]:
+        """The facts of a state that are not calculated: what anything calculated in it can be worked from."""
+        return {k: v for k, v in self.facts(sid).items() if not self.calculated(v)}
+
     def base_of(self, vid: str) -> str:
         """The committed version a version stands on: itself, or — a person's own change — the one it was made from."""
         v = self.get(vid)
@@ -174,6 +182,8 @@ class Store:
         """A person's own change to one fact: a new version of that fact alone, made from the committed version theirs
         stands on. Content equal to that version's is no change: the fact goes back to it."""
         facts = dict(self.facts(sid))
+        if key in facts and self.calculated(facts[key]):
+            raise ValueError(f"{key} is calculated in this state: it is worked again, not changed")
         base = self.base_of(facts[key]) if key in facts else None
         cid = self.content(rows)
         if base and self.get(base)["content"] == cid:
@@ -198,6 +208,8 @@ class Store:
         facts, theirs = dict(self.facts(sid)), self.facts(committed)
         moved = False
         for k in keys:
+            if any(v and self.calculated(v) for v in (facts.get(k), theirs.get(k))):
+                continue                          # calculated content is never taken from another state
             if facts.get(k) != theirs.get(k):
                 moved = True
                 if k in theirs:
@@ -212,8 +224,37 @@ class Store:
 
     def behind(self, sid: str, committed: str) -> list[str]:
         """The facts where the committed state has moved on from what this state stands on (or holds one this has not)."""
-        mine, theirs = self.facts(sid), self.facts(committed)
+        mine, theirs = self.inputs(sid), self.inputs(committed)
         return [k for k in set(mine) | set(theirs) if (self.base_of(mine[k]) if k in mine else None) != theirs.get(k)]
+
+    # ---- calculated content: kept in a state with its lineage — the inputs, the rule and the scope it was worked from
+    def rule(self, name: str, text: dict[str, str]) -> str:
+        """A version of a calculation, named by its own text and kept like any other content."""
+        return self.put({"t": "rule", "name": name, "text": dict(text)})
+
+    def derive(self, sid: str, results: dict[str, list[list]], who: str, rule: str, scope=None, note: str = "") -> str:
+        """Place calculated content in a state: each of `results` as worked from this state's inputs by `rule` over `scope`.
+        The lineage names every input version, so the figure can be worked again and a later difference put down to what moved."""
+        ins = self.put({"t": "inputs", "facts": self.inputs(sid)})
+        lineage = {"rule": rule, "inputs": ins, "scope": scope}
+        facts = dict(self.facts(sid))
+        for key, rows in results.items():
+            if key in facts and not self.calculated(facts[key]):
+                raise ValueError(f"{key} is a fact in this state: a calculation cannot replace it")
+            facts[key] = self.put({"t": "version", "content": self.content(rows), "base": None, "who": who, "at": _now(), "how": {}, "local": False, "lineage": lineage})
+        return self.state(facts, sid, who, note or "derive")
+
+    def lineage(self, sid: str, key: str) -> dict | None:
+        v = self.facts(sid).get(key)
+        return self.get(v).get("lineage") if v else None
+
+    def since(self, sid: str, key: str) -> list[str]:
+        """The inputs that have changed in this state since `key` was worked: empty when it is in step with the state it is in."""
+        lin = self.lineage(sid, key)
+        if not lin:
+            raise KeyError(f"{key} is not calculated in this state")
+        was, now = self.get(lin["inputs"])["facts"], self.inputs(sid)
+        return sorted(k for k in set(was) | set(now) if was.get(k) != now.get(k))
 
     def push(self, name: str, sid: str, keys: list[str], who: str, note: str = "") -> tuple[str, str]:
         """Offer a person's own versions of `keys` as the committed ones under `name`. Refused — Conflict, naming the facts —

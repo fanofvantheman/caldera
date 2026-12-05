@@ -349,7 +349,7 @@ const OBJ = {
   g_routing: {label: "Routings", owner: "logistics", may: /logistics/, deps: []},
   g_pricing: {label: "Pricing and rebates", owner: "finance", may: /finance/, deps: []},
   g_drp: {label: "DRP", derived: true, deps: ["g_demand", "g_policy", "g_routing"]},
-  g_goods: {label: "Inventory", derived: true, deps: ["g_drp"]}, g_dist: {label: "Local Logistics", owner: "logistics", may: /logistics/, deps: ["g_drp", "pallet"]},
+  g_goods: {label: "Inventory", derived: true, deps: ["g_drp"]}, g_dist: {label: "Local Logistics", owner: "logistics", may: /logistics/, what: "capacity", deps: ["g_drp", "pallet"], note: "Its capacity is yours to promote; the utilisation is calculated, never sent."},
   storage: {label: "Storage", derived: true, deps: ["g_goods", "balance", "pallet"]}, pallet: {label: "Material master", owner: "master data", may: /master/, deps: []},
   g_supplier: {label: "Supplier terms", owner: "supply planning", may: /supply/, deps: []},
   g_payment: {label: "Payment terms", owner: "finance", may: /finance/, deps: []},
@@ -388,29 +388,41 @@ const DKEYS = ["replen", "network", "distplan", "dc_demand", "dc_stock", "plant_
 let ACTING = 0, DSTATE = D.sstate || "base", DASK = null;
 function act(a){ const body = Object.assign({state: V.cur, periods: D.periods}, a), n = ++ACTING;
   return fetch("graph/act", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json()).then(j => { if (n !== ACTING || j.busy || j.conflict) return;
-    DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; DSTATE = body.state; DASK = null; flags(); draw(); }).catch(() => { DASK = null; }); }
-const flags = () => { const m = D.mv || {demand: {}, service: {}}, set = (k, on) => { if (on) vc().mod[k] = true; else delete vc().mod[k]; }; set("g_demand", Object.keys(m.demand).length > 0); set("g_policy", Object.keys(m.service).length > 0); };
+    DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; DSTATE = body.state; DASK = null; flags(); draw(); }).catch(() => { DASK = null; }); }
+const flags = () => {};                       // how an object stands is the server's to say (`D.own`, `D.calc`), not kept here
+// facts held on the server (`OWNS`) and what is calculated from them there (`CALCD`). A fact's marks are measured against the
+// main plan: newer there (up), changed here (mod). A calculated object's "!" is measured against this plan alone: what it is
+// worked from here has changed since it was last worked. It carries no arrow and is never pulled: it is worked again.
+const OWNS = k => !!(D.own && D.own[k]), CALCD = k => (D.calcs || []).indexOf(k) >= 0;
+const sinceOf = k => ((D.calc || {})[k] || {}).since || [], lab = i => i === "other" ? "other inputs" : OBJ[i].label;
+const sinceSay = (k, f) => sinceOf(k).map(d => d === k ? "its own capacity" : f(lab(d))).join(", ");
+const newerOf = k => upstream(k).filter(d => OWNS(d) && D.own[d].behind);
 const pct1 = x => (Math.round(x * 1000) / 10) + "%";
 const stoodAt = k => { const o = D.own && D.own[k], t = o && o.at; return t ? new Date(t).toLocaleString("en-AU", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) : ""; };
-function movePart(k){ if (!D.moves || (k !== "g_demand" && k !== "g_policy")) return ""; const m = D.mv || {}, a = (kind, id, by, t) => "<a href='#' data-mv='" + kind + "' data-id='" + esc(id) + "' data-by='" + by + "'>" + t + "</a>";
-  return "<p class='part'>Change here</p><table><tbody>" + (k === "g_demand" ? D.moves.demand.map(c => { const v = (m.demand || {})[c] || 0;
+function movePart(k){ if (!D.moves || (k !== "g_demand" && k !== "g_policy" && k !== "g_dist")) return ""; const m = D.mv || {}, a = (kind, id, by, t) => "<a href='#' data-mv='" + kind + "' data-id='" + esc(id) + "' data-by='" + by + "'>" + t + "</a>";
+  return "<p class='part'>Change here</p><table><tbody>" + (k === "g_dist" ? D.moves.capacity.map((c, j) => { const v = (m.capacity || {})[j] || 0;
+      return "<tr><td>" + esc(c) + " capacity</td><td>" + (v ? "<b>" + (v > 0 ? "+" : "−") + Math.abs(v) + "%</b>" : "as committed") + "</td><td>" + a("capacity", j, -5, "−5%") + " · " + a("capacity", j, 5, "+5%") + "</td></tr>"; })
+    : k === "g_demand" ? D.moves.demand.map(c => { const v = (m.demand || {})[c] || 0;
       return "<tr><td>" + esc(c) + "</td><td>" + (v ? "<b>" + (v > 0 ? "+" : "−") + Math.abs(v) + "%</b>" : "as committed") + "</td><td>" + a("demand", c, -5, "−5%") + " · " + a("demand", c, 5, "+5%") + "</td></tr>"; })
     : Object.keys(D.moves.service).map(c => { const base = D.moves.service[c], v = (m.service || {})[c];
       return "<tr><td>Class " + esc(c) + " service level</td><td>" + (v != null ? "<b>" + pct1(v) + "</b> · committed " + pct1(base) : pct1(base)) + "</td><td>" + a("service", c, -1, "−1 pt") + " · " + a("service", c, 1, "+1 pt") + "</td></tr>"; })).join("") + "</tbody></table>" +
-    "<p class='line'><span>" + (k === "g_demand" ? "Demand moved for a product category, in your plan only." : "A class's service level, in your plan only.") + " DRP, Inventory and Local Logistics are worked again from it.</span></p>" +
+    "<p class='line'><span>" + (k === "g_dist" ? "What every location can do of a resource, in your plan only." : k === "g_demand" ? "Demand moved for a product category, in your plan only." : "A class's service level, in your plan only.") + " What is calculated from it is marked until you work it again.</span></p>" +
     (stoodAt(k) ? "<p class='line'><span>Yours stands on the committed plan's of " + esc(stoodAt(k)) + "." + (D.own[k].behind ? " <b>The committed plan has moved on since.</b>" : "") + " <a href='#' data-take='" + k + "'>Take the committed plan's</a> — your changes to it are dropped.</span></p>" : ""); }
 document.addEventListener("click", e => { const t = e.target.closest("[data-mv]"); if (!t) return; e.preventDefault(); e.stopPropagation(); act({act: "move", kind: t.dataset.mv, id: t.dataset.id, by: +t.dataset.by}); });
 document.addEventListener("click", e => { const t = e.target.closest("[data-take]"); if (!t) return; e.preventDefault(); e.stopPropagation(); doPull(t.dataset.take); draw(); });
-function cstate(k){ const o = OBJ[k]; if (o.derived){ const ds = o.deps.map(cstate); return {up: ds.some(d => d.up), mod: ds.some(d => d.mod)}; }
+function cstate(k){ const o = OBJ[k]; if (OWNS(k)) return {up: !!D.own[k].behind, mod: !!D.own[k].changed};
+  if (CALCD(k)) return {up: false, mod: sinceOf(k).length > 0};
+  if (o.derived){ const ds = o.deps.map(cstate); return {up: ds.some(d => d.up), mod: ds.some(d => d.mod)}; }
   return {up: (vc().pulled[k] || 1) < rev(k), mod: k === "balance" ? !same(packP(), vc().base) : !!vc().mod[k]}; }
 const says = st => st.up && st.mod ? "newer content available, and changed here" : st.up ? "newer content available" : st.mod ? "changed here" : "current";
 function csum(k){ const o = OBJ[k], st = cstate(k);
+  if (CALCD(k) && !OWNS(k)) return o.label + " — calculated in your plan" + (st.mod ? "; ! out of step with it: " + sinceSay(k, x => x) + " changed here since it was worked" : "") + ".";
+  if (OWNS(k)) return o.label + " — " + (st.up ? "↓ newer content is in the main plan. " : "") + (st.mod ? "! changed here, not in the main plan. " : "") + (CALCD(k) && sinceOf(k).length ? "Its calculation is out of step with your plan: " + sinceSay(k, x => x) + " changed here since it was worked." : "") + (!st.up && !st.mod && !(CALCD(k) && sinceOf(k).length) ? "current." : "");
   if (o.derived) return o.label + " — calculated here from content that differs from the main plan: " + o.deps.filter(d => { const x = cstate(d); return x.up || x.mod; }).map(d => OBJ[d].label + " (" + says(cstate(d)) + ")").join("; ") + ".";
   return o.label + " — " + (st.up ? "↓ newer content is in the main plan (revision " + rev(k) + (MAIN.by[k] ? ", " + MAIN.by[k] : "") + "); you hold revision " + (vc().pulled[k] || 1) + ". " : "") + (st.mod ? "! changed here, not in the main plan." : ""); }
 let ASK = null, PR = null;                     // a pull or reset waiting to be confirmed; the promotion dialogue open
-const OWNS = k => k === "g_demand" || k === "g_policy";      // the objects whose facts are held on the server: pull and reset act there
-function doPull(k){ if (OWNS(k)) act({act: "pull", item: k}); vc().pulled[k] = rev(k); delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ vc().base = MAIN.receipts; P = unpackP(MAIN.receipts); G = null; } }
-function doReset(k){ if (OWNS(k)) act({act: "revert", item: k}); delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ P = unpackP(vc().base); G = null; } }
+function doPull(k){ if (OWNS(k)){ act({act: "pull", item: k}); return; } vc().pulled[k] = rev(k); delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ vc().base = MAIN.receipts; P = unpackP(MAIN.receipts); G = null; } }
+function doReset(k){ if (OWNS(k)){ act({act: "revert", item: k}); return; } delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ P = unpackP(vc().base); G = null; } }
 function publish(k){ MAIN.rev[k] = rev(k) + 1; MAIN.by[k] = k === "opening" ? OBJ[k].owner : "another planner, " + (OBJ[k].owner || "elsewhere"); if (k === "opening") MAIN.open = latest(MAIN.open.ok);
   if (k === "balance") MAIN.receipts = MAIN.receipts ? null : {action: "balance_plan", scope: null, fence: 2, uplift: 0, cpi: true, set: null}; }
 // promotion: prevented without the right; a newer revision of the same object settled first; a difference upstream warned of
@@ -482,9 +494,17 @@ function procPart(k){ const s = pstate(k); if (!s) return ""; const o = OBJ[k], 
 // the Content part of an object brought forward: the same place and the same three operations on every object
 function content(k){ const o = OBJ[k]; if (!o) return ""; const st = cstate(k), line = t => "<p class='line'><span>" + t + "</span></p>", a = (c, t) => "<a href='#' data-c='" + c + "' data-k='" + k + "'>" + t + "</a>";
   let h = "<p class='part'>Content</p>";
+  // what is calculated in an object: how it stands against this plan, and the one act on it. An object that also holds facts
+  // of its own (Local Logistics: its capacity) shows this beside them.
+  const calcPart = () => { const c = (D.calc || {})[k], nw = newerOf(k).map(d => "<b>" + esc(lab(d)) + "</b>").join(", "), out = sinceOf(k).length > 0;
+    return line(out ? "<b>! Out of step with your plan</b>: " + sinceSay(k, x => "<b>" + esc(x) + "</b>") + " changed here since it was worked." : "In step with your plan" + (c && c.at ? ", worked " + esc(fmtDT(c.at)) : "") + ".") +
+      (c && c.rule ? line("The calculation itself has changed since; working it again uses it as it now is.") : "") + (nw ? line("The main plan holds newer " + nw + " — taken there, not here.") : "") +
+      "<p class='line ops'>" + (out ? a("recalc", "Recalculate") : "<span class='off'>Recalculate</span>") + "</p>"; };
+  if (CALCD(k) && !OWNS(k)) return h + line("Calculated — worked from your plan as you hold it. It is never pulled and never promoted.") + calcPart();
   if (o.derived){ const ds = o.deps.filter(d => { const x = cstate(d); return x.up || x.mod; });
-    return h + line(o.review ? "A review holds no content of its own: it takes what feeds it." : "Calculated — never promoted; the main plan recalculates it from what is promoted.") + (ds.length ? line("Differs from the main plan through " + ds.map(d => "<b>" + esc(OBJ[d].label) + "</b> (" + says(cstate(d)) + ")").join(", ") + ".") : line("As the main plan has it.")); }
-  h += line("From the main plan, revision " + (vc().pulled[k] || 1) + (st.up ? " · <b>↓ revision " + rev(k) + " is there now</b>, " + esc(MAIN.by[k] || "") : " · the latest"));
+    return h + line(o.review ? "A review holds no content of its own: it takes what feeds it." : "Calculated — never pulled and never promoted: it is worked again from what you hold, and the main plan recalculates it from what is promoted.") + (ds.length ? line("Differs from the main plan through " + ds.map(d => "<b>" + esc(OBJ[d].label) + "</b> (" + says(cstate(d)) + ")").join(", ") + ".") : line("As the main plan has it.")); }
+  h += line(OWNS(k) ? "Yours stands on the main plan's" + (stoodAt(k) ? " of " + esc(stoodAt(k)) : "") + (st.up ? " · <b>↓ the main plan has moved on since</b>" : " · the latest")
+    : "From the main plan, revision " + (vc().pulled[k] || 1) + (st.up ? " · <b>↓ revision " + rev(k) + " is there now</b>, " + esc(MAIN.by[k] || "") : " · the latest"));
   if (k === "opening"){ const mine = (vc().open && vc().open.src) || {};
     h += "<table class='pick src'><thead><tr><th>Source</th><th>As at</th><th>Refreshed</th><th></th></tr></thead><tbody>" + SOURCES.map(x => { const e = osrc(x); return "<tr><td>" + esc(x) + "</td><td>" + (e ? esc(dm(e.asat)) : "<b>not loaded</b>") + "</td><td>" + (e ? esc(fmtDT(e.ref)) : "–") + "</td><td>" + (x in mine ? "my plan" : "main plan") + "</td></tr>"; }).join("") + "</tbody></table>";
     h += line((MAIN.open.ok ? "The main plan's position is reconciled and validated by " : "The main plan's position is not yet reconciled and validated by ") + esc(o.owner) + "." + (can(k) ? " " + a("valid", MAIN.open.ok ? "Withdraw" : "Mark validated") : "")); }
@@ -492,13 +512,16 @@ function content(k){ const o = OBJ[k]; if (!o) return ""; const st = cstate(k), 
   h += line(o.fixed ? esc(o.fixed) : can(k) ? (o.note || "You may promote this.") : "Promoted by " + esc(o.owner) + "; you may pull and reset.");
   if (ASK === "pull:" + k || ASK === "reset:" + k) return h + "<p class='line ask'>" + (ASK[0] === "p" ? "Pulling" : "Resetting") + " discards what is changed here. " + a(ASK[0] === "p" ? "pull!" : "reset!", ASK[0] === "p" ? "Pull" : "Reset") + " · " + a("no", "Keep mine") + "</p>";
   h += "<p class='line ops'>" + (k === "opening" ? a("refresh", "Refresh" + (S.layer.opening ? " " + esc(S.layer.opening) : " every source")) + " · " : "") + (st.up ? a("pull", "Pull") : "<span class='off'>Pull</span>") + " · " + (st.mod ? a("reset", "Reset") : "<span class='off'>Reset</span>") + " · " + (can(k) && st.mod ? a("promote", "Promote") : "<span class='off'>Promote</span>") + "</p>";
+  if (OWNS(k)) return h + (k === "g_demand" || k === "g_policy" ? "<p class='line sim'>Simulate: " + a("pub", "another planner publishes newer content") + "</p>" : "") +
+    (CALCD(k) ? "<p class='part'>Calculated from it</p>" + line("The utilisation is worked from DRP's movements against this capacity, in your plan as you hold it.") + calcPart() : "");
   return h + (o.fixed ? "" : "<p class='line sim'>Simulate: " + a("pub", "another planner publishes newer content") + (k === "balance" ? " · to change it, ask an action of it (right-click)" : " · " + a("mod", "change it here")) + (k === "opening" ? " · " + a("miss", MAIN.open.src["Legacy ERP"] ? "Legacy ERP fails to load" : "Legacy ERP loads") : "") + "</p>"); }
 document.addEventListener("click", e => { const t = e.target.closest("[data-c]"); if (!t) return; e.preventDefault(); const k = t.dataset.k, c = t.dataset.c;
-  if (c === "pull" || c === "reset"){ if (cstate(k).mod && c === "pull" || c === "reset") { ASK = c + ":" + k; } else doPull(k); }
+  if (c === "recalc") act({act: "recalc", item: k});
+  else if (c === "pull" || c === "reset"){ if (cstate(k).mod && c === "pull" || c === "reset") { ASK = c + ":" + k; } else doPull(k); }
   else if (c === "pull!"){ ASK = null; doPull(k); } else if (c === "reset!"){ ASK = null; doReset(k); } else if (c === "no") ASK = null;
   else if (c === "refresh"){ const o = vc().open = vc().open || {src: {}}; (S.layer.opening ? [S.layer.opening] : SOURCES).forEach(x => { o.src[x] = {asat: iso(1), ref: iso(0)}; }); vc().mod.opening = true; }
   else if (c === "miss"){ MAIN.open.src["Legacy ERP"] = MAIN.open.src["Legacy ERP"] ? null : {asat: iso(6), ref: iso(4)}; } else if (c === "valid") MAIN.open.ok = !MAIN.open.ok;
-  else if (c === "pub") publish(k); else if (c === "mod") vc().mod[k] = true; else if (c === "promote") promote(k);
+  else if (c === "pub"){ if (OWNS(k)) act({act: "publish", item: k}); else publish(k); } else if (c === "mod") vc().mod[k] = true; else if (c === "promote") promote(k);
   else if (c === "pr-cancel" || c === "pr-close") PR = null; else if (c === "pr-go") doPromote(k, true);
   else if (c === "pr-pull"){ PR = null; doPull(k); } else if (c === "pr-over"){ PR = null; vc().pulled[k] = rev(k); promote(k); }
   else if (c.slice(0, 2) === "p-"){ const q = MAIN.proc[k]; if (c === "p-done"){ q.started = 1; q.done = new Date().toISOString(); } else if (c === "p-reopen"){ delete q.done; delete q.ratified; }
@@ -1053,16 +1076,21 @@ function draw(){
       // main plan. On the right, solid: push — an arrow up — where it is changed here and ours to promote; a stroke and a point
       // where it is changed here and not ours. A token is also the way to do it: pull takes it, push starts the promotion.
       const sx = n.kind === "assumption" ? (big ? 80 : 76) : n.kind === "flow" ? 55.2 : n.kind === "review" ? (big ? 60 : 40) : 62.5, sy = n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -55.2 : n.kind === "review" ? (big ? -60 : -40) : -40.7;
-      const tok = (side, kind, tip, act) => { const t = el("g", {class: "sync " + kind, transform: "translate(" + (n.x + side * sx) + " " + (n.y + sy) + ")" + (big ? " scale(" + bk(n).toFixed(3) + ")" : "")});
+      const tok = (side, kind, tip, act, low) => { const t = el("g", {class: "sync " + kind, transform: "translate(" + (n.x + side * sx) + " " + (n.y + (low ? -sy : sy)) + ")" + (big ? " scale(" + bk(n).toFixed(3) + ")" : "")});
         t.appendChild(el("circle", {r: 7.2})); t.appendChild(el("path", {d: kind === "pull" ? "M0,-3.5V3.1M-2.7,.5L0,3.2L2.7,.5" : kind.indexOf("push") === 0 ? "M0,3.5V-3.1M-2.7,-.5L0,-3.2L2.7,-.5" : "M0,-3.7V.9"}));
         if (kind === "me") t.appendChild(el("circle", {class: "d", cy: 3.3, r: .95}));
         t.appendChild(el("title", {}, tip)); t.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); act(); msave(); draw(); }); g.appendChild(t); };
       const o = OBJ[n.key], fwd = () => { G = null; S.big = n.key; S.sel = null; };
-      if (st.up) tok(-1, "pull", "Pull — the main plan holds newer content than you are working from. Click to take it.", () => { if (o.derived) fwd(); else if (st.mod){ ASK = "pull:" + n.key; fwd(); } else doPull(n.key); });
+      // a calculated object carries no arrow: newer content is marked on the fact it belongs to, and this is worked again
+      const cd = CALCD(n.key);
+      if (st.up && !o.derived) tok(-1, "pull", "Pull — the main plan holds newer content than you are working from. Click to take it.", () => { if (st.mod){ ASK = "pull:" + n.key; fwd(); } else doPull(n.key); });
       // push stands on every object that is ours: solid when there is something changed here to promote, open and faint when there is not
       if (!o.derived && can(n.key)) st.mod ? tok(1, "push", "Push — this is changed in your plan and is yours to promote to the main plan.", () => promote(n.key))
         : tok(1, "push idle", "Push — this is yours to promote to the main plan; nothing is changed here yet.", fwd);
-      else if (st.mod) tok(1, "me", "Changed here, and not yours to promote — it stays in your plan as a trial until its owner changes the main plan.", fwd);
+      else if (st.mod && cd && !OWNS(n.key)) tok(1, "me", "Out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since this was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}));
+      else if (st.mod) tok(1, "me", o.derived ? "Calculated here from content you have changed — it follows what it is worked from, and is never pulled or promoted." : "Changed here, and not yours to promote — it stays in your plan as a trial until its owner changes the main plan.", fwd);
+      // an object holding facts of its own and a calculation: the marks above are the facts'; the calculation's stands lower
+      if (cd && OWNS(n.key) && sinceOf(n.key).length) tok(1, "me", "Its calculation is out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since it was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}), true);
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
     svg.appendChild(g); });
   // what is overdue and has been carried out of view stays perceptible: a marker at that side, at its height; a click brings it back
@@ -1341,7 +1369,7 @@ def _flow_agg(version: str) -> list[dict]:
                 from plan.inventory_flow f left join dims.ref_storage_attribute a on a.item_code = f.material_code where f.version_id = ? group by 1, 2""", version)
 
 
-def _flow_live(agg: list[dict], pers: list[str], plants: dict, kind: dict) -> dict:
+def _flow_live(agg: list[dict], pers: list[str], plants: dict, kind: dict, cap: dict | None = None) -> dict:
     """What the graph shows of the distribution side — DRP, inventory, local logistics — from an inventory flow at node ×
     period. The committed plan's flow is read from the plan; a planner's own state is the plan's calculation run again on
     the committed inputs with that planner's movements (`_derive`), and is shown through this same function."""
@@ -1386,12 +1414,13 @@ def _flow_live(agg: list[dict], pers: list[str], plants: dict, kind: dict) -> di
         if by:
             live[key] = {"dim": dim, "members": sorted((k for k in by if k), key=lambda k: (k != "Central", k.endswith(" plant"), k)), "sub": sub, "tip": tip, "says": says, "by": by}
     # the distribution plan: each resource's requirement at each location, period by period, against what the location can do
+    cap = cap or DIST_CAP                     # what each location can do: the state's own, or — a state that holds none — as declared here
     use = {}                                  # node → resource index → [use of capacity, by period]
     for r in agg:
-        if r["period"] in pers and r["node_code"] in DIST_CAP and r["w"]:
+        if r["period"] in pers and r["node_code"] in cap and r["w"]:
             w = float(r["w"])
             for j, (_, _, fn) in enumerate(DIST_RES):
-                use.setdefault(r["node_code"], {}).setdefault(j, [0.0] * len(pers))[pers.index(r["period"])] = fn(float(r["i"] or 0) / w, float(r["o"] or 0) / w, float(r["d"] or 0) / w) / DIST_CAP[r["node_code"]][j]
+                use.setdefault(r["node_code"], {}).setdefault(j, [0.0] * len(pers))[pers.index(r["period"])] = fn(float(r["i"] or 0) / w, float(r["o"] or 0) / w, float(r["d"] or 0) / w) / cap[r["node_code"]][j]
     if use:
         site = lambda nc: plants.get(nc, nc) if kind.get(nc) == "plant" else dcn(plants.get(nc, nc))
         pc = lambda x: f"{x * 100:.0f}%"
@@ -1400,7 +1429,7 @@ def _flow_live(agg: list[dict], pers: list[str], plants: dict, kind: dict) -> di
             top = max(d, key=lambda j: max(d[j])); ok = sum(1 for u in d.values() if max(u) <= 1)
             by[site(nc)] = {"s": [round(max(u[i] for u in d.values()) * 100) for i in range(len(pers))], "fig": pc(max(d[top])),
                             "line": f"{ok} of {len(d)} within capacity", "top": f"Tightest: {DIST_RES[top][0].lower()}",
-                            "rows": [[DIST_RES[j][0], f"{pc(sum(u) / len(u))} average · {pc(max(u))} fullest", f"of {DIST_CAP[nc][j]:,} {DIST_RES[j][1].split()[-1]}"] for j, u in sorted(d.items())]}
+                            "rows": [[DIST_RES[j][0], f"{pc(sum(u) / len(u))} average · {pc(max(u))} fullest", f"of {cap[nc][j]:,.0f} {DIST_RES[j][1].split()[-1]}"] for j, u in sorted(d.items())]}
         tn, tj, tu = max(cells, key=lambda c: max(c[2])); ok = sum(1 for c in cells if max(c[2]) <= 1)
         rows = []
         for j, (lab, _, _) in enumerate(DIST_RES):
@@ -1455,9 +1484,11 @@ def _scen_take(version: str) -> dict:
             "cat": {r["material_code"]: r["category_name"] for r in q("select material_code, category_name from dims.dim_material")},
             "cls": {r["material_code"]: r["service_class"] for r in q("select material_code, service_class from plan.service_class where version_id = ?", version)},
             "upp": {r["item_code"]: float(r["units_per_pallet"]) for r in q("select item_code, units_per_pallet from dims.ref_storage_attribute where units_per_pallet > 0")},
-            "plants": {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}}
+            "plants": {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")},
+            "cap": {n: list(c) for n, c in DIST_CAP.items()}}
 
 
+_CUT = 2                                          # how the inputs are cut into facts: a change of cut is read into the store like a rebuild
 _FACTS: dict = {}                                 # the store, and when the committed plan was last read into it: name → the warehouse's file time
 
 
@@ -1486,13 +1517,13 @@ def _committed(plan_code: str, version: str) -> str:
     if _FACTS.get(name) != stamp or not st.ref(name):
         seen = st.root / "read" / (name.replace("/", "__") + ".json")
         try:
-            done = json.loads(seen.read_text(encoding="utf-8")).get("stamp") == stamp
+            done = json.loads(seen.read_text(encoding="utf-8")) == {"stamp": stamp, "cut": _CUT}
         except (OSError, ValueError):
             done = False
         if not done or not st.ref(name):
             st.commit(name, FI.split(_scen_take(version)), "the plan", note="read from the plan as built")
             seen.parent.mkdir(parents=True, exist_ok=True)
-            seen.write_text(json.dumps({"stamp": stamp}), encoding="utf-8")
+            seen.write_text(json.dumps({"stamp": stamp, "cut": _CUT}), encoding="utf-8")
         _FACTS[name] = stamp
     return st.ref(name)
 
@@ -1501,7 +1532,39 @@ def _own(plan_code: str, version: str, who: str, state: str) -> tuple[str, str |
     """A person's own state of the plan, by the name of the state they are in: (its name in the store, the state it points
     at — None until they first change something — and the committed state). Until then theirs is the committed state itself."""
     name = f"mine/{_safe(plan_code)}/{_safe(version)}/{_safe(who)}/{_safe(state or 'base')}"
-    return name, _store().ref(name), _committed(plan_code, version)
+    st, committed = _store(), _committed(plan_code, version)
+    if not st.ref(name):                          # theirs from the moment it is opened: the committed plan moving on does not move it
+        try:
+            st.move(name, committed, None, who, "opened")
+        except Exception:
+            pass
+    return name, st.ref(name), committed
+
+
+def _rule() -> str:
+    """The version of the distribution calculation in force: its own text, kept in the store and named by it."""
+    if "rule" not in _FACTS:
+        import inspect
+        import sys
+        from calc import inventory as I
+        src = inspect.getsource(sys.modules[__name__])
+        rates = src[src.index("DIST_RES = ["):src.index("# what each location can do in a week")]
+        _FACTS["rule"] = _store().rule("distribution", {"calc.inventory": inspect.getsource(I), "face.graph._derive": inspect.getsource(_derive),
+                                                        "face.graph._flow_live": inspect.getsource(_flow_live), "face.graph.rates": rates})
+    return _FACTS["rule"]
+
+
+def _worked_now(sid: str, pers: list[str]) -> dict:
+    """The calculation run on a state's own inputs, over these periods. Nothing is placed in the state: that is `FI.work`."""
+    from facts import inputs as FI
+    st = _store()
+    key = (st.put({"t": "inputs", "facts": st.inputs(sid)}), tuple(pers), _rule())
+    hit = _FACTS.setdefault("worked", {})
+    if key not in hit:
+        if len(hit) > 6:
+            hit.clear()
+        hit[key] = _derive(dict(FI.assemble(st, sid), version=""), {}, pers)
+    return hit[key]
 
 
 def _reading(sid: str, committed: str, pers: list[str]) -> dict:
@@ -1510,8 +1573,11 @@ def _reading(sid: str, committed: str, pers: list[str]) -> dict:
     from facts import inputs as FI
     st = _store()
     hit = _FACTS.get("read")
-    if not hit or hit[0] != (sid, committed, tuple(pers)):
-        hit = _FACTS["read"] = ((sid, committed, tuple(pers)), dict(_derive(dict(FI.assemble(st, sid), version=""), {}, pers), mv=FI.moves(st, sid), own=FI.standing(st, sid, committed)))
+    if not hit or hit[0] != (sid, committed, tuple(pers), _rule()):
+        # a calculated object reads as it was last worked in this state; one not yet held there, as the calculation has it now
+        held, calc = FI.worked(st, sid, _rule(), list(pers))
+        need = any(r not in held for c in FI.CALC.values() for r in c["holds"])
+        hit = _FACTS["read"] = ((sid, committed, tuple(pers), _rule()), dict(_worked_now(sid, pers) if need else {}, **held, mv=FI.moves(st, sid), own=FI.standing(st, sid, committed), calc=calc))
     return hit[1]
 
 
@@ -1536,7 +1602,7 @@ def _derive(sc: dict, mv: dict, pers: list[str]) -> dict:
         e["w"] = max(e["w"], r["weeks"] or 0); e["c"] += r["closing"] or 0; e["r"] += r["receipt"] or 0; e["d"] += r["demand"] or 0
         if u:
             e["i"] += (r["receipt"] or 0) / u; e["o"] += (r["demand"] or 0) / u
-    return _flow_live(list(agg.values()), pers, hit["plants"], inp["kinds"])
+    return _flow_live(list(agg.values()), pers, hit["plants"], inp["kinds"], hit.get("cap"))
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
@@ -1565,24 +1631,52 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             v = reads.version(version) if version else None
             who = who_fn()
             st = _store()
-            name, at, committed = _own((v or {}).get("plan_code") or version or "no plan", version, who, body.get("state"))
+            code = (v or {}).get("plan_code") or version or "no plan"
+            name, at, committed = _own(code, version, who, body.get("state"))
             cur = sid = at or committed
             act, item = body.get("act"), body.get("item")
-            if act == "move" and body.get("kind") == "demand":
+            pers, rule = [str(x) for x in (body.get("periods") or [])][:80], _rule()
+
+            def hold(s):                          # before anything it is worked from changes, what is calculated is placed in the state as it stands
+                missing = [o for o in FI.CALC if o not in FI.worked(st, s, rule, pers)[1]]
+                return FI.work(st, s, missing, _worked_now(s, pers), who, rule, pers, alone=True) if missing else s
+
+            if act in ("move", "pull", "revert", "recalc"):
+                sid = hold(sid)
+            if act == "publish" and item in ("g_demand", "g_policy"):
+                # stands in for another planner: the committed plan's own content moves on — the first category's demand 3% up,
+                # or class C's level a point up. Nobody's own state is touched by it.
+                contents = {k: st.rows(committed, k) for k in st.facts(committed)}
+                if item == "g_demand":
+                    cat = min(FI.parts_of(k)[1] for k in contents if FI.parts_of(k)[0] == "demand")
+                    for k in contents:
+                        if FI.parts_of(k)[0] in ("demand", "direct") and FI.parts_of(k)[1] == cat:
+                            contents[k] = [[m, w, x * 1.03] for m, w, x in contents[k]]
+                else:
+                    for k in FI.keys_of(st, committed, ("service",), "C"):
+                        contents[k] = [[m, min(0.995, round(f + 0.01, 3))] for m, f in contents[k]]
+                committed, _ = st.commit(f"committed/{_safe(code)}/{_safe(version)}", contents, "another planner", note="published", how={"source": "another planner"})
+            elif act == "recalc" and (item in FI.CALC or item == "all"):
+                sid = FI.work(st, sid, list(FI.CALC) if item == "all" else [item], _worked_now(sid, pers), who, rule, pers)
+            elif act == "move" and body.get("kind") == "demand":
                 pct = max(-50.0, min(100.0, float(FI.moves(st, sid)["demand"].get(str(body.get("id")), 0)) + float(body.get("by") or 0)))
                 sid = FI.move_demand(st, sid, str(body.get("id")), pct, who)
+            elif act == "move" and body.get("kind") == "capacity":
+                j = max(0, min(len(DIST_RES) - 1, int(body.get("id") or 0)))
+                pct = max(-50.0, min(100.0, float(FI.moves(st, sid)["capacity"].get(str(j), 0)) + float(body.get("by") or 0)))
+                sid = FI.move_capacity(st, sid, j, pct, who)
             elif act == "move" and body.get("kind") == "service":
                 ks = FI.keys_of(st, sid, ("service",), str(body.get("id")))
                 if ks:
                     level = max(0.8, min(0.995, round(min(f for _, f in st.rows(sid, ks[0])) + float(body.get("by") or 0) / 100, 3)))
                     sid = FI.set_service(st, sid, str(body.get("id")), level, who)
-            elif act in ("pull", "revert") and (item in FI.ITEMS or item == "all"):
-                kinds = tuple(k for i, ks in FI.ITEMS.items() if item in (i, "all") for k in ks) if act == "revert" or item != "all" else None
-                keys = list(set(st.facts(sid)) | set(st.facts(committed))) if kinds is None else list(set(FI.keys_of(st, sid, kinds)) | set(FI.keys_of(st, committed, kinds)))
-                sid = st.pull(sid, committed, keys, who) if act == "pull" else st.revert(sid, keys, who)
+            elif act == "pull" and (item in FI.ITEMS or item == "all"):      # facts only: a calculated object is never pulled, it is worked again
+                sid = FI.pull(st, sid, committed, item, who)
+            elif act == "revert" and (item in FI.ITEMS or item == "all"):
+                sid = st.revert(sid, FI.keys_of(st, sid, tuple(k for i, ks in FI.ITEMS.items() if item in (i, "all") for k in ks)), who)
             if sid != cur:
                 st.move(name, sid, at, who, str(act))
-            return jsonify(_reading(sid, committed, [str(x) for x in (body.get("periods") or [])][:80]))
+            return jsonify(_reading(sid, committed, pers))
         except Conflict as e:
             return jsonify({"conflict": str(e)}), 409
         except Busy:
@@ -1786,7 +1880,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 "Which plant supplies each centre with each product, and in what share. By default it is the plant that makes the product; a declared rule replaces it.",
                 [[f"{dcl(r['node_code'])} from {plants.get(r['plant_code'], r['plant_code'])}", f"{r['n']} products"] for r in so])
             # what a planner may move in their own state: demand by product category, the service level of a class
-            moves = {"demand": [r["c"] for r in q("select distinct category_name c from dims.dim_material where category_name is not null order by 1")],
+            moves = {"capacity": [lab for lab, _, _ in DIST_RES], "demand": [r["c"] for r in q("select distinct category_name c from dims.dim_material where category_name is not null order by 1")],
                      "service": {r["service_class"]: float(r["f"]) for r in q("select service_class, min(fill_rate) f from plan.service_class where version_id = ? group by 1 order by 1", version)}}
             mine = _mine_read((v or {}).get("plan_code") or version or "no plan", who_fn())
             # the distribution side is worked from this person's own state of the plan's inputs — the committed state until they change something
@@ -1795,7 +1889,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 _, at, committed = _own((v or {}).get("plan_code") or version or "no plan", version, who_fn(), (mine or {}).get("cur") or "base")
                 own = _reading(at or committed, committed, pers)
                 live.update({k: x for k, x in own.items() if k in live})
-            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "actions": ACTIONS, "members": members} if members else None
+            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC), "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "actions": ACTIONS, "members": members} if members else None
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:

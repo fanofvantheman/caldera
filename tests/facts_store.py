@@ -74,6 +74,33 @@ def run() -> int:
             escaped = False
         check("a name cannot reach outside the store", not escaped)
 
+        # calculated content: kept with its lineage, in step or not with the state it is in, never exchanged
+        R = key_of("calculated", "replen")
+        rule = st.rule("distribution", {"calc.py": "v1"})
+        base = st.ref("committed/p")
+        k1 = st.derive(base, {R: [[{"fig": 1}]]}, "ann", rule, scope=["P1"])
+        check("a calculated figure is kept with the inputs, rule and scope it was worked from",
+              st.lineage(k1, R)["rule"] == rule and st.lineage(k1, R)["scope"] == ["P1"] and st.get(st.lineage(k1, R)["inputs"])["facts"] == st.inputs(base))
+        check("freshly worked, it is in step with its state", st.since(k1, R) == [])
+        k2 = st.change(k1, S, [["a", 0.5]], "ann", {"move": "level"})
+        check("a change to an input leaves the figure as it was and names the input that moved", st.rows(k2, R) == [[{"fig": 1}]] and st.since(k2, R) == [S])
+        k3 = st.derive(k2, {R: [[{"fig": 2}]]}, "ann", rule, scope=["P1"])
+        check("worked again, it is in step again", st.since(k3, R) == [] and st.rows(k3, R) == [[{"fig": 2}]])
+        check("a calculated figure is not a person's change and not behind the committed plan", R not in st.changed(k3) and R not in st.behind(k3, base))
+        k4 = st.pull(k3, base, [R, S], "ann")
+        check("a pull never takes or drops a calculated figure", R in st.facts(k4) and st.rows(k4, R) == [[{"fig": 2}]] and st.since(k4, R) == [S])
+        try:
+            st.change(k3, R, [[{"fig": 9}]], "ann"); typed = True
+        except ValueError:
+            typed = False
+        check("a calculated figure cannot be changed as if it were a fact", not typed)
+        try:
+            st.derive(k3, {S: [[1]]}, "ann", rule); over = True
+        except ValueError:
+            over = False
+        check("a calculation cannot replace a fact", not over)
+        check("a rule is named by its text: the same text is the same rule, other text another", st.rule("distribution", {"calc.py": "v1"}) == rule and st.rule("distribution", {"calc.py": "v2"}) != rule)
+
         oid = st.facts(c1)[D]
         path = st._path(oid)
         path.write_bytes(gzip.compress(b'{"t":"version","content":"tampered"}'))
