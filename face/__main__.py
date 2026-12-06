@@ -2602,29 +2602,33 @@ def forecast_take_in():
     return redirect(url_for("plan.forecast") + "#sender")
 
 
-MAINTAINED = """<p class="hint">{% if may_edit %}You maintain {{ what }}: an amendment is a new row from a date — the row in force is never edited — and takes effect on the next run.{% else %}You read {{ what }}; they are maintained by {{ holders|join(', ') or 'nobody yet' }}. Ask them for a change.{% endif %}</p>"""
-
-TERMS = """<h1>Terms<small>the instruments in force, by account — effective-dated; an amendment is a new row from its date</small></h1>
-""" + MAINTAINED + """
-{% if envelopes %}<h2 id="envelopes">Co-op envelopes<span class="count">{{ version|plan }} · committed for the year, drawn by the events in the calendar, remaining</span></h2>
-<table><thead><tr><th>Envelope</th><th>Account</th><th>Year</th><th class="n">Committed</th><th class="n">Drawn</th><th class="n">Remaining</th><th>Drawn by</th></tr></thead><tbody>
-{% for e in envelopes %}<tr><td>{{ e.instrument_code }}</td><td>{{ e.account_code }}</td><td>{{ e.valid_from }} – {{ e.valid_to or 'open' }}</td><td class="n">{{ e.committed|n }}</td><td class="n">{{ e.drawn|n }}</td>
-<td class="n">{{ e.remaining|n }}{% if e.remaining < 0 %} <span class="state">over</span>{% endif %}</td><td class="small">{{ e.drawn_by or '' }}</td></tr>{% endfor %}</tbody></table>
-<p class="hint">The money is counted once, at the event: a drawdown is a lump sum on the event in the gross-to-net; the envelope itself values nothing.</p>{% endif %}
-{% if may_edit and amendable %}<h2 id="amend">Amend an instrument<span class="count">a new row from a date — the row in force stays on file</span></h2>
-<form class="entry" method="post" action="{{ url_for('plan.terms_amend') }}">
-<label class="wide">instrument<select name="row" required>{% for r in amendable %}<option value="{{ r.instrument_code }}|{{ r.valid_from }}">{{ r.account_name }} · {{ r.instrument_code }} · {{ r.instrument_kind }} · {{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }} from {{ r.valid_from }}</option>{% endfor %}</select></label>
-<label>rate or amount<input name="rate" type="number" step="any" required placeholder="a rate, e.g. 0.02; an amount for a lump sum"></label>
-<label>from<input name="valid_from" type="date" required value="{{ next_from }}"></label>
-<label class="wide">why<input name="note" required placeholder="what the amendment is for"></label>
-<div class="actions"><button class="primary">Amend</button><span class="hint">by {{ who }} — read from the week it starts in, after the next run</span></div></form>{% endif %}
-{% if rows %}<h2>Instruments<span class="count">{{ rows|length }} row{{ '' if rows|length == 1 else 's' }} · {{ accounts }} account{{ '' if accounts == 1 else 's' }}</span></h2>
-<table><thead><tr><th>Account</th><th>Instrument</th><th>Kind</th><th>Driver basis</th><th class="n">Rate</th><th>Flow position</th><th>Conditionality</th><th>Settlement</th><th>Material scope</th><th>Valid</th></tr></thead><tbody>
-{% for r in rows %}<tr class="{{ 'retired' if r.valid_to and r.valid_to < today }}{{ ' added' if r.amended_by_file }}"><td data-account="{{ r.account_code }}" title="{{ r.account_code }}" style="white-space:nowrap">{{ r.account_name }}</td><td>{{ r.instrument_code }}</td><td>{{ r.instrument_kind }}{% if r.note %}<br><small class="muted">{{ r.note }}</small>{% endif %}</td><td>{{ r.driver_basis }}</td>
-<td class="n">{{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }}</td><td>{{ r.flow_position }}</td><td>{{ r.conditionality }}</td><td>{{ r.settlement_timing }}</td><td>{{ r.scope_material or '' }}</td><td style="white-space:nowrap">{% if r.valid_to %}{{ r.valid_from }} – {{ r.valid_to }}{% else %}from {{ r.valid_from }}{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="muted">No terms are on file for {{ where }}.</p>{% endif %}
-{% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
+# a register page opens on its act — the amendment, in the leading card, its receipt beneath — and what is on file stands
+# beside it, quieter (ambiguity #266). Who maintains it is said on the heading, as a tooltip; a reader is told in one line
+MAINTAINED_TIP = """{% if may_edit %}You maintain {{ what }}: an amendment is a new row from a date — the row in force is never edited — and takes effect on the next run.{% else %}You read {{ what }}; they are maintained by {{ holders|join(', ') or 'nobody yet' }}.{% endif %}"""
+READER = """{% if not may_edit %}<p class="hint">Maintained by {{ holders|join(', ') or 'nobody yet' }} — ask them for a change.</p>{% endif %}"""
+RECEIPT_UNDER = """{% if last %}<h2 style="margin-top:1.2rem">Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}"""
+
+TERMS = """<h1 title=\"""" + MAINTAINED_TIP + """ Effective-dated, by account.\">Terms</h1>
+""" + READER + """
+{% set act = may_edit and amendable %}{% if act %}<div class="make"><div>
+<form class="card lead" method="post" action="{{ url_for('plan.terms_amend') }}"><h2>Amend an instrument</h2>
+<label class="field">instrument<select name="row" required>{% for r in amendable %}<option value="{{ r.instrument_code }}|{{ r.valid_from }}">{{ r.account_name }} · {{ r.instrument_code }} · {{ r.instrument_kind }} · {{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }} from {{ r.valid_from }}</option>{% endfor %}</select></label>
+<div class="fields"><label class="field">rate or amount<input name="rate" type="number" step="any" required placeholder="0.02, or an amount" title="A rate, e.g. 0.02; an amount for a lump sum"></label>
+<label class="field">from<input name="valid_from" type="date" required value="{{ next_from }}"></label></div>
+<label class="field">why<input name="note" required placeholder="what the amendment is for"></label>
+<div class="actions"><button class="primary">Amend</button><span class="hint" title="A rate is read from the week it starts in. The row in force stays on file.">by {{ who }}, in the plan after the next run</span></div></form>
+""" + RECEIPT_UNDER + """</div><div class="stands quiet">{% endif %}
+{% if rows %}<h2>Instruments<span class="count">{{ rows|length }} row{{ '' if rows|length == 1 else 's' }} · {{ accounts }} account{{ '' if accounts == 1 else 's' }}</span></h2>
+<div class="scroll"><table><thead><tr><th>Account</th><th>Instrument</th><th>Kind</th><th>Driver basis</th><th class="n">Rate</th><th>Flow position</th><th>Conditionality</th><th>Settlement</th><th>Material scope</th><th>Valid</th></tr></thead><tbody>
+{% for r in rows %}<tr class="{{ 'retired' if r.valid_to and r.valid_to < today }}{{ ' added' if r.amended_by_file }}"><td data-account="{{ r.account_code }}" title="{{ r.account_code }}" style="white-space:nowrap">{{ r.account_name }}</td><td>{{ r.instrument_code }}</td><td{% if r.note %} title="{{ r.note }}"{% endif %}>{{ r.instrument_kind }}</td><td>{{ r.driver_basis }}</td>
+<td class="n">{{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }}</td><td>{{ r.flow_position }}</td><td>{{ r.conditionality }}</td><td>{{ r.settlement_timing }}</td><td>{{ r.scope_material or '' }}</td><td style="white-space:nowrap">{% if r.valid_to %}{{ r.valid_from }} – {{ r.valid_to }}{% else %}from {{ r.valid_from }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted">No terms are on file for {{ where }}.</p>{% endif %}
+{% if envelopes %}<h2 id="envelopes" style="margin-top:1rem" title="The money is counted once, at the event: a drawdown is a lump sum on the event in the gross-to-net; the envelope itself values nothing.">Co-op envelopes<span class="count">{{ version|plan }} · committed, drawn, remaining</span></h2>
+<div class="scroll"><table><thead><tr><th>Envelope</th><th>Account</th><th>Year</th><th class="n">Committed</th><th class="n">Drawn</th><th class="n">Remaining</th><th>Drawn by</th></tr></thead><tbody>
+{% for e in envelopes %}<tr><td style="white-space:nowrap">{{ e.instrument_code }}</td><td>{{ e.account_code }}</td><td class="small" style="white-space:nowrap">{{ e.valid_from }} – {{ e.valid_to or 'open' }}</td><td class="n">{{ e.committed|n }}</td><td class="n">{{ e.drawn|n }}</td>
+<td class="n">{{ e.remaining|n }}{% if e.remaining < 0 %} <span class="state">over</span>{% endif %}</td><td class="small">{{ e.drawn_by or '' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if act %}</div></div>{% else %}""" + RECEIPT_UNDER + """{% endif %}"""
 
 
 @plan.get("/terms")
@@ -2695,28 +2699,28 @@ def terms_amend():
     return redirect(url_for("plan.terms"))
 
 
-PRICE_LISTS = """<h1>Price lists<small>list price per case in the list's currency, effective-dated; an increase is a dated event</small></h1>
-""" + MAINTAINED + """
-{% if may_edit %}<h2 id="change">Change a price<span class="count">a new row from a date — the price in force stays on file</span></h2>
-<form class="entry" method="post" action="{{ url_for('plan.price_change') }}">
-<label>price list<select name="price_list">{% for pl in lists %}<option value="{{ pl.price_list }}">{{ pl.price_list }} · {{ pl.currency }}</option>{% endfor %}</select></label>
-<label>material<input name="material_code" list="pl_materials" required placeholder="a material on the list"><datalist id="pl_materials">{% for m in materials %}<option value="{{ m }}">{% endfor %}</datalist></label>
-<label>price per case<input name="price_per_case" type="number" step="0.01" min="0" required></label>
-<label>from<input name="valid_from" type="date" required value="{{ next_from }}"></label>
-<label class="wide">event — the increase or change it belongs to<input name="event" required placeholder="PI-2027-02 cost pass-through"></label>
-<div class="actions"><button class="primary">Place price change</button><span class="hint">by {{ who }} — read from the week it starts in, after the next run</span></div></form>{% endif %}
-{% for pl in lists %}<h2>{{ pl.price_list }}<span class="count">{{ pl.currency }} · {{ pl.materials|length }} materials · on it: {% for a in pl.accounts %}{{ a.account_name }}{{ ', ' if not loop.last }}{% else %}no account{% endfor %}</span></h2>
-{% if pl.events %}<table><thead><tr><th>Increase event</th><th>Effective</th><th class="n">Materials repriced</th><th class="n">Average change</th></tr></thead><tbody>
-{% for e in pl.events %}<tr><td>{{ e.event }}</td><td>{{ e.effective }}</td><td class="n">{{ e.n }}</td><td class="n">{{ e.avg|pct1s }}</td></tr>{% endfor %}
-</tbody></table>{% endif %}
-<table><thead><tr><th>Material</th><th class="n">Price before</th><th>Valid</th><th class="n">Price in force</th><th>Valid</th><th class="n">Change</th><th>Event</th></tr></thead><tbody>
-{% for m in pl.materials %}{% set c = m.current %}{% set p = m.prior %}<tr class="{{ 'added' if c.placed_by_finance }}"><td>{{ m.material_name }} <span class="muted">{{ m.material_code }}</span></td>
-<td class="n">{{ p.price_per_case|n(2) if p else '' }}</td><td>{% if p %}{{ p.valid_from }} to {{ p.valid_to or 'open' }}{% endif %}</td>
-<td class="n">{{ c.price_per_case|n(2) }}</td><td>{{ c.valid_from }} to {{ c.valid_to or 'open' }}</td>
+PRICE_LISTS = """<h1 title=\"""" + MAINTAINED_TIP + """ List price per case in the list's currency, effective-dated; an increase is a dated event.\">Price lists</h1>
+""" + READER + """
+{% if may_edit %}<div class="make"><div>
+<form class="card lead" method="post" action="{{ url_for('plan.price_change') }}"><h2>Change a price</h2>
+<label class="field">price list<select name="price_list">{% for pl in lists %}<option value="{{ pl.price_list }}">{{ pl.price_list }} · {{ pl.currency }}</option>{% endfor %}</select></label>
+<label class="field">material<input name="material_code" list="pl_materials" required placeholder="a material on the list"><datalist id="pl_materials">{% for m in materials %}<option value="{{ m }}">{% endfor %}</datalist></label>
+<div class="fields"><label class="field">price per case<input name="price_per_case" type="number" step="0.01" min="0" required></label>
+<label class="field">from<input name="valid_from" type="date" required value="{{ next_from }}"></label></div>
+<label class="field">event<input name="event" required placeholder="PI-2027-02 cost pass-through" title="The increase or change it belongs to"></label>
+<div class="actions"><button class="primary">Place price change</button><span class="hint" title="A price is read from the week it starts in. The price in force stays on file.">by {{ who }}, in the plan after the next run</span></div></form>
+""" + RECEIPT_UNDER + """</div><div class="stands quiet">{% endif %}
+{% for pl in lists %}<h2{{ ' style="margin-top:1rem"'|safe if not loop.first }}>{{ pl.price_list }}<span class="count">{{ pl.currency }} · {{ pl.materials|length }} materials · on it: {% for a in pl.accounts %}{{ a.account_name }}{{ ', ' if not loop.last }}{% else %}no account{% endfor %}</span></h2>
+{% if pl.events %}<div class="scroll"><table><thead><tr><th>Increase event</th><th>Effective</th><th class="n">Materials repriced</th><th class="n">Average change</th></tr></thead><tbody>
+{% for e in pl.events %}<tr><td>{{ e.event }}</td><td style="white-space:nowrap">{{ e.effective }}</td><td class="n">{{ e.n }}</td><td class="n">{{ e.avg|pct1s }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+<div class="scroll"><table><thead><tr><th>Material</th><th class="n">Price before</th><th>Valid</th><th class="n">Price in force</th><th>Valid</th><th class="n">Change</th><th>Event</th></tr></thead><tbody>
+{% for m in pl.materials %}{% set c = m.current %}{% set p = m.prior %}<tr class="{{ 'added' if c.placed_by_finance }}"><td title="{{ m.material_code }}">{{ m.material_name }}</td>
+<td class="n">{{ p.price_per_case|n(2) if p else '' }}</td><td class="small" style="white-space:nowrap">{% if p %}{{ p.valid_from }} to {{ p.valid_to or 'open' }}{% endif %}</td>
+<td class="n">{{ c.price_per_case|n(2) }}</td><td class="small" style="white-space:nowrap">{{ c.valid_from }} to {{ c.valid_to or 'open' }}</td>
 <td class="n">{{ m.change|pct1s if m.change is not none else '' }}</td><td>{{ c.price_event or '' }}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="muted">No price list is on file for {{ where }}.</p>{% endfor %}
-{% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
-{% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}"""
+</tbody></table></div>{% else %}<p class="muted">No price list is on file for {{ where }}.</p>{% endfor %}
+{% if may_edit %}</div></div>{% else %}""" + RECEIPT_UNDER + """{% endif %}"""
 
 
 @plan.get("/price_lists")
