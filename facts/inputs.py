@@ -32,6 +32,7 @@ CALC = {"g_promo": {"holds": ("promos",), "from": ("g_base",)},      # what prom
         "g_drp": {"holds": ("replen", "dc_demand"), "from": ("g_demand", "g_policy", "g_routing")},
         "g_goods": {"holds": ("network", "dc_stock", "plant_goods"), "from": ("g_drp",)},
         "g_dist": {"holds": ("distplan",), "from": ("g_drp", "pallet")}}      # also holds facts (ITEMS): its capacity is its owner's, its utilisation calculated
+APART = ("proposal",)                           # facts of a person's own that the distribution calculation does not read: the purchases proposed on the material balance, whole
 _WHOLE: dict[str, dict] = {}                      # inputs put back together, by the inputs' own name: they never change, so neither does this
 
 
@@ -270,7 +271,7 @@ def pull(st: Store, sid: str, committed: str, obj: str, who: str) -> str:
     if obj in CALC:
         raise ValueError(f"{obj} is calculated: it is worked again, not pulled")
     kinds = None if obj == "all" else ITEMS[obj]
-    keys = [k for k in set(st.facts(sid)) | set(st.facts(committed)) if kinds is None or parts_of(k)[0] in kinds]
+    keys = [k for k in set(st.facts(sid)) | set(st.facts(committed)) if (parts_of(k)[0] not in APART if kinds is None else parts_of(k)[0] in kinds)]
     return st.pull(sid, committed, keys, who)
 
 
@@ -295,7 +296,7 @@ def worked(st: Store, sid: str, rule: str, scope) -> tuple[dict, dict]:
             continue
         for r, k in ks:
             held[r] = st.rows(sid, k)[0][0]
-        moved = {parts_of(x)[0] for _, k in ks for x in st.since(sid, k)}
+        moved = {parts_of(x)[0] for _, k in ks for x in st.since(sid, k)} - set(APART)
         reach = upstream(o)[1]
         calc[o] = {"at": max(st.get(st.facts(sid)[k])["at"] for _, k in ks),
                    "since": [i for i in reach if any(k in moved for k in ITEMS[i])] + (["other"] if moved - {k for i in ITEMS for k in ITEMS[i]} else []),

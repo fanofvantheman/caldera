@@ -9,6 +9,8 @@ that already holds it. The lenses choose what each node shows; they act in the p
 Registered on the plan's blueprint by `register(...)`, called once from `face/__main__.py`."""
 from __future__ import annotations
 
+import json
+
 from chassis.warehouse import Busy, q
 
 from . import reads
@@ -200,6 +202,20 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl .alts .refset{display:flex;align-items:baseline;gap:.7rem;margin-top:.3rem}.pg-ctl .alts .refset a.do{margin-top:0}.pg-ctl .alts .refset input{font:inherit;font-family:var(--sans);font-size:1rem;width:11rem;padding:.15rem .4rem;border:0;border-bottom:1px solid rgba(var(--ink-rgb),.4);background:none;color:var(--ink);user-select:text}.pg-ctl .alts a.st.here{font-weight:700;cursor:default}.pg-ctl .alts a.st.here::before{content:"● ";font-size:.7em;vertical-align:.15em}.pg-ctl .alts .df b{font-weight:600}
 .pg-canvas.drill .pg-ctl .alts a.st,.pg-canvas.drill .pg-ctl .alts .df{font-size:.95rem}
 .pg-look{position:relative;z-index:0;pointer-events:auto;margin:-.6rem 0 1.1rem;font-size:.95rem;color:var(--ink);max-width:30rem;line-height:1.35}.pg-look i{font-style:normal;color:var(--muted);margin:0 .6rem 0 .4rem;font-size:.85rem}.pg-look a{cursor:pointer;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.pg-canvas.drill .pg-look{font-size:.8rem;margin:0 0 .4rem}
+.pg-look .lead{display:flex;gap:.45rem;margin-bottom:.5rem}.pg-look a.lb{font-size:.9rem;font-weight:600;text-decoration:none;border:1px solid rgba(var(--ink-rgb),.55);border-radius:999px;padding:.28rem .95rem;color:var(--ink);background:var(--panel)}.pg-look a.lb.main{background:var(--ink);color:var(--panel)}.pg-look a.lb.off{opacity:.3;cursor:default}.pg-look b{font-weight:600}
+.pg-canvas.drill .pg-look a.lb{font-size:.75rem;padding:.15rem .6rem}
+.pg-ctl .alts .rail{position:relative;display:flex;flex-direction:column;align-items:flex-start;padding-left:1.6rem;max-width:30rem}.pg-ctl .alts .rail::before{content:"";position:absolute;left:.45rem;top:.7rem;bottom:.7rem;width:1.5px;background:rgba(var(--ink-rgb),.5)}
+.pg-ctl .alts .rail a{position:relative;font-family:var(--sans);font-size:1.1rem;letter-spacing:0;white-space:normal;line-height:1.25;color:var(--ink);padding:.32rem 0}.pg-ctl .alts .rail a i{display:block;font-style:normal;color:var(--muted);font-size:.88rem}
+.pg-ctl .alts .rail a em{font-style:normal;font-family:var(--sans);font-weight:400;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-left:.6rem;white-space:nowrap}
+.pg-ctl .alts .rail a.rw::before{content:"";position:absolute;left:-1.42rem;top:.68rem;width:.5rem;height:.5rem;border-radius:50%;border:1.5px solid var(--ink);background:var(--panel);box-sizing:border-box}
+.pg-ctl .alts .rail a.rw.here{font-weight:700;cursor:default}.pg-ctl .alts .rail a.rw.here i,.pg-ctl .alts .rail a.rw.here em{font-weight:400}.pg-ctl .alts .rail a.rw.here::before{left:-1.6rem;top:.5rem;width:.86rem;height:.86rem;background:var(--ink)}
+.pg-ctl .alts .rail a.rw.ahead,.pg-ctl .alts .rail a.nt.ahead{color:var(--muted)}.pg-ctl .alts .rail a.rw.ahead::before{border-style:dashed;border-color:var(--muted)}
+.pg-ctl .alts .rail a.nt{font-family:var(--serif);font-weight:700;font-size:1.15rem;padding:.25rem 0 .05rem}.pg-ctl .alts .rail a.nt::before{content:"";position:absolute;left:-1.62rem;top:55%;width:.95rem;height:3px;background:var(--ink)}
+.pg-ctl .alts .rail a.sb{font-style:italic;font-size:1rem;color:var(--muted);padding:.2rem 0 .2rem .25rem}.pg-ctl .alts .rail a.sb:hover{color:var(--ink)}.pg-ctl .alts .rail a.sb::before{content:"";position:absolute;left:-1.12rem;top:50%;width:1.15rem;height:1.5px;background:var(--muted)}
+.pg-ctl .alts .rail a.fd{font-size:.9rem;color:var(--muted);text-decoration:underline;text-underline-offset:2px}.pg-ctl .alts .rail .hint{font-style:italic;font-size:.9rem;color:var(--muted);padding:.2rem 0}
+.pg-canvas.drill .pg-ctl .alts .rail a{font-size:.9rem;padding:.2rem 0}
+/* while an object is open the drawing has the width, so a list opened from the column is a card over it, never text under it */
+.pg-canvas.drill .pg-ctl.open .alts{animation:none;opacity:1;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:.7rem 1rem .8rem;box-shadow:0 10px 30px -14px rgba(var(--ink-rgb),.4);max-height:60vh;overflow:auto}
 .pg-ctl .alts .vrow{display:flex;align-items:baseline;gap:.8rem;margin:-.25rem 0 0 1.4rem;font-family:var(--sans);font-size:1rem}.pg-ctl .alts .vrow.cur{margin:0 0 .3rem 0;font-size:1.1rem}.pg-ctl .alts .vrow i{font-style:normal;color:var(--muted);font-size:.85rem}
 .pg-ctl .alts .vrow a.vr{font-family:var(--sans);font-size:1rem;letter-spacing:0;color:var(--ink)}.pg-ctl .alts .vrow a.vr::before{content:"↳ ";color:var(--muted)}.pg-ctl .alts .vsw{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;border:1px solid rgba(var(--ink-rgb),.3);align-self:center}
 .pg-ctl .alts .vrow input{font:inherit;font-size:1rem;width:11rem;padding:.1rem .3rem;border:0;border-bottom:1px solid rgba(var(--ink-rgb),.4);background:none;color:var(--ink);user-select:text}
@@ -246,7 +262,7 @@ const D = {{ d|tojson }};
 const M = D.members, META = M[0].series;
 const NS = "http://www.w3.org/2000/svg";
 const svg = document.getElementById("pg-svg"), side = document.getElementById("pg-side"), crumb = document.getElementById("pg-crumb"), tolIn = document.getElementById("pg-tol");
-let S = {view: "var", basis: "phys", expr: "value", temporal: "total", sel: null, focus: null, pan: 500, zoom: 1};
+let S = {view: "plan", basis: "phys", expr: "value", temporal: "total", sel: null, focus: null, pan: 500, zoom: 1};
 try { Object.assign(S, JSON.parse(localStorage.getItem("pg-lens") || "null") || {}); } catch (e) {}
 if (S.sel && !META[S.sel] && !M[0].assumptions[S.sel]) S.sel = null;
 S.sel = null; S.big = null; S.pan = 500; S.zoom = 1;                    // the graph opens with nothing open and nothing brought forward
@@ -285,6 +301,12 @@ const tint = () => TINTS.find(t => !V.list.some(x => x.tint === t)) || TINTS[V.l
 V.list.forEach(x => { if (x.id !== "base" && !x.tint) x.tint = tint(); });
 V.cur = "base";                                // one position in a plan: versions kept before are not shown, nor gone to
 const packP = () => P ? {action: P.action.key, scope: P.scope, fence: P.fence, uplift: P.uplift, cpi: P.cpi, set: P.set || null} : null;
+// The purchases proposed are a fact of the person's own on the server, changed by a recorded act: a change that has stood a
+// moment, the guided proposal no longer open, is sent as one step. `LASTP`: the proposal as the server last had it.
+const pk = x => x ? JSON.stringify([x.action && (x.action.key || x.action), x.scope || null, x.fence, x.uplift, !!x.cpi, x.set || null]) : "null";
+let LASTP = null, PT = 0;                      // null until the page knows what the server holds
+function syncP(){ if (LASTP === null) return; const now = pk(P); if (now === LASTP){ clearTimeout(PT); PT = 0; return; } if (G) return;
+  clearTimeout(PT); PT = setTimeout(() => { PT = 0; if (G || pk(P) === LASTP) return; LASTP = pk(P); act({act: "move", kind: "proposal", p: packP()}); }, 900); }
 function unpackP(x){ const a = x && D.actions.find(y => y.key === x.action); if (!a) return null;
   if (x.scope && !M.some(m => m.key === x.scope)) return null;
   return {action: a, scope: x.scope, fence: x.fence, uplift: x.uplift, cpi: x.cpi, set: x.set || undefined}; }
@@ -296,6 +318,7 @@ function vswitch(id){ if (!V.list.some(x => x.id === id)) return; vkeep(); V.cur
 // a version is made only from a step in History ("New version from here"); it is renamed and discarded there too
 function vdrop(id){ id = id || V.cur; if (id === "base") return; V.list = V.list.filter(x => x.id !== id); delete V.p[id]; if (V.c) delete V.c[id];
   if (V.cur === id){ V.cur = "base"; P = unpackP(V.p.base); G = null; } draw(); }
+let FOLD = true;                               // History folds what came before the named point in force
 let RENAME = null;                             // the version whose name is being written, in History
 function vrename(id){ id = id || V.cur; if (id === "base" || !V.list.some(x => x.id === id)) return; RENAME = id; OPEN = "history"; menu.hidden = true; controls();
   const b = document.querySelector("#pg-ctls [data-vname]"); if (b){ b.focus(); b.select(); } }
@@ -303,9 +326,8 @@ function vnamed(b, keep){ const x = V.list.find(v => v.id === b.dataset.vname), 
 // ---- the controls, one column under My plan: the version, then the lenses. Each shows what is chosen; a click writes its
 // other values beneath it, in place. The lenses are independent of one another; one that does not apply is not shown.
 const onVar = () => S.view === "var";
-const LENS = {view: {label: "Planning perspective", opts: [["req", "Requirements"], ["plan", "Plan"], ["var", "Variance"]]},
+const LENS = {      // the page stands in Plan: there is no control for it, and a variance is read in a report
   basis: {label: "Measurement basis", opts: [["phys", "Physical"], ["fin", "Financial"]]},
-  temporal: {label: "Temporal impact", opts: [["total", "Total variance"], ["periods", "Periods outside tolerance"]], when: onVar},
   expr: {label: "Expression", opts: [["value", "Value"], ["pct", "Percentage"]], when: onVar}};
 let SET = null;                                // the control whose value was just taken: it settles back, once
 let OPEN = null;                               // the control open: a lens, History, Changed since, Compared with
@@ -316,18 +338,24 @@ function controls(){
   const ctl = (key, label, value, alts, id) => "<div class='pg-ctl" + (alts ? " open" : "") + (SET === key ? " set" : "") + "' data-ctl='" + key + "'><span>" + label + "</span><b" + (id ? " id='" + id + "'" : "") + ">" + esc(value) + "</b>" + (alts ? "<div class='alts'>" + alts + "</div>" : "") + "</div>";
   let h = "";
   const H = D.hist, hs = (H && H.steps) || [], lines = (H && H.lines) || [], refs = (H && H.refs) || [], i = hs.findIndex(x => x.here);
-  const tm = x => new Date(x).toLocaleTimeString("en-AU", {hour: "2-digit", minute: "2-digit"}), lsay = x => x.say.replace(/^left at ([^:]+):/, (m, t) => "left at " + tm(t) + ":");
+  const tm = x => new Date(x).toLocaleTimeString("en-AU", {hour: "2-digit", minute: "2-digit"}), lsay = x => x.say.replace(/^left at (\\S+): /, (m, t) => "left at " + tm(t) + ": ");
   // looking is going: standing at an earlier step, the column says so, with the way back to the latest
-  if (i > 0) h += "<div class='pg-look'>The plan as it stood after <b>" + esc(hs[i].say) + "</b><i>" + tm(hs[i].at) + "</i><a data-go='" + esc(hs[0].id) + "'>Back to the latest</a></div>";
-  if (hs.length > 1 || lines.length){ const n = hs.length - 1;
-    // History: the person's steps, latest first; a click on one shows the plan as it stood after it. A course left behind is
-    // a line off the step where the person turned, known by its latest named point; a click goes to its end
-    const shown = hs.slice(0, 14), at = {};
-    lines.forEach(x => { const k = shown.some(s => s.id === x.at) ? x.at : shown.length ? shown[shown.length - 1].id : ""; (at[k] = at[k] || []).push(x); });
-    const lrow = x => "<span class='vrow'><a class='vr' data-go='" + esc(x.id) + "' title='Go to where this line ends. The course you are on is kept as a line in its turn.'>" + esc(lsay(x)) + "</a></span>";
-    const ha = OPEN !== "history" ? null : shown.map(x => "<span class='strow'><a class='st" + (x.here ? " here" : "") + (x.ahead ? " ahead" : "") + "'" + (x.here ? "" : " data-go='" + esc(x.id) + "' title='" + (x.ahead ? "Go forward to this step again" : "The plan as it stood after this step") + "'") + ">" + esc(x.say) + "<i>" + tm(x.at) + (x.ahead ? " · ahead" : "") + "</i>" + (x.tags || []).map(t => "<i class='tg'>" + esc(t) + "</i>").join("") + "</a></span>" + (at[x.id] || []).map(lrow).join("")).join("") + (at[""] || []).map(lrow).join("") +
-      (hs.length > 14 ? "<i class='note'>and " + (hs.length - 14) + " earlier</i>" : "") + (KEPT ? "<i class='note'>The course you left is kept, as a line off the step where you turned.</i>" : i > 0 ? "<i class='note'>Nothing is lost by going back. Doing something new from here keeps the steps ahead as a line of their own.</i>" : "");
-    h += ctl("history", "History", i > 0 ? "Step " + (n - i) + " of " + n : n + (n === 1 ? " step" : " steps"), ha); }
+  if (hs.length){ const un = i >= 0 && hs[i + 1], re = i > 0 && hs[i - 1], bt = (x, t, c, tip) => "<a class='lb" + (c || "") + (x ? "'" + " data-go='" + esc(x.id) + "' title='" + tip + "'" : " off'") + ">" + t + "</a>";
+    h += "<div class='pg-look'><span class='lead'>" + bt(un, "Undo", " main", "Take back the last step. Nothing is lost: Redo brings it back.") + bt(re, "Redo", "", "Go forward one step again") + (i > 0 ? bt(hs[0], "Back to the latest", "", "The plan as you last left it") : "") + "</span>" +
+      (i > 0 ? "You are seeing the plan as it stood after <b>" + esc(hs[i].say) + "</b><i>" + tm(hs[i].at) + "</i>" : un ? "Undo takes back: <b>" + esc(hs[0].say) + "</b>" : "Nothing to undo: this is the plan as you opened it.") + "</div>"; }
+  if (hs.length || lines.length){ const n = Math.max(0, hs.length - 1);
+    // History as a chain: the steps on one line, latest at the top; a named point is a notch above its step, a course left
+    // behind a stub off the step where the person turned; what came before the named point in force is folded
+    const own = !!(H && H.ref && H.ref.kind === "ref"), fi = own ? hs.findIndex(x => x.id === H.ref.id) : -1, canFold = fi >= 0 && fi < hs.length - 1 && fi >= i;
+    const shown = canFold && FOLD ? hs.slice(0, fi + 1) : hs.slice(0, 30), at = {};
+    lines.forEach(x => { const k = shown.some(s => s.id === x.at) ? x.at : ""; (at[k] = at[k] || []).push(x); });
+    const lrow = x => "<a class='sb' data-go='" + esc(x.id) + "' title='Go to where this line ends. The course you are on is kept as a line in its turn.'>" + esc(lsay(x)) + "</a>";
+    const notch = x => refs.filter(r => r.id === x.id).map(r => "<a class='nt" + (x.ahead ? " ahead" : "") + "' data-against='tag:" + esc(r.tag) + "' title='Compare with this point'>" + esc(r.name) + (own && r.tag === H.ref.tag ? "<em>in force</em>" : "") + "</a>").join("");
+    const ha = OPEN !== "history" ? null : "<div class='rail'>" + shown.map((x, k) => (k === i && i > 0 ? "<i class='hint'>Undone. Do something new and " + (i > 1 ? "these stay" : "this stays") + " on the line, where you turned off.</i>" : "") + (at[x.id] || []).map(lrow).join("") + notch(x) +
+        "<a class='rw" + (x.here ? " here" : "") + (x.ahead ? " ahead" : "") + "'" + (x.here ? "" : " data-go='" + esc(x.id) + "' title='" + (x.ahead ? "Go forward to this step again" : "The plan as it stood after this step") + "'") + ">" + esc(x.say) + (x.here ? "<em>you are here</em>" : "") + "<i>" + tm(x.at) + (x.ahead ? " · undone" : "") + "</i></a>").join("") + (at[""] || []).map(lrow).join("") +
+      (shown.length < hs.length ? "<a class='fd' data-fold='0'>" + (hs.length - shown.length) + " earlier step" + (hs.length - shown.length > 1 ? "s" : "") + "</a>" : canFold ? "<a class='fd' data-fold='1'>Fold what came before " + esc(H.ref.name) + "</a>" : "") + "</div>" +
+      (KEPT ? "<i class='note'>The course you left is kept, as a line off the step where you turned.</i>" : "");
+    h += ctl("history", "History", i > 0 ? "Step " + (n - i) + " of " + n : !n ? "As opened" : n + (n === 1 ? " step" : " steps"), ha); }
   if (hs.length > 1 || lines.length || refs.length){ const tagOf = a => refs.find(r => "tag:" + r.tag === a), lineOf = a => lines.find(x => "line:" + x.id === a);
     if (AGAINST !== "ref" && AGAINST !== "main" && !tagOf(AGAINST) && !lineOf(AGAINST)) AGAINST = "ref";
     const own = !!(H && H.ref && H.ref.kind === "ref");
@@ -360,7 +388,8 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
   const click = t => { menu.hidden = true; if (editing()) return; if (t.closest("#pg-tolbox")){ tolIn.focus(); return; }
     if (t.closest("#pg-recalc")){ act({act: "recalc", item: "all"}); return; }
     if (t.matches("[data-refname],[data-vname]")){ t.focus(); return; }
-    const a = t.closest("[data-pick],[data-ver],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark],[data-fork],[data-cmp]"), c = t.closest("[data-ctl]");
+    const a = t.closest("[data-fold],[data-pick],[data-ver],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark],[data-fork],[data-cmp]"), c = t.closest("[data-ctl]");
+    if (a && a.dataset.fold !== undefined){ FOLD = a.dataset.fold === "1"; controls(); return; }
     if (a && a.dataset.vren !== undefined){ vrename(a.dataset.vren); return; }
     if (a && a.dataset.vdrop !== undefined){ vdrop(a.dataset.vdrop); return; }      // History stays open
     if (a && a.dataset.fork !== undefined){ OPEN = null; vfork(a.dataset.fork); return; }
@@ -450,6 +479,8 @@ function keepV(id){ V.n = (V.n || 0) + 1; const nm = "Version " + V.n; V.list.pu
 function act(a){ const body = Object.assign({state: V.cur, periods: D.periods}, a), n = ++ACTING; if (VFROM[body.state]) body.from = VFROM[body.state];
   return fetch("graph/act", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json()).then(j => { if (n !== ACTING || j.busy || j.conflict) return;
     DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; if ("cmpref" in j) D.cmpref = j.cmpref; DSTATE = body.state; DASK = null;
+    if ("prop" in j){ const s = pk(j.prop);      // the proposal as the state now stood in holds it — unless a change made here has still to be sent
+      if (PT || a.kind === "proposal") LASTP = PT ? s : pk(P); else { if (s !== pk(P)){ P = unpackP(j.prop); G = null; } LASTP = pk(P); } }
     if (j.hist){ D.hist = j.hist; if (a.act !== "none" && a.act !== "go") KEPT = null; if (j.hist.kept) KEPT = true; } D.since = j.since || null; delete VFROM[body.state]; flags(); draw(); }).catch(() => { DASK = null; }); }
 const flags = () => {};                       // how an object stands is the server's to say (`D.own`, `D.calc`), not kept here
 // facts held on the server (`OWNS`) and what is calculated from them there (`CALCD`). A fact's marks are measured against the
@@ -1067,10 +1098,10 @@ document.addEventListener("click", e => { const t = e.target.closest("[data-arri
 function recalcCtl(){ const el0 = document.getElementById("pg-recalc"), st = (D.calcs || []).filter(k => sinceOf(k).length > 0);
   el0.hidden = !st.length; if (st.length){ el0.querySelector("b").textContent = "Recalculate " + st.length;
     el0.title = "Work again, from your plan as you hold it: " + st.map(k => OBJ[k].label).join(", ") + ". Nothing is taken from the main plan."; } }
-function draw(){ recalcCtl(); demoLine();
+function draw(){ S.view = "plan"; recalcCtl(); demoLine();
   if (!QUICK && D.live && V.cur !== DSTATE && V.cur !== DASK){ DASK = V.cur; act({act: "none"}); }      // another of this person's states brought up: its reading is asked for
   if (!QUICK){ try { localStorage.setItem("pg-lens", JSON.stringify(S)); } catch (e) {}
-    vkeep(); vmark(); }                          // while the ribbon follows the hand nothing is kept or rewritten: only the drawing moves
+    vkeep(); vmark(); syncP(); }                 // while the ribbon follows the hand nothing is kept or rewritten: only the drawing moves
   if (S.big && !vis(at(S.big))) S.big = null;
   if (S.pan > pmax()) S.pan = pmax();
   delete S.net;
@@ -1334,6 +1365,9 @@ tolIn.addEventListener("input", draw);
     edge = Math.sign(v) * v * v * 8; if (edge && !loop) loop = requestAnimationFrame(tick); });
   cv.addEventListener("mouseleave", () => { edge = 0; });
   document.addEventListener("click", e => { if (dragged){ dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);   // the end of a drag is not a click
+  document.addEventListener("keydown", e => { if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.closest("input,textarea,select,[contenteditable=true]")) return;      // Ctrl+Z, Ctrl+Y: a step back, a step forward
+    const z = e.key.toLowerCase(), hs = (D.hist && D.hist.steps) || [], i = hs.findIndex(x => x.here), to = z === "z" && !e.shiftKey ? hs[i + 1] : z === "y" || (z === "z" && e.shiftKey) ? hs[i - 1] : null;
+    if ((z === "z" || z === "y") && i >= 0){ e.preventDefault(); if (to) act({act: "go", id: to.id}); } });
   document.addEventListener("keydown", e => { const k = e.key === "=" ? "+" : e.key; if (S.big || ["ArrowLeft", "ArrowRight", "+", "-", "0"].indexOf(k) < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target; if (t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
     e.preventDefault(); if (k === "+" || k === "-") zoom(S.zoom * (k === "+" ? 1.25 : .8), true); else if (k === "0") zoom(1, true); else to(S.pan + (k === "ArrowRight" ? 160 : -160) / S.zoom, true); });
@@ -1351,6 +1385,7 @@ function fit(){ const cv = document.getElementById("pg-canvas"), wrap = document
 window.addEventListener("resize", () => { fit(); draw(); });
 setInterval(() => { if (!document.hidden && !QUICK) draw(); }, 240000);   // the badges move on with the clock: every few minutes, no countdown
 P = unpackP(V.p[V.cur]);
+if (D.hasprop){ P = unpackP(D.prop); LASTP = pk(P); }      // the server's: what the page kept before the proposal was a fact is not read
 fit();
 draw();
 })();
@@ -1690,6 +1725,14 @@ def _mine_name(plan_code: str, version: str, who: str, state: str, kind: str = "
     return f"{kind}/{_safe(plan_code)}/{_safe(version)}/{_safe(who)}/{_safe(state or 'base')}"
 
 
+def _prop(st, sid: str):
+    """The purchases proposed on the material balance as a state holds them: the proposal whole, or None."""
+    from facts.store import key_of
+    k = key_of("proposal")
+    rows = st.rows(sid, k) if k in st.facts(sid) else []
+    return json.loads(rows[0][0]) if rows else None
+
+
 def _steps(st, plan_code: str, version: str, who: str, name: str, at: str) -> list[dict]:
     """A person's steps in the state they are in, latest first: one for each act they made — where their named state came to
     rest — with the act's own words. The steps ahead of where they stand, after going back, are kept and marked."""
@@ -2026,6 +2069,14 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     level = max(0.8, min(0.995, round(min(f for _, f in st.rows(sid, ks[0])) + float(body.get("by") or 0) / 100, 3)))
                     sid = FI.set_service(st, sid, str(body.get("id")), level, who)
                     say = f"{lab.get('g_policy', 'Stock policies')} — class {body.get('id')} service level set to {level:.1%}"
+            elif act == "move" and body.get("kind") == "proposal":      # the purchases proposed on the material balance, whole: a fact of the person's own
+                p = body.get("p") if isinstance(body.get("p"), dict) else None
+                if p != _prop(st, sid):
+                    sid = st.change(sid, FI.key_of("proposal"), [[json.dumps(p, sort_keys=True)]] if p else [], who, {"move": "proposal"})
+                    a = next((x for x in ACTIONS if x["key"] == (p or {}).get("action")), None)
+                    f = int((p or {}).get("fence") or 0)
+                    say = f"{lab.get('balance', 'Material balance')} — " + ("proposal taken off" if not p else f"{(a or {}).get('label') or 'purchases proposed'}: " + (f"{lab.get(p['scope'], p['scope'])}, " if p.get("scope") else "") +
+                                                                           (f"purchases from {pers[f]}" if 0 <= f < len(pers) else "purchases") + f", priced {float(p.get('uplift') or 0):+g}%" + (", moved with CPI" if p.get("cpi") else ""))
             elif act == "pull" and (item in FI.ITEMS or item == "all"):      # facts only: a calculated object is never pulled, it is worked again
                 sid = FI.pull(st, sid, committed, item, who)
                 say = f"Pulled {lab.get(item, 'everything')} from the main plan"
@@ -2065,6 +2116,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
             out = dict(_reading(sid, committed, pers), hist=_hist(st, code, version, who, body.get("state"), name, sid, committed, kept))
             out["cmpref"] = _compared(st, out["hist"], pers)
+            out["prop"] = _prop(st, sid)
             if body.get("since"):
                 ag = str(body.get("since"))
                 tg = next((t for t in out["hist"]["refs"] if "tag:" + t["tag"] == ag), None)
@@ -2286,7 +2338,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                             live[k] = x
             if target and "network" in live:          # what the inventory is compared with travels with it; the reference's is the person's
                 live["network"] = dict(live["network"], cmp={"target": target})
-            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist if pers else None, "cmpref": _compared(_store(), hist, pers) if pers else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
+            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist if pers else None, "prop": _prop(_store(), at or committed) if pers else None, "hasprop": bool(pers), "cmpref": _compared(_store(), hist, pers) if pers else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
                  "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "procs": PROCESSES, "actions": ACTIONS, "members": members} if members else None
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
