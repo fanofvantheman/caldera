@@ -330,7 +330,7 @@ const LENS = {      // the page stands in Plan: there is no control for it, and 
   basis: {label: "Measurement basis", opts: [["phys", "Physical"], ["fin", "Financial"]]},
   expr: {label: "Expression", opts: [["value", "Value"], ["pct", "Percentage"]], when: onVar}};
 let SET = null;                                // the control whose value was just taken: it settles back, once
-let OPEN = null;                               // the control open: a lens, History, Changed since, Compared with
+let OPEN = null;                               // the control open: a lens, History, Changed since
 function controls(){
   if (document.activeElement && document.activeElement.matches("[data-refname]") && document.activeElement.value) return;      // a name being typed is not written over
   if (RENAME && document.activeElement && document.activeElement.matches("[data-vname]")) return;
@@ -373,11 +373,7 @@ function controls(){
     h += ctl("since", "Changed since", name, sa); }
   for (const k in LENS){ const L = LENS[k]; if (L.when && !L.when()) continue;
     const cur = L.opts.find(o => o[0] === S[k]) || L.opts[0];
-    h += ctl(k, L.label, cur[1], OPEN === k ? L.opts.filter(o => o !== cur).map(o => "<a data-pick='" + o[0] + "'>" + esc(o[1]) + "</a>").join("") : null);
-    if (k === "basis") h += cmpCtl(); }
-  function cmpCtl(){ const cn = D.nodes.find(n => n.live && D.live && D.live[n.live] && distOn(n)); if (!cn) return ""; let h = ""; const L0 = D.live[cn.live], cc = cmpOf(L0), cs = cmps(L0);
-    h += ctl("cmp", "Compared with", cc.name, OPEN !== "cmp" ? null : cs.filter(x => x.k !== cc.k).map(x => "<a data-cmp='" + x.k + "'>" + esc(x.name) + "</a>").join("") +
-      (D.cmpref ? "" : "<i class='note'>Set a reference under Changed since and it can be compared with here too.</i>")); return h; }
+    h += ctl(k, L.label, cur[1], OPEN === k ? L.opts.filter(o => o !== cur).map(o => "<a data-pick='" + o[0] + "'>" + esc(o[1]) + "</a>").join("") : null); }
   document.getElementById("pg-ctls").innerHTML = h; SET = null;
   const mk = document.getElementById("pg-mark"); document.getElementById("pg-canvas").style.minHeight = (mk.offsetTop + mk.offsetHeight + 20) + "px"; colbox(); }   // the canvas is never shorter than its column
 function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V.cur !== "base"); document.body.classList.toggle("pg-alt", V.cur !== "base");
@@ -388,7 +384,7 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
   const click = t => { menu.hidden = true; if (editing()) return; if (t.closest("#pg-tolbox")){ tolIn.focus(); return; }
     if (t.closest("#pg-recalc")){ act({act: "recalc", item: "all"}); return; }
     if (t.matches("[data-refname],[data-vname]")){ t.focus(); return; }
-    const a = t.closest("[data-fold],[data-pick],[data-ver],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark],[data-fork],[data-cmp]"), c = t.closest("[data-ctl]");
+    const a = t.closest("[data-fold],[data-pick],[data-ver],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark],[data-fork]"), c = t.closest("[data-ctl]");
     if (a && a.dataset.fold !== undefined){ FOLD = a.dataset.fold === "1"; controls(); return; }
     if (a && a.dataset.vren !== undefined){ vrename(a.dataset.vren); return; }
     if (a && a.dataset.vdrop !== undefined){ vdrop(a.dataset.vdrop); return; }      // History stays open
@@ -398,7 +394,7 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
     if (a && a.dataset.mark !== undefined){ const inp = document.querySelector("#pg-ctls [data-refname]"), nm = inp ? inp.value : ""; if (inp){ inp.value = ""; inp.blur(); }
       AGAINST = "ref"; D.since = null; act(a.dataset.mark ? {act: "mark", id: a.dataset.mark} : {act: "mark", name: nm}); return; }
     if (a){ OPEN = null; const d = a.dataset;
-      if (d.pick !== undefined){ S[c.dataset.ctl] = d.pick; SET = c.dataset.ctl; draw(); } else if (d.cmp !== undefined){ S.cmp = d.cmp; SET = "cmp"; draw(); } else if (d.ver !== undefined){ SET = "history"; vswitch(d.ver); }
+      if (d.pick !== undefined){ S[c.dataset.ctl] = d.pick; SET = c.dataset.ctl; draw(); } else if (d.ver !== undefined){ SET = "history"; vswitch(d.ver); }
       return; }
     if (c){ OPEN = OPEN && OPEN.replace("!", "") === c.dataset.ctl ? null : c.dataset.ctl; controls(); } };
   cv.addEventListener("click", e => { const t = under(e); if (!t) return; e.stopPropagation(); click(t); }, true);
@@ -634,7 +630,7 @@ for (const n of D.nodes) if (n.live && D.live && D.live[n.live] && D.live[n.live
 // a live object's financial measure is the person's own choice where it has more than one (kept in the browser, like the others)
 let LPICK = {}; try { LPICK = JSON.parse(localStorage.getItem("pg-lmeas") || "{}") || {}; } catch (e){ LPICK = {}; }
 // ---- what a reported figure is compared with. Where the figure sits in a table every one that can answer there is a column
-// of its own; where it stands alone, the one chosen under Compared with. One that cannot answer for a figure is not offered:
+// of its own; where it stands alone, its declared default. One that cannot answer for a figure is not offered:
 // Prior plan and Prior year are named here and offered only where the plan sends them (`cmp`); My reference only where the
 // figure is worked from the person's own state and they have a reference of their own (`D.cmpref`).
 const CMPW = {target: ["Target", "to target", "the target (the budget)"], prior_plan: ["Prior plan", "to prior plan", "the prior plan, as the last cycle left it"],
@@ -642,7 +638,7 @@ const CMPW = {target: ["Target", "to target", "the target (the budget)"], prior_
 const CMP0 = "target";                         // the default, declared with the figure: never dropped, and what a figure opens against
 function cmps(L0){ if (!L0 || !L0.cmp) return []; const c = Object.assign({}, L0.cmp); if (L0 === (D.live || {}).network && D.cmpref) c.ref = D.cmpref;
   return Object.keys(CMPW).filter(k => c[k] && c[k].by).map(k => ({k: k, name: CMPW[k][0], word: CMPW[k][1], what: k === "ref" ? "your reference, " + (c.ref.name || "") : CMPW[k][2], by: c[k].by})); }
-const cmpOf = L0 => { const cs = cmps(L0); return cs.find(c => c.k === S.cmp) || cs.find(c => c.k === CMP0) || cs[0] || null; };
+const cmpOf = L0 => { const cs = cmps(L0); return cs.find(c => c.k === CMP0) || cs[0] || null; };   // a figure standing alone reads against its declared default; the others are columns where it is tabled
 const money = x => Math.abs(x) >= 1e6 ? "$" + (x / 1e6).toFixed(1) + "M" : "$" + Math.round(x / 1e3).toLocaleString("en-AU") + "k";
 const sgn = x => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(0) + "%";
 // a balance is read at the end of each quarter — the closing figure of its last period — because it is not added over periods
