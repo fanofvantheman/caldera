@@ -42,7 +42,6 @@ MEASURES = [Measure("opening_quantity", "opening", year="first", total=False, gr
             Measure("additional_price", "additional receipts", shown="price", year=None, typed="price_typed", input=True, total=False, group="cost basis"),
             Measure("transfer_cost", "transfers", shown="price", year=None, total=False, group="cost basis"),
             Measure("closing_cost", "projected closing", shown="price", year=None, total=False, group="cost basis")]
-FINANCE_MEASURES = [m for m in MEASURES if not m.key.startswith("transfer_")]      # an IBP plan's balance carries no transfer (ambiguity #281)
 TRANSFER = "transfer_quantity"                                                     # typed as the plant's net in the period: in above zero, out below
 FACTS = {"additional_quantity": "purchasing_quantities", "additional_price": "purchase_prices",    # the planning fact each typed row is
          TRANSFER: "purchasing_quantities"}                                                         # a transfer: quantities, at both its plants
@@ -50,7 +49,7 @@ SOURCE_SAYS = {"contract": "contract — the contract's price fixed, or tied to 
                "spot": "spot — bought at the price in force with its index",
                "campaign": "campaign intake — bought in the input's window for what is needed until the next"}
 
-PAGE = """{% if finance %}<h1>{{ title }}<small>{{ version|plan }} · {{ where }} · the Plan's balance, read only — its additional receipts are the ones purchasing has sent into it and nothing else; the costing takes the consumption cost as given</small></h1>
+PAGE = """{% if finance %}<h1>{{ title }}<small>{{ version|plan }} · {{ where }} · the Plan's balance, read only — its additional receipts and its transfers between plants are the ones purchasing has sent into it and nothing else; the costing takes the consumption cost as given</small></h1>
 <p class="hint">Each key raw material's balance, period by period: consumption is valued at the period's opening cost basis, and the material cost of a case uses it. Every other input has no stock and is valued at its price in force.</p>
 {% else %}<h1>{{ p.name }}<small>the material balance · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · {{ where }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a></small></h1>
 <p class="hint">Each row has one source. The opening is the stock on hand at the close of {{ per(p.actuals_to) }}; after it, the period before's closing. Consumption is copied from the IBP plan each plant reads — the cases it makes × the bill × the plant's usage — and valued at the opening cost basis. Contracted receipts are what is already on order or under contract, at the contract's price. Additional receipts are the ones you plan and nothing else: the balance buys nothing of its own. A transfer moves stock the business already holds from one plant to another in the same period: it leaves at the sending plant's cost basis and arrives at the same value, so it shows on both plants' rows, out below zero and in above, and the two net to nothing. The closing is calculated, and is the next period's opening; it is marked <b>short</b> below zero and <b>below cover</b> under the cover the material is meant to hold — its cover periods × the average consumption of the next three periods. {% if may %}Type a quantity in an additional-receipts cell — its price is the price in force unless you type one — and save it with the bar at the foot of the window; a note may be written in a cell, as a comment is in a spreadsheet —  It changes this balance at once and nothing in any IBP plan until you send a snapshot from <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a>.{% endif %}</p>
@@ -68,7 +67,7 @@ PAGE = """{% if finance %}<h1>{{ title }}<small>{{ version|plan }} · {{ where }
 {% if drafts %}<table><thead><tr><th>Material</th><th>Plant</th><th>Period</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th><th>By</th><th>Since sent</th><th></th></tr></thead><tbody>
 {% for t in drafts %}<tr><td>{{ names.get(t.input_code, {}).get('material_name') or t.input_code }}</td><td>{{ plants.get(t.plant_code, t.plant_code) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ q0(t.quantity) }}</td><td class="n">{{ pr(t.price) }}</td><td class="small">{{ t.reason }}</td><td class="small">{{ t.entered_by }}</td><td class="small">{{ t.since }}</td>
 <td class="acts">{% if may %}<form class="inline" method="post" action="{{ url_for('plan.purchase_drop') }}"><input type="hidden" name="back" value="{{ request.full_path|trim('?') }}#typed"><input type="hidden" name="cell" value="{{ t.input_code }}|{{ t.plant_code }}|{{ t.period }}"><button class="act">Remove</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="hint">Nothing typed in this plan.</p>{% endif %}
-{% if not finance and moves %}<h2 id="moved">Transfers between plants<span class="count">{{ moves|length }} in this plan · kept here, not carried by a snapshot</span></h2>
+{% if not finance and moves %}<h2 id="moved">Transfers between plants<span class="count">{{ moves|length }} in this plan · a snapshot carries them with the receipts</span></h2>
 <table><thead><tr><th>Material</th><th>From</th><th>To</th><th>Period</th><th class="n">Quantity</th><th class="n">At</th><th class="n">Value</th><th>By</th><th></th></tr></thead><tbody>
 {% for t in moves %}<tr><td>{{ names.get(t.input_code, {}).get('material_name') or t.input_code }}</td><td>{{ plants.get(t.from_plant, t.from_plant) }}</td><td>{{ plants.get(t.to_plant, t.to_plant) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ q0(t.quantity) }}</td>
 <td class="n">{{ pr(t.unit_value) }}</td><td class="n">{{ q0(t.value) }}</td><td class="small">{{ t.entered_by }}{% if not t.applied %} · <b>not in the balance</b>: both plants must hold the material in this plan, with their consumption received{% endif %}</td>
@@ -246,7 +245,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 "attrs": {"material": r["input_code"], "plant": r["plant_code"], "type": nm.get("material_type") or "", "source": k.get("source") or "", "category": ""},
                 "cats": cats.get(r["input_code"], set()), "source": k.get("source"), "by": {}, "rows": []})
             row["by"][r["period"]] = {**r, "consumption_out": -(r["consumption_quantity"] or 0.0), "consumption_value_out": -(r["consumption_value"] or 0.0),
-                                      "short_note": "short" if r["short"] else (f"below cover {r['cover_target']:,.0f}" if r.get("below_cover") else None),
+                                      "transfer_typed": r.get("transfer_typed"), "short_note": "short" if r["short"] else (f"below cover {r['cover_target']:,.0f}" if r.get("below_cover") else None),
                                       "closing_quantity_cls": "over" if r["short"] else ("near" if r.get("below_cover") else ""), "typed_title": "sent by purchasing, taken as typed" if finance else "typed in this plan — listed under Typed here"}
             row["rows"].append(r)
         alerts = []                                       # a material at a plant whose closing is short or below cover, and from when
@@ -272,7 +271,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         scope = {k: reads.prepares(who, fact) for k, fact in FACTS.items()}    # each fact typed only where the person's roles prepare it (DEC-20261124-07)
         mine = {k: bool(v) for k, v in scope.items()}
         owners = {k: reads.fact_preparer(fact) for k, fact in FACTS.items()}
-        measures = [replace(m, input=m.input and mine.get(m.key, False)) for m in (FINANCE_MEASURES if finance else MEASURES)]
+        measures = [replace(m, input=m.input and mine.get(m.key, False)) for m in MEASURES]
         places = set().union(*[v for v in scope.values() if v])
         hold = purchasing_plan.holds(p) if p else {}
         moves, moves_mine = [], False
@@ -373,7 +372,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 purchasing_plan.set_net(p["id"], moved, who)
         session.last = receipts.write("purchase.type", who, f"{len(changed) + len(moved)} cells", checks, kept)
         done = [x for x in [f"{len(changed)} receipt{'s' if len(changed) != 1 else ''} kept in {p['name']} — send a snapshot from My plans to put {'them' if len(changed) != 1 else 'it'} into an IBP plan" if changed else "",
-                            f"{len(moved)} transfer{'s' if len(moved) != 1 else ''} between plants kept in {p['name']} — a snapshot does not carry {'them' if len(moved) != 1 else 'it'}" if moved else ""] if x] if kept else []
+                            f"{len(moved)} transfer{'s' if len(moved) != 1 else ''} between plants kept in {p['name']}" + ("" if changed else " — send a snapshot from My plans to put it into an IBP plan") if moved else ""] if x] if kept else []
         session.say("; ".join(done) if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
         return redirect(figures.back(url_for("plan.material_purchases", location=request.form.get("location") or None) + "#typed"))
 

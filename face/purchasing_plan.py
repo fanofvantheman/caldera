@@ -11,8 +11,11 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       close and last period, the plants it buys for, what it reads now
   workspaces/purchasing/plans/<plan>/receipts.csv     the receipts typed in it — a quantity and a price together
   workspaces/purchasing/plans/<plan>/transfers.csv    the transfers between plants typed in it — one line a transfer:
-                                                      a material, from, to, a period, a quantity. Kept here and nowhere
-                                                      else: a snapshot does not carry them (ambiguity #281)
+                                                      a material, from, to, a period, a quantity (ambiguity #281). A
+                                                      snapshot carries them with the receipts (#282): the copy standing
+                                                      holds them, and its file of the register carries each as two
+                                                      rows, one a side — move_out at the plant it leaves, move_in at
+                                                      the plant it reaches (plan.transfer_act); the published copy the same
   workspaces/purchasing/plans/<plan>/copies/<copy>/   each copy it has taken, never changed
   workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, what it carried
   shared/standing/purchasing/<IBP plan>.json          the one copy standing in an IBP plan, overwritten when replaced;
@@ -58,6 +61,7 @@ ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "pla
 ACTS = LogLanding("plan", "reg_purchase_act", ACT_COLUMNS)           # the IBP plan's register of typed purchases
 RECEIPT_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 TRANSFER_COLUMNS = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "entered_by", "entered_at"]
+TRANSFER_SHEET = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason"]          # a transfer, as sent
 SHEET_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason"]   # a receipt, as sent
 SUBMITTER = "purchasing"                                             # one submitter, buying for all its plants
 
@@ -205,6 +209,8 @@ def make(who: str, name: str, source: str, plants: list[str], start_from: str | 
         p["made_from"] = f"what stands in {reads.plan_codes().get(source, (source, source))[1]}"
         _save_receipts(p["id"], [{**r, "reason": r.get("reason") or "", "entered_by": who, "entered_at": _now()}
                                  for r in stands(source) if r["plant_code"] in plants and p["actuals_to"] < r["period"] <= p["through"]])
+        _save_transfers(p["id"], [{**t, "entered_by": who, "entered_at": _now()} for t in (standing(source) or {}).get("transfers", [])
+                                  if t["from_plant"] in plants and t["to_plant"] in plants and p["actuals_to"] < t["period"] <= p["through"]])
     elif start_from:
         src = plan(start_from)
         if src and src["owner"] == who:
@@ -407,25 +413,26 @@ def balance(p: dict) -> list[dict]:
         def csvf(d: pathlib.Path, t: str) -> str:
             return f"read_csv_auto({lit((d / (t + '.csv')).as_posix())}, header=true)"
 
-        def run(moves: list[dict]) -> list[dict]:
-            out: list[dict] = []
-            for pl, cid in p["reads"]["consumption"].items():
-                meta = copy_meta(p, cid)
-                if not meta or pl not in p["plants"]:
-                    continue
-                src, cd = meta["source"], base / cid
+        runs = []                                       # each plant's balance, its inputs read once
+        for pl, cid in p["reads"]["consumption"].items():
+            meta = copy_meta(p, cid)
+            if not meta or pl not in p["plants"]:
+                continue
+            src, cd = meta["source"], base / cid
 
-                def T(t: str, pl=pl, src=src, cd=cd) -> str:
-                    if t == "dims.ctl_version":
-                        return f"(select {lit(src)} version_id, 'purchasing' version_kind, {lit(p['actuals_to'])} from_period, {lit(p['through'])} plan_through)"
-                    if t == "dims.ref_key_material":
-                        return f"(select * from {csvf(st, t)} where plant_code = {lit(pl)})"
-                    if t in STRUCTURES:
-                        return csvf(st, t)
-                    return csvf(cd, t)
-                ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a['period']}"} for a in acts if a["plant_code"] == pl]
-                out += [r for r in P.compute_all(fetch, T, src, acts=ty, moves=moves) if r["plant_code"] == pl]
-            return out
+            def T(t: str, pl=pl, src=src, cd=cd) -> str:
+                if t == "dims.ctl_version":
+                    return f"(select {lit(src)} version_id, 'purchasing' version_kind, {lit(p['actuals_to'])} from_period, {lit(p['through'])} plan_through)"
+                if t == "dims.ref_key_material":
+                    return f"(select * from {csvf(st, t)} where plant_code = {lit(pl)})"
+                if t in STRUCTURES:
+                    return csvf(st, t)
+                return csvf(cd, t)
+            ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a['period']}"} for a in acts if a["plant_code"] == pl]
+            runs.append((pl, P.prepare(fetch, T, src, acts=ty)))
+
+        def run(moves: list[dict]) -> list[dict]:
+            return [r for pl, one in runs for r in one(moves) if r["plant_code"] == pl]
         return P.settle(run, moves)
     finally:
         con.close()
@@ -483,7 +490,17 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         if cell[2] not in plan_periods:
             dropped.append(where); continue
         taken.append({"input_code": cell[0], "plant_code": cell[1], "period": cell[2], "quantity": qty, "price": pr, "reason": str(r.get("reason") or "").strip()})
+    moved, unmoved = [], []                                 # the plan's transfers between plants travel with its receipts (#282)
+    for t in (transfers(p["id"]) if p else []):
+        where = f"{t['input_code']} from {t['from_plant']} to {t['to_plant']} in {t['period']}"
+        if not applies(p, t) or (t["input_code"], t["from_plant"]) not in keys or (t["input_code"], t["to_plant"]) not in keys:
+            unmoved.append(f"{where}: not in the plan's balance")
+        elif t["period"] not in plan_periods:
+            unmoved.append(f"{where}: not a period planned there")
+        else:
+            moved.append({k: t.get(k) for k in TRANSFER_SHEET})
     was = standing(version)
+    had_moves = len((was or {}).get("transfers", []))
     gone = sorted({x["plant_code"] for x in (was or {}).get("receipts", [])} - {t["plant_code"] for t in taken})
     name = reads.plan_codes().get(version, (version, version))[1]
     lock = stage_lock(version)
@@ -498,8 +515,11 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
          "says": ((f"replaces {was['source']}, carried across from {reads.plan_codes().get(was['carried']['from'], (was['carried']['from'],) * 2)[1]}"
                    if was.get("carried") else f"replaces {was['source']} of {was['at'].replace('T', ' ')[:16]}") if was else "nothing stood there")
                  + (f"; nothing now stands for {', '.join(gone)}" if gone else "")},
-        *([{"check": "transfers between plants", "ok": True, "flag": True,
-            "says": f"{len(transfers(p['id']))} kept in {p['name']} and not carried — {name}'s balance does not show a transfer"}] if p and transfers(p["id"]) else []),
+        *([{"check": "transfers between plants", "ok": True, "flag": bool(unmoved) or (had_moves and not moved),
+            "says": "; ".join(x for x in [f"{len(moved)} carried" if moved else "none carried",
+                                          ("left out: " + "; ".join(unmoved)) if unmoved else "",
+                                          f"the {had_moves} standing there {'are' if had_moves != 1 else 'is'} replaced" if had_moves else ""] if x)}]
+          if moved or unmoved or had_moves else []),
         {"check": "changes typed in the IBP plan", "ok": True, "flag": bool(since),
          "says": (f"replaces {len(since)} change{'s' if len(since) != 1 else ''} typed in {name} since the last copy: "
                   + "; ".join(f"{r['input_code']} at {r['plant_code']} in {r['period']} by {r['entered_by']}" for r in since[:6])
@@ -508,7 +528,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     placed = receipts.judge(checks)
     now = dt.datetime.now()
     copy = {"version": version, "submitter": SUBMITTER, "plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None,
-            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": taken, "dropped": dropped,
+            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": taken, "transfers": moved, "dropped": dropped,
             "made_against": ({"actuals_to": p["actuals_to"], "copies": [c for c in reads_of(p)["consumption"].values() if c]} if p else None),
             "replaced": {"source": was["source"], "at": was["at"], "carried_from": (was.get("carried") or {}).get("from")} if was else None}
     if placed:
@@ -516,8 +536,15 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             publish(version, who, "as it stood before the first send")
         _place_standing(version, copy, who, now.strftime("%Y%m%d-%H%M%S-%f"))
         if p:
-            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": copy["at"], "receipts": taken}, indent=1))
+            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": copy["at"], "receipts": taken, "transfers": moved}, indent=1))
     return checks, placed, copy
+
+
+def _sides(prefix: str, stamp: str, version: str, moves: list[dict], who: str, at: str) -> list[dict]:
+    """A copy's transfers as the register carries them: two rows a transfer, one a side."""
+    return [{"act_id": f"{prefix}-{stamp}-T{i:03d}-{side}", "action": action, "version_id": version, "input_code": t["input_code"], "plant_code": t[plant],
+             "period": t["period"], "quantity": t["quantity"], "reason": t.get("reason") or "", "entered_by": who, "entered_at": at}
+            for i, t in enumerate(moves, start=1) for side, action, plant in (("O", "move_out", "from_plant"), ("I", "move_in", "to_plant"))]
 
 
 def _place_standing(version: str, copy: dict, who: str, stamp: str) -> None:
@@ -529,7 +556,8 @@ def _place_standing(version: str, copy: dict, who: str, stamp: str) -> None:
     marker = {"act_id": f"STD-{stamp}-000", "action": "stand", "version_id": version, "reason": copy["source"], "entered_by": who, "entered_at": copy["at"]}
     _write_csv(ACTS.folder / f"standing-{SUBMITTER}-{version}-{stamp}.csv",
                [marker] + [{"act_id": f"STD-{stamp}-{i:03d}", "action": "set", "version_id": version, **t, "entered_by": who, "entered_at": copy["at"]}
-                           for i, t in enumerate(copy["receipts"], start=1)], ACT_COLUMNS)
+                           for i, t in enumerate(copy["receipts"], start=1)]
+               + _sides("STD", stamp, version, copy.get("transfers") or [], who, copy["at"]), ACT_COLUMNS)
     _standing_dir().mkdir(parents=True, exist_ok=True)
     (_standing_dir() / f"{version}.json").write_text(json.dumps(copy, indent=1))
 
@@ -592,13 +620,15 @@ def published_all() -> dict[str, dict]:
     return {f.stem: json.loads(f.read_text()) for f in sorted(d.glob("*.json"))} if d.is_dir() else {}
 
 
-def publish(version: str, who: str, says: str = "", rows: list[dict] | None = None, origin: dict | None = None) -> dict:
+def publish(version: str, who: str, says: str = "", rows: list[dict] | None = None, origin: dict | None = None, moves: list[dict] | None = None) -> dict:
     """Purchasing's receipts as they stand in an IBP plan (or the rows given) made the copy the stages after supply use —
-    the previous one replaced, none kept. The copy says what it was a copy of."""
+    the previous one replaced, none kept — and with them the transfers between plants standing there (or those given). The
+    copy says what it was a copy of."""
     s = standing(version)
+    moved = [{k: t.get(k) for k in TRANSFER_SHEET} for t in ((s or {}).get("transfers", []) if moves is None else moves)]
     taken = [{k: r.get(k) for k in sheet_columns()} for r in (stands(version) if rows is None else rows)]
     now = dt.datetime.now(); stamp = now.strftime("%Y%m%d-%H%M%S-%f"); at = now.isoformat(timespec="seconds")
-    copy = {"version": version, "submitter": SUBMITTER, "by": who, "at": at, "says": says, "receipts": taken,
+    copy = {"version": version, "submitter": SUBMITTER, "by": who, "at": at, "says": says, "receipts": taken, "transfers": moved,
             "of": origin or ({"source": s["source"], "at": s["at"], "by": s["by"], "carried_from": (s.get("carried") or {}).get("from")} if s else None)}
     for old in ACTS.folder.glob(f"published-{SUBMITTER}-{version}-*.csv") if ACTS.folder.is_dir() else []:
         old.unlink()
@@ -606,7 +636,7 @@ def publish(version: str, who: str, says: str = "", rows: list[dict] | None = No
     marker = {"act_id": f"PUB-{stamp}-000", "action": "publish", "version_id": version, "reason": says, "entered_by": who, "entered_at": at}
     _write_csv(ACTS.folder / f"published-{SUBMITTER}-{version}-{stamp}.csv",
                [marker] + [{"act_id": f"PUB-{stamp}-{i:03d}", "action": "set", "version_id": version, **t, "entered_by": who, "entered_at": at}
-                           for i, t in enumerate(taken, start=1)], ACT_COLUMNS)
+                           for i, t in enumerate(taken, start=1)] + _sides("PUB", stamp, version, moved, who, at), ACT_COLUMNS)
     _published_dir().mkdir(parents=True, exist_ok=True)
     (_published_dir() / f"{version}.json").write_text(json.dumps(copy, indent=1))
     return copy
@@ -617,7 +647,11 @@ def unpublished(version: str) -> int:
     (every one, with nothing published) — plus those published and no longer standing."""
     pub = {_cell(r): (_num(r["quantity"]), _num(r["price"])) for r in (published(version) or {}).get("receipts", [])}
     now = {_cell(r): (_num(r["quantity"]), _num(r["price"])) for r in stands(version)}
-    return sum(1 for k, x in now.items() if pub.get(k) != x) + sum(1 for k in pub if k not in now)
+    tk = lambda t: (t["input_code"], t["from_plant"], t["to_plant"], t["period"])
+    pm = {tk(t): _num(t["quantity"]) for t in (published(version) or {}).get("transfers", [])}
+    nm = {tk(t): _num(t["quantity"]) for t in (standing(version) or {}).get("transfers", [])}
+    return (sum(1 for k, x in now.items() if pub.get(k) != x) + sum(1 for k in pub if k not in now)
+            + sum(1 for k, x in nm.items() if pm.get(k) != x) + sum(1 for k in pm if k not in nm))
 
 
 def carried(base: str, actuals_to: str, plan_periods: list[str]) -> dict | None:
@@ -632,7 +666,8 @@ def carried(base: str, actuals_to: str, plan_periods: list[str]) -> dict | None:
     keep = [r for r in held if r["period"] in ps]
     left = [{**r, "why": "now the record" if r["period"] <= actuals_to else "past where this plan runs"}
             for r in held if r["period"] not in ps]
-    return {"from": base, "was": was, "receipts": keep, "left_behind": left}
+    return {"from": base, "was": was, "receipts": keep, "left_behind": left,
+            "transfers": [{k: t.get(k) for k in TRANSFER_SHEET} for t in was.get("transfers", []) if t["period"] in ps]}
 
 
 def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: str) -> dict | None:
@@ -646,14 +681,14 @@ def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: st
     origin = was.get("carried") or {}                   # carried again: it still came from whoever first sent it
     now = dt.datetime.now()
     copy = {"version": new, "submitter": SUBMITTER, "plan": None, "source": was["source"], "owner": was.get("owner"),
-            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": c["receipts"], "dropped": [],
+            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": c["receipts"], "transfers": c["transfers"], "dropped": [],
             "made_against": was.get("made_against"), "replaced": None,
             "carried": {"from": base, "source": was["source"], "by": origin.get("by") or was.get("by"), "at": origin.get("at") or was.get("at"),
                         "plan": origin.get("plan") or was.get("plan"), "owner": was.get("owner"),
                         "left_behind": [{k: r[k] for k in ("input_code", "plant_code", "period", "quantity", "price", "why")} for r in c["left_behind"]]}}
     _place_standing(new, copy, who, now.strftime("%Y%m%d-%H%M%S-%f"))
     # a plan is whole from its first moment: what was carried is what the stages after supply use until supply is published
-    publish(new, who, f"carried across from {base}", rows=c["receipts"],
+    publish(new, who, f"carried across from {base}", rows=c["receipts"], moves=c["transfers"],
             origin={"source": was["source"], "at": copy["at"], "by": who, "carried_from": base})
     return copy
 

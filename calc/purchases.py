@@ -99,11 +99,12 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
 
 COLUMNS = ["version_id", "input_code", "plant_code", "period", "fiscal_year", "source", "requirement", "opening_quantity", "opening_value",
            "opening_cost", "consumption_quantity", "consumption_value", "average_cost", "contracted_quantity", "contracted_price",
-           "contracted_value", "additional_quantity", "additional_price", "additional_value", "cover_target",
+           "contracted_value", "additional_quantity", "additional_price", "additional_value",
+           "transfer_in_quantity", "transfer_out_quantity", "transfer_quantity", "transfer_value", "transfer_cost", "cover_target",
            "purchase_quantity", "purchase_price", "purchase_value", "closing_quantity", "closing_value", "closing_cost",
-           "quantity_typed", "price_typed", "typed_act", "short", "below_cover"]
+           "quantity_typed", "price_typed", "transfer_typed", "typed_act", "short", "below_cover"]
 TYPES = {c: "DOUBLE" for c in COLUMNS} | {"version_id": "TEXT", "input_code": "TEXT", "plant_code": "TEXT", "period": "TEXT", "fiscal_year": "INT",
-                                          "source": "TEXT", "quantity_typed": "BOOLEAN", "price_typed": "BOOLEAN", "typed_act": "TEXT", "short": "BOOLEAN", "below_cover": "BOOLEAN"}
+                                          "source": "TEXT", "quantity_typed": "BOOLEAN", "price_typed": "BOOLEAN", "transfer_typed": "BOOLEAN", "typed_act": "TEXT", "short": "BOOLEAN", "below_cover": "BOOLEAN"}
 OPENING_MARGIN = 0.05        # a campaign material opens with what it needs until its window, and this much over
 MONTHS = {"Jul": 1, "Aug": 2, "Sep": 3, "Oct": 4, "Nov": 5, "Dec": 6, "Jan": 7, "Feb": 8, "Mar": 9, "Apr": 10, "May": 11, "Jun": 12}
 
@@ -122,12 +123,15 @@ def settle(run, moves: list[dict], passes: int = 40) -> list[dict]:
     opening cost basis in the period — and that basis is itself moved by what arrived there before, so the balance is run
     until the values stand still: `run(moves)` gives every row with each move's `unit_value` as given; a pass sets each to
     the basis the sender's row then shows. A basis is the opening's, so it reads only the periods before it and each pass
-    fixes one more period that carries a transfer. `moves`: [{input_code, from_plant, to_plant, period, quantity}]."""
+    fixes one more period that carries a transfer. `moves`: [{input_code, from_plant, to_plant, period, quantity}], each
+    with the plan it stands on (`version_id`) where the rows are of more than one."""
     moves = [{**m, "unit_value": m.get("unit_value")} for m in moves]
     rows = run(moves)
     for _ in range(passes if moves else 0):
-        basis = {(r["input_code"], r["plant_code"], r["period"]): r["opening_cost"] for r in rows}
-        new = [{**m, "unit_value": basis.get((m["input_code"], m["from_plant"], m["period"]))} for m in moves]
+        basis = {}
+        for r in rows:
+            basis[(None, r["input_code"], r["plant_code"], r["period"])] = basis[(r["version_id"], r["input_code"], r["plant_code"], r["period"])] = r["opening_cost"]
+        new = [{**m, "unit_value": basis.get((m.get("version_id"), m["input_code"], m["from_plant"], m["period"]))} for m in moves]
         if new == moves:
             break
         moves, rows = new, run(new)
@@ -137,7 +141,15 @@ def settle(run, moves: list[dict], passes: int = 40) -> list[dict]:
 def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = None, moves: list[dict] | None = None) -> list[dict]:
     """Every key material at every plant on every plan (or one plan): the inputs read through `fetch(sql)` with table names
     resolved by `T`, the typed acts given or read from plan.purchase_act. `moves` — the transfers between plants, each
-    with the unit value it left at (`settle`) — apply to every plan computed; with none, nothing moves."""
+    with the unit value it left at; given none of those values, they are settled here (`settle`)."""
+    run = prepare(fetch, T, version, acts)
+    return settle(run, moves) if moves and all(m.get("unit_value") is None for m in moves) else run(moves)
+
+
+def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None):
+    """The inputs of `compute_all` read once; what is returned makes the balance from them for the transfers given, each
+    with its unit value, as often as `settle` asks. A transfer applies to the plan it names (`version_id`), or to every
+    plan computed where it names none."""
     where = f" and version_id = '{version}'" if version else ""
     versions = fetch(f"select version_id, from_period, plan_through from {T('dims.ctl_version')} where version_kind <> 'actual' and from_period is not null{where}")
     keys = fetch(f"""select k.*, i.campaign_window from {T('dims.ref_key_material')} k
@@ -147,12 +159,19 @@ def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = 
     idx = {(r["version_id"], r["assumption_code"], r["period"]): r["value"] for r in fetch(f"select version_id, assumption_code, period, value from {T('plan.assumption_in_force')}")}
     cal = fetch(f"select period, fiscal_year, fiscal_period from {T('dims.dim_period')} order by period")
     typed = acts if acts is not None else fetch(f"select * from {T('plan.purchase_act')}")
-    out: list[dict] = []
-    for v in versions:
+
+    def run(moves: list[dict] | None = None) -> list[dict]:
+        out: list[dict] = []
+        for v in versions:
+            out += one(v, [m for m in moves or [] if m.get("version_id") in (None, v["version_id"])])
+        return out
+
+    def one(v: dict, moves: list[dict]) -> list[dict]:
+        out: list[dict] = []
         ps = [c for c in cal if v["from_period"] < c["period"] <= v["plan_through"]]
         periods, fp, fy = [c["period"] for c in ps], {c["period"]: c["fiscal_period"] for c in ps}, {c["period"]: c["fiscal_year"] for c in ps}
         if not periods:
-            continue
+            return out
         for k in keys:
             def in_term(p: str) -> bool:
                 return k["source"] == "contract" and k["contract_price"] is not None and (not k["contract_through"] or p <= k["contract_through"])
@@ -178,7 +197,7 @@ def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = 
             con = {p: {"quantity": cq, "price": contract_pr(p)} for p in periods if cq and in_term(p)} if k["source"] == "contract" else \
                   {p: {"quantity": cq, "price": pr(p)} for p in periods if cq and p in window} if k["source"] == "campaign" else {}
             mv: dict[str, dict] = {}
-            for m in moves or []:
+            for m in moves:
                 if m["input_code"] != k["input_code"] or m["period"] not in fp:
                     continue
                 x = mv.setdefault(m["period"], {"out": 0.0, "in": 0.0, "in_value": 0.0})
@@ -191,4 +210,6 @@ def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = 
                           window, ty, con, mv):
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
                             "fiscal_year": fy[r["period"]], "source": k["source"] if k["source"] != "contract" or in_term(r["period"]) else "spot"})
-    return out
+        return out
+
+    return run

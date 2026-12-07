@@ -79,7 +79,8 @@ def _intake(version: str, pct: float, start: str, n: int) -> list[dict]:
         if r["source"] == "campaign" and r["period"] in window and r["purchase_quantity"]:      # the intake that much higher, on the additional receipt
             acts.append({"version_id": version, "input_code": r["input_code"], "plant_code": r["plant_code"], "period": r["period"],
                          "quantity": r["additional_quantity"] + r["purchase_quantity"] * pct / 100, "price": None, "act_id": "stress"})
-    return P.compute_all(fetch, lambda t: t, version, acts=acts)
+    moves = q("select version_id, input_code, from_plant, to_plant, period, quantity from plan.transfer_act where version_id = ?", version)
+    return P.compute_all(fetch, lambda t: t, version, acts=acts, moves=moves)
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
@@ -121,7 +122,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     for r in _intake(version, pct, st["from"], st["n"]):
                         at = attrs.get(("input", r["input_code"]))
                         if at:
-                            peak[(r["plant_code"], at["storage_class"], r["period"])] += (r["opening_quantity"] + r["purchase_quantity"]) / at["units_per_pallet"]
+                            peak[(r["plant_code"], at["storage_class"], r["period"])] += (r["opening_quantity"] + r["purchase_quantity"] + r["transfer_in_quantity"]) / at["units_per_pallet"]
                 for (node, cls, p), v in peak.items():
                     if caps.get((node, cls)):
                         shock[(node, cls)][p] = v / caps[(node, cls)]

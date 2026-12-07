@@ -11,7 +11,7 @@ WITH fg AS (
 ),
 rm AS (
   SELECT s.version_id, s.plant_code AS node_code, a.storage_class, s.period, SUM(s.closing_quantity / a.units_per_pallet) AS end_pallets,
-         SUM((s.opening_quantity + s.purchase_quantity) / a.units_per_pallet) AS peak_pallets
+         SUM((s.opening_quantity + s.purchase_quantity + s.transfer_in_quantity) / a.units_per_pallet) AS peak_pallets
   FROM plan.material_stock s JOIN dims.ref_storage_attribute a ON a.item_kind = 'input' AND a.item_code = s.input_code GROUP BY ALL
 ),
 load AS (
