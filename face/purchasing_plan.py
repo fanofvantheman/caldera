@@ -10,6 +10,9 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
   workspaces/purchasing/plans/<plan>/plan.json        the plan: name, owner, when and from what it was made, its actuals
                                                       close and last period, the plants it buys for, what it reads now
   workspaces/purchasing/plans/<plan>/receipts.csv     the receipts typed in it — a quantity and a price together
+  workspaces/purchasing/plans/<plan>/transfers.csv    the transfers between plants typed in it — one line a transfer:
+                                                      a material, from, to, a period, a quantity. Kept here and nowhere
+                                                      else: a snapshot does not carry them (ambiguity #281)
   workspaces/purchasing/plans/<plan>/copies/<copy>/   each copy it has taken, never changed
   workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, what it carried
   shared/standing/purchasing/<IBP plan>.json          the one copy standing in an IBP plan, overwritten when replaced;
@@ -54,6 +57,7 @@ from calc import purchases as P
 ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 ACTS = LogLanding("plan", "reg_purchase_act", ACT_COLUMNS)           # the IBP plan's register of typed purchases
 RECEIPT_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
+TRANSFER_COLUMNS = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "entered_by", "entered_at"]
 SHEET_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason"]   # a receipt, as sent
 SUBMITTER = "purchasing"                                             # one submitter, buying for all its plants
 
@@ -207,6 +211,8 @@ def make(who: str, name: str, source: str, plants: list[str], start_from: str | 
             p["made_from"] = src["name"]
             rows = [r for r in typed(src["id"]) if r["plant_code"] in plants and p["actuals_to"] < r["period"] <= p["through"]]
             _save_receipts(p["id"], rows)
+            _save_transfers(p["id"], [t for t in transfers(src["id"]) if t["from_plant"] in plants and t["to_plant"] in plants
+                                      and p["actuals_to"] < t["period"] <= p["through"]])
     take_structures(p, who)
     for pl in plants:
         take_consumption(p, pl, source, who)
@@ -319,6 +325,52 @@ def drop(pid: str, cell: tuple[str, str, str]) -> None:
     _save_receipts(pid, [r for r in typed(pid) if (r["input_code"], r["plant_code"], r["period"]) != cell])
 
 
+# ── transfers between plants typed in a plan (ambiguity #281) ────────────────────────────────────────────────────────────
+
+def transfers(pid: str) -> list[dict]:
+    return [{**r, "quantity": _num(r["quantity"])} for r in _read_csv(_plans_dir() / pid / "transfers.csv")]
+
+
+def _save_transfers(pid: str, rows: list[dict]) -> None:
+    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
+    _write_csv(_plans_dir() / pid / "transfers.csv", sorted(rows, key=lambda r: (r["input_code"], r["period"], r["from_plant"], r["to_plant"])), TRANSFER_COLUMNS)
+
+
+def holds(p: dict) -> dict[str, list[str]]:
+    """Each key material and the plants of this plan that hold it — a transfer runs between two of them."""
+    out: dict[str, list[str]] = {}
+    for k in structures(p, "dims.ref_key_material"):
+        if k["plant_code"] in p["plants"]:
+            out.setdefault(k["input_code"], []).append(k["plant_code"])
+    return out
+
+
+def applies(p: dict, t: dict) -> bool:
+    """Whether a transfer is in the balance: both plants hold the material in this plan and both have their consumption
+    received — a transfer is never shown on one side only."""
+    got = {pl for pl, c in p["reads"]["consumption"].items() if copy_meta(p, c)}
+    at = holds(p).get(t["input_code"], [])
+    return t["from_plant"] != t["to_plant"] and all(x in at and x in got for x in (t["from_plant"], t["to_plant"]))
+
+
+def set_net(pid: str, cells: dict, who: str) -> None:
+    """Transfers typed as a plant's net in a period: {(material, plant, the other plant, period): net} — above zero comes in
+    from the other plant, below zero goes out to it, zero is none. The pair's transfers in the period are replaced by the
+    one that makes the net, so the other plant's row moves with it."""
+    rows = transfers(pid)
+    for (i, pl, other, per), net in cells.items():
+        was = next((r for r in rows if r["input_code"] == i and r["period"] == per and {r["from_plant"], r["to_plant"]} == {pl, other}), {})
+        rows = [r for r in rows if not (r["input_code"] == i and r["period"] == per and {r["from_plant"], r["to_plant"]} == {pl, other})]
+        if abs(net) > 1e-9:
+            rows.append({"input_code": i, "from_plant": other if net > 0 else pl, "to_plant": pl if net > 0 else other, "period": per,
+                         "quantity": abs(net), "reason": was.get("reason") or "", "entered_by": who, "entered_at": _now()})
+    _save_transfers(pid, rows)
+
+
+def drop_transfer(pid: str, t: tuple[str, str, str, str]) -> None:
+    _save_transfers(pid, [r for r in transfers(pid) if (r["input_code"], r["from_plant"], r["to_plant"], r["period"]) != t])
+
+
 def periods(p: dict) -> dict:
     """The plan's periods as a grid reads them (the shape of `reads.version_periods`): every one after its close, through
     its last, from its copy of the calendar."""
@@ -336,11 +388,12 @@ def structures(p: dict, table: str) -> list[dict]:
 
 def balance(p: dict) -> list[dict]:
     """The plan's material balance, plant by plant: `calc.purchases` over the plant's consumption copy, the structures copy
-    and the plan's own receipts. A plant with no consumption copy has no rows (not received)."""
+    and the plan's own receipts, with its transfers between plants valued across them (`calc.purchases.settle`). A plant
+    with no consumption copy has no rows (not received)."""
     base = _plans_dir() / p["id"] / "copies"
     st = base / (p["reads"]["structures"] or "-")
     acts = typed(p["id"])
-    out: list[dict] = []
+    moves = [t for t in transfers(p["id"]) if applies(p, t)]
     con = duckdb.connect()
     try:
         def fetch(sql: str) -> list[dict]:
@@ -354,25 +407,28 @@ def balance(p: dict) -> list[dict]:
         def csvf(d: pathlib.Path, t: str) -> str:
             return f"read_csv_auto({lit((d / (t + '.csv')).as_posix())}, header=true)"
 
-        for pl, cid in p["reads"]["consumption"].items():
-            meta = copy_meta(p, cid)
-            if not meta or pl not in p["plants"]:
-                continue
-            src, cd = meta["source"], base / cid
+        def run(moves: list[dict]) -> list[dict]:
+            out: list[dict] = []
+            for pl, cid in p["reads"]["consumption"].items():
+                meta = copy_meta(p, cid)
+                if not meta or pl not in p["plants"]:
+                    continue
+                src, cd = meta["source"], base / cid
 
-            def T(t: str, pl=pl, src=src, cd=cd) -> str:
-                if t == "dims.ctl_version":
-                    return f"(select {lit(src)} version_id, 'purchasing' version_kind, {lit(p['actuals_to'])} from_period, {lit(p['through'])} plan_through)"
-                if t == "dims.ref_key_material":
-                    return f"(select * from {csvf(st, t)} where plant_code = {lit(pl)})"
-                if t in STRUCTURES:
-                    return csvf(st, t)
-                return csvf(cd, t)
-            ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a['period']}"} for a in acts if a["plant_code"] == pl]
-            out += [r for r in P.compute_all(fetch, T, src, acts=ty) if r["plant_code"] == pl]
+                def T(t: str, pl=pl, src=src, cd=cd) -> str:
+                    if t == "dims.ctl_version":
+                        return f"(select {lit(src)} version_id, 'purchasing' version_kind, {lit(p['actuals_to'])} from_period, {lit(p['through'])} plan_through)"
+                    if t == "dims.ref_key_material":
+                        return f"(select * from {csvf(st, t)} where plant_code = {lit(pl)})"
+                    if t in STRUCTURES:
+                        return csvf(st, t)
+                    return csvf(cd, t)
+                ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a['period']}"} for a in acts if a["plant_code"] == pl]
+                out += [r for r in P.compute_all(fetch, T, src, acts=ty, moves=moves) if r["plant_code"] == pl]
+            return out
+        return P.settle(run, moves)
     finally:
         con.close()
-    return out
 
 
 # ── what stands in each IBP plan ─────────────────────────────────────────────────────────────────────────────────────────
@@ -442,6 +498,8 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
          "says": ((f"replaces {was['source']}, carried across from {reads.plan_codes().get(was['carried']['from'], (was['carried']['from'],) * 2)[1]}"
                    if was.get("carried") else f"replaces {was['source']} of {was['at'].replace('T', ' ')[:16]}") if was else "nothing stood there")
                  + (f"; nothing now stands for {', '.join(gone)}" if gone else "")},
+        *([{"check": "transfers between plants", "ok": True, "flag": True,
+            "says": f"{len(transfers(p['id']))} kept in {p['name']} and not carried — {name}'s balance does not show a transfer"}] if p and transfers(p["id"]) else []),
         {"check": "changes typed in the IBP plan", "ok": True, "flag": bool(since),
          "says": (f"replaces {len(since)} change{'s' if len(since) != 1 else ''} typed in {name} since the last copy: "
                   + "; ".join(f"{r['input_code']} at {r['plant_code']} in {r['period']} by {r['entered_by']}" for r in since[:6])

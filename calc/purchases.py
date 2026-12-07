@@ -11,8 +11,12 @@ Each row has one source (DEC-20261120-02 point 1):
   contracted receipts  the ERP's contracted receipts (a declared stand-in here), at the contract's price
   additional receipts  procurement's: what a buyer typed and nothing else (DEC-20261124-02) — the balance buys nothing
                        of its own; at the price in force unless a price is typed
-  closing              calculated: opening − consumption + contracted + additional, volume and value; its cost basis the
-                       closing value ÷ the closing volume
+  transfers            between plants: a quantity of the material leaving one plant and arriving at another in the same
+                       period — one act, shown on both balances, out below zero and in above. It leaves at the sending
+                       plant's opening cost basis, as consumption does, and arrives at the same value: moving stock makes
+                       no cost. Nothing is valued for freight and there is no time in transit
+  closing              calculated: opening − consumption + contracted + additional + transfers, volume and value; its cost
+                       basis the closing value ÷ the closing volume
 
 The balance does not buy; it alerts (DEC-20261124-02). A closing is marked
   short        below zero
@@ -43,11 +47,13 @@ def blocks(periods: list[str], window: set[str]) -> list[list[str]]:
 
 def plan(periods: list[str], requirement: dict[str, float], price: dict[str, float | None], source: str, cover: float,
          opening_quantity: float, opening_cost: float, window: Iterable[str] = (), typed: dict[str, dict] | None = None,
-         contracted: dict[str, dict] | None = None) -> list[dict]:
+         contracted: dict[str, dict] | None = None, moved: dict[str, dict] | None = None) -> list[dict]:
     """One key material at one plant on one version: a row per period, in order. `requirement` and `price` (the price in
     force, for additional receipts) by period; `contracted` by period — {"quantity": x, "price": y}; `typed` by period —
-    {"quantity": x?, "price": y?, "act_id": ...} — the additional receipt; with none, nothing is received."""
-    typed, contracted = typed or {}, contracted or {}
+    {"quantity": x?, "price": y?, "act_id": ...} — the additional receipt; with none, nothing is received. `moved` by
+    period — {"out": x, "in": y, "in_value": z} — the transfers to and from other plants: what leaves is valued here, at
+    the opening cost basis; what arrives comes with the value it left at."""
+    typed, contracted, moved = typed or {}, contracted or {}, moved or {}
     window = set(window)
     req = {p: float(requirement.get(p) or 0.0) for p in periods}
     con = {p: (float((contracted.get(p) or {}).get("quantity") or 0.0), (contracted.get(p) or {}).get("price")) for p in periods}
@@ -72,11 +78,17 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
         av = q * pr if pr is not None else 0.0
         uq = req[p]
         uv = uq * basis if basis is not None else 0.0
-        clq, clv = oq - uq + cq + q, ov - uv + cv + av
+        mv = moved.get(p) or {}
+        tout, tin = float(mv.get("out") or 0.0), float(mv.get("in") or 0.0)
+        toutv, tinv = (tout * basis if basis is not None else 0.0), float(mv.get("in_value") or 0.0)
+        tq, tv = tin - tout, tinv - toutv
+        clq, clv = oq - uq + cq + q + tq, ov - uv + cv + av + tv
         rows.append({"period": p, "requirement": req[p], "opening_quantity": oq, "opening_value": ov, "opening_cost": basis,
                      "consumption_quantity": uq, "consumption_value": uv, "average_cost": basis,
                      "contracted_quantity": cq, "contracted_price": cp, "contracted_value": cv,
                      "additional_quantity": q, "additional_price": pr, "additional_value": av, "cover_target": target,
+                     "transfer_in_quantity": tin, "transfer_out_quantity": tout, "transfer_quantity": tq, "transfer_value": tv,
+                     "transfer_cost": (abs(tv / tq) if abs(tq) > 1e-9 else None) if (tin or tout) else None, "transfer_typed": bool(tin or tout),
                      "purchase_quantity": cq + q, "purchase_value": cv + av, "purchase_price": (cv + av) / (cq + q) if cq + q > 1e-9 else pr,
                      "closing_quantity": clq, "closing_value": clv, "closing_cost": clv / clq if clq > 1e-9 else None,
                      "quantity_typed": q_typed, "price_typed": pr_typed, "typed_act": t.get("act_id"), "short": clq < -1e-9,
@@ -105,9 +117,27 @@ def window_periods(spec: str | None, fiscal_period: dict[str, int]) -> set[str]:
     return {p for p, fp in fiscal_period.items() if fp in fps}
 
 
-def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = None) -> list[dict]:
+def settle(run, moves: list[dict], passes: int = 40) -> list[dict]:
+    """The balance with transfers between plants valued. A transfer arrives at the value it left at — the sending plant's
+    opening cost basis in the period — and that basis is itself moved by what arrived there before, so the balance is run
+    until the values stand still: `run(moves)` gives every row with each move's `unit_value` as given; a pass sets each to
+    the basis the sender's row then shows. A basis is the opening's, so it reads only the periods before it and each pass
+    fixes one more period that carries a transfer. `moves`: [{input_code, from_plant, to_plant, period, quantity}]."""
+    moves = [{**m, "unit_value": m.get("unit_value")} for m in moves]
+    rows = run(moves)
+    for _ in range(passes if moves else 0):
+        basis = {(r["input_code"], r["plant_code"], r["period"]): r["opening_cost"] for r in rows}
+        new = [{**m, "unit_value": basis.get((m["input_code"], m["from_plant"], m["period"]))} for m in moves]
+        if new == moves:
+            break
+        moves, rows = new, run(new)
+    return rows
+
+
+def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = None, moves: list[dict] | None = None) -> list[dict]:
     """Every key material at every plant on every plan (or one plan): the inputs read through `fetch(sql)` with table names
-    resolved by `T`, the typed acts given or read from plan.purchase_act."""
+    resolved by `T`, the typed acts given or read from plan.purchase_act. `moves` — the transfers between plants, each
+    with the unit value it left at (`settle`) — apply to every plan computed; with none, nothing moves."""
     where = f" and version_id = '{version}'" if version else ""
     versions = fetch(f"select version_id, from_period, plan_through from {T('dims.ctl_version')} where version_kind <> 'actual' and from_period is not null{where}")
     keys = fetch(f"""select k.*, i.campaign_window from {T('dims.ref_key_material')} k
@@ -147,8 +177,18 @@ def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = 
             cq = float(k.get("contract_quantity") or 0.0)
             con = {p: {"quantity": cq, "price": contract_pr(p)} for p in periods if cq and in_term(p)} if k["source"] == "contract" else \
                   {p: {"quantity": cq, "price": pr(p)} for p in periods if cq and p in window} if k["source"] == "campaign" else {}
+            mv: dict[str, dict] = {}
+            for m in moves or []:
+                if m["input_code"] != k["input_code"] or m["period"] not in fp:
+                    continue
+                x = mv.setdefault(m["period"], {"out": 0.0, "in": 0.0, "in_value": 0.0})
+                if m["from_plant"] == k["plant_code"]:
+                    x["out"] += float(m["quantity"])
+                if m["to_plant"] == k["plant_code"]:
+                    x["in"] += float(m["quantity"])
+                    x["in_value"] += float(m["quantity"]) * float(m.get("unit_value") or 0.0)
             for r in plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
-                          window, ty, con):
+                          window, ty, con, mv):
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
                             "fiscal_year": fy[r["period"]], "source": k["source"] if k["source"] != "contract" or in_term(r["period"]) else "spot"})
     return out
