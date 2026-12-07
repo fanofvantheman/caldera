@@ -197,6 +197,8 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             if window:                                       # last season's intake: what is needed until the window opens, and a margin
                 until = next((i for i, p in enumerate(periods) if p in window), len(periods))
                 oq = sum(rq[p] for p in periods[:until]) * (1.0 + OPENING_MARGIN)
+            elif k.get("opening_quantity") not in (None, ""):   # declared as a quantity (ambiguity #293)
+                oq = float(k["opening_quantity"])
             else:                                            # periods of requirement on hand
                 head = [rq[p] for p in periods[:3]]
                 oq = float(k["opening_periods"] or 0.0) * (sum(head) / len(head) if head else 0.0)

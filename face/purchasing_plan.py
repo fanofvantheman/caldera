@@ -21,6 +21,12 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       to and period; a snapshot carries it with the transfer, and the
                                                       register as a third row of it — freight, at the plant it leaves,
                                                       the amount in the price column (plan.transfer_freight)
+  workspaces/purchasing/plans/<plan>/bills.csv        the bills in use held in it (ambiguity #289, #293) — a product at a
+                                                      plant from one period to another on an approved alternate bill;
+                                                      the plan's own requirement is worked through them at once
+                                                      (`calc.bills`, the warehouse's calculation); a snapshot carries
+                                                      them, written as the standing file of the register of bills in use
+                                                      (landing/plan/reg_bill_in_use/standing-purchasing-<IBP plan>-…)
   workspaces/purchasing/plans/<plan>/copies/<copy>/   each copy it has taken, never changed
   workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, what it carried
   shared/standing/purchasing/<IBP plan>.json          the one copy standing in an IBP plan, overwritten when replaced;
@@ -42,10 +48,13 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
 
 A send is refused while supply is signed off in the IBP plan it is sent to: the first sign-off locks the stage.
 
-What a plan reads: a consumption copy per plant — the plant's material requirement in one IBP plan, with the prices in
-force of the key materials and the contract indices there; and a copy of the structures — the key material master (its
-stock on hand and contracted receipts are the record at the plan's close), the materials' campaign windows, the calendar.
-The balance is `calc.purchases` over those copies and the plan's own receipts, plant by plant, so nothing is built twice."""
+What a plan reads: a consumption copy per plant — the plant's production by product in one IBP plan and its usage
+assumption (with the material requirement as the IBP plan worked it, read where a copy is older than the bills), the
+prices in force of the key materials and the contract indices there; and a copy of the structures — the key material
+master (its stock on hand and contracted receipts are the record at the plan's close), the materials' campaign windows,
+the calendar, the bills and their lines, the routes. The requirement is `calc.bills` over those copies and the plan's own
+bills in use — the calculation the IBP plan runs — and the balance `calc.purchases` over it and the plan's own receipts,
+plant by plant, so nothing is built twice."""
 from __future__ import annotations
 
 import csv
@@ -60,10 +69,13 @@ from chassis import CONFIG, receipts
 from chassis.landing import LogLanding
 from chassis.warehouse import q
 
+from calc import bills as B
 from calc import purchases as P
 
 ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 ACTS = LogLanding("plan", "reg_purchase_act", ACT_COLUMNS)           # the IBP plan's register of typed purchases
+BILL_REGISTER = ["act_id", "version_id"] + B.ACT_COLUMNS
+BILLS = LogLanding("plan", "reg_bill_in_use", BILL_REGISTER)         # the IBP plan's register of bills in use (#289, #293)
 RECEIPT_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 TRANSFER_COLUMNS = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "entered_by", "entered_at"]
 TRANSFER_SHEET = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "freight"]   # a transfer, as sent, with its freight
@@ -79,18 +91,36 @@ CONSUMPTION = {
                                   "and input_code in (select input_code from dims.ref_key_material) order by input_code, period", False),
     "plan.assumption_in_force": ("select version_id, assumption_code, period, value from plan.assumption_in_force where version_id = ? "
                                  "and assumption_code in (select contract_index from dims.ref_key_material where contract_index is not null "
-                                 "union select yield_assumption from dims.supply_contract where yield_assumption is not null) "
+                                 "union select yield_assumption from dims.supply_contract where yield_assumption is not null "
+                                 "union select 'USAGE_' || plant_code from dims.ref_key_material) "
                                  "order by assumption_code, period", False),
+    "plan.production_requirement": ("select version_id, material_code, plant_code, period, quantity from plan.production_requirement "
+                                    "where version_id = ? and plant_code = ? order by material_code, period", True),
 }
+# the tables a copy takes only where the warehouse holds them — before its first run with the bills, a copy is as it was
+NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_requirement": "ref_bill",
+         "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill"}
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from
 STRUCTURES = {
     "dims.ref_key_material": "select * from dims.ref_key_material order by input_code, plant_code",
     "dims.dim_input_material": "select material_code, material_name, material_type, base_uom, campaign_window, is_perishable from dims.dim_input_material order by material_code",
     "dims.dim_period": "select period, fiscal_year, fiscal_period from dims.dim_period order by period",
+    "dims.ref_bill": "select plant_code, parent_material, bill_code, bill_name, is_standard, approved, approved_by, approved_on, added_hours_per_k "
+                     "from dims.ref_bill order by plant_code, parent_material, bill_code",
+    "dims.ref_bom": "select bill_code, plant_code, parent_material, component_material, quantity_per_case, uom, yield_pct from dims.ref_bom "
+                    "where component_material in (select input_code from dims.ref_key_material) order by plant_code, parent_material, bill_code, component_material",
+    "dims.ref_route": "select material_code, plant_code, line_code, rate_cases_per_hour, is_primary from dims.ref_route order by material_code, plant_code",
 }
 COLUMNS = {"plan.material_requirement": ["version_id", "input_code", "plant_code", "period", "quantity"],
            "plan.input_price_in_force": ["version_id", "input_code", "period", "price"],
-           "plan.assumption_in_force": ["version_id", "assumption_code", "period", "value"]}
+           "plan.assumption_in_force": ["version_id", "assumption_code", "period", "value"],
+           "plan.production_requirement": ["version_id", "material_code", "plant_code", "period", "quantity"]}
+BILL_COLUMNS = B.ACT_COLUMNS
+
+
+def _holds(table: str) -> bool:
+    """Whether the warehouse has a table, by name in any schema."""
+    return bool(q("select 1 from information_schema.tables where table_name = ? limit 1", table))
 
 
 def _data() -> pathlib.Path:
@@ -218,6 +248,8 @@ def make(who: str, name: str, source: str, plants: list[str], start_from: str | 
                                  for r in stands(source) if r["plant_code"] in plants and p["actuals_to"] < r["period"] <= p["through"]])
         _save_transfers(p["id"], [{**t, "entered_by": who, "entered_at": _now()} for t in (standing(source) or {}).get("transfers", [])
                                   if t["from_plant"] in plants and t["to_plant"] in plants and p["actuals_to"] < t["period"] <= p["through"]])
+        _save_bills(p["id"], [{**b, "entered_by": who, "entered_at": _now()} for b in (standing(source) or {}).get("bills", [])
+                              if b["plant_code"] in plants and b["to_period"] > p["actuals_to"] and b["from_period"] <= p["through"]])
     elif start_from:
         src = plan(start_from)
         if src and src["owner"] == who:
@@ -226,6 +258,7 @@ def make(who: str, name: str, source: str, plants: list[str], start_from: str | 
             _save_receipts(p["id"], rows)
             _save_transfers(p["id"], [t for t in transfers(src["id"]) if t["from_plant"] in plants and t["to_plant"] in plants
                                       and p["actuals_to"] < t["period"] <= p["through"]])
+            _save_bills(p["id"], [b for b in bills(src["id"]) if b["plant_code"] in plants and b["to_period"] > p["actuals_to"] and b["from_period"] <= p["through"]])
     take_structures(p, who)
     for pl in plants:
         take_consumption(p, pl, source, who)
@@ -244,6 +277,8 @@ def _new_copy(p: dict, what: str, who: str, **meta) -> tuple[dict, pathlib.Path]
 def take_structures(p: dict, who: str) -> dict:
     c, d = _new_copy(p, "structures", who, how="master data")
     for t, sql in STRUCTURES.items():
+        if t in NEEDS and not _holds(NEEDS[t]):
+            continue
         _write_csv(d / f"{t}.csv", q(sql))
     (d / "copy.json").write_text(json.dumps(c, indent=1))
     p["reads"]["structures"] = c["copy"]
@@ -262,6 +297,12 @@ def take_consumption(p: dict, plant: str, source: str, who: str) -> dict:
         raise ValueError(f"this plan does not buy for {plant}")
     c, d = _new_copy(p, "consumption", who, plant=plant, source=source, how="endorsed")
     for t, (sql, by_plant) in CONSUMPTION.items():
+        if t in NEEDS and not _holds(NEEDS[t]):
+            if t == "plan.assumption_in_force":            # the contracts not yet in the warehouse: the indices alone, as before
+                sql = ("select version_id, assumption_code, period, value from plan.assumption_in_force where version_id = ? and assumption_code in "
+                       "(select contract_index from dims.ref_key_material where contract_index is not null) order by assumption_code, period")
+            else:
+                continue
         _write_csv(d / f"{t}.csv", q(sql, source, plant) if by_plant else q(sql, source), COLUMNS[t])
     (d / "copy.json").write_text(json.dumps(c, indent=1))
     p["reads"]["consumption"][plant] = c["copy"]
@@ -412,6 +453,108 @@ def drop_transfer(pid: str, t: tuple[str, str, str, str]) -> None:
     _save_transfers(pid, [r for r in transfers(pid) if (r["input_code"], r["from_plant"], r["to_plant"], r["period"]) != t])
 
 
+# ── bills in use held in a plan (ambiguity #289, #293) ──────────────────────────────────────────────────────────────────
+
+def bills(pid: str) -> list[dict]:
+    """The bills in use held in the plan, in order of entry."""
+    return _read_csv(_plans_dir() / pid / "bills.csv")
+
+
+def _save_bills(pid: str, rows: list[dict]) -> None:
+    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
+    _write_csv(_plans_dir() / pid / "bills.csv", sorted(rows, key=lambda r: r["entered_at"]), BILL_COLUMNS)
+
+
+def bill_key(b: dict) -> tuple[str, str, str, str]:
+    return (b["material_code"], b["plant_code"], b["from_period"], b["to_period"])
+
+
+def alternates(p: dict) -> list[dict]:
+    """The approved alternates in the plan's copy of the bills, at the plants it buys for: a row a product, plant and bill."""
+    return [b for b in structures(p, "dims.ref_bill") if b["plant_code"] in p["plants"] and str(b.get("approved")).lower() in ("true", "1", "y")
+            and str(b.get("is_standard")).lower() not in ("true", "1", "y")]
+
+
+def hold_bill(pid: str, products: list[str], plant: str, start: str, end: str, bill: str, reason: str, who: str) -> None:
+    """An approved alternate held in use for each product at the plant from one period to another; a bill held before for
+    the same product, plant and periods is replaced."""
+    rows = {bill_key(b): b for b in bills(pid)}
+    for m in products:
+        r = {"material_code": m, "plant_code": plant, "from_period": start, "to_period": end, "bill_code": bill, "reason": reason, "entered_by": who, "entered_at": _now()}
+        rows.pop(bill_key(r), None)
+        rows[bill_key(r)] = r
+    _save_bills(pid, list(rows.values()))
+
+
+def drop_bill(pid: str, key: tuple[str, str, str, str]) -> None:
+    _save_bills(pid, [b for b in bills(pid) if bill_key(b) != key])
+
+
+def _bills_table(rows: list[dict], version: str) -> str:
+    """Bills in use as a table the calculation reads, each on the IBP plan the plant's consumption is copied from."""
+    lit = lambda s: "'" + str(s).replace("'", "''") + "'"
+    body = " union all ".join(f"select {lit(version)} version_id, {lit(b['material_code'])} material_code, {lit(b['plant_code'])} plant_code, "
+                              f"{lit(b['from_period'])} from_period, {lit(b['to_period'])} to_period, {lit(b['bill_code'])} bill_code, {lit(b['entered_at'])} entered_at"
+                              for b in rows)
+    return f"({body})" if rows else ("(select null::text version_id, null::text material_code, null::text plant_code, null::text from_period, "
+                                     "null::text to_period, null::text bill_code, null::text entered_at where false)")
+
+
+def worked(p: dict, cd: pathlib.Path) -> bool:
+    """Whether a plant's requirement is worked in the plan (`calc.bills` over production and the bills) — its consumption
+    copy holds production and the structures copy the bills — or read as the IBP plan worked it (a copy older than both)."""
+    st = _plans_dir() / p["id"] / "copies" / (p["reads"]["structures"] or "-")
+    return (cd / "plan.production_requirement.csv").exists() and (st / "dims.ref_bill.csv").exists() and (st / "dims.ref_bom.csv").exists()
+
+
+def effects(p: dict) -> list[dict]:
+    """Each bill in use held in the plan, a row a period: its cases, line, the line's hours and the hours the bill adds —
+    `calc.bills.effects_sql` over the plant's copies."""
+    out: list[dict] = []
+    held = bills(p["id"])
+    con = duckdb.connect()
+    try:
+        for pl, cid in p["reads"]["consumption"].items():
+            meta = copy_meta(p, cid)
+            mine = [b for b in held if b["plant_code"] == pl]
+            if not meta or not mine or not worked(p, _plans_dir() / p["id"] / "copies" / cid):
+                continue
+            T = _tables(p, pl, meta, con)
+            cur = con.execute(B.effects_sql(T))
+            cols = [c[0] for c in cur.description]
+            out += [dict(zip(cols, r)) for r in cur.fetchall()]
+    finally:
+        con.close()
+    return out
+
+
+def _tables(p: dict, pl: str, meta: dict, con=None):
+    """How a plant's calculation names its tables in the plan: the structures copy, the plant's consumption copy, the
+    plan's own bills in use — and the requirement worked through them where the copies allow (`worked`)."""
+    base = _plans_dir() / p["id"] / "copies"
+    st, src, cd = base / (p["reads"]["structures"] or "-"), meta["source"], base / meta["copy"]
+
+    def lit(s: str) -> str:
+        return "'" + str(s).replace("'", "''") + "'"
+
+    def csvf(d: pathlib.Path, t: str) -> str:
+        return f"read_csv_auto({lit((d / (t + '.csv')).as_posix())}, header=true)"
+
+    def T(t: str) -> str:
+        if t == "dims.ctl_version":
+            return f"(select {lit(src)} version_id, 'purchasing' version_kind, {lit(p['actuals_to'])} from_period, {lit(p['through'])} plan_through)"
+        if t == "dims.ref_key_material":
+            return f"(select * from {csvf(st, t)} where plant_code = {lit(pl)})"
+        if t == "plan.bill_in_use_act":
+            return _bills_table([b for b in bills(p["id"]) if b["plant_code"] == pl], src)
+        if t == "plan.material_requirement" and worked(p, cd):
+            return f"({B.requirement_sql(T)})"
+        if t in STRUCTURES:
+            return csvf(st, t)
+        return csvf(cd, t)
+    return T
+
+
 def periods(p: dict) -> dict:
     """The plan's periods as a grid reads them (the shape of `reads.version_periods`): every one after its close, through
     its last, from its copy of the calendar."""
@@ -430,9 +573,8 @@ def structures(p: dict, table: str) -> list[dict]:
 def balance(p: dict) -> list[dict]:
     """The plan's material balance, plant by plant: `calc.purchases` over the plant's consumption copy, the structures copy
     and the plan's own receipts, with its transfers between plants valued across them (`calc.purchases.settle`). A plant
-    with no consumption copy has no rows (not received)."""
-    base = _plans_dir() / p["id"] / "copies"
-    st = base / (p["reads"]["structures"] or "-")
+    with no consumption copy has no rows (not received). Each plant's requirement is worked through the plan's own bills in
+    use where its copies allow (`_tables`)."""
     acts = typed(p["id"])
     moves = [t for t in transfers(p["id"]) if applies(p, t)]
     con = duckdb.connect()
@@ -442,27 +584,13 @@ def balance(p: dict) -> list[dict]:
             cols = [c[0] for c in cur.description]
             return [dict(zip(cols, r)) for r in cur.fetchall()]
 
-        def lit(s: str) -> str:
-            return "'" + str(s).replace("'", "''") + "'"
-
-        def csvf(d: pathlib.Path, t: str) -> str:
-            return f"read_csv_auto({lit((d / (t + '.csv')).as_posix())}, header=true)"
-
         runs = []                                       # each plant's balance, its inputs read once
         for pl, cid in p["reads"]["consumption"].items():
             meta = copy_meta(p, cid)
             if not meta or pl not in p["plants"]:
                 continue
-            src, cd = meta["source"], base / cid
-
-            def T(t: str, pl=pl, src=src, cd=cd) -> str:
-                if t == "dims.ctl_version":
-                    return f"(select {lit(src)} version_id, 'purchasing' version_kind, {lit(p['actuals_to'])} from_period, {lit(p['through'])} plan_through)"
-                if t == "dims.ref_key_material":
-                    return f"(select * from {csvf(st, t)} where plant_code = {lit(pl)})"
-                if t in STRUCTURES:
-                    return csvf(st, t)
-                return csvf(cd, t)
+            src = meta["source"]
+            T = _tables(p, pl, meta)
             ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a['period']}"} for a in acts if a["plant_code"] == pl]
             runs.append((pl, P.prepare(fetch, T, src, acts=ty)))
 
@@ -536,8 +664,20 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             unmoved.append(f"{where}: not a period planned there")
         else:
             moved.append({k: t.get(k) for k in TRANSFER_SHEET})
+    held, unheld = [], []                                   # the plan's bills in use travel with it, its own fact alone (#289, #293)
+    approved = {(b["plant_code"], b["parent_material"], b["bill_code"]) for b in q("select plant_code, parent_material, bill_code from dims.ref_bill "
+                                                                                   "where approved and not is_standard")} if _holds("ref_bill") else set()
+    for b in (bills(p["id"]) if p else []):
+        where = f"{b['material_code']} at {b['plant_code']} on {b['bill_code']}, {b['from_period']}–{b['to_period']}"
+        if (b["plant_code"], b["material_code"], b["bill_code"]) not in approved:
+            unheld.append(f"{where}: not an approved alternate of the product at the plant")
+        elif not any(b["from_period"] <= x <= b["to_period"] for x in plan_periods):
+            unheld.append(f"{where}: no period planned there")
+        else:
+            held.append({k: b.get(k) for k in BILL_COLUMNS})
     was = standing(version)
     had_moves = len((was or {}).get("transfers", []))
+    had_bills = len((was or {}).get("bills", []))
     gone = sorted({x["plant_code"] for x in (was or {}).get("receipts", [])} - {t["plant_code"] for t in taken})
     name = reads.plan_codes().get(version, (version, version))[1]
     lock = stage_lock(version)
@@ -557,6 +697,11 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
                                           ("left out: " + "; ".join(unmoved)) if unmoved else "",
                                           f"the {had_moves} standing there {'are' if had_moves != 1 else 'is'} replaced" if had_moves else ""] if x)}]
           if moved or unmoved or had_moves else []),
+        *([{"check": "bills in use", "ok": True, "flag": bool(unheld) or (had_bills and not held),
+            "says": "; ".join(x for x in [f"{len(held)} carried — the IBP plan works its requirement, balances and cost through them" if held else "none carried",
+                                          ("left out: " + "; ".join(unheld)) if unheld else "",
+                                          f"the {had_bills} standing there {'are' if had_bills != 1 else 'is'} replaced" if had_bills else ""] if x)}]
+          if held or unheld or had_bills else []),
         {"check": "changes typed in the IBP plan", "ok": True, "flag": bool(since),
          "says": (f"replaces {len(since)} change{'s' if len(since) != 1 else ''} typed in {name} since the last copy: "
                   + "; ".join(f"{r['input_code']} at {r['plant_code']} in {r['period']} by {r['entered_by']}" for r in since[:6])
@@ -565,7 +710,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     placed = receipts.judge(checks)
     now = dt.datetime.now()
     copy = {"version": version, "submitter": SUBMITTER, "plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None,
-            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": taken, "transfers": moved, "dropped": dropped,
+            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": taken, "transfers": moved, "bills": held, "dropped": dropped,
             "made_against": ({"actuals_to": p["actuals_to"], "copies": [c for c in reads_of(p)["consumption"].values() if c]} if p else None),
             "replaced": {"source": was["source"], "at": was["at"], "carried_from": (was.get("carried") or {}).get("from")} if was else None}
     if placed:
@@ -573,7 +718,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             publish(version, who, "as it stood before the first send")
         _place_standing(version, copy, who, now.strftime("%Y%m%d-%H%M%S-%f"))
         if p:
-            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": copy["at"], "receipts": taken, "transfers": moved}, indent=1))
+            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": copy["at"], "receipts": taken, "transfers": moved, "bills": held}, indent=1))
     return checks, placed, copy
 
 
@@ -598,6 +743,12 @@ def _place_standing(version: str, copy: dict, who: str, stamp: str) -> None:
                [marker] + [{"act_id": f"STD-{stamp}-{i:03d}", "action": "set", "version_id": version, **t, "entered_by": who, "entered_at": copy["at"]}
                            for i, t in enumerate(copy["receipts"], start=1)]
                + _sides("STD", stamp, version, copy.get("transfers") or [], who, copy["at"]), ACT_COLUMNS)
+    for old in BILLS.folder.glob(f"standing-{SUBMITTER}-{version}-*.csv") if BILLS.folder.is_dir() else []:
+        old.unlink()
+    if copy.get("bills"):                               # a copy with none leaves no file: no bill is in use there
+        BILLS.folder.mkdir(parents=True, exist_ok=True)
+        _write_csv(BILLS.folder / f"standing-{SUBMITTER}-{version}-{stamp}.csv",
+                   [{"act_id": f"STD-{stamp}-B{i:03d}", "version_id": version, **b} for i, b in enumerate(copy["bills"], start=1)], BILL_REGISTER)
     _standing_dir().mkdir(parents=True, exist_ok=True)
     (_standing_dir() / f"{version}.json").write_text(json.dumps(copy, indent=1))
 
@@ -707,7 +858,8 @@ def carried(base: str, actuals_to: str, plan_periods: list[str]) -> dict | None:
     left = [{**r, "why": "now the record" if r["period"] <= actuals_to else "past where this plan runs"}
             for r in held if r["period"] not in ps]
     return {"from": base, "was": was, "receipts": keep, "left_behind": left,
-            "transfers": [{k: t.get(k) for k in TRANSFER_SHEET} for t in was.get("transfers", []) if t["period"] in ps]}
+            "transfers": [{k: t.get(k) for k in TRANSFER_SHEET} for t in was.get("transfers", []) if t["period"] in ps],
+            "bills": [b for b in was.get("bills", []) if any(b["from_period"] <= x <= b["to_period"] for x in ps)]}
 
 
 def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: str) -> dict | None:
@@ -721,7 +873,7 @@ def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: st
     origin = was.get("carried") or {}                   # carried again: it still came from whoever first sent it
     now = dt.datetime.now()
     copy = {"version": new, "submitter": SUBMITTER, "plan": None, "source": was["source"], "owner": was.get("owner"),
-            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": c["receipts"], "transfers": c["transfers"], "dropped": [],
+            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": c["receipts"], "transfers": c["transfers"], "bills": c["bills"], "dropped": [],
             "made_against": was.get("made_against"), "replaced": None,
             "carried": {"from": base, "source": was["source"], "by": origin.get("by") or was.get("by"), "at": origin.get("at") or was.get("at"),
                         "plan": origin.get("plan") or was.get("plan"), "owner": was.get("owner"),

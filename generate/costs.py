@@ -556,7 +556,7 @@ def capex_actuals(shipments: list[dict], routes: list[dict], periods: list[dict]
 # materials (energy, GJ) is the consumption basis of the schedule's energy lines and is not priced here — it is variable
 # overhead, read from the schedule, never counted twice.
 INPUT_PRICES = {
-    "PEACH": 650, "PEAR": 600, "APRICOT": 900, "TOMATO": 180, "SUGAR": 900, "BEANS_DRY": 1_400, "PASTA_DRY": 1_300, "STRAW_FROZ": 2_600,
+    "PEACH": 650, "PEAR": 600, "APRICOT": 900, "TOMATO": 180, "SUGAR": 900, "BEANS_DRY": 1_400, "PASTA_DRY": 1_300, "STRAW_FROZ": 2_600, "PEACH_FROZ": 1_750, "PEAR_FROZ": 1_650,
     "BERRY_FROZ": 3_000, "CITRUS": 1_100, "TROP_PULP": 1_800, "FRUIT_PULP": 900, "SAUSAGE": 6_000, "SEASONING": 8_000, "OLIVE_OIL": 9_000,
     "TINPLATE": 1_700, "CAN_130_E": 0.035, "CAN_220_E": 0.040, "CAN_400_E": 0.050, "CAN_410_E": 0.050, "CAN_800_E": 0.080, "CAN_825_E": 0.080,
     "CAN_3KG_E": 0.120, "MP_SLEEVE": 0.050, "CUP_120": 0.060, "CUP_170": 0.080, "JAR_250_U": 0.350, "JAR_500_U": 0.500, "BTL_700_U": 0.550,

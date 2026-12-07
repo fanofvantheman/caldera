@@ -124,6 +124,8 @@ PROCESSES = [
             Section("storage", "Storage", "plan.storage", uses=("version",), verbs=["register.capacity.storage.maintain", "delta.supply.enter", "register.supply_plan.maintain", "read.plan", "read.proof"]),
             # transfers between plants, logistics' side: the freight on each, and the lanes against what is planned on them (ambiguity #288)
             Section("transfers", "Transfers", "plan.transfers", verbs=["register.capacity.logistics.maintain", "register.supply_plan.maintain", "read.plan", "read.proof"]),
+            # the alternate bills of materials in use in the Plan, with the hours and the store they take (ambiguity #289, #293)
+            Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=["policy.production.accept", "register.supply_plan.maintain", "delta.supply.enter", "read.plan", "read.proof"]),
         ]),
         Area("innovation", "Innovation", [
             Section("launches", "Launches", "plan.launches", verbs=["layer.7.enter", "structure.material.maintain", "read.drill"], uses=("version",), tabs=[

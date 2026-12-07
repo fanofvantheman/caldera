@@ -1,0 +1,13 @@
+/* The bills in use a Plan takes as fixed (ambiguity #289, #293): each a product at a plant from one period to another
+   on an approved alternate bill — the central materials planner's choice, made in a purchasing plan of their own and
+   carried into the Plan by its snapshot, written as the standing-purchasing-<plan>-… file of this register. Only the
+   file standing is read: a bill in use absent from it is gone. None is typed in a Plan itself. */
+MODEL (name plan.bill_in_use_act, kind FULL, grain (act_id));
+WITH acts AS (
+  SELECT act_id::TEXT AS act_id, version_id::TEXT AS version_id, material_code::TEXT AS material_code, plant_code::TEXT AS plant_code,
+         from_period::TEXT AS from_period, to_period::TEXT AS to_period, bill_code::TEXT AS bill_code, COALESCE(reason::TEXT, '') AS reason,
+         entered_by::TEXT AS entered_by, entered_at::TEXT AS entered_at, source_file::TEXT AS source_file
+  FROM bronze.reg_bill_in_use WHERE COALESCE(source_file, '') LIKE 'standing-%' AND NULLIF(material_code::TEXT, '') IS NOT NULL
+)
+SELECT act_id, version_id, material_code, plant_code, from_period, to_period, bill_code, reason, entered_by, entered_at
+FROM acts QUALIFY source_file = MAX(source_file) OVER (PARTITION BY version_id)

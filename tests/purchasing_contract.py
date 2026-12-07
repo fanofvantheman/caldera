@@ -90,7 +90,7 @@ def main() -> None:
 
         # 3 · consumption moves upstream: nothing here moves until taken
         revs = W.revisions(LV)
-        pr = q("""select p.material_code, p.quantity from plan.production_requirement p join dims.ref_bom b on b.parent_material = p.material_code and b.plant_code = p.plant_code
+        pr = q("""select p.material_code, p.quantity from plan.production_requirement p join dims.ref_bom b on b.parent_material = p.material_code and b.plant_code = p.plant_code and b.bill_code in (select h.bill_code from dims.ref_bill h where h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.is_standard)
                   where p.version_id = ? and p.plant_code = ? and p.period = ? and b.component_material = ? order by p.quantity desc limit 1""", LV, PLANT, PER, INP)[0]
         FS.ACTS.place([{"act_id": "PRD-TEST-CONTRACT", "action": "set", "withdraws": "", "version_id": LV, "material_code": pr["material_code"], "plant_code": PLANT,
                         "period": PER, "quantity": pr["quantity"] * 2 + 1000, "reason": "test", "entered_by": BUYER, "entered_at": "2026-11-20T00:00:00"}], BUYER)

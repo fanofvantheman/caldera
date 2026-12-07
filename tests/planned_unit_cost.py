@@ -58,7 +58,7 @@ def main() -> None:
     for s in sample:
         m, plant = s["material_code"], route[s["material_code"]]["plant_code"]
         # material: the bill × usage × the stock's average cost or the price in force, the utility left out
-        bom = q("select * from dims.ref_bom where parent_material = ? and plant_code = ?", m, plant)
+        bom = q("select * from dims.ref_bom b where parent_material = ? and plant_code = ? and b.bill_code in (select h.bill_code from dims.ref_bill h where h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.is_standard)", m, plant)
         usage = idx.get((f"USAGE_{plant}", s["period"]), 100) / 100
         mat = sum(b["quantity_per_case"] * usage * stock.get((b["component_material"], plant, s["period"]),
                   price[b["component_material"]]["price"] * idx.get((price[b["component_material"]]["index_code"], s["period"]), 100) / 100)

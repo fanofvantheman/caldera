@@ -34,7 +34,8 @@ REFERENCE = {
     "dim_material": ("units_per_case", "case_net_kg", "base_cases_per_week"),
     "dim_input_material": (),
     "ref_promo_group": (),
-    "ref_bom": ("quantity_per_case",),
+    "ref_bom": ("quantity_per_case", "yield_pct"),
+    "ref_bill": ("added_hours_per_k",),
     "dim_account": ("payment_terms_days", "settlement_discount_pct"),
     "dim_ship_to": ("stores_served",),
     "dim_node": (),
@@ -120,6 +121,7 @@ PLAN = {
     "reg_supersession": ("share", "uplift_pct"),
     "reg_supply_contract": ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price"),
     "reg_supply_contract_line": ("call_off_quantity", "area"),
+    "reg_bill_in_use": (),
 }
 # The models that first read each register the face writes — the one map every run's scope is read from
 # (DEC-20261119-06 point 2). A run loads the registers waiting and evaluates these and everything after them.
@@ -151,7 +153,8 @@ READ_BY = {
     "reg_entitlement_proposal": ("dims.reg_entitlement", "plan.worklist_entitlement_queue"),
     "reg_capex": ("plan.capex_item",),
     "reg_cost_pool_rule": ("plan.cost_pool_map",),
-    "reg_purchase_act": ("plan.purchase_act", "plan.purchase_published", "plan.purchase_published_version", "plan.transfer_act", "plan.transfer_published"),
+    "reg_purchase_act": ("plan.purchase_act", "plan.purchase_published", "plan.purchase_published_version", "plan.transfer_act", "plan.transfer_published",
+                         "plan.transfer_freight"),
     "reg_unit_cost_act": ("plan.unit_cost_act",),
     "reg_sourcing": ("plan.sourcing_rule",),
     "reg_production_act": ("plan.production_act",),
@@ -161,6 +164,7 @@ READ_BY = {
     "reg_supersession": ("plan.supersession_link",),
     "reg_supply_contract": ("dims.supply_contract", "dims.supply_contract_line"),
     "reg_supply_contract_line": ("dims.supply_contract_line",),
+    "reg_bill_in_use": ("plan.bill_in_use_act",),
     "price_list": ("history.price_list",),
 }
 # a run's scope is read from the landing by ingest/scope.py; tests/run_scope.py checks this map against the models

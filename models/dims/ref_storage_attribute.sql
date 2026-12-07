@@ -16,5 +16,7 @@ SELECT 'input', item_code, storage_class, units_per_pallet, unit FROM (VALUES
   ('SUGAR',     'ambient', 1.00,   't — bulk bags'),
   ('BEANS_DRY', 'ambient', 1.00,   't — bulk bags'),
   ('CAN_410_E', 'ambient', 9000.0, 'cans and ends'),
-  ('CUP_120',   'ambient', 24000.0, 'cups with lidding')
+  ('CUP_120',   'ambient', 24000.0, 'cups with lidding'),
+  ('PEACH_FROZ','frozen',  0.80,   't — diced frozen fruit in lined bins'),
+  ('PEAR_FROZ', 'frozen',  0.80,   't — diced frozen fruit in lined bins')
 ) AS t (item_code, storage_class, units_per_pallet, unit)

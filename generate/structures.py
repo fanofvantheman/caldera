@@ -382,6 +382,8 @@ INPUT_MATERIALS = [
     ("TROP_PULP",  "Tropical fruit, diced, aseptic",        "ingredient", "t",   "",        "", "IMPORT", "", ""),
     ("FRUIT_PULP", "Plums and figs, pulped",                "ingredient", "t",   "",        "", "AU", "", ""),
     ("SAUSAGE",    "Mini sausages, frozen",                 "ingredient", "t",   "",        "", "AU", "", ""),
+    ("PEACH_FROZ", "Peaches, diced, frozen",                "ingredient", "t",   "",        "", "AU", "Y", ""),
+    ("PEAR_FROZ",  "Pears, diced, frozen",                  "ingredient", "t",   "",        "", "AU", "Y", ""),
     ("SEASONING",  "Herbs, spices, onion and garlic",       "ingredient", "t",   "",        "", "AU", "", ""),
     ("OLIVE_OIL",  "Olive oil",                             "ingredient", "t",   "",        "", "IMPORT", "", ""),
     ("TINPLATE",   "Tinplate coil",                         "packaging",  "t",   "",        "TINPLATE_IDX", "IMPORT", "", ""),
@@ -416,9 +418,24 @@ SPREAD_FRUIT = {"JAM_APR": "APRICOT", "SPREAD_LITE": "APRICOT", "JAM_STRAW": "ST
                 "JAM_PLUM": "FRUIT_PULP", "JAM_FIG": "FRUIT_PULP", "JAM_BLACKBERRY": "BERRY_FROZ"}
 
 
-def _components(m: Material) -> list[tuple[str, float, str]]:
+FRUIT_IN_PER_OUT = 1.35          # tonnes of fresh fruit in per tonne of fruit out: the fruit line's yield is its inverse
+
+# Approved alternate bills (ambiguity #289, #293): a named bill beside a product's standard at a plant, for the products of a
+# category made from one input, with another input in its place at its own yield (% of the input that reaches the pack) and
+# the line hours it adds a thousand cases. Approved by Quality as reference data; planning chooses among approved bills
+# and never designs one. The rows are Caldera's own figures, declared, not the build's.
+# bill, name, plant, category, input replaced, input in its place, its yield %, hours added a thousand cases, approved by, approved on
+ALTERNATE_BILLS = [
+    ("FROZEN", "Frozen fruit", "LOX", "SNACK_CUPS", "PEACH", "PEACH_FROZ", 92.0, 0.015, "supply.planner@caldera", "2026-06-29"),
+    ("FROZEN", "Frozen fruit", "LOX", "SNACK_CUPS", "PEAR",  "PEAR_FROZ",  92.0, 0.015, "supply.planner@caldera", "2026-06-29"),
+]
+STANDARD_BILL = ("STD", "Standard")
+
+
+def _components(m: Material) -> list[tuple[str, float, str, float | None]]:
     """Key components per case: the fruit or tomato at its pack-out yield, the other ingredients that cost, the
-    container and its closure, the label, the carton, the energy."""
+    container and its closure, the label, the carton, the energy. Each with its yield, % of what is drawn that reaches
+    the pack, where one is stated (the fruit), else None."""
     _, container, _, upc, _, piece_g, pieces = FORMATS[m.format_code]
     netkg, n = m.case_net_kg, upc * pieces                          # n: pieces (cans, cups, jars) in the case
     t = lambda share, yld=1.0: round(netkg * share * yld / 1000, 5)
@@ -428,7 +445,7 @@ def _components(m: Material) -> list[tuple[str, float, str]]:
         share = 0.50 if m.branded == "private_label" else 0.55
         if pc in ("TROPICAL", "CUP_TROPICAL", "PEACH_MANGO", "CUP_MANGO"):
             comps.append(("TROP_PULP", t(0.25), "t")); share -= 0.25
-        comps.append((m.campaign_input, t(share, 1.35), "t"))       # tonnes of fruit in per tonne of fruit out
+        comps.append((m.campaign_input, t(share, FRUIT_IN_PER_OUT), "t", round(100 / FRUIT_IN_PER_OUT, 2)))
         sugar = 0.0 if pc.startswith("LITE") or pc == "CUP_NAS" else 0.08 if "syrup" in m.material_name or pc.startswith("CUP_JELLY") else 0.02
         if sugar:
             comps.append(("SUGAR", t(sugar), "t"))
@@ -463,17 +480,56 @@ def _components(m: Material) -> list[tuple[str, float, str]]:
     return comps
 
 
-def build_bom(materials: list[Material]) -> list[dict]:
-    """The abbreviated BOM, one set of rows per plant the material is routed at (canned fruit is routed at both)."""
+def _routed(materials: list[Material]) -> dict[str, set[str]]:
     plants: dict[str, set[str]] = {}
     for r in build_routes(materials):
         plants.setdefault(r["material_code"], set()).add(r["plant_code"])
+    return plants
+
+
+def _alternates(m: Material, plant: str) -> dict[str, list[tuple]]:
+    """The approved alternates of a material at a plant: {bill: [its rows in ALTERNATE_BILLS]}."""
+    out: dict[str, list[tuple]] = {}
+    for a in ALTERNATE_BILLS:
+        if a[2] == plant and a[3] == m.category_code and a[4] in {c[0] for c in _components(m)}:
+            out.setdefault(a[0], []).append(a)
+    return out
+
+
+def build_bom(materials: list[Material]) -> list[dict]:
+    """The abbreviated BOM, one set of lines per bill at each plant the material is routed at (canned fruit is routed at
+    both): the standard bill, and each approved alternate — the standard's lines with the input replaced by the one in its
+    place, drawn at that input's yield for the same fruit out."""
     rows: list[dict] = []
+    routed = _routed(materials)
     for m in materials:
-        for plant in sorted(plants[m.material_code]):
-            for comp, qty, uom in _components(m):
-                rows.append({"bom_version": "STD-FY2027", "plant_code": plant, "parent_material": m.material_code,
-                             "component_material": comp, "quantity_per_case": qty, "uom": uom, "valid_from": "2026-06-29", "valid_to": ""})
+        for plant in sorted(routed[m.material_code]):
+            comps = [(c[0], c[1], c[2], c[3] if len(c) > 3 else None) for c in _components(m)]
+            bills = {STANDARD_BILL[0]: {}} | {b: {a[4]: a for a in alts} for b, alts in _alternates(m, plant).items()}
+            for bill, swap in bills.items():
+                for comp, qty, uom, yld in comps:
+                    a = swap.get(comp)
+                    if a:                                   # the same fruit out: what the standard drew × its yield ÷ the new yield
+                        comp, qty, yld = a[5], round(qty * (yld or 100.0) / a[6], 5), a[6]
+                    rows.append({"bom_version": "STD-FY2027", "bill_code": bill, "plant_code": plant, "parent_material": m.material_code,
+                                 "component_material": comp, "quantity_per_case": qty, "uom": uom, "yield_pct": "" if yld is None else yld,
+                                 "valid_from": "2026-06-29", "valid_to": ""})
+    return rows
+
+
+def build_bills(materials: list[Material]) -> list[dict]:
+    """The bills' header: a product's standard at each plant it is made at, and each approved alternate — its name, whether
+    it is the standard, its approval, the line hours it adds a thousand cases."""
+    rows: list[dict] = []
+    routed = _routed(materials)
+    for m in materials:
+        for plant in sorted(routed[m.material_code]):
+            rows.append({"plant_code": plant, "parent_material": m.material_code, "bill_code": STANDARD_BILL[0], "bill_name": STANDARD_BILL[1],
+                         "is_standard": "Y", "approved": "Y", "approved_by": "", "approved_on": "2026-06-29", "added_hours_per_k": 0.0})
+            for bill, alts in _alternates(m, plant).items():
+                a = alts[0]
+                rows.append({"plant_code": plant, "parent_material": m.material_code, "bill_code": bill, "bill_name": a[1],
+                             "is_standard": "", "approved": "Y", "approved_by": a[8], "approved_on": a[9], "added_hours_per_k": a[7]})
     return rows
 
 

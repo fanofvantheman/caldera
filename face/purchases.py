@@ -17,7 +17,7 @@ from dataclasses import replace
 
 from flask import redirect, request, url_for
 
-from . import figures, purchasing_plan
+from . import bills, figures, purchasing_plan
 from .figures import Filter, Measure
 from .words import said
 
@@ -74,6 +74,7 @@ PAGE = """{% if finance %}<h1>{{ title }}<small>{{ version|plan }} · {{ where }
 {% for t in moves %}<tr><td>{{ names.get(t.input_code, {}).get('material_name') or t.input_code }}</td><td>{{ plants.get(t.from_plant, t.from_plant) }}</td><td>{{ plants.get(t.to_plant, t.to_plant) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ q0(t.quantity) }}</td>
 <td class="n">{{ pr(t.unit_value) }}</td><td class="n">{{ q0(t.value) }}</td><td class="small">{{ t.entered_by }}{% if not t.applied %} · <b>not in the balance</b>: both plants must hold the material in this plan, with their consumption received{% endif %}</td>
 <td class="acts">{% if moves_mine %}<form class="inline" method="post" action="{{ url_for('plan.transfer_drop') }}"><input type="hidden" name="back" value="{{ request.full_path|trim('?') }}#moved"><input type="hidden" name="transfer" value="{{ t.input_code }}|{{ t.from_plant }}|{{ t.to_plant }}|{{ t.period }}"><button class="act">Remove</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{{ bills_panel|safe }}
 {% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% elif typed %}<h2>Standing in the Plan<span class="count">{{ typed|length }} receipt{{ '' if typed|length == 1 else 's' }} on {{ version|plan }}</span></h2><table><thead><tr><th>Material</th><th>Plant</th><th>Period</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th><th>By</th></tr></thead><tbody>
@@ -321,7 +322,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     clear_rows=sorted({f"{d['input_code']}~{d['plant_code']}" for d in clearable}), n_changed=n_changed, names=names, plants=plants,
                     reads=purchasing_plan.reads_of(p) if p else None, per=per, when=when, note_script=NOTE_SCRIPT,
                     notes={f"{d['input_code']}~{d['plant_code']}|{d['period']}": d["reason"] for d in drafts if d.get("reason")},
-                    moves=moves, moves_mine=moves_mine and may)
+                    moves=moves, moves_mine=moves_mine and may, bills_panel=bills.panel(p, who) if p else "")
 
     @bp.get("/purchasing/balance")
     def material_purchases():

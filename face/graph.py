@@ -1462,10 +1462,13 @@ def _data(version: str, material: str, plant: str) -> dict | None:
            from plan.production_requirement
            where version_id = ? and plant_code = ? and material_code in (select parent_material from dims.ref_bom where component_material = ? and plant_code = ?)
            group by period""", version, plant, material, plant)}
+    # the standard bill's lines alone, where the warehouse holds the bills (ambiguity #293): an alternate's lines are not counted twice
+    std = (" and (b.plant_code, b.parent_material, b.bill_code) in (select plant_code, parent_material, bill_code from dims.ref_bill where is_standard)"
+           if q("select 1 from information_schema.tables where table_name = 'ref_bill' limit 1") else "")
     usage = {r["period"]: r["value"] for r in q("select period, value from plan.assumption_in_force where version_id = ? and assumption_code = ?", version, f"USAGE_{plant}")}
     bom = q("""select b.parent_material, coalesce(m.material_name, b.parent_material) AS label, b.quantity_per_case, b.uom
                from dims.ref_bom b left join dims.dim_material m on m.material_code = b.parent_material
-               where b.component_material = ? and b.plant_code = ? order by b.quantity_per_case desc, 2""", material, plant)
+               where b.component_material = ? and b.plant_code = ?""" + std + """ order by b.quantity_per_case desc, 2""", material, plant)
     col = lambda c: [_f(r[c]) for r in stock]
     add = lambda a, b: [(x or 0.0) + (y or 0.0) for x, y in zip(a, b)]
     series = {

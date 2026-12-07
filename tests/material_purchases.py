@@ -53,7 +53,7 @@ def main() -> None:
     k0 = next(k for k in keys if k["input_code"] == "TOMATO")
     # cases made are the inventory plan's production requirement at the plant (DEC-20261117-02 point 6), no longer cases sold
     want = q("""select p.period, sum(p.quantity * b.quantity_per_case) w from plan.production_requirement p
-                join dims.ref_bom b on b.parent_material = p.material_code and b.plant_code = p.plant_code
+                join dims.ref_bom b on b.parent_material = p.material_code and b.plant_code = p.plant_code and b.bill_code in (select h.bill_code from dims.ref_bill h where h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.is_standard)
                 where p.version_id = ? and b.component_material = ? and p.plant_code = ? group by 1""", LV, k0["input_code"], k0["plant_code"])
     got = {r["period"]: r["quantity"] for r in q("select * from plan.material_requirement where version_id = ? and input_code = ? and plant_code = ?", LV, k0["input_code"], k0["plant_code"])}
     assert want and all(close(got.get(r["period"]), r["w"]) for r in want if r["period"] in got) and got
@@ -111,7 +111,7 @@ def main() -> None:
             assert close(r["price"], r["avg_c"] if r["avg_c"] is not None else r["average_cost"]), r
         else:
             assert close(r["price"], prices[(LV, r["input_code"], r["period"])]), r
-    bom = {(r["parent_material"], r["plant_code"], r["component_material"]): r["q"] for r in q("select parent_material, plant_code, component_material, sum(quantity_per_case) q from dims.ref_bom group by all")}
+    bom = {(r["parent_material"], r["plant_code"], r["component_material"]): r["q"] for r in q("select parent_material, plant_code, component_material, sum(quantity_per_case) q from dims.ref_bom b where true and b.bill_code in (select h.bill_code from dims.ref_bill h where h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.is_standard) group by all")}
     assert all(close(r["quantity"], bom[(r["material_code"], r["plant_code"], r["input_code"])]) for r in pmi[:2000]), "usage at 100 leaves the bill as it is"
     lab = q("""select l.crew_hours, r.rate_cases_per_hour, c.crew from plan.planned_labour l join dims.ref_route r on r.material_code = l.material_code and r.is_primary
                left join dims.ref_line_crew c on c.line_code = r.line_code where l.version_id = ? limit 500""", LV)

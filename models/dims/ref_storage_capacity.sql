@@ -13,6 +13,8 @@ SELECT * FROM (VALUES
   ('LOX', 'ambient', 'overflow', 3000, 3.20, 0.85),
   ('LOX', 'chilled', 'own',      400, NULL, 0.85),
   ('LOX', 'chilled', 'overflow', 1000, 6.50, 0.85),
+  ('LOX', 'frozen',  'own',      250, NULL, 0.85),
+  ('LOX', 'frozen',  'overflow', 400, 9.00, 0.85),
   ('MEL', 'ambient', 'own',      950, NULL, 0.90),
   ('MEL', 'ambient', 'overflow', 3000, 2.80, 0.90),
   ('SYD', 'ambient', 'own',      950, NULL, 0.90),
