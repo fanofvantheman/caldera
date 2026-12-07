@@ -9,7 +9,10 @@ Two sources feed a plan table: the generated file (what was loaded from the clie
 every file the face has since placed under data/landing/<sub>/<table>/ — appended in file order,
 which is time order. The face is the landing's only writer.
 
-Run:  uv run python -m ingest.pipeline [--root data/generated] [--db data/caldera.duckdb]
+Run:  uv run python -m ingest.pipeline [--root data/generated] [--db data/caldera.duckdb] [--no-check]
+
+Before loading, what the build must be supplied is checked over the same files (ingest/supplied.py); a required failure
+stops the run before anything is loaded.
 """
 
 from __future__ import annotations
@@ -181,9 +184,14 @@ def main() -> None:
     ap.add_argument("--db", default="data/caldera.duckdb")
     ap.add_argument("--landing", default="data/landing", help="what the face has written since the load: appended to the same tables")
     ap.add_argument("--only", nargs="+", default=None, help="load just these tables — a run scoped to what one act can reach")
+    ap.add_argument("--no-check", action="store_true", help="load without checking first what the build must be supplied (ingest/supplied.py)")
     args = ap.parse_args()
     root = Path(args.root)
     landing = Path(args.landing)
+    if not args.no_check:                  # what the build must be supplied, checked over these files before anything is loaded (ambiguity #296)
+        from ingest import supplied
+        if supplied.report(root, landing):
+            raise SystemExit(1)
     pipeline = dlt.pipeline(pipeline_name="caldera_bronze", destination=dlt.destinations.duckdb(args.db),
                             dataset_name="bronze", pipelines_dir="data/.dlt")
     resources = []

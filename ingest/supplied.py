@@ -1,0 +1,157 @@
+"""What the build must be supplied, and the check of it before a run (ambiguity #296).
+
+The build is the capability; the business's own rows — its organisation, plants, materials, bills, contracts, stores,
+assumptions — and the file of arrivals a demonstration reads are supplied to it. Each thing the build reads from them is
+named here with what it must hold, and checked over the files a run would load: the generated tables and every file the
+face has placed in the landing since, the latest act standing as the models read it. Nothing is loaded first.
+
+  required   the run would build something wrong, or fail part-way: the run stops and each is said
+  expected   said, and the run goes on
+
+    uv run python -m ingest.supplied [--root data/generated] [--landing data/landing]     # from build/; reads only
+
+`ingest.pipeline` runs it before loading and stops on a required failure (`--no-check` passes it by)."""
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import re
+from collections import defaultdict
+from pathlib import Path
+
+BUILD = Path(__file__).resolve().parents[1]
+SOURCES = ("contract", "spot", "campaign")
+ARRIVAL_KINDS = ("baseline", "adjustment", "service", "yield")
+
+
+def _rows(root: Path, landing: Path, sub: str, name: str) -> list[dict]:
+    """A table as a run would load it: the generated file, then each file placed since, in file order."""
+    out: list[dict] = []
+    for i, f in enumerate([root / sub / f"{name}.csv"] + sorted((landing / sub / name).glob("*.csv") if (landing / sub / name).is_dir() else [])):
+        if f.exists():
+            with f.open(newline="", encoding="utf-8") as fh:
+                out += [{**r, "_file": f"{i:06d}{f.name}"} for r in csv.DictReader(fh)]
+    return out
+
+
+def _latest(rows: list[dict], key: tuple[str, ...], when: str) -> dict[tuple, dict]:
+    """The latest act per key — by its own date, then the file and its order, as the models read a register."""
+    out: dict = {}
+    for n, r in enumerate(rows):
+        k = tuple(r.get(x) or "" for x in key)
+        o = (r.get(when) or "", r["_file"], n)
+        if k not in out or o >= out[k][0]:
+            out[k] = (o, r)
+    return {k: v[1] for k, v in out.items()}
+
+
+def _facts() -> list[str]:
+    """The planning facts the build declares (models/dims/ref_fact.sql): the build's own list, not the business's."""
+    return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / "ref_fact.sql").read_text(), flags=re.M)
+
+
+def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]:
+    """Every statement checked: [{what, level, ok, says}]."""
+    R = lambda name, sub="reference": _rows(root, landing, sub, name)
+    out: list[dict] = []
+
+    def say(what: str, level: str, bad: list[str], good: str) -> None:
+        out.append({"what": what, "level": level, "ok": not bad, "says": "; ".join(bad[:8]) + (f" and {len(bad) - 8} more" if len(bad) > 8 else "") if bad else good})
+
+    # ── the organisation (DEC-20261208-01): facts, role types, roles, people ────────────────────────────────────────────
+    types = {k[0]: r for k, r in _latest(R("reg_role_type", "plan"), ("type_code",), "set_on").items() if (r.get("cardinality") or "") != "deleted"}
+    ents = [r for r in _latest(R("reg_planning_entitlement", "plan"), ("fact", "type_code"), "set_on").values() if r.get("level") in ("read", "review", "prepare")]
+    prep = defaultdict(list)
+    for e in ents:
+        if e["level"] == "prepare":
+            prep[e["fact"]].append(e["type_code"])
+    facts = _facts()
+    say("every planning fact has exactly one preparing role type", "required",
+        [f"{f}: {'none' if not prep.get(f) else ', '.join(sorted(prep[f]))}" for f in facts if len(prep.get(f, [])) != 1],
+        f"{len(facts)} facts, each prepared by one type")
+    say("every role type an entitlement names exists", "required",
+        sorted({f"{e['fact']} names {e['type_code']}" for e in ents if e["type_code"] not in types}), f"{len(ents)} entitlements, every type known")
+    roles = {k[0]: r for k, r in _latest(R("reg_planning_role", "plan"), ("role_no",), "set_on").items() if (r.get("status") or "live") == "live"}
+    say("every role names a role type", "required", sorted(f"{n} names {r['type_code']}" for n, r in roles.items() if r["type_code"] not in types),
+        f"{len(roles)} roles")
+    asg = [r for r in _latest(R("reg_planning_assignment", "plan"), ("person", "role_no"), "set_on").values() if not r.get("valid_to")]
+    say("every assignment names a role", "required", sorted({f"{a['person']} to {a['role_no']}" for a in asg if a["role_no"] not in roles}), f"{len(asg)} assignments")
+
+    # ── the network and the materials ───────────────────────────────────────────────────────────────────────────────────
+    nodes = {r["node_code"]: r for r in R("dim_node")}
+    plants = {c for c, r in nodes.items() if r.get("node_kind") == "plant"}
+    say("at least one plant", "required", [] if plants else ["no node of kind plant"], f"{len(plants)} plants")
+    inputs = {r["material_code"]: r for r in R("dim_input_material")}
+    key = {c for c, r in inputs.items() if (r.get("key_material") or "") == "Y"}
+    buy = R("ref_key_material_buying")
+    say("how each key material is bought names an input, a plant and a known source", "required",
+        [f"{r['input_code']} at {r['plant_code']}" for r in buy if r["input_code"] not in inputs or r["plant_code"] not in plants or (r.get("source") or "") not in SOURCES],
+        f"{len(buy)} rows")
+    stored = {r["item_code"]: r for r in R("ref_input_storage")}
+    bom = R("ref_bom")
+    held = {(b["component_material"], b["plant_code"]) for b in bom if b["component_material"] in key}
+    say("every key material held has its storage", "required", sorted({i for i, _ in held if i not in stored}), f"{len({i for i, _ in held})} key materials stored")
+    cap = {(r["node_code"], r["storage_class"]) for r in R("ref_storage_capacity")}
+    say("every store class a stored input takes is declared at the plants that hold it", "expected",
+        sorted({f"{stored[i]['storage_class']} at {pl} for {i}" for i, pl in held if i in stored and (pl, stored[i]["storage_class"]) not in cap}), "every class declared")
+
+    # ── the bills (ambiguity #289, #293) ───────────────────────────────────────────────────────────────────────────────
+    bills = R("ref_bill")
+    std = defaultdict(int)
+    for b in bills:
+        std[(b["plant_code"], b["parent_material"])] += (b.get("is_standard") == "Y")
+    routed = {(r["material_code"], r["plant_code"]) for r in R("ref_route")}
+    lines = {(b["plant_code"], b["parent_material"], b.get("bill_code") or "") for b in bom}
+    say("every product at a plant it is made at has exactly one standard bill", "required",
+        sorted(f"{m} at {pl}: {std.get((pl, m), 0)}" for m, pl in routed if std.get((pl, m), 0) != 1), f"{len(routed)} products at their plants")
+    say("every alternate bill is approved and has lines", "required",
+        sorted(f"{b['parent_material']} at {b['plant_code']} on {b['bill_code']}" for b in bills if b.get("is_standard") != "Y"
+               and (b.get("approved") != "Y" or (b["plant_code"], b["parent_material"], b["bill_code"]) not in lines)),
+        f"{sum(1 for b in bills if b.get('is_standard') != 'Y')} alternates")
+
+    # ── the contracts and the assumptions (ambiguity #286, #294) ───────────────────────────────────────────────────────
+    contracts = [r for r in _latest(R("reg_supply_contract", "plan"), ("contract_code",), "set_on").values() if (r.get("status") or "live") == "live"]
+    codes = {r["assumption_code"] for r in R("reg_assumption")}
+    seasonal = [c for c in contracts if c.get("kind") == "seasonal"]
+    say("every seasonal contract names a yield assumption the assumptions carry", "required",
+        [f"{c['contract_code']}: {c.get('yield_assumption') or 'none'}" for c in seasonal if (c.get("yield_assumption") or "") not in codes], f"{len(seasonal)} seasonal contracts")
+    say("every seasonal contract names its growing region", "expected", [c["contract_code"] for c in seasonal if not c.get("region")], "each names its region")
+
+    # ── the file of arrivals a demonstration reads ─────────────────────────────────────────────────────────────────────
+    if arrivals and arrivals.exists():
+        import yaml
+        d = yaml.safe_load(arrivals.read_text(encoding="utf-8")) or {}
+        named = {c.get("yield_assumption") for c in seasonal}
+        bad = []
+        for a in d.get("arrivals") or []:
+            ch = (a or {}).get("change") or {}
+            if ch.get("kind") not in ARRIVAL_KINDS:
+                bad.append(f"{a.get('key')}: kind {ch.get('kind')!r}")
+            elif ch.get("kind") == "yield" and ch.get("assumption") not in named:
+                bad.append(f"{a.get('key')}: {ch.get('assumption')} is named by no seasonal contract")
+        say(f"every arrival in {arrivals.name} is of a known kind", "expected", bad, f"{len(d.get('arrivals') or [])} arrivals")
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default="data/generated")
+    ap.add_argument("--landing", default="data/landing")
+    a = ap.parse_args(argv)
+    return report(Path(a.root), Path(a.landing))
+
+
+def report(root: Path, landing: Path) -> int:
+    """Each statement said; 1 where a required one fails."""
+    arrivals = Path(os.environ.get("CALDERA_DEMO_SCENARIO") or BUILD / "demo" / "plan_on_a_page.yaml")
+    res = check(root, landing, arrivals)
+    for r in res:
+        print(f"{'ok  ' if r['ok'] else ('FAIL' if r['level'] == 'required' else 'note')}  {r['what']} — {r['says']}")
+    failing = [r for r in res if not r["ok"] and r["level"] == "required"]
+    print(f"supplied: {len(res) - len(failing)} of {len(res)} hold" + (f"; {len(failing)} required failing — the run stops" if failing else ""))
+    return 1 if failing else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
