@@ -31,7 +31,7 @@ INVENTORY = """<h1>Inventory<small>{{ version|plan }} · {{ node_name }} · repl
 <div class="seg toolbar"><span class="small muted">node</span>{% for n in nodes %}{% if n.code == node %}<b>{{ n.name }}</b>{% else %}<a href="{{ url_for('plan.inventory', location=n.code, material=material) }}">{{ n.name }}</a>{% endif %}{% endfor %}</div>
 {{ grid_choice(g) }}
 {{ grid_table(g) }}
-<p class="hint">A row is a material at {{ node_name }}; its name's line says its class and fill rate and what it shipped a week (σ). Cases of different materials add, so the first row totals the cases. The year is its plan periods: demand and {{ 'production' if is_plant else 'receipts' }} summed, the stock, target and safety stock its last period's; a peak is not added. A typed production quantity is boxed.</p>
+<p class="hint">A row is a material at {{ node_name }}; its name's line says its class and fill rate and what it shipped a week (σ). Cases of different materials add, so the first row totals the cases. The year is its plan periods: demand and {{ 'production' if is_plant else 'receipts' }} summed, the stock, target and safety stock its last period's; a peak is not added. {% if not is_plant %}The opening is the stock on hand when the plan opens; what a plant had already sent and was still on the road is not in it, and arrives as its own row. {% endif %}A typed production quantity is boxed.</p>
 {{ grid_style() }}<style>.seg{display:flex;gap:.6rem;flex-wrap:wrap;margin:.4rem 0}</style>"""
 
 SUPPLY = """<h1>Supply plan<small>{{ version|plan }} · the production requirement by plant — what the inventory plan asks each plant to make, not sequenced against the lines</small></h1>
@@ -48,7 +48,8 @@ SUPPLY = """<h1>Supply plan<small>{{ version|plan }} · the production requireme
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {{ grid_style() }}<style>.form-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.form-row .grow{flex:1;display:flex;flex-direction:column}</style>"""
 
-INV_MEASURES = [Measure("closing", "projected stock", year="last"), Measure("demand", "demand"),
+INV_MEASURES = [Measure("closing", "projected stock", year="last"), Measure("opening", "opening on hand", year="first"),
+                Measure("in_transit", "arriving from transit"), Measure("demand", "demand"),
                 Measure("receipt", "receipts", typed="typed"), Measure("target", "target at period end", year="last"),
                 Measure("peak", "peak in the period", year=None, total=False), Measure("safety_stock", "safety stock", year="last")]
 
@@ -93,7 +94,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             cats = sorted({r["attrs"]["category"] for r in rows.values() if r["attrs"]["category"]})
             filters = [Filter("class", "class", tuple((x, x) for x in sorted({r["attrs"]["class"] for r in rows.values() if r["attrs"]["class"]}))),
                        Filter("category", "category", tuple((x, reads.node_label("material", x) or x) for x in cats))]
-            measures = [m if m.key != "receipt" else Measure("receipt", "production" if is_plant else "receipts", typed="typed") for m in INV_MEASURES]
+            measures = [m if m.key != "receipt" else Measure("receipt", "production" if is_plant else "receipts", typed="typed") for m in INV_MEASURES
+                        if not (is_plant and m.key == "in_transit")]            # nothing is on the road to the plant that makes it
             vp = reads.version_periods(version)
             node_name = next(n["name"] for n in nodes if n["code"] == node)
             g = figures.table("inv", list(rows.values()), measures, "closing", figures.columns(vp, actuals=False, quarters=False), row_head=f"Materials at {node_name}",

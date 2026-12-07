@@ -122,7 +122,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     for r in _intake(version, pct, st["from"], st["n"]):
                         at = attrs.get(("input", r["input_code"]))
                         if at:
-                            peak[(r["plant_code"], at["storage_class"], r["period"])] += (r["opening_quantity"] + r["purchase_quantity"] + r["transfer_in_quantity"]) / at["units_per_pallet"]
+                            peak[(r["plant_code"], at["storage_class"], r["period"])] += (r["opening_quantity"] + r["purchase_quantity"] + r["transfer_in_quantity"] + r["transit_quantity"]) / at["units_per_pallet"]
                 for (node, cls, p), v in peak.items():
                     if caps.get((node, cls)):
                         shock[(node, cls)][p] = v / caps[(node, cls)]

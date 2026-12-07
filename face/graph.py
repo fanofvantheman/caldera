@@ -1456,7 +1456,8 @@ def _data(version: str, material: str, plant: str) -> dict | None:
                 "more": f"and {len(bom) - 14} more" if len(bom) > 14 else ""},
         "opening": {"label": "Opening balance", "says": f"{_g(first['opening_quantity'], 0)} {uom} at {first['period']}", "what": "What the plan opens on, at the first plan period.",
                     "rows": [["Opening quantity", f"{_g(first['opening_quantity'], 0)} {uom}"], ["Opening cost", f"${_g(first['opening_cost'])} a {uom}"],
-                             ["Opening value", f"${_g(first['opening_value'], 0)}"], ["Periods of requirement held", _g(key.get("opening_periods"))]]},
+                             ["Opening value", f"${_g(first['opening_value'], 0)}"], ["Periods of requirement held", _g(key.get("opening_periods"))]]
+                            + [[f"In transit, arriving {r['period']}", f"{_g(r['transit_quantity'], 0)} {uom}"] for r in stock if r.get("transit_quantity")]},
         "material_assumptions": {"label": "Material assumptions", "says": " · ".join(x for x in [SOURCE_SAYS.get(key.get("source"), ""), f"cover {_g(key.get('cover_periods'))}" if key.get("cover_periods") else ""] if x),
                                  "what": key.get("note") or "How the material is bought and the cover planned for.",
                                  "rows": [[a, b] for a, b in [

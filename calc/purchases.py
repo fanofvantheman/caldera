@@ -1,5 +1,5 @@
 """The material balance (DEC-20261116-04, DEC-20261120-02 point 7): for each key raw material at a plant, period by
-period, a movement table — opening, consumption, contracted receipts, additional receipts, closing — in volume, value
+period, a movement table — opening, arrivals from transit, consumption, contracted receipts, additional receipts, closing — in volume, value
 and cost basis. The model (models/plan/material_stock.py) and the face's pages call the same function, so the page and
 the run never disagree.
 
@@ -15,7 +15,9 @@ Each row has one source (DEC-20261120-02 point 1):
                        period — one act, shown on both balances, out below zero and in above. It leaves at the sending
                        plant's opening cost basis, as consumption does, and arrives at the same value: moving stock makes
                        no cost. Nothing is valued for freight and there is no time in transit
-  closing              calculated: opening − consumption + contracted + additional + transfers, volume and value; its cost
+  from transit         stock owned and on its way when the plan opens (title passed, or sent from another plant), in the
+                       period it arrives, at the opening's cost (a declared stand-in, ambiguity #283)
+  closing              calculated: opening + from transit − consumption + contracted + additional + transfers, volume and value; its cost
                        basis the closing value ÷ the closing volume
 
 The balance does not buy; it alerts (DEC-20261124-02). A closing is marked
@@ -47,13 +49,14 @@ def blocks(periods: list[str], window: set[str]) -> list[list[str]]:
 
 def plan(periods: list[str], requirement: dict[str, float], price: dict[str, float | None], source: str, cover: float,
          opening_quantity: float, opening_cost: float, window: Iterable[str] = (), typed: dict[str, dict] | None = None,
-         contracted: dict[str, dict] | None = None, moved: dict[str, dict] | None = None) -> list[dict]:
+         contracted: dict[str, dict] | None = None, moved: dict[str, dict] | None = None, transit: dict[str, float] | None = None) -> list[dict]:
     """One key material at one plant on one version: a row per period, in order. `requirement` and `price` (the price in
     force, for additional receipts) by period; `contracted` by period — {"quantity": x, "price": y}; `typed` by period —
     {"quantity": x?, "price": y?, "act_id": ...} — the additional receipt; with none, nothing is received. `moved` by
     period — {"out": x, "in": y, "in_value": z} — the transfers to and from other plants: what leaves is valued here, at
-    the opening cost basis; what arrives comes with the value it left at."""
-    typed, contracted, moved = typed or {}, contracted or {}, moved or {}
+    the opening cost basis; what arrives comes with the value it left at. `transit` by period — the stock in transit when
+    the plan opened that arrives then, valued at `opening_cost`."""
+    typed, contracted, moved, transit = typed or {}, contracted or {}, moved or {}, transit or {}
     window = set(window)
     req = {p: float(requirement.get(p) or 0.0) for p in periods}
     con = {p: (float((contracted.get(p) or {}).get("quantity") or 0.0), (contracted.get(p) or {}).get("price")) for p in periods}
@@ -82,11 +85,14 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
         tout, tin = float(mv.get("out") or 0.0), float(mv.get("in") or 0.0)
         toutv, tinv = (tout * basis if basis is not None else 0.0), float(mv.get("in_value") or 0.0)
         tq, tv = tin - tout, tinv - toutv
-        clq, clv = oq - uq + cq + q + tq, ov - uv + cv + av + tv
+        xq = float(transit.get(p) or 0.0)
+        xv = xq * float(opening_cost or 0.0)
+        clq, clv = oq + xq - uq + cq + q + tq, ov + xv - uv + cv + av + tv
         rows.append({"period": p, "requirement": req[p], "opening_quantity": oq, "opening_value": ov, "opening_cost": basis,
                      "consumption_quantity": uq, "consumption_value": uv, "average_cost": basis,
                      "contracted_quantity": cq, "contracted_price": cp, "contracted_value": cv,
                      "additional_quantity": q, "additional_price": pr, "additional_value": av, "cover_target": target,
+                     "transit_quantity": xq, "transit_value": xv,
                      "transfer_in_quantity": tin, "transfer_out_quantity": tout, "transfer_quantity": tq, "transfer_value": tv,
                      "transfer_cost": (abs(tv / tq) if abs(tq) > 1e-9 else None) if (tin or tout) else None, "transfer_typed": bool(tin or tout),
                      "purchase_quantity": cq + q, "purchase_value": cv + av, "purchase_price": (cv + av) / (cq + q) if cq + q > 1e-9 else pr,
@@ -98,7 +104,7 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
 
 
 COLUMNS = ["version_id", "input_code", "plant_code", "period", "fiscal_year", "source", "requirement", "opening_quantity", "opening_value",
-           "opening_cost", "consumption_quantity", "consumption_value", "average_cost", "contracted_quantity", "contracted_price",
+           "opening_cost", "transit_quantity", "transit_value", "consumption_quantity", "consumption_value", "average_cost", "contracted_quantity", "contracted_price",
            "contracted_value", "additional_quantity", "additional_price", "additional_value",
            "transfer_in_quantity", "transfer_out_quantity", "transfer_quantity", "transfer_value", "transfer_cost", "cover_target",
            "purchase_quantity", "purchase_price", "purchase_value", "closing_quantity", "closing_value", "closing_cost",
@@ -189,6 +195,8 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             else:                                            # periods of requirement on hand
                 head = [rq[p] for p in periods[:3]]
                 oq = float(k["opening_periods"] or 0.0) * (sum(head) / len(head) if head else 0.0)
+            xq = float(k.get("transit_periods") or 0.0) * (sum(rq[p] for p in periods[:3]) / len(periods[:3]))
+            lands = periods[min(max(int(k.get("transit_arrives") or 1), 1), len(periods)) - 1]
             oc = float(price.get((v["version_id"], k["input_code"], periods[0])) or 0.0) * float(k["opening_cost_factor"] or 1.0)
             ty = {a["period"]: a for a in typed if a["version_id"] == v["version_id"] and a["input_code"] == k["input_code"] and a["plant_code"] == k["plant_code"]}
             # contracted receipts (the ERP's, a declared stand-in): a contract material's through its term at its price, a
@@ -207,7 +215,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                     x["in"] += float(m["quantity"])
                     x["in_value"] += float(m["quantity"]) * float(m.get("unit_value") or 0.0)
             for r in plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
-                          window, ty, con, mv):
+                          window, ty, con, mv, {lands: xq} if xq else None):
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
                             "fiscal_year": fy[r["period"]], "source": k["source"] if k["source"] != "contract" or in_term(r["period"]) else "spot"})
         return out

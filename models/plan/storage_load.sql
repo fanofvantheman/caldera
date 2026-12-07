@@ -1,6 +1,6 @@
 /* Storage read against capacity (DEC-20261117-03): by version × node × class × period, the pallet positions taken at the
    period's end and at its peak — finished goods from the inventory plan (plan.inventory_flow), key raw materials from the
-   material stock (plan.material_stock; the opening and the period's purchases are its peak) — against the node's own
+   material stock (plan.material_stock; the opening, what arrives from transit or by transfer and the period's purchases are its peak) — against the node's own
    positions, the working limit below them, and the overflow tier at its rate. Utilisation is the peak over the own tier:
    a campaign business peaks after intake, and a period end never shows it. The cost of running out of room is the
    overflow tier's rate, a step; nothing here moves a unit cost (point 6). */
@@ -11,7 +11,7 @@ WITH fg AS (
 ),
 rm AS (
   SELECT s.version_id, s.plant_code AS node_code, a.storage_class, s.period, SUM(s.closing_quantity / a.units_per_pallet) AS end_pallets,
-         SUM((s.opening_quantity + s.purchase_quantity + s.transfer_in_quantity) / a.units_per_pallet) AS peak_pallets
+         SUM((s.opening_quantity + s.transit_quantity + s.purchase_quantity + s.transfer_in_quantity) / a.units_per_pallet) AS peak_pallets
   FROM plan.material_stock s JOIN dims.ref_storage_attribute a ON a.item_kind = 'input' AND a.item_code = s.input_code GROUP BY ALL
 ),
 load AS (

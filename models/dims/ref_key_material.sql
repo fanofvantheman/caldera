@@ -7,6 +7,9 @@
    what it needs until its window, 5% over), and the receipts already contracted a period (contract_quantity — through the
    contract's term for a contract material, in each window period for a campaign one). A key material with no declaration
    is bought spot, one period's cover, one period on hand, nothing contracted.
+   The stock a plan opens with is in two parts (ambiguity #283): on hand, and in transit — owned, title passed or sent from
+   another plant, not yet arrived — declared the same way, in periods of requirement, with the plan period it arrives in
+   (1 = the first). An order whose title has not passed is a contracted receipt, not stock in transit.
    Specimen figures: Caldera loads no contracts, no open orders and no stock balance — the opening stock and the contracted
    receipts stand in for the ERP's at the actuals cutoff (DEC-20261120-02 point 1), declared, not a client's values. */
 MODEL (name dims.ref_key_material, kind FULL, grain (input_code, plant_code));
@@ -22,8 +25,11 @@ WITH declared AS (
     ('BEANS_DRY', 'ECH', 'contract', 2.0, 1360.0, NULL,       '2027P12', 2.5, 1.04, 110.0,     'fixed-price contract to December; spot after it'),
     ('CAN_410_E', 'ECH', 'contract', 1.0, 0.048, NULL,        '2028P06', 1.0, 1.00, 2200000.0, 'can supply agreement, fixed for the year'),
     ('CAN_410_E', 'LOX', 'contract', 1.0, 0.048, NULL,        '2028P06', 1.0, 1.00, 1100000.0, 'can supply agreement, fixed for the year'),
-    ('CUP_120',   'LOX', 'spot',     1.5, NULL,  NULL,        NULL,      1.5, 1.05, NULL,      'imported cups bought spot, landed, with the resin index')
+    ('CUP_120',   'LOX', 'spot',     1.5, NULL,  NULL,        NULL,      1.0, 1.05, NULL,      'imported cups bought spot, with the resin index; a shipment on the water')
   ) AS t (input_code, plant_code, source, cover_periods, contract_price, contract_index, contract_through, opening_periods, opening_cost_factor, contract_quantity, note)
+),
+transit AS (                                          -- owned stock on its way to the plant when a plan opens
+  SELECT * FROM (VALUES ('CUP_120', 'LOX', 0.5, 1)) AS t (input_code, plant_code, transit_periods, transit_arrives)
 ),
 drawn AS (                                            -- every key material at every plant whose bill uses it
   SELECT DISTINCT b.component_material AS input_code, b.plant_code
@@ -33,5 +39,7 @@ SELECT w.input_code::TEXT AS input_code, w.plant_code::TEXT AS plant_code, COALE
        COALESCE(d.cover_periods, 1.0)::DOUBLE AS cover_periods, d.contract_price::DOUBLE AS contract_price, d.contract_index::TEXT AS contract_index,
        d.contract_through::TEXT AS contract_through, COALESCE(d.opening_periods, 1.0)::DOUBLE AS opening_periods,
        COALESCE(d.opening_cost_factor, 1.0)::DOUBLE AS opening_cost_factor, d.contract_quantity::DOUBLE AS contract_quantity,
+       COALESCE(x.transit_periods, 0.0)::DOUBLE AS transit_periods, COALESCE(x.transit_arrives, 1)::INT AS transit_arrives,
        COALESCE(d.note, 'no buying declared: spot, one period''s cover')::TEXT AS note
 FROM drawn w LEFT JOIN declared d ON d.input_code = w.input_code AND d.plant_code = w.plant_code
+LEFT JOIN transit x ON x.input_code = w.input_code AND x.plant_code = w.plant_code

@@ -69,7 +69,7 @@ def main() -> None:
         for a, b in zip(rs, rs[1:]):
             assert close(a["closing_quantity"], b["opening_quantity"]) and close(a["closing_value"], b["opening_value"])
         for r in rs:
-            assert close(r["closing_quantity"], r["opening_quantity"] + r["purchase_quantity"] - r["consumption_quantity"])
+            assert close(r["closing_quantity"], r["opening_quantity"] + r["transit_quantity"] + r["purchase_quantity"] + r["transfer_quantity"] - r["consumption_quantity"])
             if r["opening_quantity"] + r["purchase_quantity"] > 0:
                 assert close(r["average_cost"], (r["opening_value"] + r["purchase_value"]) / (r["opening_quantity"] + r["purchase_quantity"]))
             assert close(r["consumption_value"], r["consumption_quantity"] * r["average_cost"])
