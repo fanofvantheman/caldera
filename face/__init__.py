@@ -122,6 +122,8 @@ PROCESSES = [
             Section("inventory", "Inventory", "plan.inventory", uses=("version", "location", "material"), verbs=["register.service_level.maintain", "register.sourcing.maintain", "delta.supply.enter", "read.plan", "read.proof"]),
             # pallet positions against capacity by class, and the stress test as a reading (DEC-20261117-03)
             Section("storage", "Storage", "plan.storage", uses=("version",), verbs=["register.capacity.storage.maintain", "delta.supply.enter", "register.supply_plan.maintain", "read.plan", "read.proof"]),
+            # transfers between plants, logistics' side: the freight on each, and the lanes against what is planned on them (ambiguity #288)
+            Section("transfers", "Transfers", "plan.transfers", verbs=["register.capacity.logistics.maintain", "register.supply_plan.maintain", "read.plan", "read.proof"]),
         ]),
         Area("innovation", "Innovation", [
             Section("launches", "Launches", "plan.launches", verbs=["layer.7.enter", "structure.material.maintain", "read.drill"], uses=("version",), tabs=[

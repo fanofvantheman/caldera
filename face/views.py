@@ -250,7 +250,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                  and roles.may(who, decide, node, dimension="organisation", kind=v.get("version_kind"))]
             ctx["st"] = s
             since = str(s["acted_on"]) if s and s.get("acted_on") and s["state"] in ("submitted", "accepted", "sent_back") else None
-            labels = {d["driver"]: d["driver_label"] for d in q("select * from dims.ref_cost_driver")} | {"labour_model": "the labour model", "capex_model": "the capital plan"}
+            labels = {d["driver"]: d["driver_label"] for d in q("select * from dims.ref_cost_driver")} | {"labour_model": "the labour model", "capex_model": "the capital plan", "freight_model": "transfers between plants"}
             accounts = {a["account_code"]: a["account_name"] for a in q("select account_code, account_name from dims.dim_gl_account")}
             if obj == "schedule":
                 named, labour = _withheld(who)

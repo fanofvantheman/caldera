@@ -68,6 +68,7 @@ GL_ACCOUNTS = [
     ("6300", "Repairs and maintenance",       "maintenance",              False),
     ("6400", "Consumables and cleaning",      "maintenance",              False),
     ("6500", "Outbound freight",              "freight and warehousing",  False),
+    ("6510", "Freight between plants",        "freight and warehousing",  False),      # transfers between plants, booked from logistics' freight (ambiguity #288)
     ("6600", "Storage and handling",          "freight and warehousing",  False),
     ("6700", "Rent and leases",               "occupancy",                False),
     ("6720", "Insurance",                     "occupancy",                False),

@@ -39,7 +39,7 @@ from typing import Callable, Iterable
 
 ROLLUPS = ("sum", "months", "line")
 QUANTITY = ("cases_made_ech", "cases_made_lox", "cases_shipped", "net_sales")
-MODELS = ("labour_model", "capex_model")          # lines another model fills: the labour model, the capital plan
+MODELS = ("labour_model", "capex_model", "freight_model")   # lines another model fills: the labour model, the capital plan, freight between plants
 DRIVERS = QUANTITY + ("none", "last_year") + MODELS
 MOVED = 0.5                    # half a dollar: a calculated amount that has moved since a month was typed
 WINDOW = 12                    # the rolling year a rate is calculated over
@@ -100,9 +100,11 @@ class Inputs:
         self.labour_lines: set = set()
         self.capex: dict = {}                     # (line, period) → the capital plan's charge (plan.capex_charge)
         self.capex_lines: set = set()
+        self.freight: dict = {}                   # (line, period) → the freight on transfers between plants, as published (plan.transfer_freight)
+        self.freight_lines: set = set()
 
 
-def read_inputs(fetch: Callable[[str], list[dict]], T: Callable[[str], str], version: str, labour: bool = True, capex: bool = True) -> Inputs:
+def read_inputs(fetch: Callable[[str], list[dict]], T: Callable[[str], str], version: str, labour: bool = True, capex: bool = True, freight: bool = True) -> Inputs:
     """The schedule's inputs, read the same way by the run and by the face. `fetch(sql)` → rows as dicts; `T(name)` the
     table a model name resolves to. `version` is a version id (no quotes in ids)."""
     v = version.replace("'", "")
@@ -159,6 +161,17 @@ def read_inputs(fetch: Callable[[str], list[dict]], T: Callable[[str], str], ver
             line = (r["entity_code"], r["cost_centre_code"], r["account_code"])
             inp.capex[(line, r["period"])] = float(r["amount"] or 0)
             inp.capex_lines.add(line)
+    if freight:
+        pin = ",".join(f"'{p}'" for p in periods) or "''"
+        try:
+            rows = fetch(f"""select entity_code, cost_centre_code, account_code, period, sum(amount) amount from {T('plan.transfer_freight')}
+                             where version_id = '{v}' and period in ({pin}) group by all""")
+        except Exception:                         # the model not yet built in this warehouse: no freight booked
+            rows = []
+        for r in rows:
+            line = (r["entity_code"], r["cost_centre_code"], r["account_code"])
+            inp.freight[(line, r["period"])] = float(r["amount"] or 0)
+            inp.freight_lines.add(line)
     return inp
 
 
@@ -242,6 +255,8 @@ def compute(inp: Inputs, acts: Iterable[dict], rules: Rules | None = None) -> di
         driver[line] = "labour_model"
     for line in inp.capex_lines:
         driver[line] = "capex_model"
+    for line in inp.freight_lines:
+        driver[line] = "freight_model"
     out: dict[tuple, dict] = {}
     for line, d in driver.items():
         if d not in DRIVERS:
@@ -252,7 +267,7 @@ def compute(inp: Inputs, acts: Iterable[dict], rules: Rules | None = None) -> di
         for p in inp.periods:
             q = driver_quantity(inp, line, d, p)
             if d in MODELS:                                          # another model's amount: not typed here
-                calc = (inp.labour if d == "labour_model" else inp.capex).get((line, p), 0.0)
+                calc = {"labour_model": inp.labour, "capex_model": inp.capex, "freight_model": inp.freight}[d].get((line, p), 0.0)
             else:
                 calc = q * rate if q is not None and rate is not None else None
             t = locked.get((line, p)) if d not in MODELS else None

@@ -16,6 +16,11 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       holds them, and its file of the register carries each as two
                                                       rows, one a side — move_out at the plant it leaves, move_in at
                                                       the plant it reaches (plan.transfer_act); the published copy the same
+  workspaces/purchasing/plans/<plan>/freight.csv      the freight on its transfers, kept by logistics on the Transfers page
+                                                      (#288, #292): one amount a transfer, matched by material, from,
+                                                      to and period; a snapshot carries it with the transfer, and the
+                                                      register as a third row of it — freight, at the plant it leaves,
+                                                      the amount in the price column (plan.transfer_freight)
   workspaces/purchasing/plans/<plan>/copies/<copy>/   each copy it has taken, never changed
   workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, what it carried
   shared/standing/purchasing/<IBP plan>.json          the one copy standing in an IBP plan, overwritten when replaced;
@@ -61,7 +66,8 @@ ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "pla
 ACTS = LogLanding("plan", "reg_purchase_act", ACT_COLUMNS)           # the IBP plan's register of typed purchases
 RECEIPT_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 TRANSFER_COLUMNS = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "entered_by", "entered_at"]
-TRANSFER_SHEET = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason"]          # a transfer, as sent
+TRANSFER_SHEET = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "freight"]   # a transfer, as sent, with its freight
+FREIGHT_COLUMNS = ["input_code", "from_plant", "to_plant", "period", "amount", "entered_by", "entered_at"]
 SHEET_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason"]   # a receipt, as sent
 SUBMITTER = "purchasing"                                             # one submitter, buying for all its plants
 
@@ -343,6 +349,34 @@ def _save_transfers(pid: str, rows: list[dict]) -> None:
     _write_csv(_plans_dir() / pid / "transfers.csv", sorted(rows, key=lambda r: (r["input_code"], r["period"], r["from_plant"], r["to_plant"])), TRANSFER_COLUMNS)
 
 
+def transfer_key(t: dict) -> tuple[str, str, str, str]:
+    return (t["input_code"], t["from_plant"], t["to_plant"], t["period"])
+
+
+def freight(pid: str) -> dict[tuple, dict]:
+    """The freight logistics has kept on the plan's transfers: {transfer: its row} — a row whose transfer is gone is kept and
+    read by nothing."""
+    return {transfer_key(r): {**r, "amount": _num(r["amount"])} for r in _read_csv(_plans_dir() / pid / "freight.csv")}
+
+
+def set_freight(pid: str, amounts: dict[tuple, float | None], who: str) -> None:
+    """Freight on transfers, each the whole amount for it: a number replaces what was kept, None takes it away."""
+    rows = freight(pid)
+    for k, x in amounts.items():
+        rows.pop(k, None)
+        if x is not None:
+            rows[k] = {"input_code": k[0], "from_plant": k[1], "to_plant": k[2], "period": k[3], "amount": x, "entered_by": who, "entered_at": _now()}
+    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
+    _write_csv(_plans_dir() / pid / "freight.csv", sorted(rows.values(), key=transfer_key), FREIGHT_COLUMNS)
+
+
+def with_transfers() -> list[dict]:
+    """Every purchasing plan that holds a transfer, whoever keeps it, the newest first — what logistics reads (#292)."""
+    d = _plans_dir()
+    out = [json.loads((x / "plan.json").read_text()) for x in d.iterdir() if (x / "plan.json").exists() and (x / "transfers.csv").exists()] if d.is_dir() else []
+    return sorted([p for p in out if transfers(p["id"])], key=lambda p: p["made_at"], reverse=True)
+
+
 def holds(p: dict) -> dict[str, list[str]]:
     """Each key material and the plants of this plan that hold it — a transfer runs between two of them."""
     out: dict[str, list[str]] = {}
@@ -491,8 +525,10 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         if cell[2] not in plan_periods:
             dropped.append(where); continue
         taken.append({"input_code": cell[0], "plant_code": cell[1], "period": cell[2], "quantity": qty, "price": pr, "reason": str(r.get("reason") or "").strip()})
-    moved, unmoved = [], []                                 # the plan's transfers between plants travel with its receipts (#282)
+    moved, unmoved = [], []                                 # the plan's transfers between plants travel with its receipts (#282), each with its freight (#288)
+    fr = freight(p["id"]) if p else {}
     for t in (transfers(p["id"]) if p else []):
+        t = {**t, "freight": (fr.get(transfer_key(t)) or {}).get("amount")}
         where = f"{t['input_code']} from {t['from_plant']} to {t['to_plant']} in {t['period']}"
         if not applies(p, t) or (t["input_code"], t["from_plant"]) not in keys or (t["input_code"], t["to_plant"]) not in keys:
             unmoved.append(f"{where}: not in the plan's balance")
@@ -542,10 +578,13 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
 
 
 def _sides(prefix: str, stamp: str, version: str, moves: list[dict], who: str, at: str) -> list[dict]:
-    """A copy's transfers as the register carries them: two rows a transfer, one a side."""
+    """A copy's transfers as the register carries them: two rows a transfer, one a side — and a third where logistics kept
+    its freight, at the plant it leaves, the amount in the price column (#292)."""
     return [{"act_id": f"{prefix}-{stamp}-T{i:03d}-{side}", "action": action, "version_id": version, "input_code": t["input_code"], "plant_code": t[plant],
-             "period": t["period"], "quantity": t["quantity"], "reason": t.get("reason") or "", "entered_by": who, "entered_at": at}
-            for i, t in enumerate(moves, start=1) for side, action, plant in (("O", "move_out", "from_plant"), ("I", "move_in", "to_plant"))]
+             "period": t["period"], "quantity": t["quantity"] if side != "F" else "", "price": t.get("freight") if side == "F" else "",
+             "reason": t.get("reason") or "", "entered_by": who, "entered_at": at}
+            for i, t in enumerate(moves, start=1) for side, action, plant in (("O", "move_out", "from_plant"), ("I", "move_in", "to_plant"), ("F", "freight", "from_plant"))
+            if side != "F" or t.get("freight") not in (None, "")]
 
 
 def _place_standing(version: str, copy: dict, who: str, stamp: str) -> None:

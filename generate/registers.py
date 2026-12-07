@@ -230,13 +230,14 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
     ("PURCHASING_MANAGER", "Materials planner", "Plans what is bought for a plant.", "multiple", "plant", "", ""),
     ("PLANT_MANAGER", "Plant manager", "Plans what a plant makes and who makes it.", "multiple", "plant", "", ""),
     ("COMMERCIAL_FINANCE", "Commercial finance", "Values the plan.", "single", "", "", ""),
+    ("LOGISTICS_PLANNER", "Logistics planner", "Moves what is sent between sites and keeps what it costs.", "single", "", "", ""),
     ("PEOPLE", "People and culture", "Keeps what labour costs.", "single", "", "", ""),
     # financial planning (DEC-20261124-08): its own types, not reconciled with those above
     ("FINANCIAL_PLANNER", "Financial planner", "Values the plan: stock, overhead and shrinkage.", "single", "", "", "", "financial"),
 ]
 TYPE_DOMAIN = {  # the domain of its process each type plans in (dims.ref_domain)
     "HEAD_OF_DEMAND": "demand", "DEMAND_PLANNER": "demand", "SUPPLY_PLANNER": "supply", "PLANT_MANAGER": "manufacturing",
-    "PROCUREMENT_MANAGER": "procurement", "PURCHASING_MANAGER": "procurement", "CENTRAL_MATERIALS_PLANNER": "procurement", "PEOPLE": "people", "COMMERCIAL_FINANCE": "finance",
+    "PROCUREMENT_MANAGER": "procurement", "PURCHASING_MANAGER": "procurement", "CENTRAL_MATERIALS_PLANNER": "procurement", "LOGISTICS_PLANNER": "inventory", "PEOPLE": "people", "COMMERCIAL_FINANCE": "finance",
     "FINANCIAL_PLANNER": "fpa",
 }
 PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
@@ -248,7 +249,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1018", "CENTRAL_MATERIALS_PLANNER", "Central materials planner", "", "", ""),
     ("1020", "PURCHASING_MANAGER", "Materials planner, Echuca", "ECH", "", ""), ("1021", "PURCHASING_MANAGER", "Materials planner, Loxton", "LOX", "", ""),
     ("1030", "PLANT_MANAGER", "Plant manager, Echuca", "ECH", "", ""), ("1031", "PLANT_MANAGER", "Plant manager, Loxton", "LOX", "", ""),
-    ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
+    ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1045", "LOGISTICS_PLANNER", "Logistics planner", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
     ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""),
 ]
 PLANNING_ASSIGNMENTS = [
@@ -256,6 +257,7 @@ PLANNING_ASSIGNMENTS = [
     ("planner.merritt@caldera", "1004"), ("planner.westbrook@caldera", "1005"),
     # two materials planners — one central and at Echuca, one at Loxton only — and procurement its own person (charter §4, 4)
     ("supply.planner@caldera", "1010"), ("procurement@caldera", "1015"),
+    ("supply.planner@caldera", "1045"),     # logistics: the person who holds the network's lanes, until CH says who (ambiguity #288, #292)
     ("materials.planner@caldera", "1018"), ("materials.planner@caldera", "1020"), ("materials.loxton@caldera", "1021"),
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"),
@@ -267,6 +269,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "inventory_targets": {"SUPPLY_PLANNER": "prepare", "COMMERCIAL_FINANCE": "read"},
     "purchasing_quantities": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "review", "PROCUREMENT_MANAGER": "review", "PLANT_MANAGER": "read"},
     "material_transfers": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read"},
+    "transfer_freight": {"LOGISTICS_PLANNER": "prepare", "CENTRAL_MATERIALS_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "material_write_offs": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "COMMERCIAL_FINANCE": "read"},
     "purchase_prices": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review"},
     "supply_contracts": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review", "CENTRAL_MATERIALS_PLANNER": "review", "COMMERCIAL_FINANCE": "read"},
