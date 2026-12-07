@@ -269,6 +269,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "material_transfers": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read"},
     "material_write_offs": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "COMMERCIAL_FINANCE": "read"},
     "purchase_prices": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review"},
+    "supply_contracts": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review", "CENTRAL_MATERIALS_PLANNER": "review", "COMMERCIAL_FINANCE": "read"},
     "storage_capacity": {"SUPPLY_PLANNER": "prepare", "COMMERCIAL_FINANCE": "read"},
     "shrinkage_volume": {"SUPPLY_PLANNER": "prepare", "PLANT_MANAGER": "read"},
     "shrinkage_expense": {"FINANCIAL_PLANNER": "prepare"},
@@ -290,6 +291,35 @@ def planning_roles() -> dict[str, list[dict]]:
                               for no, t, n, s, cu, cc in PLANNING_ROLES],
         "reg_planning_assignment": [{"person": p, "role_no": no, "valid_from": "2026-06-29", "valid_to": "", **SET} for p, no in PLANNING_ASSIGNMENTS],
     }
+
+
+SUPPLY_CONTRACTS = [  # code, name, supplier, material, kind, from, through, minimum, maximum, a period's limit, yield a hectare, yield assumption, price, index, note
+    ("SUGAR-A", "Sugar supply agreement", "Murray Valley Sugar", "SUGAR", "continuous", "2026P01", "2028P06", 1200.0, 1700.0, 160.0, "", "", 870.0, "SUGAR_IDX",
+     "annual supply contract tied to the sugar index; both plants call off against it"),
+    ("BEANS-A", "Dry bean supply contract", "Wimmera Pulse Traders", "BEANS_DRY", "continuous", "2026P01", "2027P12", 1200.0, 1500.0, 140.0, "", "", 1360.0, "",
+     "fixed price to December; spot after it"),
+    ("CANS-A", "Can supply agreement", "Southern Can Company", "CAN_410_E", "continuous", "2026P01", "2028P06", 36000000.0, 54000000.0, 5000000.0, "", "", 0.048, "",
+     "fixed for the year; both plants call off against it"),
+    ("TOMATO-G", "Tomato grower contracts", "Goulburn Valley tomato growers", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "YIELD_TOMATO", "", "",
+     "grower blocks: the whole crop is taken, settled at intake"),
+    ("PEACH-G", "Peach grower contracts", "Riverland and Goulburn orchardists", "PEACH", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEACH", "", "",
+     "orchard blocks, each delivering to its plant: the whole crop is taken"),
+    ("PEAR-G", "Pear grower contracts", "Goulburn Valley orchardists", "PEAR", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEAR", "", "",
+     "orchard blocks, each delivering to its plant: the whole crop is taken"),
+]
+SUPPLY_CONTRACT_LINES = [  # contract, plant, the plant's call-off a period (continuous), hectares contracted for delivery to it (seasonal)
+    ("SUGAR-A", "ECH", 80.0, ""), ("SUGAR-A", "LOX", 30.0, ""), ("BEANS-A", "ECH", 110.0, ""), ("CANS-A", "ECH", 2200000.0, ""), ("CANS-A", "LOX", 1100000.0, ""),
+    ("TOMATO-G", "ECH", "", 150.0), ("PEACH-G", "LOX", "", 300.0), ("PEACH-G", "ECH", "", 70.0), ("PEAR-G", "ECH", "", 60.0), ("PEAR-G", "LOX", "", 17.0),
+]
+
+
+def supply_contracts() -> dict[str, list[dict]]:
+    """The supply contracts as agreed, and each one's delivery places — specimen figures: Caldera loads no contracts."""
+    by = {"set_by": "procurement@caldera", "set_on": "2026-06-29T09:00:00"}
+    cols = ("contract_code", "contract_name", "supplier", "input_code", "kind", "term_from", "term_through", "minimum_quantity", "maximum_quantity", "period_limit",
+            "yield_per_hectare", "yield_assumption", "price", "price_index", "note")
+    return {"reg_supply_contract": [{**dict(zip(cols, c)), "status": "live", **by} for c in SUPPLY_CONTRACTS],
+            "reg_supply_contract_line": [{"contract_code": c, "plant_code": p, "call_off_quantity": q, "area": a, "status": "live", **by} for c, p, q, a in SUPPLY_CONTRACT_LINES]}
 
 
 def roles() -> tuple[list[dict], list[dict], list[dict]]:

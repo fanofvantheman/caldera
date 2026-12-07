@@ -118,6 +118,8 @@ PLAN = {
     "reg_stage_setting": (),
     "reg_recalc_setting": (),
     "reg_supersession": ("share", "uplift_pct"),
+    "reg_supply_contract": ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price"),
+    "reg_supply_contract_line": ("call_off_quantity", "area"),
 }
 # The models that first read each register the face writes — the one map every run's scope is read from
 # (DEC-20261119-06 point 2). A run loads the registers waiting and evaluates these and everything after them.
@@ -157,6 +159,8 @@ READ_BY = {
     "reg_stage_setting": ("plan.stage_setting",),
     "reg_recalc_setting": ("plan.recalc_setting",),
     "reg_supersession": ("plan.supersession_link",),
+    "reg_supply_contract": ("dims.supply_contract", "dims.supply_contract_line"),
+    "reg_supply_contract_line": ("dims.supply_contract_line",),
     "price_list": ("history.price_list",),
 }
 # a run's scope is read from the landing by ingest/scope.py; tests/run_scope.py checks this map against the models

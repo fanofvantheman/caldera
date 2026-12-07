@@ -64,7 +64,8 @@ def position(stock: list[dict], contracts: list[dict], keys: list[dict], cal: li
     out: list[dict] = []
     for c in contracts:
         plants = [x for x in str(c.get("plants") or "").split(",") if x]
-        mine = {k["plant_code"]: k for k in keys if k["input_code"] == c["input_code"] and k["plant_code"] in plants}
+        mine = {k["plant_code"]: k for k in keys if k["input_code"] == c["input_code"] and k["plant_code"] in plants
+                and k.get("contract_code") in (None, "", c["contract_code"])}       # a line is its own contract's; a material's row any contract's
         seasonal = c["kind"] == "seasonal"
         for fy, (ps, share) in sorted(cycles(c, cal).items()):
             inside = [p for p in ps if plan[0] <= p <= plan[-1]]

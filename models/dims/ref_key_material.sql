@@ -10,31 +10,33 @@
    The stock a plan opens with is in two parts (ambiguity #283): on hand, and in transit — owned, title passed or sent from
    another plant, not yet arrived — declared the same way, in periods of requirement, with the plan period it arrives in
    (1 = the first). An order whose title has not passed is a contracted receipt, not stock in transit.
-   The contract a material at a plant is bought under — its price, index and end — is read from dims.ref_supply_contract
-   (ambiguity #285); what is declared here is the plant's own: its scheduled call-off a period against a continuous contract, and the
-   hectares contracted for delivery to it under a seasonal one — its crop is that area × the contract's yield × the yield
-   assumption in force, over the periods of the window (ambiguity #286).
+   Nothing of a contract is declared here (ambiguity #285, #286, #291): the contract a material at a plant is bought under is the
+   one whose line names the plant (dims.supply_contract, dims.supply_contract_line) — its price, index and end, the plant's
+   scheduled call-off a period (contract_quantity) under a continuous contract, and under a seasonal one the hectares
+   contracted for delivery to it: its crop is that area × the contract's yield × the yield assumption in force, over the
+   periods of the window.
    Specimen figures: Caldera loads no contracts, no open orders and no stock balance — the opening stock and the contracted
    receipts stand in for the ERP's at the actuals cutoff (DEC-20261120-02 point 1), declared, not a client's values. */
 MODEL (name dims.ref_key_material, kind FULL, grain (input_code, plant_code));
 WITH declared AS (
   SELECT * FROM (VALUES
-    ('TOMATO',    'ECH', 'campaign', 0.0, 3.2, 1.06, NULL,      'grower contracts settled at intake; last season''s pack dearer'),
-    ('PEACH',     'LOX', 'campaign', 0.0, 2.2, 0.97, NULL,      'intake January to March'),
-    ('PEACH',     'ECH', 'campaign', 0.0, 2.2, 0.97, NULL,      'intake January to March'),
-    ('PEAR',      'ECH', 'campaign', 0.0, 3.2, 1.02, NULL,      'intake February to April'),
-    ('PEAR',      'LOX', 'campaign', 0.0, 3.2, 1.02, NULL,      'intake February to April'),
-    ('SUGAR',     'ECH', 'contract', 1.0, 1.5, 1.01, 80.0,      'annual supply contract tied to the sugar index'),
-    ('SUGAR',     'LOX', 'contract', 1.0, 1.5, 1.01, 30.0,      'annual supply contract tied to the sugar index'),
-    ('BEANS_DRY', 'ECH', 'contract', 2.0, 2.5, 1.04, 110.0,     'fixed-price contract to December; spot after it'),
-    ('CAN_410_E', 'ECH', 'contract', 1.0, 1.0, 1.00, 2200000.0, 'can supply agreement, fixed for the year'),
-    ('CAN_410_E', 'LOX', 'contract', 1.0, 1.0, 1.00, 1100000.0, 'can supply agreement, fixed for the year'),
-    ('CUP_120',   'LOX', 'spot',     1.5, 1.0, 1.05, NULL,      'imported cups bought spot, with the resin index; a shipment on the water')
-  ) AS t (input_code, plant_code, source, cover_periods, opening_periods, opening_cost_factor, contract_quantity, note)
+    ('TOMATO',    'ECH', 'campaign', 0.0, 3.2, 1.06, 'grower contracts settled at intake; last season''s pack dearer'),
+    ('PEACH',     'LOX', 'campaign', 0.0, 2.2, 0.97, 'intake January to March'),
+    ('PEACH',     'ECH', 'campaign', 0.0, 2.2, 0.97, 'intake January to March'),
+    ('PEAR',      'ECH', 'campaign', 0.0, 3.2, 1.02, 'intake February to April'),
+    ('PEAR',      'LOX', 'campaign', 0.0, 3.2, 1.02, 'intake February to April'),
+    ('SUGAR',     'ECH', 'contract', 1.0, 1.5, 1.01, 'annual supply contract tied to the sugar index'),
+    ('SUGAR',     'LOX', 'contract', 1.0, 1.5, 1.01, 'annual supply contract tied to the sugar index'),
+    ('BEANS_DRY', 'ECH', 'contract', 2.0, 2.5, 1.04, 'fixed-price contract to December; spot after it'),
+    ('CAN_410_E', 'ECH', 'contract', 1.0, 1.0, 1.00, 'can supply agreement, fixed for the year'),
+    ('CAN_410_E', 'LOX', 'contract', 1.0, 1.0, 1.00, 'can supply agreement, fixed for the year'),
+    ('CUP_120',   'LOX', 'spot',     1.5, 1.0, 1.05, 'imported cups bought spot, with the resin index; a shipment on the water')
+  ) AS t (input_code, plant_code, source, cover_periods, opening_periods, opening_cost_factor, note)
 ),
-area AS (                                             -- hectares contracted for delivery to the plant (a crop, ambiguity #286)
-  SELECT * FROM (VALUES ('TOMATO', 'ECH', 150.0), ('PEACH', 'LOX', 300.0), ('PEACH', 'ECH', 70.0), ('PEAR', 'ECH', 60.0), ('PEAR', 'LOX', 17.0))
-    AS t (input_code, plant_code, contract_area)
+contract AS (                                         -- the contract line that names the plant; one a material at a plant is read (ambiguity #291)
+  SELECT c.input_code, l.plant_code, c.contract_code, c.price, c.price_index, c.term_through, c.yield_per_hectare, c.yield_assumption, l.call_off_quantity, l.area
+  FROM dims.supply_contract c JOIN dims.supply_contract_line l ON l.contract_code = c.contract_code
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY c.input_code, l.plant_code ORDER BY c.contract_code) = 1
 ),
 transit AS (                                          -- owned stock on its way to the plant when a plan opens
   SELECT * FROM (VALUES ('CUP_120', 'LOX', 0.5, 1)) AS t (input_code, plant_code, transit_periods, transit_arrives)
@@ -46,11 +48,10 @@ drawn AS (                                            -- every key material at e
 SELECT w.input_code::TEXT AS input_code, w.plant_code::TEXT AS plant_code, COALESCE(d.source, 'spot')::TEXT AS source,
        COALESCE(d.cover_periods, 1.0)::DOUBLE AS cover_periods, c.contract_code::TEXT AS contract_code, c.price::DOUBLE AS contract_price, c.price_index::TEXT AS contract_index,
        c.term_through::TEXT AS contract_through, COALESCE(d.opening_periods, 1.0)::DOUBLE AS opening_periods,
-       COALESCE(d.opening_cost_factor, 1.0)::DOUBLE AS opening_cost_factor, d.contract_quantity::DOUBLE AS contract_quantity,
-       a.contract_area::DOUBLE AS contract_area, c.yield_per_hectare::DOUBLE AS contract_yield, c.yield_assumption::TEXT AS yield_assumption,
+       COALESCE(d.opening_cost_factor, 1.0)::DOUBLE AS opening_cost_factor, c.call_off_quantity::DOUBLE AS contract_quantity,
+       c.area::DOUBLE AS contract_area, c.yield_per_hectare::DOUBLE AS contract_yield, c.yield_assumption::TEXT AS yield_assumption,
        COALESCE(x.transit_periods, 0.0)::DOUBLE AS transit_periods, COALESCE(x.transit_arrives, 1)::INT AS transit_arrives,
        COALESCE(d.note, 'no buying declared: spot, one period''s cover')::TEXT AS note
 FROM drawn w LEFT JOIN declared d ON d.input_code = w.input_code AND d.plant_code = w.plant_code
-LEFT JOIN dims.ref_supply_contract c ON c.input_code = w.input_code AND list_contains(string_split(c.plants, ','), w.plant_code)
-LEFT JOIN area a ON a.input_code = w.input_code AND a.plant_code = w.plant_code
+LEFT JOIN contract c ON c.input_code = w.input_code AND c.plant_code = w.plant_code
 LEFT JOIN transit x ON x.input_code = w.input_code AND x.plant_code = w.plant_code

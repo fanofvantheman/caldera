@@ -1,0 +1,26 @@
+/* The supply contracts key raw materials are bought under (ambiguity #285, #286, #291): a register procurement keeps, one
+   contract a row — what was agreed with the supplier. The latest act per contract stands; one withdrawn is read by
+   nothing. Two kinds:
+     continuous   runs through its term; its cycle is the fiscal year, and each plant it delivers to calls off against it
+                  period by period. For each cycle a minimum the business must take, a maximum it may take and, for
+                  some, the most it may take in one period; a cycle the term covers part of carries that part
+     seasonal     for a crop, and for an area: the hectares contracted for delivery to each plant and the yield expected
+                  of a hectare. The business takes the whole crop, in the material's intake window each year — no
+                  minimum, no maximum. The yield as now expected is an assumption of the plan (yield_assumption), a
+                  percentage of the yield here, 100 until moved
+   The price is the contract's own (fixed, or × its index ÷ 100) or, with none, the price in force when it is received —
+   a crop's is settled at intake. What belongs to one delivery place is on the contract's lines
+   (dims.supply_contract_line). A contract's position in a plan is read from the balance (calc.contracts). */
+MODEL (name dims.supply_contract, kind FULL, grain (contract_code));
+WITH latest AS (
+  SELECT * FROM bronze.reg_supply_contract
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY contract_code ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1
+)
+SELECT c.contract_code::TEXT AS contract_code, c.contract_name::TEXT AS contract_name, NULLIF(c.supplier::TEXT, '') AS supplier, c.input_code::TEXT AS input_code,
+       (SELECT string_agg(l.plant_code, ',' ORDER BY l.plant_code) FROM dims.supply_contract_line l WHERE l.contract_code = c.contract_code) AS plants,
+       c.kind::TEXT AS kind, i.campaign_window::TEXT AS season, NULLIF(c.term_from::TEXT, '') AS term_from, NULLIF(c.term_through::TEXT, '') AS term_through,
+       c.minimum_quantity::DOUBLE AS minimum_quantity, c.maximum_quantity::DOUBLE AS maximum_quantity, c.period_limit::DOUBLE AS period_limit,
+       c.yield_per_hectare::DOUBLE AS yield_per_hectare, NULLIF(c.yield_assumption::TEXT, '') AS yield_assumption,
+       c.price::DOUBLE AS price, NULLIF(c.price_index::TEXT, '') AS price_index, NULLIF(c.note::TEXT, '') AS note, c.set_by::TEXT AS set_by, c.set_on::TEXT AS set_on
+FROM latest c JOIN dims.dim_input_material i ON i.material_code = c.input_code
+WHERE COALESCE(NULLIF(c.status::TEXT, ''), 'live') = 'live'
