@@ -72,7 +72,8 @@ CONSUMPTION = {
     "plan.input_price_in_force": ("select version_id, input_code, period, price from plan.input_price_in_force where version_id = ? "
                                   "and input_code in (select input_code from dims.ref_key_material) order by input_code, period", False),
     "plan.assumption_in_force": ("select version_id, assumption_code, period, value from plan.assumption_in_force where version_id = ? "
-                                 "and assumption_code in (select contract_index from dims.ref_key_material where contract_index is not null) "
+                                 "and assumption_code in (select contract_index from dims.ref_key_material where contract_index is not null "
+                                 "union select yield_assumption from dims.ref_supply_contract where yield_assumption is not null) "
                                  "order by assumption_code, period", False),
 }
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from

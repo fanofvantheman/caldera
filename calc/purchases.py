@@ -124,6 +124,11 @@ def window_periods(spec: str | None, fiscal_period: dict[str, int]) -> set[str]:
     return {p for p, fp in fiscal_period.items() if fp in fps}
 
 
+def window_length(spec: str | None) -> int:
+    """The periods in a campaign window ('Feb-Apr' → 3)."""
+    return len(window_periods(spec, {str(i): i for i in range(1, 13)}))
+
+
 def settle(run, moves: list[dict], passes: int = 40) -> list[dict]:
     """The balance with transfers between plants valued. A transfer arrives at the value it left at — the sending plant's
     opening cost basis in the period — and that basis is itself moved by what arrived there before, so the balance is run
@@ -200,10 +205,15 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             oc = float(price.get((v["version_id"], k["input_code"], periods[0])) or 0.0) * float(k["opening_cost_factor"] or 1.0)
             ty = {a["period"]: a for a in typed if a["version_id"] == v["version_id"] and a["input_code"] == k["input_code"] and a["plant_code"] == k["plant_code"]}
             # contracted receipts (the ERP's, a declared stand-in): a contract material's through its term at its price, a
-            # campaign material's in each window period at the price in force; a spot material has none
+            # campaign material's in each window period at the price in force — its crop; a spot material has none
             cq = float(k.get("contract_quantity") or 0.0)
-            con = {p: {"quantity": cq, "price": contract_pr(p)} for p in periods if cq and in_term(p)} if k["source"] == "contract" else \
-                  {p: {"quantity": cq, "price": pr(p)} for p in periods if cq and p in window} if k["source"] == "campaign" else {}
+            if k["source"] == "campaign" and k.get("contract_area") not in (None, ""):
+                # a crop (ambiguity #286): the plant's contracted area × the yield × the yield assumption in force, a window period its share
+                crop = float(k["contract_area"]) * float(k.get("contract_yield") or 0.0) / max(window_length(k["campaign_window"]), 1)
+                con = {p: {"quantity": crop * float(idx.get((v["version_id"], k.get("yield_assumption"), p), 100.0)) / 100.0, "price": pr(p)} for p in periods if p in window}
+            else:
+                con = {p: {"quantity": cq, "price": contract_pr(p)} for p in periods if cq and in_term(p)} if k["source"] == "contract" else \
+                      {p: {"quantity": cq, "price": pr(p)} for p in periods if cq and p in window} if k["source"] == "campaign" else {}
             mv: dict[str, dict] = {}
             for m in moves:
                 if m["input_code"] != k["input_code"] or m["period"] not in fp:
