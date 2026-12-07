@@ -34,7 +34,7 @@ from face import supply as FS                         # noqa: E402
 
 chassis.configure(root=BUILD, db="data/caldera.duckdb", receipts="data/receipts", landing="data/landing")
 LV, INP, PLANT, PER = "F202705", "TOMATO", "ECH", "2027P10"
-BUYER = "supply.planner@caldera"
+BUYER = "materials.planner@caldera"            # the materials planner whose plant role is Echuca, where the test buys
 
 
 def cell(rows, inp=INP, plant=PLANT, per=PER) -> dict:

@@ -39,7 +39,7 @@ from face import purchases as FP                      # noqa: E402
 
 chassis.configure(root=BUILD, db="data/caldera.duckdb", receipts="data/receipts", landing="data/landing")
 LV = "F202705"
-BUYER, FINANCE = "supply.planner@caldera", "finance.manager@caldera"
+BUYER, FINANCE = "procurement@caldera", "finance.manager@caldera"      # the test types a price, which procurement prepares
 
 
 def close(a, b, tol=1e-6) -> bool:
@@ -134,7 +134,7 @@ def main() -> None:
     c.post("/supply/purchases/type", data={"key": "CUP_120|LOX", "period": "2027P08", "price": "0.07", "reason": "a quote"})
     new = set(FP.ACTS.files()) - before
     try:
-        assert len(new) == 1 and re.search(r"set,,F202705,CUP_120,LOX,2027P08,,0\.07,a quote,supply\.planner@caldera", next(iter(new)).read_text())
+        assert len(new) == 1 and re.search(r"set,,F202705,CUP_120,LOX,2027P08,,0\.07,a quote,procurement@caldera", next(iter(new)).read_text())
     finally:
         for p in new:
             p.unlink()
@@ -172,7 +172,7 @@ def main() -> None:
     try:
         assert len(new) == 1
         text = next(iter(new)).read_text()
-        assert len(text.strip().splitlines()) == 2 and re.search(r"set,,F202705,CUP_120,LOX,2027P08,,0\.07,a quote in the cell,supply\.planner@caldera", text), text
+        assert len(text.strip().splitlines()) == 2 and re.search(r"set,,F202705,CUP_120,LOX,2027P08,,0\.07,a quote in the cell,procurement@caldera", text), text
     finally:
         for p in new:
             p.unlink()
