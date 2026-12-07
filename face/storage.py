@@ -25,19 +25,21 @@ from .figures import Filter, Measure
 
 SHOCKS = {"sales": "sales against plan", "intake": "campaign intake above plan"}
 
-PAGE = """<h1>Storage<small>{{ version|plan }} · pallet positions against capacity by node and class, at each period's peak</small></h1>
-<p class="hint">Finished goods are the inventory plan's projected stock at each node; key raw materials the material stock at the plant that holds them. Each is read at the period's peak — a campaign business peaks after intake, and a period end never shows it — over the node's own positions; the line beneath each own tier is the working limit, full enough to hurt; past the own tier, the overflow tier at its rate. A class with nothing declared is shown empty.</p>
-<div class="cards">{% for c in cards %}<div class="card stat"><span>{{ c.label }}</span><b>{{ c.show }}</b><div class="small muted">{{ c.says }}</div></div>{% endfor %}</div>
-<form class="entry" method="get" action="{{ url_for('plan.storage') }}"><b class="small">Stress test — a reading, nothing saved</b>
-<label>shock<select name="shock">{% for k, v in shocks.items() %}<option value="{{ k }}" {{ 'selected' if k == st.shock }}>{{ v }}</option>{% endfor %}</select></label>
-<label>by %<input name="pct" type="number" step="any" value="{{ st.pct if st.pct is not none else '' }}" placeholder="−10"></label>
-<label>from<select name="from">{% for p in periods %}<option {{ 'selected' if p == st.from }}>{{ p }}</option>{% endfor %}</select></label>
-<label>for periods<input name="n" type="number" min="1" value="{{ st.n or 3 }}"></label>
-<label>production held for<input name="hold" type="number" min="0" value="{{ st.hold if st.hold is not none else 1 }}"> periods</label>
-<div class="actions"><button class="act">Read it</button>{% if st.on %} <a href="{{ url_for('plan.storage') }}">clear</a>{% endif %}</div></form>
+# the page opens on what the person does here — a stress test, in the leading card — and what stands is the check on it,
+# quieter, beside and beneath (ambiguity #266). The commentary is the heading's tooltip
+PAGE = """<h1 title="{{ version|plan }} · pallet positions against capacity by node and class, at each period's peak. Finished goods are the inventory plan's projected stock at each node; key raw materials the material stock at the plant that holds them. Each is read at the period's peak — a campaign business peaks after intake, and a period end never shows it — over the node's own positions; the line beneath each own tier is the working limit, full enough to hurt; past the own tier, the overflow tier at its rate. A class with nothing declared is shown empty.">Storage</h1>
+<div class="make"><div>
+<form class="card lead" method="get" action="{{ url_for('plan.storage') }}"><h2>Stress test</h2>
+<div class="fields"><label class="field">shock<select name="shock">{% for k, v in shocks.items() %}<option value="{{ k }}" {{ 'selected' if k == st.shock }}>{{ v }}</option>{% endfor %}</select></label>
+<label class="field">by %<input name="pct" type="number" step="any" value="{{ st.pct if st.pct is not none else '' }}" placeholder="−10"></label></div>
+<div class="fields"><label class="field">from<select name="from">{% for p in periods %}<option {{ 'selected' if p == st.from }}>{{ p }}</option>{% endfor %}</select></label>
+<label class="field">for periods<input name="n" type="number" min="1" value="{{ st.n or 3 }}"></label>
+<label class="field">production held for<input name="hold" type="number" min="0" value="{{ st.hold if st.hold is not none else 1 }}"></label></div>
+<div class="actions"><button class="primary">Read it</button>{% if st.on %} <a href="{{ url_for('plan.storage') }}">clear</a>{% endif %}<span class="hint" title="A stress test of sales holds production as planned for the periods you give, then lets it follow demand again; the raw materials are read as planned. A campaign intake shock buys that much more of each campaign material in its window. A shock worth keeping is a scenario — a Plan of its own, made the way Plans are.">a reading — nothing is saved</span></div></form>
+</div><div class="stands quiet"><div class="cards">{% for c in cards %}<div class="card stat"><span>{{ c.label }}</span><b>{{ c.show }}</b><div class="small muted">{{ c.says }}</div></div>{% endfor %}</div></div></div>
 {{ grid_choice(g) }}
 {{ grid_table(g) }}
-<p class="hint">{{ first_over or 'No class goes over its own positions within the plan.' }} Pallets: finished goods at their cases a position (800 kg net); raw materials at their units a position. A stress test of sales holds production as planned for the periods you give, then lets it follow demand again; the raw materials are read as planned. A campaign intake shock buys that much more of each campaign material in its window. A shock worth keeping is a scenario — a Plan of its own, made the way Plans are.</p>
+<p class="hint">{{ first_over or 'No class goes over its own positions within the plan.' }} Pallets: finished goods at their cases a position (800 kg net); raw materials at their units a position.</p>
 <p class="hint">A row is a storage class at a node; its name's line says its own positions, the working limit and the overflow tier. Utilisation over the own tier is bold, over the working limit a little less so. The year is its plan periods: the overflow cost summed; pallets and utilisation are not added.</p>
 {{ grid_style() }}"""
 

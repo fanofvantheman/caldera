@@ -13,9 +13,15 @@ from collections import defaultdict
 
 from chassis.warehouse import Busy, q
 
-PAGE = """<h1>Entitlements<small>what the labour model prices: a closed list of kinds, and each agreement's entitlements beneath them, every one with the clause it came from</small></h1>
-<p class="hint">For pricing a roster for a plan — not an interpretation of any agreement for payroll. The plan reads the rows below, never the document; a clause that fits none of the kinds is an item to resolve, not forced into one.</p>
-<h2>Kinds<span class="count">what the labour model has a calculation for</span></h2>
+# the page opens on its act — an agreement taken in and its rows decided, in the leading card, its receipt beneath — and
+# what is on file stands beneath it, quieter (ambiguity #266). The commentary is the heading's tooltip
+HEAD = """<h1 title="What the labour model prices: a closed list of kinds, and each agreement's entitlements beneath them, every one with the clause it came from. For pricing a roster for a plan — not an interpretation of any agreement for payroll. The plan reads the rows on file, never the document; a clause that fits none of the kinds is an item to resolve, not forced into one. Entitlements are kept by {{ holders|join(', ') or 'nobody yet' }}.">Entitlements</h1>
+{% if not may_door %}<p class="hint">Kept by {{ holders|join(', ') or 'nobody yet' }} — ask them for a change.</p>{% endif %}
+<div class="card lead">"""
+RECEIPT = """{% if last %}<h3 style="margin-top:1.2rem">Receipt</h3><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
+{% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</div><div class="stands quiet" style="margin-top:1.2rem">"""
+PAGE = """<h2>Kinds<span class="count">what the labour model has a calculation for</span></h2>
 <table><thead><tr><th>Kind</th><th>What it is</th><th>How the labour model prices it</th><th>Today</th><th class="n">Rows</th></tr></thead><tbody>
 {% for k in kinds %}<tr class="{{ '' if k.priced else 'off' }}"><td><b>{{ k.kind_label }}</b></td><td class="small">{{ k.what }}</td><td class="small">{{ k.calculates }}</td>
 <td class="small">{% if k.priced %}priced{% else %}<span class="state">not yet priced</span>{% endif %}</td><td class="n">{{ k.n or '' }}</td></tr>{% endfor %}</tbody></table>
@@ -34,13 +40,13 @@ PAGE = """<h1>Entitlements<small>what the labour model prices: a closed list of 
 <td class="n">{% if r.awaiting_source %}<span class="state">awaiting source</span>{% else %}{{ r.shown }}{% endif %}</td><td class="small">{{ r.layer_said }}{% if r.layer == 'agreement' and r.floor_speaks %} — over the floor{% endif %}{% if r.specimen %} <span class="state">specimen</span>{% endif %}</td>
 <td class="n small muted">{% if r.floor_speaks %}{{ r.floor_shown or 'awaiting source' }}{% else %}—{% endif %}</td><td class="n small">{{ r.used_shown }}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">The plan uses today: the on-cost register the labour model reads, as generated — not drafted from a source. It moves onto the floor's rows when the statutory set is drafted from its sources and accepted.</p>{% endif %}
-<p class="hint">Entitlements are kept by {{ holders|join(', ') or 'nobody yet' }}.</p>"""
+</div>"""
 
 
 def _page_text() -> str:
     from chassis import door
     from .agreements import SECTION
-    return PAGE + SECTION.replace("{door_queue}", door.QUEUE).replace("{door_decided}", door.DECIDED)
+    return HEAD + SECTION.replace("{door_queue}", door.QUEUE).replace("{door_decided}", door.DECIDED) + RECEIPT + PAGE
 
 LAYER_SAID = {"statute": "the statutory floor", "award": "the award", "agreement": "the entity's agreement"}
 
@@ -87,6 +93,8 @@ def register(bp, page, who_fn, busy, roles) -> None:
                        "used_shown": shown({**r, "value": r["used_today"]}) if r["used_today"] is not None else ""}
                       for r in q("select * from plan.entitlement_in_force order by entity_code, kind, classification, applies_to")]
             ctx = agreements.context(who_fn(), roles)
-            return page(_page_text(), title="Entitlements", active="hc_entitlements", **view(layers), **ctx)
+            from . import session
+            last = session.last if session.last and str(session.last.get("act", "")).startswith("agreement") else None
+            return page(_page_text(), title="Entitlements", active="hc_entitlements", **view(layers), **dict(ctx, last=last))
         except Busy as e:
             return busy("Entitlements", e)
