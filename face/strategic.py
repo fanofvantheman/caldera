@@ -38,9 +38,6 @@ PAGE = """<h1>Five-year plan<small>{{ sp.plan_name }} · {{ sp.plan_id }} · the
 <style>.finwrap{overflow-x:auto}table.sp td.n,table.sp th.n{white-space:nowrap;vertical-align:top}table.sp .src{display:block;font-size:.72rem;color:var(--muted)}table.sp td.node{vertical-align:top;min-width:10rem}
 table.sp tr.first td{border-top:1px solid var(--rule)}table.sp .beyond{background:color-mix(in srgb,var(--muted) 6%,transparent)}table.sp td.over{font-weight:700}.notbuilt{border-left:2px solid var(--rule);padding-left:.6rem}</style>"""
 
-PLANTS = {"ECH": "Echuca plant", "LOX": "Loxton plant"}
-
-
 def register(bp, page, busy) -> None:
 
     @bp.get("/strategic")
@@ -65,10 +62,11 @@ def register(bp, page, busy) -> None:
                 growth.setdefault(g["category_code"], {"name": names.get(g["category_code"], g["category_code"]), "by": {}})["by"][int(g["fiscal_year"])] = g["growth_pct"]
             cap = q("select * from plan.strategic_capacity order by kind, node, fiscal_year")
             kinds = []
+            plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}     # names from the network (ambiguity #295)
             for k in q("select * from plan.ref_strategic_capacity order by ord"):
                 nodes: dict = {}
                 for r in (x for x in cap if x["kind"] == k["kind"]):
-                    n = nodes.setdefault(r["node"], {"name": PLANTS.get(r["node"], r["node"]), "tier0_is": r["tier0_is"], "by": {}})
+                    n = nodes.setdefault(r["node"], {"name": plants.get(r["node"], r["node"]), "tier0_is": r["tier0_is"], "by": {}})
                     util = r["load"] / r["available_tier0"] if r["load"] is not None and r["available_tier0"] else None
                     n["by"][r["fiscal_year"]] = {**r, "util": util}
                 for n in nodes.values():

@@ -11,10 +11,10 @@ import random
 from pathlib import Path
 
 from . import calendar as cal
-from .structures import (build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
+from .structures import (INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
-from .registers import supply_contracts, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
+from .registers import key_material_buying, supply_contracts, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
 from .plan import business_plan_entries, latest_view_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
 from .emit import emit_all, dataclass_rows, header_only
 from . import sender
@@ -61,6 +61,10 @@ def main() -> None:
         "ref_promo_group": [{"promo_group_code": k, "promo_group_name": v[0], "material_code": m} for k, v in PROMO_GROUPS.items() for m in v[1]],
         "ref_bom": build_bom(materials),              # each bill's lines: the standard, and the approved alternates
         "ref_bill": build_bills(materials),           # the bills' header: standard or alternate, approval, the hours a bill adds
+        "ref_key_material_buying": key_material_buying(),     # how each key material is bought at a plant, its cover and opening
+        "ref_input_storage": [{"item_code": i, "storage_class": c, "units_per_pallet": u, "unit": n} for i, c, u, n in INPUT_STORAGE],
+        "ref_storage_capacity": [{"node_code": n, "storage_class": c, "tier": t, "pallets": p, "rate_per_pallet_week": r, "working_limit": w}
+                                 for n, c, t, p, r, w in STORAGE_CAPACITY],
         "dim_account": [{"account_code": a[0], "account_name": a[1], "channel": a[2], "sub_channel": a[3], "account_tier": a[4],
                          "route_to_market": a[5], "state": a[6], "price_list": a[7], "payment_terms_days": a[8],
                          "settlement_discount_pct": a[9], "collaborative_flag": a[10], "scan_flag": a[11], "status": "active",

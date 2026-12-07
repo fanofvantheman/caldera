@@ -672,6 +672,34 @@ NODES = [
     ("ADL", "Adelaide DC (3PL, Gillman)",  "3pl_dc",     "store,ship",      "3pl",   "SA",  "open"),
 ]
 PLANTS = ("ECH", "LOX")
+
+# What a stored input takes (ambiguity #295): its storage class and how many of its unit go to a pallet position. A campaign
+# fruit's season is held processed (paste, bright stock), so it takes ambient positions at its fresh-fruit equivalent.
+INPUT_STORAGE = [  # input, class, units a position, the unit
+    ("TOMATO",     "ambient", 6.00,    "t fresh — held after intake as paste in drums, about six tonnes of fruit a position"),
+    ("PEACH",      "ambient", 1.00,    "t fresh — held after intake as bright stock, about a tonne of fruit a position"),
+    ("PEAR",       "ambient", 1.00,    "t fresh — held after intake as bright stock, about a tonne of fruit a position"),
+    ("SUGAR",      "ambient", 1.00,    "t — bulk bags"),
+    ("BEANS_DRY",  "ambient", 1.00,    "t — bulk bags"),
+    ("CAN_410_E",  "ambient", 9000.0,  "cans and ends"),
+    ("CUP_120",    "ambient", 24000.0, "cups with lidding"),
+    ("PEACH_FROZ", "frozen",  0.80,    "t — diced frozen fruit in lined bins"),
+    ("PEAR_FROZ",  "frozen",  0.80,    "t — diced frozen fruit in lined bins"),
+]
+# The stores' pallet positions by node × class × tier — own, then overflow at a rate a pallet a week — and the share of its
+# own positions past which a store is full enough to hurt (ambiguity #295; DEC-20261117-03). Specimen figures.
+STORAGE_CAPACITY = [  # node, class, tier, pallets, rate a pallet a week, working limit
+    ("ECH", "ambient", "own", 9000, "", 0.85), ("ECH", "ambient", "overflow", 4000, 3.20, 0.85),
+    ("ECH", "chilled", "own", 600, "", 0.85), ("ECH", "chilled", "overflow", 1500, 6.50, 0.85),
+    ("ECH", "frozen", "own", 150, "", 0.85),
+    ("LOX", "ambient", "own", 11000, "", 0.85), ("LOX", "ambient", "overflow", 3000, 3.20, 0.85),
+    ("LOX", "chilled", "own", 400, "", 0.85), ("LOX", "chilled", "overflow", 1000, 6.50, 0.85),
+    ("LOX", "frozen", "own", 250, "", 0.85), ("LOX", "frozen", "overflow", 400, 9.00, 0.85),
+    ("MEL", "ambient", "own", 950, "", 0.90), ("MEL", "ambient", "overflow", 3000, 2.80, 0.90),
+    ("SYD", "ambient", "own", 950, "", 0.90), ("SYD", "ambient", "overflow", 3000, 2.80, 0.90),
+    ("BNE", "ambient", "own", 420, "", 0.90), ("BNE", "ambient", "overflow", 2000, 2.80, 0.90),
+    ("ADL", "ambient", "own", 420, "", 0.90), ("ADL", "ambient", "overflow", 2000, 2.80, 0.90),
+]
 DCS = ("MEL", "SYD", "BNE", "ADL")
 
 # plant → area → line. Area codes carry the plant: each hall is a member of the location structure in its own right.

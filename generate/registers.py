@@ -319,6 +319,33 @@ SUPPLY_CONTRACT_LINES = [  # contract, plant, the plant's call-off a period (con
 ]
 
 
+# How each key material is bought at a plant (ambiguity #295): source (contract, spot or campaign), the cover a closing is
+# held against (periods of requirement), the opening — in periods of requirement, or as a quantity for a material with no
+# standard requirement — and its cost against the price in force, the stock in transit when a plan opens and the plan
+# period it lands in, a note. Specimen figures standing in for the ERP's at the actuals cutoff, not a client's values.
+# input, plant, source, cover, opening periods, opening cost factor, opening quantity, transit periods, transit lands, note
+KEY_MATERIAL_BUYING = [
+    ("TOMATO",     "ECH", "campaign", 0.0, 3.2, 1.06, "",    "", "", "grower contracts settled at intake; last season's pack dearer"),
+    ("PEACH",      "LOX", "campaign", 0.0, 2.2, 0.97, "",    "", "", "intake January to March"),
+    ("PEACH",      "ECH", "campaign", 0.0, 2.2, 0.97, "",    "", "", "intake January to March"),
+    ("PEAR",       "ECH", "campaign", 0.0, 3.2, 1.02, "",    "", "", "intake February to April"),
+    ("PEAR",       "LOX", "campaign", 0.0, 3.2, 1.02, "",    "", "", "intake February to April"),
+    ("SUGAR",      "ECH", "contract", 1.0, 1.5, 1.01, "",    "", "", "annual supply contract tied to the sugar index"),
+    ("SUGAR",      "LOX", "contract", 1.0, 1.5, 1.01, "",    "", "", "annual supply contract tied to the sugar index"),
+    ("BEANS_DRY",  "ECH", "contract", 2.0, 2.5, 1.04, "",    "", "", "fixed-price contract to December; spot after it"),
+    ("CAN_410_E",  "ECH", "contract", 1.0, 1.0, 1.00, "",    "", "", "can supply agreement, fixed for the year"),
+    ("CAN_410_E",  "LOX", "contract", 1.0, 1.0, 1.00, "",    "", "", "can supply agreement, fixed for the year"),
+    ("CUP_120",    "LOX", "spot",     1.5, 1.0, 1.05, "",    0.5, 1, "imported cups bought spot, with the resin index; a shipment on the water"),
+    ("PEACH_FROZ", "LOX", "spot",     0.0, 0.0, 1.00, 120.0, "", "", "bought frozen when a frozen-fruit bill is in use; a stock held"),
+    ("PEAR_FROZ",  "LOX", "spot",     0.0, 0.0, 1.00, 60.0,  "", "", "bought frozen when a frozen-fruit bill is in use; a stock held"),
+]
+
+
+def key_material_buying() -> list[dict]:
+    cols = ("input_code", "plant_code", "source", "cover_periods", "opening_periods", "opening_cost_factor", "opening_quantity", "transit_periods", "transit_arrives", "note")
+    return [dict(zip(cols, r)) for r in KEY_MATERIAL_BUYING]
+
+
 # the growing region a seasonal contract's crop is grown in (ambiguity #290, #294): each region's contract names its own
 # yield assumption, so one region's season moves only its own crop
 CONTRACT_REGION = {"TOMATO-G": "Goulburn Valley", "PEACH-RIV": "Riverland", "PEACH-GV": "Goulburn Valley", "PEAR-G": "Goulburn Valley"}

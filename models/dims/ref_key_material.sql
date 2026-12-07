@@ -17,25 +17,17 @@
    scheduled call-off a period (contract_quantity) under a continuous contract, and under a seasonal one the hectares
    contracted for delivery to it: its crop is that area × the contract's yield × the yield assumption in force, over the
    periods of the window.
-   Specimen figures: Caldera loads no contracts, no open orders and no stock balance — the opening stock and the contracted
-   receipts stand in for the ERP's at the actuals cutoff (DEC-20261120-02 point 1), declared, not a client's values. */
+   How each is bought, its cover, its opening and its stock in transit are the business's own rows
+   (bronze.ref_key_material_buying, ambiguity #295). Specimen figures: Caldera loads no contracts, no open orders and no
+   stock balance — the opening stock and the contracted receipts stand in for the ERP's at the actuals cutoff
+   (DEC-20261120-02 point 1), declared, not a client's values. */
 MODEL (name dims.ref_key_material, kind FULL, grain (input_code, plant_code));
-WITH declared AS (
-  SELECT * FROM (VALUES
-    ('TOMATO',    'ECH', 'campaign', 0.0, 3.2, 1.06, NULL, 'grower contracts settled at intake; last season''s pack dearer'),
-    ('PEACH',     'LOX', 'campaign', 0.0, 2.2, 0.97, NULL, 'intake January to March'),
-    ('PEACH',     'ECH', 'campaign', 0.0, 2.2, 0.97, NULL, 'intake January to March'),
-    ('PEAR',      'ECH', 'campaign', 0.0, 3.2, 1.02, NULL, 'intake February to April'),
-    ('PEAR',      'LOX', 'campaign', 0.0, 3.2, 1.02, NULL, 'intake February to April'),
-    ('SUGAR',     'ECH', 'contract', 1.0, 1.5, 1.01, NULL, 'annual supply contract tied to the sugar index'),
-    ('SUGAR',     'LOX', 'contract', 1.0, 1.5, 1.01, NULL, 'annual supply contract tied to the sugar index'),
-    ('BEANS_DRY', 'ECH', 'contract', 2.0, 2.5, 1.04, NULL, 'fixed-price contract to December; spot after it'),
-    ('CAN_410_E', 'ECH', 'contract', 1.0, 1.0, 1.00, NULL, 'can supply agreement, fixed for the year'),
-    ('CAN_410_E', 'LOX', 'contract', 1.0, 1.0, 1.00, NULL, 'can supply agreement, fixed for the year'),
-    ('CUP_120',   'LOX', 'spot',     1.5, 1.0, 1.05, NULL, 'imported cups bought spot, with the resin index; a shipment on the water'),
-    ('PEACH_FROZ','LOX', 'spot',     0.0, 0.0, 1.00, 120.0, 'bought frozen when a frozen-fruit bill is in use; a stock held'),
-    ('PEAR_FROZ', 'LOX', 'spot',     0.0, 0.0, 1.00, 60.0,  'bought frozen when a frozen-fruit bill is in use; a stock held')
-  ) AS t (input_code, plant_code, source, cover_periods, opening_periods, opening_cost_factor, opening_quantity, note)
+WITH declared AS (                                    -- how the business buys each key material at a plant, as it supplies it (ambiguity #295)
+  SELECT input_code::TEXT AS input_code, plant_code::TEXT AS plant_code, NULLIF(source::TEXT, '') AS source,
+         TRY_CAST(NULLIF(cover_periods::TEXT, '') AS DOUBLE) AS cover_periods, TRY_CAST(NULLIF(opening_periods::TEXT, '') AS DOUBLE) AS opening_periods,
+         TRY_CAST(NULLIF(opening_cost_factor::TEXT, '') AS DOUBLE) AS opening_cost_factor, TRY_CAST(NULLIF(opening_quantity::TEXT, '') AS DOUBLE) AS opening_quantity,
+         NULLIF(note::TEXT, '') AS note
+  FROM bronze.ref_key_material_buying
 ),
 contract AS (                                         -- the contract line that names the plant; one a material at a plant is read (ambiguity #291)
   SELECT c.input_code, l.plant_code, c.contract_code, c.price, c.price_index, c.term_through, c.yield_per_hectare, c.yield_assumption, l.call_off_quantity, l.area
@@ -43,7 +35,9 @@ contract AS (                                         -- the contract line that 
   QUALIFY ROW_NUMBER() OVER (PARTITION BY c.input_code, l.plant_code ORDER BY c.contract_code) = 1
 ),
 transit AS (                                          -- owned stock on its way to the plant when a plan opens
-  SELECT * FROM (VALUES ('CUP_120', 'LOX', 0.5, 1)) AS t (input_code, plant_code, transit_periods, transit_arrives)
+  SELECT input_code::TEXT AS input_code, plant_code::TEXT AS plant_code, TRY_CAST(NULLIF(transit_periods::TEXT, '') AS DOUBLE) AS transit_periods,
+         TRY_CAST(NULLIF(transit_arrives::TEXT, '') AS DOUBLE)::INT AS transit_arrives
+  FROM bronze.ref_key_material_buying WHERE TRY_CAST(NULLIF(transit_periods::TEXT, '') AS DOUBLE) > 0
 ),
 drawn AS (                                            -- every key material at every plant whose bill uses it
   SELECT DISTINCT b.component_material AS input_code, b.plant_code
