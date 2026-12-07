@@ -1036,3 +1036,21 @@ def prepares(who: str, fact: str) -> set[str] | None:
     if not rows:
         return None
     return {"ALL"} if any(r["site"] is None for r in rows) else {r["site"] for r in rows}
+
+
+def may_enter(who: str, fact: str, site: str | None = None) -> bool:
+    """Whether the person may enter the fact — at the site given, or anywhere (DEC-20261208-01 point 4; ambiguity #297): an act
+    that enters a declared fact asks this and nothing else."""
+    sc = prepares(who, fact)
+    return bool(sc) and (site is None or "ALL" in sc or site in sc)
+
+
+def entering(who: str, facts: str | tuple[str, ...], site: str | None = None) -> dict:
+    """The receipt's check for an act that enters a fact: who prepares it, said."""
+    facts = (facts,) if isinstance(facts, str) else tuple(dict.fromkeys(facts))
+    ok = any(may_enter(who, f, site) for f in facts)
+    owners = sorted({fact_preparer(f).get("type_name") or "nobody yet" for f in facts})
+    where = f" at {site}" if site else ""
+    return {"check": "who prepares it", "ok": ok,
+            "says": f"{who} prepares {' or '.join(f.replace('_', ' ') for f in facts)}{where}" if ok
+            else f"prepared by {', '.join(owners)}{where} — set under Admin → Planning roles"}

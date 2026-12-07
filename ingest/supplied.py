@@ -77,6 +77,9 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
         f"{len(roles)} roles")
     asg = [r for r in _latest(R("reg_planning_assignment", "plan"), ("person", "role_no"), "set_on").values() if not r.get("valid_to")]
     say("every assignment names a role", "required", sorted({f"{a['person']} to {a['role_no']}" for a in asg if a["role_no"] not in roles}), f"{len(asg)} assignments")
+    staffed = {roles[a["role_no"]]["type_code"] for a in asg if a["role_no"] in roles}
+    say("every fact's preparing type is held by someone", "expected",
+        sorted(f"{f}: {t}" for f in facts for t in prep.get(f, []) if t not in staffed), "each preparing type has a role someone holds")
 
     # ── the network and the materials ───────────────────────────────────────────────────────────────────────────────────
     nodes = {r["node_code"]: r for r in R("dim_node")}

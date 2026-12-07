@@ -21,6 +21,7 @@ from .figures import Filter, Measure
 from .words import said
 
 VERB = "delta.supply.enter"
+FACT = "production_quantities"                         # what typing production enters (ambiguity #297)
 ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "material_code", "plant_code", "period", "quantity", "reason", "entered_by", "entered_at"]
 ACTS = LogLanding("plan", "reg_production_act", ACT_COLUMNS)
 
@@ -35,7 +36,7 @@ INVENTORY = """<h1>Inventory<small>{{ version|plan }} · {{ node_name }} · repl
 {{ grid_style() }}<style>.seg{display:flex;gap:.6rem;flex-wrap:wrap;margin:.4rem 0}</style>"""
 
 SUPPLY = """<h1>Supply plan<small>{{ version|plan }} · the production requirement by plant — what the inventory plan asks each plant to make, not sequenced against the lines</small></h1>
-<p class="hint">Each plant's requirement is its replenishment of the DCs it supplies, less its own finished stock, on its own order-up-to target. Whether the lines can make it is the capacity reading's question, not this page's. {% if may and is_open %}You plan supply: type a quantity in a period's cell over the proposal and save it with a reason — the proposal stays beside it, and materials read what stands after the next run.{% else %}Typed over by {{ holders|join(', ') or 'nobody yet' }}.{% endif %}</p>
+<p class="hint">Each plant's requirement is its replenishment of the DCs it supplies, less its own finished stock, on its own order-up-to target. Whether the lines can make it is the capacity reading's question, not this page's. {% if may and is_open %}You plan production at the plants your roles cover: type a quantity in a period's cell over the proposal and save it with a reason — the proposal stays beside it, and materials read what stands after the next run.{% else %}Typed over by {{ holders|join(', ') or 'nobody yet' }}.{% endif %}</p>
 {{ grid_choice(g) }}
 {% if g.editable %}<form method="post" action="{{ url_for('plan.production_type') }}" id="type">{% for k in ('version', 'location', 'material') %}{% if request.args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ request.args.get(k) }}">{% endif %}{% endfor %}{% endif %}
 {{ grid_table(g) }}
@@ -136,14 +137,18 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             filters = [Filter("plant", "plant", tuple((p, names.get(p, p)) for p in sorted({r["attrs"]["plant"] for r in rows.values()}))),
                        Filter("category", "category", tuple((x, reads.node_label("material", x) or x) for x in cats))]
             vp = reads.version_periods(version)
-            may, is_open = roles.may(who, VERB), v.get("status") == "open"
+            scope = reads.prepares(who, FACT)                  # production typed only at the plants the person prepares it at (DEC-20261208-01; #297)
+            may, is_open = bool(scope), v.get("status") == "open"
+            for row in rows.values():
+                if not ("ALL" in (scope or ()) or row["attrs"]["plant"] in (scope or ())):
+                    row["not_typed"] = ("quantity",)
             g = figures.table("sup", list(rows.values()), measures, "quantity", figures.columns(vp, actuals=False, quarters=False), row_head="Materials at their plant",
                               filters=filters, total="Cases to make", editable=may and is_open, plan_periods=set(vp["plan"]), year_says="plan periods",
                               empty="No production requirement on this plan.")
             typed = q("""select a.*, r.proposed from plan.production_act a left join plan.production_requirement r using (version_id, material_code, plant_code, period)
                          where a.version_id = ? order by a.material_code, a.period""", version)
             return page(figures.MACROS + MACRO + SUPPLY, title="Supply plan", active="supply", width="none", version=version, g=g, typed=typed,
-                        may=may, holders=reads.holders(VERB), is_open=is_open, who_=who, last=session.last, receipt_acts=("production",))
+                        may=may, holders=[reads.fact_preparer(FACT).get("type_name") or "nobody yet"], is_open=is_open, who_=who, last=session.last, receipt_acts=("production",))
         except Busy as e:
             return busy("Supply plan", e)
 
@@ -162,7 +167,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         cell = q("select proposed from plan.production_requirement where version_id = ? and material_code = ? and plant_code = ? and period = ?", version, mat, plant, period)
         stage = reads.stage_open(version, "production") if hasattr(reads, "stage_open") else (True, "")
         checks = [
-            {"check": "who may plan supply", "ok": roles.may(who, VERB), "says": f"{who} holds {said(VERB)}" if roles.may(who, VERB) else f"{who} does not hold {said(VERB)} — supply is planned by {', '.join(reads.holders(VERB))}"},
+            reads.entering(who, FACT, plant),
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
             {"check": "the stage is open", "ok": stage[0], "says": stage[1] or "production is open on this plan"},
             {"check": "a proposal to type over", "ok": bool(cell), "says": f"{mat} at {plant} in {period}: {cell[0]['proposed']:,.0f} proposed" if cell else f"{mat or 'nothing'} at {plant or '—'} has no requirement in {period or 'no period'}"},
@@ -201,10 +206,12 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 x = None
             if x is None or x < 0 or r is None or period not in plan_periods:
                 bad.append(f"{raw!r} for {m} at {plant} in {period}"); continue
+            if not reads.may_enter(who, FACT, plant):
+                bad.append(f"{m} at {plant} in {period}: production there is prepared by {reads.fact_preparer(FACT).get('type_name') or 'nobody yet'} at that plant"); continue
             changed[(m, plant, period)] = x
         stage = reads.stage_open(version, "production") if hasattr(reads, "stage_open") else (True, "")
         checks = [
-            {"check": "who may plan supply", "ok": roles.may(who, VERB), "says": f"{who} holds {said(VERB)}" if roles.may(who, VERB) else f"{who} does not hold {said(VERB)} — supply is planned by {', '.join(reads.holders(VERB))}"},
+            reads.entering(who, FACT),
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
             {"check": "the stage is open", "ok": stage[0], "says": stage[1] or "production is open on this plan"},
             {"check": "quantities typed", "ok": bool(changed) and not bad, "says": ("refused: " + "; ".join(bad)) if bad else ("; ".join(f"{m} at {pl} in {per}: {x:,.0f}" for (m, pl, per), x in sorted(changed.items())) or "no cell differs from the figure it was drawn with")},
@@ -230,7 +237,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         reason = (f.get("reason") or "").strip()
         v = (reads.version(act[0]["version_id"]) or {}) if act else {}
         checks = [
-            {"check": "who may plan supply", "ok": roles.may(who, VERB), "says": f"{who} holds {said(VERB)}" if roles.may(who, VERB) else f"{who} does not hold {said(VERB)}"},
+            reads.entering(who, FACT, act[0]["plant_code"] if act else None),
             {"check": "a typed quantity standing", "ok": bool(act), "says": f"{act[0]['act_id']}: {act[0]['material_code']} at {act[0]['plant_code']} in {act[0]['period']}" if act else "no such typed quantity in force"},
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{v.get('version_id', '—')} is {v.get('status', 'unknown')}"},
             {"check": "a reason", "ok": bool(reason), "says": reason or "a withdrawal says why"},

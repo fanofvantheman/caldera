@@ -14,6 +14,8 @@ from . import overrides, purchasing_plan as W
 from .purchases import VERB, per, when
 from .words import said
 
+PLAN_FACTS = ("purchasing_quantities", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
+
 PAGE = """<h1>My plans<small>the purchasing plans you keep · what each reads · the snapshots you have sent to an IBP plan</small></h1>
 <div class="cards">
 <div class="card stat"><span>Plans</span><b>{{ rows|length }}</b><div class="small muted">yours</div></div>
@@ -198,7 +200,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     standing=standing, n_standing=sum(1 for s in standing.values() if s.get("owner") == who),
                     n_changed=sum(r["changed"] for r in rows), n_changed_plans=sum(1 for r in rows if r["changed"]),
                     view=view if view in standing else None, viewing=standing.get(view) if view else None,
-                    may=roles.may(who, W.kind().get("owner_verb") or VERB), start=start, new_name=f"{start_name} — copy" if start_name else "",
+                    may=reads.entering(who, PLAN_FACTS)["ok"], start=start, new_name=f"{start_name} — copy" if start_name else "",
                     all_sources=[v for v in targets if pv[v["version_id"]]["n"] == 0], default_source=(open_sources[0]["version_id"] if open_sources else None),
                     asked=asked, asked_of_me=asked_of_me, answerable=lambda r: W.sources(r["actuals_to"]),
                     pn=lambda codes, sep: sep.join(plants.get(c, c) for c in codes), key_plants=W.key_plants(), sheet_columns=W.sheet_columns(), per=per, when=when, **ctx)
@@ -215,7 +217,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         return p if p and p["owner"] == who else None
 
     def _refused(who: str) -> str | None:
-        return None if roles.may(who, VERB) else f"{who} does not hold {said(VERB)} — purchases are planned by {', '.join(reads.holders(VERB))}"
+        """A purchasing plan is kept, refreshed and sent by whoever prepares one of the facts it holds (DEC-20261208-01; ambiguity #297)."""
+        c = reads.entering(who, PLAN_FACTS)
+        return None if c["ok"] else c["says"]
 
     @bp.post("/purchasing/new")
     def purchasing_new():
@@ -304,7 +308,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         return redirect(url_for("plan.purchasing_plans") + "#chosen")
 
     def _sent(who: str, into: str, checks: list, placed: bool, copy: dict, what: str):
-        checks = [{"check": "who may plan purchases", "ok": not _refused(who), "says": _refused(who) or f"{who} holds {said(VERB)}"}] + checks
+        checks = [reads.entering(who, PLAN_FACTS)] + checks
         placed = placed and not _refused(who)
         session.last = receipts.write("purchase.send", who, what, checks, placed)
         name = reads.plan_codes().get(into, (into, into))[1]

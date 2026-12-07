@@ -19,7 +19,6 @@ from flask import redirect, request, url_for
 
 from . import bills, figures, purchasing_plan
 from .figures import Filter, Measure
-from .words import said
 
 VERB = "register.supply_plan.maintain"
 # one table, a key raw material at its plant a row (DEC-20261119-05), each a movement table — each element a row, in volume,
@@ -270,8 +269,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                    Filter("category", "used by", tuple((ct, cat_names.get(ct, ct)) for ct in used)),
                    Filter("type", "type", tuple((t, t.replace("_", " ")) for t in sorted({r["attrs"]["type"] for r in rows.values() if r["attrs"]["type"]}))),
                    Filter("source", "bought", tuple((x, x) for x in sorted({r["attrs"]["source"] for r in rows.values() if r["attrs"]["source"]})))]
-        may = roles.may(who, VERB)
         scope = {k: reads.prepares(who, fact) for k, fact in FACTS.items()}    # each fact typed only where the person's roles prepare it (DEC-20261124-07)
+        may = any(scope.values())                          # the page is typed in by whoever prepares one of its facts (DEC-20261208-01; ambiguity #297)
         mine = {k: bool(v) for k, v in scope.items()}
         owners = {k: reads.fact_preparer(fact) for k, fact in FACTS.items()}
         measures = [replace(m, input=m.input and mine.get(m.key, False)) for m in MEASURES]
@@ -361,7 +360,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                                                               f"price {d['price']:,.4f}" if d.get("price") is not None else ""] if x)
                           for (i, pl, per_), d in sorted(changed.items()))
         checks = [
-            {"check": "who may plan purchases", "ok": roles.may(who, VERB), "says": f"{who} holds {said(VERB)}" if roles.may(who, VERB) else f"{who} does not hold {said(VERB)} — purchases are planned by {', '.join(reads.holders(VERB))}"},
+            reads.entering(who, tuple(FACTS.values())),
             {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
             {"check": "a quantity and a price together", "ok": (bool(changed) or bool(moved)) and not bad,
              "says": "; ".join(bad) if bad else (cells or ("no receipt typed" if moved else "nothing typed differs from what the table showed"))},
@@ -463,7 +462,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         who = who_fn()
         p = _plan_posted(who)
         t = tuple((request.form.get("transfer") or "").split("|"))
-        if p and roles.may(who, VERB) and len(t) == 4 and both_ends(reads.prepares(who, FACTS[TRANSFER]), t[1], t[2]):
+        if p and len(t) == 4 and both_ends(reads.prepares(who, FACTS[TRANSFER]), t[1], t[2]):
             purchasing_plan.drop_transfer(p["id"], t)
             session.say(f"transfer removed from {p['name']} — both plants' balances move", True)
         return redirect(figures.back(url_for("plan.material_purchases") + "#moved"))
@@ -475,8 +474,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         who = who_fn()
         p = _plan_posted(who)
         rows = {tuple(x.split("~", 1)) for x in (request.form.get("rows") or "").split(",") if "~" in x}
-        n = purchasing_plan.clear(p["id"], rows) if p and roles.may(who, VERB) and rows else 0
-        checks = [{"check": "who may plan purchases", "ok": roles.may(who, VERB), "says": f"{who} holds {said(VERB)}" if roles.may(who, VERB) else f"{who} does not hold {said(VERB)}"},
+        rows = {r for r in rows if reads.may_enter(who, FACTS["additional_quantity"], r[1])}     # only where the person prepares the receipts
+        n = purchasing_plan.clear(p["id"], rows) if p and rows else 0
+        checks = [reads.entering(who, FACTS["additional_quantity"]),
                   {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
                   {"check": "receipts typed in the rows shown", "ok": n > 0, "says": f"{n} cleared — each cell is empty" if n else "nothing typed there"}]
         session.last = receipts.write("purchase.clear", who, f"{n} receipts", checks, n > 0)
@@ -489,7 +489,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         who = who_fn()
         p = _plan_posted(who)
         cell = tuple((request.form.get("cell") or "").split("|"))
-        if p and roles.may(who, VERB) and len(cell) == 3:
+        if p and len(cell) == 3 and reads.may_enter(who, FACTS["additional_quantity"], cell[1]):
             purchasing_plan.drop(p["id"], cell)
             session.say(f"removed from {p['name']} — what stands in an IBP plan changes only when a snapshot is sent", True)
         return redirect(figures.back(url_for("plan.material_purchases") + "#typed"))
