@@ -86,6 +86,7 @@ PROCESSES = [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
             Section("my_plans", "My plans", "plan.purchasing_plans", verbs=PURCHASING + ["delta.supply.enter"]),
             Section("purchases", "Material balance", "plan.material_purchases", verbs=PURCHASING, uses=("purchasing",)),
+            Section("contracts", "Supply contracts", "plan.purchasing_contracts", verbs=PURCHASING, uses=("purchasing",)),
         ]),
     ]),
     Process("ibp", "Integrated business planning", says="Demand through supply to the one set of numbers the business runs on.", areas=[
@@ -187,6 +188,7 @@ PROCESSES = [
                 Tab("std_typed", "Typed", "plan.unit_cost_typed", verbs=FIN_READ + ["overlay.finance.enter"], uses=("version",))]),
             # the purchase plan's stock, read as given: Finance does not plan purchases (DEC-20261116-04 points 5, 7)
             Section("material_stock", "Material stock", "plan.material_stock", uses=("version", "location"), verbs=[*FIN_READ, "register.cost_input.maintain"]),
+            Section("supply_contracts", "Supply contracts", "plan.supply_contracts", uses=("version",), verbs=[*FIN_READ, "register.cost_input.maintain"]),
             Section("landed", "Landed cost", RUNG, {"slug": "landed"}, verbs=["register.supplier_price_list.maintain", "register.freight_contract.maintain", "register.hedge_book.maintain", "register.customs.maintain"]),
         ]),
         # the cost side: the entities' ledgers read through the plan's own cost centres (DEC-20261113-03)

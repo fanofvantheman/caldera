@@ -42,6 +42,7 @@ from . import workflow
 from . import views
 from . import standard
 from . import pools
+from . import contracts
 from . import purchases
 from . import typed_cost
 from . import supply
@@ -2871,6 +2872,7 @@ views.register(plan, _page, _who, _ctx, _busy, session, roles)
 standard.register(plan, _page, _who, _ctx, _busy)
 pools.register(plan, _page, _who, _ctx, _busy, session, roles)
 purchases.register(plan, _page, _who, _ctx, _busy, session, roles)
+contracts.register(plan, _page, _who, _ctx, _busy, session, roles)
 my_plans.register(plan, _page, _who, _ctx, _busy, session, roles)
 plan_list.register(plan, _page, _who, _ctx, _busy, session, roles)
 graph.register(plan, _page, _who, _ctx, _busy, session, roles)
