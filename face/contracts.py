@@ -32,7 +32,7 @@ from .planning_roles import _latest
 FACT = "supply_contracts"
 NUMBERS = ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price")
 CONTRACTS = LogLanding("plan", "reg_supply_contract", ["contract_code", "contract_name", "supplier", "input_code", "kind", "term_from", "term_through", *NUMBERS[:3],
-                                                       "yield_per_hectare", "yield_assumption", "price", "price_index", "note", "status", "set_by", "set_on"])
+                                                       "yield_per_hectare", "yield_assumption", "price", "price_index", "note", "status", "set_by", "set_on", "region"])
 LINES = LogLanding("plan", "reg_supply_contract_line", ["contract_code", "plant_code", "call_off_quantity", "area", "status", "set_by", "set_on"])
 KINDS = {"continuous": "continuous supply", "seasonal": "seasonal intake"}
 
@@ -58,7 +58,8 @@ PAGE = """<h1>{{ title }}<small>{{ (version|plan) if finance else p.name }} · {
 {% if c.kind == 'continuous' %}<tr><td>Term</td><td><input name="term_from" value="{{ c.term_from or '' }}" size="8" placeholder="2026P01" {{ dis }}> through <input name="term_through" value="{{ c.term_through or '' }}" size="8" placeholder="2028P06" {{ dis }}></td></tr>
 <tr><td>A year takes</td><td>at least <input name="minimum_quantity" value="{{ num(c.minimum_quantity) }}" size="11" {{ dis }}> at most <input name="maximum_quantity" value="{{ num(c.maximum_quantity) }}" size="11" {{ dis }}> · a period at most <input name="period_limit" value="{{ num(c.period_limit) }}" size="10" placeholder="no limit" {{ dis }}> {{ c.uom }}</td></tr>
 <tr><td>Price</td><td><input name="price" value="{{ num(c.price) }}" size="9" placeholder="in force" {{ dis }}> a {{ c.uom }} · moving with <select name="price_index" {{ dis }}><option value="">nothing — fixed</option>{% for a in indices %}<option value="{{ a.assumption_code }}"{{ ' selected' if a.assumption_code == c.price_index }}>{{ a.assumption_name }}</option>{% endfor %}</select></td></tr>
-{% else %}<tr><td>Yield at contract</td><td><input name="yield_per_hectare" value="{{ num(c.yield_per_hectare) }}" size="8" {{ dis }}> {{ c.uom }} a hectare · intake {{ c.season or 'no window declared' }} · the yield now expected is <select name="yield_assumption" {{ dis }}><option value="">the contract's, always</option>{% for a in indices %}<option value="{{ a.assumption_code }}"{{ ' selected' if a.assumption_code == c.yield_assumption }}>{{ a.assumption_name }}</option>{% endfor %}</select></td></tr>{% endif %}
+{% else %}<tr><td>Grown in</td><td><input name="region" value="{{ c.region or '' }}" size="24" placeholder="the growing region" {{ dis }}></td></tr>
+<tr><td>Yield at contract</td><td><input name="yield_per_hectare" value="{{ num(c.yield_per_hectare) }}" size="8" {{ dis }}> {{ c.uom }} a hectare · intake {{ c.season or 'no window declared' }} · the yield now expected is <select name="yield_assumption" {{ dis }}><option value="">the contract's, always</option>{% for a in indices %}<option value="{{ a.assumption_code }}"{{ ' selected' if a.assumption_code == c.yield_assumption }}>{{ a.assumption_name }}</option>{% endfor %}</select></td></tr>{% endif %}
 {% for pl in c.places %}<tr><td>{{ plants.get(pl.plant_code, pl.plant_code) }}</td><td><input name="line_{{ pl.plant_code }}" value="{{ num(pl.figure) }}" size="11" placeholder="not delivered" {{ dis }}> {{ (c.uom ~ ' called off a period') if c.kind == 'continuous' else 'hectares contracted' }}</td></tr>{% endfor %}
 <tr><td>Note</td><td><input name="note" value="{{ c.note or '' }}" size="70" {{ dis }}></td></tr>
 {% if may %}<tr><td></td><td><button class="act">Save</button> <button class="act" name="withdraw" value="1" onclick="return confirm('Withdraw {{ c.contract_code }}? It stays on file and is read by nothing.')">Withdraw</button></td></tr>{% endif %}
@@ -72,7 +73,7 @@ PAGE = """<h1>{{ title }}<small>{{ (version|plan) if finance else p.name }} · {
 <tr><td>Material</td><td><select name="input_code">{% for m in materials %}<option value="{{ m.input_code }}">{{ m.material_name }} ({{ m.base_uom }}) — held at {{ m.plants|join(', ') }}</option>{% endfor %}</select></td></tr>
 <tr><td>Kind</td><td><select name="kind">{% for k, v in kinds.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></td></tr>
 <tr><td>Continuous supply</td><td>from <input name="term_from" size="8" placeholder="2027P01"> through <input name="term_through" size="8" placeholder="2028P12"> · a year takes at least <input name="minimum_quantity" size="10"> at most <input name="maximum_quantity" size="10"> · a period at most <input name="period_limit" size="9" placeholder="no limit"> · price <input name="price" size="8" placeholder="in force"> moving with <select name="price_index"><option value="">nothing — fixed</option>{% for a in indices %}<option value="{{ a.assumption_code }}">{{ a.assumption_name }}</option>{% endfor %}</select></td></tr>
-<tr><td>Seasonal intake</td><td>yield at contract <input name="yield_per_hectare" size="8"> a hectare · the yield now expected is <select name="yield_assumption"><option value="">the contract's, always</option>{% for a in indices %}<option value="{{ a.assumption_code }}">{{ a.assumption_name }}</option>{% endfor %}</select></td></tr>
+<tr><td>Seasonal intake</td><td>grown in <input name="region" size="18" placeholder="the growing region"> · yield at contract <input name="yield_per_hectare" size="8"> a hectare · the yield now expected is <select name="yield_assumption"><option value="">the contract's, always</option>{% for a in indices %}<option value="{{ a.assumption_code }}">{{ a.assumption_name }}</option>{% endfor %}</select></td></tr>
 {% for code, name in plants_made.items() %}<tr><td>{{ name }}</td><td><input name="line_{{ code }}" size="11" placeholder="not delivered"> called off a period, or hectares contracted</td></tr>{% endfor %}
 <tr><td>Note</td><td><input name="note" size="70"></td></tr>
 <tr><td></td><td><button class="act">Add the contract</button></td></tr>
@@ -256,7 +257,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         kind = old["kind"] if old else (f.get("kind") or "")
         row = {"contract_code": code, "contract_name": (f.get("contract_name") or "").strip(), "supplier": (f.get("supplier") or "").strip(), "input_code": inp, "kind": kind,
                "note": (f.get("note") or "").strip(), "status": "live", "set_by": who, "set_on": at}
-        fields = ("term_from", "term_through", "minimum_quantity", "maximum_quantity", "period_limit", "price", "price_index") if kind == "continuous" else ("yield_per_hectare", "yield_assumption")
+        fields = ("term_from", "term_through", "minimum_quantity", "maximum_quantity", "period_limit", "price", "price_index") if kind == "continuous" else ("yield_per_hectare", "yield_assumption", "region")
         row.update({k: (f.get(k) or "").strip() for k in fields})
         n = {k: _num(row.get(k)) for k in NUMBERS}
         figs = {pl: _num((f.get(f"line_{pl}") or "").strip()) for pl in sorted(held.get(inp, set()))}

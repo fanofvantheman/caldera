@@ -9,6 +9,7 @@
 # change.kind:  baseline    a product category's statistical baseline, by pct percent
 #               adjustment  demand planning's adjustment to a category, by points (percentage points of its baseline)
 #               service     a service class's level, by points
+#               yield       a crop's expected yield, by region — an amendment taken in by the next run (see demo/short_crop.yaml)
 name: A newer statistical forecast
 arrivals:
   - key: forecast

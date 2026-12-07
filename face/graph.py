@@ -1942,6 +1942,38 @@ def _demo() -> dict:
     return {"name": str(d.get("name") or ""), "arrivals": [a for a in (d.get("arrivals") or []) if isinstance(a, dict) and a.get("key") and isinstance(a.get("change"), dict)]}
 
 
+DEMO_AMEND = "AA-DEMO-"                  # the id a demonstration's own amendment carries, so a reset can take it away again
+
+
+def _crop_update(version: str | None, a: dict, by: str) -> None:
+    """A crop update arriving (ambiguity #294): the yield assumption it names amended on the plan's version from the period
+    it says (or the version's first open one), to the figure it says — in the plan after the next run."""
+    import datetime as dt
+    from . import assumptions
+    ch = a["change"]
+    code = str(ch.get("assumption") or "")
+    open_ = [r["period"] for r in q("select period from plan.assumption_in_force where version_id = ? and assumption_code = ? and period > "
+                                      "(select from_period from dims.ctl_version where version_id = ?) order by period", version, code, version)]
+    start = str(ch.get("from") or "") if str(ch.get("from") or "") in open_ else (open_[0] if open_ else None)
+    if not version or not start or ch.get("pct") is None:
+        return
+    at = dt.datetime.now()
+    assumptions.LANDING.place([{"amend_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}", "version_id": version, "assumption_code": code,
+                                "valid_from": start, "value": repr(float(ch["pct"])), "note": str(a.get("label") or a["key"]),
+                                "entered_by": by, "entered_on": at.isoformat(timespec="seconds")}], by)
+
+
+def _crop_updates_removed() -> int:
+    """The demonstration's own amendments taken out of the landing again; the next run restores what they moved."""
+    from . import assumptions
+    n = 0
+    for f in sorted(assumptions.LANDING.folder.glob("*.csv")) if assumptions.LANDING.folder.is_dir() else []:
+        with open(f, encoding="utf-8") as fh:
+            if DEMO_AMEND in fh.read():
+                f.unlink(); n += 1
+    return n
+
+
 def _rule() -> str:
     """The version of the distribution calculation in force: its own text, kept in the store and named by it."""
     if "rule" not in _FACTS:
@@ -2075,8 +2107,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             arrival = next((a for a in _demo()["arrivals"] if str(a["key"]) == str(body.get("id"))), None) if act == "arrive" else None
 
             def arrive(a, committed):
-                """Content arriving in the main plan from someone else, as the demonstration declares it. Nobody's own state is touched."""
+                """Content arriving in the main plan from someone else, as the demonstration declares it. Nobody's own state is touched.
+                A crop update (`yield`) is an amendment of a yield assumption on the plan's version, placed in the landing as any
+                amendment is and taken in by the next run (ambiguity #294): nothing of the plan's own store moves."""
                 ch, by = a["change"], str(a.get("from") or "another planner")
+                if ch.get("kind") == "yield":
+                    _crop_update(version, a, by)
+                    return committed
                 contents = {k: st.rows(committed, k) for k in st.facts(committed)}
                 for k in list(contents):
                     kp = FI.parts_of(k)
@@ -2096,6 +2133,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 if built != committed:
                     st.move(cname, built, committed, "the plan", "demonstration reset")
                 committed = sid = built
+                _crop_updates_removed()
                 for a in _demo()["arrivals"]:
                     if a.get("waiting"):
                         committed = arrive(a, committed)

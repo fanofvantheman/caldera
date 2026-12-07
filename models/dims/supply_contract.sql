@@ -5,7 +5,8 @@
                   period by period. For each cycle a minimum the business must take, a maximum it may take and, for
                   some, the most it may take in one period; a cycle the term covers part of carries that part
      seasonal     for a crop, and for an area: the hectares contracted for delivery to each plant and the yield expected
-                  of a hectare. The business takes the whole crop, in the material's intake window each year — no
+                  of a hectare, grown in a region the contract declares (ambiguity #294) — each region's contract names
+                  its own yield assumption, so one region's season moves only its crop. The business takes the whole crop, in the material's intake window each year — no
                   minimum, no maximum. The yield as now expected is an assumption of the plan (yield_assumption), a
                   percentage of the yield here, 100 until moved
    The price is the contract's own (fixed, or × its index ÷ 100) or, with none, the price in force when it is received —
@@ -18,7 +19,7 @@ WITH latest AS (
 )
 SELECT c.contract_code::TEXT AS contract_code, c.contract_name::TEXT AS contract_name, NULLIF(c.supplier::TEXT, '') AS supplier, c.input_code::TEXT AS input_code,
        (SELECT string_agg(l.plant_code, ',' ORDER BY l.plant_code) FROM dims.supply_contract_line l WHERE l.contract_code = c.contract_code) AS plants,
-       c.kind::TEXT AS kind, i.campaign_window::TEXT AS season, NULLIF(c.term_from::TEXT, '') AS term_from, NULLIF(c.term_through::TEXT, '') AS term_through,
+       c.kind::TEXT AS kind, NULLIF(c.region::TEXT, '') AS region, i.campaign_window::TEXT AS season, NULLIF(c.term_from::TEXT, '') AS term_from, NULLIF(c.term_through::TEXT, '') AS term_through,
        c.minimum_quantity::DOUBLE AS minimum_quantity, c.maximum_quantity::DOUBLE AS maximum_quantity, c.period_limit::DOUBLE AS period_limit,
        c.yield_per_hectare::DOUBLE AS yield_per_hectare, NULLIF(c.yield_assumption::TEXT, '') AS yield_assumption,
        c.price::DOUBLE AS price, NULLIF(c.price_index::TEXT, '') AS price_index, NULLIF(c.note::TEXT, '') AS note, c.set_by::TEXT AS set_by, c.set_on::TEXT AS set_on

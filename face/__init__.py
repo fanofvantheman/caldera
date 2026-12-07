@@ -86,6 +86,8 @@ PROCESSES = [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
             Section("my_plans", "My plans", "plan.purchasing_plans", verbs=PURCHASING + ["delta.supply.enter"]),
             Section("purchases", "Material balance", "plan.material_purchases", verbs=PURCHASING, uses=("purchasing",)),
+            # the person's own purchasing plans read together, one column a plan (ambiguity #290, #294)
+            Section("side_by_side", "Side by side", "plan.purchasing_side_by_side", verbs=PURCHASING),
             Section("contracts", "Supply contracts", "plan.purchasing_contracts", verbs=PURCHASING, uses=("purchasing",)),
         ]),
     ]),

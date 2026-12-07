@@ -1,0 +1,17 @@
+# A short crop: news of one growing region's season arrives while the planners work. Chosen with the environment variable
+# CALDERA_DEMO_SCENARIO=demo/short_crop.yaml (from build/); the default file is demo/plan_on_a_page.yaml.
+#
+# change.kind:  yield       a crop's expected yield, by region: the yield assumption named is amended on the plan's version
+#                           to pct (% of the yield at contract), from the period given or the first open one. It is in the
+#                           plan after the next run — the material balance reads it there, and a purchasing plan when it
+#                           next takes its copies. Reset on the page takes the amendment away again; a run restores it.
+#               baseline, adjustment, service — as in demo/plan_on_a_page.yaml
+#
+# The figures are placeholders, declared, until the demonstration is rehearsed: which region, how short, and from when.
+name: A short crop
+arrivals:
+  - key: crop
+    label: The Riverland peach crop is expected 40% short
+    object: g_receipts
+    from: the field team
+    change: {kind: yield, assumption: YIELD_PEACH_RIV, pct: 60}

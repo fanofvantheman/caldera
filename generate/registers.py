@@ -306,15 +306,22 @@ SUPPLY_CONTRACTS = [  # code, name, supplier, material, kind, from, through, min
      "fixed for the year; both plants call off against it"),
     ("TOMATO-G", "Tomato grower contracts", "Goulburn Valley tomato growers", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "YIELD_TOMATO", "", "",
      "grower blocks: the whole crop is taken, settled at intake"),
-    ("PEACH-G", "Peach grower contracts", "Riverland and Goulburn orchardists", "PEACH", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEACH", "", "",
-     "orchard blocks, each delivering to its plant: the whole crop is taken"),
+    ("PEACH-RIV", "Peach grower contracts, Riverland", "Riverland orchardists", "PEACH", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEACH_RIV", "", "",
+     "orchard blocks delivering to Loxton: the whole crop is taken"),
+    ("PEACH-GV", "Peach grower contracts, Goulburn Valley", "Goulburn Valley orchardists", "PEACH", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEACH_GV", "", "",
+     "orchard blocks delivering to Echuca: the whole crop is taken"),
     ("PEAR-G", "Pear grower contracts", "Goulburn Valley orchardists", "PEAR", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEAR", "", "",
      "orchard blocks, each delivering to its plant: the whole crop is taken"),
 ]
 SUPPLY_CONTRACT_LINES = [  # contract, plant, the plant's call-off a period (continuous), hectares contracted for delivery to it (seasonal)
     ("SUGAR-A", "ECH", 80.0, ""), ("SUGAR-A", "LOX", 30.0, ""), ("BEANS-A", "ECH", 110.0, ""), ("CANS-A", "ECH", 2200000.0, ""), ("CANS-A", "LOX", 1100000.0, ""),
-    ("TOMATO-G", "ECH", "", 150.0), ("PEACH-G", "LOX", "", 300.0), ("PEACH-G", "ECH", "", 70.0), ("PEAR-G", "ECH", "", 60.0), ("PEAR-G", "LOX", "", 17.0),
+    ("TOMATO-G", "ECH", "", 150.0), ("PEACH-RIV", "LOX", "", 300.0), ("PEACH-GV", "ECH", "", 70.0), ("PEAR-G", "ECH", "", 60.0), ("PEAR-G", "LOX", "", 17.0),
 ]
+
+
+# the growing region a seasonal contract's crop is grown in (ambiguity #290, #294): each region's contract names its own
+# yield assumption, so one region's season moves only its own crop
+CONTRACT_REGION = {"TOMATO-G": "Goulburn Valley", "PEACH-RIV": "Riverland", "PEACH-GV": "Goulburn Valley", "PEAR-G": "Goulburn Valley"}
 
 
 def supply_contracts() -> dict[str, list[dict]]:
@@ -322,7 +329,7 @@ def supply_contracts() -> dict[str, list[dict]]:
     by = {"set_by": "procurement@caldera", "set_on": "2026-06-29T09:00:00"}
     cols = ("contract_code", "contract_name", "supplier", "input_code", "kind", "term_from", "term_through", "minimum_quantity", "maximum_quantity", "period_limit",
             "yield_per_hectare", "yield_assumption", "price", "price_index", "note")
-    return {"reg_supply_contract": [{**dict(zip(cols, c)), "status": "live", **by} for c in SUPPLY_CONTRACTS],
+    return {"reg_supply_contract": [{**dict(zip(cols, c)), "region": CONTRACT_REGION.get(c[0], ""), "status": "live", **by} for c in SUPPLY_CONTRACTS],
             "reg_supply_contract_line": [{"contract_code": c, "plant_code": p, "call_off_quantity": q, "area": a, "status": "live", **by} for c, p, q, a in SUPPLY_CONTRACT_LINES]}
 
 
@@ -371,7 +378,8 @@ def assumptions() -> list[dict]:
         "RESIN_IDX":   ("PP resin price index (FY2027P01 = 100)", "index", 100.0),
         "SUGAR_IDX":   ("Sugar price index (FY2027P01 = 100)", "index", 100.0),
         "YIELD_TOMATO": ("Tomato crop yield expected, % of the yield at contract", "index", 100.0),
-        "YIELD_PEACH": ("Peach crop yield expected, % of the yield at contract", "index", 100.0),
+        "YIELD_PEACH_RIV": ("Peach crop yield expected, Riverland, % of the yield at contract", "index", 100.0),
+        "YIELD_PEACH_GV": ("Peach crop yield expected, Goulburn Valley, % of the yield at contract", "index", 100.0),
         "YIELD_PEAR":  ("Pear crop yield expected, % of the yield at contract", "index", 100.0),
         "USAGE_ECH":   ("Expected usage at Echuca, % of the bill", "index", 100.0),
         "USAGE_LOX":   ("Expected usage at Loxton, % of the bill", "index", 100.0),
