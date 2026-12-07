@@ -225,7 +225,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl .alts .vrow{display:flex;align-items:baseline;gap:.8rem;margin:-.25rem 0 0 1.4rem;font-family:var(--sans);font-size:1rem}.pg-ctl .alts .vrow.cur{margin:0 0 .3rem 0;font-size:1.1rem}.pg-ctl .alts .vrow i{font-style:normal;color:var(--muted);font-size:.85rem}
 .pg-ctl .alts .vrow a.vr{font-family:var(--sans);font-size:1rem;letter-spacing:0;color:var(--ink)}.pg-ctl .alts .vrow a.vr::before{content:"↳ ";color:var(--muted)}.pg-ctl .alts .vsw{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;border:1px solid rgba(var(--ink-rgb),.3);align-self:center}
 .pg-ctl .alts .vrow input{font:inherit;font-size:1rem;width:11rem;padding:.1rem .3rem;border:0;border-bottom:1px solid rgba(var(--ink-rgb),.4);background:none;color:var(--ink);user-select:text}
-.pg-in table.cmpt thead{display:table-header-group}.pg-in table.cmpt th{white-space:normal;vertical-align:bottom;letter-spacing:.04em;line-height:1.2}.pg-in table.cmpt th,.pg-in table.cmpt td{padding:1.5px 3px}.pg-in table.cmpt th a,.pg-side table.cmpt th a{cursor:pointer;color:var(--muted);text-decoration:none;margin-left:2px}.pg-in table.cmpt th a:hover{color:var(--ink)}.pg-in a[data-cshow],.pg-side a[data-cshow]{cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.pg-in table.cmpt thead{display:table-header-group}.pg-in table.cmpt th{white-space:normal;vertical-align:bottom;letter-spacing:.04em;line-height:1.2}.pg-in table.cmpt th,.pg-in table.cmpt td{padding:1.5px 3px}.cbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:.3rem 0 .4rem;font-size:.72rem}.cbar .lab{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.62rem;margin-right:3px}.cbar a,.cbar b{font-weight:400;padding:1px 7px;border:1px solid var(--rule);border-radius:999px;color:var(--muted);cursor:pointer;text-decoration:none;white-space:nowrap}.cbar .on{color:var(--ink);border-color:var(--ink)}.cbar .fx{cursor:default;opacity:.75}.cbar .seg{margin-left:6px;display:inline-flex}.cbar .seg a{border-radius:0}.cbar .seg a:first-child{border-radius:999px 0 0 999px}.cbar .seg a:last-child{border-radius:0 999px 999px 0;margin-left:-1px}td.cv{color:var(--muted)}td.cv.none{color:var(--faint)}td.cv.worse{color:var(--ink);font-weight:600}td.cv.worse::after,td.cv.better::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:5px;border:1.2px solid var(--muted)}td.cv.worse::after{background:var(--ink);border-color:var(--ink)}.pg-below tr.sub td{font-size:.72rem;border-bottom:0;padding-top:.08rem;padding-bottom:.08rem;background:rgba(var(--ink-rgb),.035)}.pg-below tr.sub td:first-child{padding-left:1.1rem;color:var(--muted);font-style:italic;background:var(--panel)}.pg-below .note{font-size:.72rem;color:var(--muted);margin:.4rem 0 0}
 .pg-ctl input{width:7rem;font:inherit;color:inherit;background:none;border:0;border-bottom:1px dotted var(--muted);padding:0;outline:0;text-align:left;-moz-appearance:textfield}
 .pg-ctl input::-webkit-inner-spin-button{display:none}
 
@@ -361,6 +361,7 @@ function controls(){
     if (AGAINST !== "ref" && AGAINST !== "main" && !tagOf(AGAINST) && !lineOf(AGAINST)) AGAINST = "ref";
     const cmp = AGAINST === "ref" ? (own ? H.ref : null) : tagOf(AGAINST) || null;      // the named point being compared with, if it is one
     const cl = cmp ? null : lineOf(AGAINST) || null, name = cmp ? cmp.name : cl ? lsay(cl) : "Main plan", here = (hs.find(x => x.here) || {}).id;
+    CMPNAME = cmp ? cmp.name : cl ? lsay(cl) : "the main plan";
     const out = OPEN === "history" ? (D.calcs || []).filter(k => sinceOf(k).length > 0).length : 0;
     lines.forEach(x => { const k = shown.some(s => s.id === x.at) ? x.at : ""; (at[k] = at[k] || []).push(x); });
     const TG = t => "<em>" + t + "</em>", acts = l => l.length ? "<span class='acts'>" + l.join("") + "</span>" : "";
@@ -402,7 +403,7 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
     if (a && a.dataset.vdrop !== undefined){ vdrop(a.dataset.vdrop); return; }      // History stays open
     if (a && a.dataset.fork !== undefined){ OPEN = null; vfork(a.dataset.fork); return; }
     if (a && a.dataset.go !== undefined){ act({act: "go", id: a.dataset.go}); return; }      // the list stays open: steps are walked back and forward
-    if (a && a.dataset.against !== undefined){ AGAINST = a.dataset.against; controls(); return; }
+    if (a && a.dataset.against !== undefined){ AGAINST = a.dataset.against; controls(); act({act: "none"}); return; }      // what the tables compare with follows: the server says how the point stood
     if (a && a.dataset.mark !== undefined){ const at = a.dataset.at; NAMING = null; AGAINST = "ref"; D.since = null; act({act: "mark", id: a.dataset.mark, at: at}); return; }      // a name already given, moved to this point
     if (a){ OPEN = null; const d = a.dataset;
       if (d.pick !== undefined){ S[c.dataset.ctl] = d.pick; SET = c.dataset.ctl; draw(); } else if (d.ver !== undefined){ SET = "history"; vswitch(d.ver); }
@@ -487,9 +488,9 @@ let ACTING = 0, DSTATE = D.sstate || "base", DASK = null;
 function vfork(sid){ vkeep(); const id = "v" + Date.now().toString(36), from = V.cur; V.n = (V.n || 0) + 1;
   act({act: "fork", id: sid, to: id}).then(() => { V.list.push({id: id, name: "Version " + V.n, tint: tint()}); V.p[id] = V.p[from]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); V.cur = id; G = null; draw(); vrename(); }); }
 function keepV(id){ V.n = (V.n || 0) + 1; const nm = "Version " + V.n; V.list.push({id: id, name: nm, tint: tint()}); V.p[id] = V.p[V.cur]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); KEPT = nm; vkeep(); }
-function act(a){ const body = Object.assign({state: V.cur, periods: D.periods}, a), n = ++ACTING; if (VFROM[body.state]) body.from = VFROM[body.state];
+function act(a){ const body = Object.assign({state: V.cur, periods: D.periods, cmp: AGAINST}, a), n = ++ACTING; if (VFROM[body.state]) body.from = VFROM[body.state];
   return fetch("graph/act", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json()).then(j => { if (n !== ACTING || j.busy || j.conflict) return;
-    DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; if ("cmpref" in j) D.cmpref = j.cmpref; DSTATE = body.state; DASK = null;
+    DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; if ("cmpat" in j) D.cmpat = j.cmpat; DSTATE = body.state; DASK = null;
     if ("prop" in j){ const s = pk(j.prop);      // the proposal as the state now stood in holds it — unless a change made here has still to be sent
       if (PT || a.kind === "proposal") LASTP = PT ? s : pk(P); else { if (s !== pk(P)){ P = unpackP(j.prop); G = null; } LASTP = pk(P); } }
     if (j.hist){ D.hist = j.hist; if (a.act !== "none" && a.act !== "go") KEPT = null; if (j.hist.kept) KEPT = true; } D.since = j.since || null; delete VFROM[body.state]; flags(); draw(); }).catch(() => { DASK = null; }); }
@@ -644,15 +645,44 @@ for (const n of D.nodes) if (n.live && D.live && D.live[n.live] && D.live[n.live
 // ---- a reading of the plan's distribution: one member's figures, or the total's
 // a live object's financial measure is the person's own choice where it has more than one (kept in the browser, like the others)
 let LPICK = {}; try { LPICK = JSON.parse(localStorage.getItem("pg-lmeas") || "{}") || {}; } catch (e){ LPICK = {}; }
-// ---- what a reported figure is compared with. Where the figure sits in a table every one that can answer there is a column
-// of its own; where it stands alone, its declared default. One that cannot answer for a figure is not offered:
-// Prior plan and Prior year are named here and offered only where the plan sends them (`cmp`); My reference only where the
-// figure is worked from the person's own state and they have a reference of their own (`D.cmpref`).
-const CMPW = {target: ["Target", "to target", "the target (the budget)"], prior_plan: ["Prior plan", "to prior plan", "the prior plan, as the last cycle left it"],
-  prior_year: ["Prior year", "to prior year", "the same quarter a year earlier, as it happened"], ref: ["My reference", "to my reference", "your reference"]};
-const CMP0 = "target";                         // the default, declared with the figure: never dropped, and what a figure opens against
-function cmps(L0){ if (!L0 || !L0.cmp) return []; const c = Object.assign({}, L0.cmp); if (L0 === (D.live || {}).network && D.cmpref) c.ref = D.cmpref;
-  return Object.keys(CMPW).filter(k => c[k] && c[k].by).map(k => ({k: k, name: CMPW[k][0], word: CMPW[k][1], what: k === "ref" ? "your reference, " + (c.ref.name || "") : CMPW[k][2], by: c[k].by})); }
+// ---- what a reported figure is compared with. A figure standing alone reads against its declared default (Target); where
+// figures sit in a table, the table carries the one standard below. Prior plan and Prior year are offered only where the
+// plan sends them (`cmp`); since the point compared with, only where the figure is worked from the person's own state
+// (`D.cmpat`, the point chosen on the History chain).
+const CORDER = ["since", "target", "prior_plan", "prior_year"], CFIX = {target: 1};
+const CMPW = {since: ["Since", "since", "the plan as it stood at the point compared with"], target: ["Target", "to target", "the target (the budget)"], prior_plan: ["Prior plan", "to prior plan", "the prior plan, as the last cycle left it"],
+  prior_year: ["Prior year", "to prior year", "the same quarter a year earlier, as it happened"]};
+const CMP0 = "target";                         // the default, declared with the figure: never hidden, and what a figure opens against
+let CMPNAME = "the main plan";                 // the point compared with, as the History chain names it
+function cmps(L0){ if (!L0) return []; const c = Object.assign({}, L0.cmp || {}); if (L0 === (D.live || {}).network && D.cmpat && D.cmpat.inv) c.since = {by: D.cmpat.inv};
+  return CORDER.filter(k => c[k] && c[k].by).map(k => ({k: k, name: k === "since" ? "Since " + CMPNAME : CMPW[k][0], word: k === "since" ? "since " + CMPNAME : CMPW[k][1], what: k === "since" ? CMPNAME + " as it stood" : CMPW[k][2], by: c[k].by})); }
+// ---- comparators on a table: one standard, for every table that carries one. One order: the plan, then since the point
+// compared with, then Target, Prior plan, Prior year. Each is shown or hidden, and all are shown as an amount or as a
+// percentage of the comparator, never both: the person's choice, kept in the browser and the same on every table. The
+// plan and Target cannot be hidden. A comparator that cannot answer on a table is not offered there; one that answers for
+// some figures leaves the others blank. A comparator shows as its difference from the plan; pointing at it gives its own
+// value and the other form. Where periods run across, comparators are rows under each measure; where a row is one
+// figure, they are columns
+const CS = (function(){ let s = null; try { s = JSON.parse(localStorage.getItem("pg-cmp") || "null"); } catch (e){ s = null; }
+  s = s && s.show ? s : {show: {since: true, target: true, prior_plan: false, prior_year: false}, pct: false};
+  const keep = () => { try { localStorage.setItem("pg-cmp", JSON.stringify(s)); } catch (e){} };
+  const on = av => av.filter(c => CFIX[c.k] || s.show[c.k]);
+  return {on: on,
+    // the choice, above the table: Plan, then a button for each comparator the table can offer, then amount or percent
+    bar: av => "<p class='cbar'><span class='lab'>Show</span><b class='on fx'>Plan</b>" + av.map(c => (CFIX[c.k] ? "<b class='on fx'>" : "<a data-cs='" + c.k + "' class='" + (s.show[c.k] ? "on" : "") + "'>") + esc(c.name) + (CFIX[c.k] ? "</b>" : "</a>")).join("") +
+      "<span class='seg'><a data-cpct='0' class='" + (s.pct ? "" : "on") + "'>Amount</a><a data-cpct='1' class='" + (s.pct ? "on" : "") + "'>%</a></span></p>",
+    // one comparator's figure, as its difference from the plan; marked better or worse from the measure's declared direction
+    cell: (plan, comp, ms, f, nm) => { if (comp == null || plan == null || !isFinite(comp) || !isFinite(plan)) return "<td class='cv none'></td>";
+      const v = plan - comp; if (Math.abs(v) < 1e-9) return "<td class='cv none' title='" + esc(nm + ": " + f(comp)) + "'>·</td>";
+      const can = !!ms.pct && comp > 0, amt = (v > 0 ? "+" : "−") + f(Math.abs(v)), per = can ? (v > 0 ? "+" : "−") + Math.abs(v / comp * 100).toFixed(1) + "%" : null;
+      return "<td class='cv" + (ms.dir ? ((v > 0) === (ms.dir > 0) ? " better" : " worse") : "") + "' title='" + esc(nm + ": " + f(comp) + " · " + amt + (can ? " · " + per : " · no percentage for this measure")) + "'>" + (s.pct && can ? per : amt) + "</td>"; },
+    toggle: k => { if (!CFIX[k]){ s.show[k] = !s.show[k]; keep(); } }, pct: x => { s.pct = !!x; keep(); }}; })();
+// each measure a table carries: which way is better (1 up, −1 down, 0 neither) and whether a percentage of the comparator
+// means anything for it. No better direction is declared yet for the material balance or for inventory value: nothing is marked
+const CMEAS = {inv_value: {dir: 0, pct: true}, opening: {dir: 0, pct: true}, consumption: {dir: 0, pct: true}, contracted: {dir: 0, pct: true}, additional: {dir: 0, pct: true},
+  proposed: {dir: 0, pct: true}, price: {dir: 0, pct: true}, closing: {dir: 0, pct: true}, cover: {dir: 0, pct: true}};
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cs],[data-cpct]"); if (!b) return; e.stopPropagation(); e.preventDefault();
+  if (b.dataset.cs) CS.toggle(b.dataset.cs); else CS.pct(b.dataset.cpct === "1"); draw(); }, true);
 const cmpOf = L0 => { const cs = cmps(L0); return cs.find(c => c.k === CMP0) || cs[0] || null; };   // a figure standing alone reads against its declared default; the others are columns where it is tabled
 const money = x => Math.abs(x) >= 1e6 ? "$" + (x / 1e6).toFixed(1) + "M" : "$" + Math.round(x / 1e3).toLocaleString("en-AU") + "k";
 const sgn = x => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(0) + "%";
@@ -669,18 +699,14 @@ function finOf(L0){ if (!L0 || !L0.cmp) return null; const by = {};
   for (const lab in L0.by){ const v = L0.by[lab].v; if (v) by[lab] = {s: v, fig: money(v.reduce((t, x) => t + (x || 0), 0) / v.length), line: "at standard cost"}; }
   return {name: "Inventory value", sub: "inventory value at period end", by: by}; }
 const distOn = n => { const L0 = D.live && D.live[n.live]; return !!(L0 && cmpOf(L0) && S.basis === "fin" && LPICK[n.key] !== "fin"); };
-// the figures beside each other, a column a comparator, each headed by its name; a reader may take one away, not the default
-function cmpTable(L0, lab){ const e = L0.by[lab || ""] || L0.by[""], all = cmps(L0), drop = S.cdrop || [], cs = all.filter(c => c.k === CMP0 || drop.indexOf(c.k) < 0), Q = quarters(), ql = Object.keys(Q);
-  if (!e || !e.v || !cs.length) return "";
+// the inventory value table: a row a quarter end, the plan and then a column a comparator shown, under the one standard
+function cmpTable(L0, lab){ const e = L0.by[lab || ""] || L0.by[""], av = cmps(L0), cs = CS.on(av), Q = quarters(), ql = Object.keys(Q);
+  if (!e || !e.v || !av.length) return "";
   const col = c => c.by[lab || ""] || (lab ? [] : c.by[""]) || [];
-  let h = "<p class='part'>Quarter by quarter</p><table class='cmpt'><thead><tr><th>Quarter end</th><th>Plan</th>" + cs.map(c => "<th>" + esc(c.name) + "</th><th>" + esc(c.word) + (c.k === CMP0 ? "" : "<a data-cdrop='" + c.k + "' title='Take this column away'>×</a>") + "</th>").join("") + "</tr></thead><tbody>" +
-    ql.map(l => { const i = Q[l], a = e.v[i]; return "<tr><td>" + esc(l) + "</td><td>" + money(a || 0) + "</td>" + cs.map(c => { const b = col(c)[i]; return b ? "<td>" + money(b) + "</td><td>" + sgn((a - b) / b * 100) + "</td>" : "<td></td><td></td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+  let h = "<p class='part'>Quarter by quarter</p>" + CS.bar(av) + "<table class='cmpt'><thead><tr><th>Quarter end</th><th>Plan</th>" + cs.map(c => "<th>" + esc(c.name) + "</th>").join("") + "</tr></thead><tbody>" +
+    ql.map(l => { const i = Q[l], a = e.v[i]; return "<tr><td>" + esc(l) + "</td><td>" + money(a || 0) + "</td>" + cs.map(c => CS.cell(a || 0, col(c)[i] || null, CMEAS.inv_value, money, c.name)).join("") + "</tr>"; }).join("") + "</tbody></table>";
   cs.forEach(c => { const n = ql.filter(l => !col(c)[Q[l]]).length; if (n) h += "<p class='line'><span>" + esc(c.name) + " does not reach " + n + " of the " + ql.length + " quarters: left blank, not counted.</span></p>"; });
-  const gone = all.filter(c => c.k !== CMP0 && drop.indexOf(c.k) >= 0);
-  if (gone.length) h += "<p class='line'>" + gone.map(c => "<a data-cshow='" + c.k + "'>Show " + esc(c.name.toLowerCase()) + "</a>").join(" · ") + "</p>";
   return h; }
-document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-cdrop],[data-cshow]"); if (!b) return; e.stopPropagation(); e.preventDefault();
-  const d = (S.cdrop || []).filter(k => k !== b.dataset.cshow); if (b.dataset.cdrop && d.indexOf(b.dataset.cdrop) < 0) d.push(b.dataset.cdrop); S.cdrop = d; draw(); }, true);
 function lv(n, lab){ const L0 = D.live && D.live[n.live];
   if (distOn(n)){ const c = cmpOf(L0), e = L0.by[lab || ""] || L0.by[""], d = Object.assign(vbq((e && e.v) || [], c.by[lab || ""] || (lab ? null : c.by[""])), {c: c});
     return {own: [], peak: d.n ? 1 : 0, fig: d.fig, sub: d.n ? "average variance " + c.word : "nothing to compare with here", line: d.line, qs: d.s, d: d,
@@ -990,16 +1016,28 @@ side.addEventListener("pointerdown", e => {
   window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); e.preventDefault();
 });
 function place(){ if (pos){ side.style.left = pos.x + "px"; side.style.top = pos.y + "px"; side.style.right = "auto"; } }
-// the movement schedule with the proposed row: one material's movements, or every material's proposed purchases
+// one material's movements with a proposal, or with none: what the movement schedule shows, and what it is compared with
+function movesOf(m, px){ const mv = m.moves, on = !!px && (px.scope === null ? (!px.set || !!px.set[m.key]) : px.scope === m.key), z = D.periods.map(() => 0);
+  const pr = on ? propose(m, px.fence, px.uplift, px.cpi) : {q: z, cum: z, close: mv.closing.map(x => x || 0), price: z};
+  return {opening: mv.opening.map((x, i) => (x || 0) + (i ? pr.cum[i - 1] : 0)), consumption: mv.consumption.map(x => -(x || 0)), contracted: mv.contracted, additional: mv.additional,
+    proposed: pr.q, price: pr.q.map((x, i) => x ? pr.price[i] : null), closing: pr.close, cover: mv.cover}; }
+// the movement schedule with the proposed row: one material's movements, or every material's proposed purchases. One
+// material's carries the comparators under each row, by the standard: since the point compared with is the same movements
+// with the purchases proposed as they stood there (none, on the main plan); Target, Prior plan and Prior year cannot answer
+// for a quantity of material and are not offered
 function schedule(){
-  below.hidden = !P; if (!P) return;
-  const per = D.periods, m = mem(), th = "<th></th>" + per.map((p, i) => "<th class='" + (i < P.fence ? "fenced" : "") + "'>" + esc(p) + "</th>").join("");
-  const cells = xs => xs.map((x, i) => "<td class='" + (i < P.fence ? "fenced" : "") + "'>" + (x ? num(x) : (x === 0 ? "" : "–")) + "</td>").join("");
-  if (m && inP(m)){
-    const pr = propose(m, P.fence, P.uplift), mv = m.moves, row = (l, xs, c) => "<tr class='" + (c || "") + "'><td>" + l + "</td>" + cells(xs) + "</tr>";
-    below.innerHTML = "<h3>" + esc(m.label) + " — movements, " + esc(m.unit) + "</h3><table><thead><tr>" + th + "</tr></thead><tbody>" +
-      row("Opening", mv.opening.map((x, i) => (x || 0) + (i ? pr.cum[i - 1] : 0))) + row("Consumption", mv.consumption.map(x => -(x || 0))) + row("Contracted receipts", mv.contracted) +
-      row("Additional receipts", mv.additional) + row("Proposed " + (P.action.plain ? "receipts" : "purchases"), pr.q, "new") + row("at, $ a " + esc(m.unit), pr.q.map((x, i) => x ? pr.price[i] : null).map(x => x == null ? 0 : x)) + row("Closing", pr.close) + row("Cover planned for", mv.cover) + "</tbody></table>";
+  const m = mem(), PC = D.cmpat ? unpackP(D.cmpat.prop) : null, cmpOn = !!(D.hist && D.cmpat);
+  below.hidden = !P && !(m && PC); if (below.hidden) return;
+  const fence = (P || PC).fence, per = D.periods, th = "<th></th>" + per.map((p, i) => "<th class='" + (i < fence ? "fenced" : "") + "'>" + esc(p) + "</th>").join("");
+  const cells = xs => xs.map((x, i) => "<td class='" + (i < fence ? "fenced" : "") + "'>" + (x ? num(x) : (x === 0 ? "" : "–")) + "</td>").join("");
+  if (m && (!P || inP(m) || PC)){
+    const a = movesOf(m, P), av = cmpOn ? [{k: "since", name: "Since " + CMPNAME, mv: movesOf(m, PC)}] : [], cs = CS.on(av), u = esc(m.unit), say = P ? (P.action.plain ? "receipts" : "purchases") : "purchases";
+    const ROWS = [["opening", "Opening"], ["consumption", "Consumption"], ["contracted", "Contracted receipts"], ["additional", "Additional receipts"], ["proposed", "Proposed " + say, "new"], ["price", "at, $ a " + u], ["closing", "Closing"], ["cover", "Cover planned for"]];
+    const f = k => x => num(x, k === "price" ? "$" : undefined), val = (o, k, i) => k === "price" ? o[k][i] : +(o[k][i] || 0);      // a price only where something is proposed
+    below.innerHTML = "<h3>" + esc(m.label) + " — movements, " + u + "</h3>" + (av.length ? CS.bar(av) : "") + "<table><thead><tr>" + th + "</tr></thead><tbody>" +
+      ROWS.map(r => "<tr class='" + (r[2] || "") + "'><td>" + r[1] + "</td>" + cells(a[r[0]].map(x => x == null ? 0 : x)) + "</tr>" +
+        cs.map(c => "<tr class='sub'><td>since " + esc(CMPNAME) + "</td>" + per.map((_, i) => CS.cell(val(a, r[0], i), val(c.mv, r[0], i), CMEAS[r[0]], f(r[0]), c.name)).join("") + "</tr>").join("")).join("") + "</tbody></table>" +
+      (cs.length ? "<p class='note'>Only the purchases proposed can differ from " + esc(CMPNAME) + " here: a change you make to demand does not reach the material balance on this page.</p>" : "");
     return;
   }
   below.innerHTML = "<h3>Proposed " + (P.action.plain ? "receipts" : "purchases") + "</h3><table><thead><tr>" + th + "<th>Value</th></tr></thead><tbody>" +
@@ -1954,16 +1992,15 @@ def _valued(r: dict, sid: str, pers: list[str]) -> dict:
     return r
 
 
-def _compared(st, hist: dict, pers: list[str]) -> dict | None:
-    """What a reported figure is compared with that only the person's own state can answer: the inventory, at standard cost,
-    as it stood at their reference in force. None where they have no reference of their own."""
-    ref = (hist or {}).get("ref") or {}
-    if ref.get("kind") != "ref" or not pers:
+def _cmp_at(st, ref: dict | None, pers: list[str]) -> dict | None:
+    """What a table compares with: the point chosen on the History chain (the named point in force until another is
+    chosen; the main plan where there is none) — the purchases proposed there, and the inventory at standard cost as it
+    stood there. None where the person has no plan of their own."""
+    if not pers or not (ref or {}).get("id"):
         return None
     n = _valued({"network": _figures(ref["id"], pers).get("network")}, ref["id"], pers).get("network")
-    if not isinstance(n, dict) or not n.get("by"):
-        return None
-    return {"name": ref.get("name") or "Reference", "by": {lab: e.get("v") for lab, e in n["by"].items()}}
+    inv = {lab: e.get("v") for lab, e in n["by"].items()} if isinstance(n, dict) and n.get("by") else None
+    return {"prop": _prop(st, ref["id"]), "inv": inv}
 
 
 def _derive(sc: dict, mv: dict, pers: list[str]) -> dict:
@@ -2133,13 +2170,17 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         st.move(_mine_name(code, version, who, kept), ahead[0]["id"], None, who, "kept")
                 st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
             out = dict(_reading(sid, committed, pers), hist=_hist(st, code, version, who, body.get("state"), name, sid, committed, kept))
-            out["cmpref"] = _compared(st, out["hist"], pers)
             out["prop"] = _prop(st, sid)
-            if body.get("since"):
-                ag = str(body.get("since"))
+
+            def against(ag):
+                """The state a choice on the History chain names: the main plan, the named point in force, a named point, a line, a version."""
                 tg = next((t for t in out["hist"]["refs"] if "tag:" + t["tag"] == ag), None)
                 ln = next((x for x in out["hist"]["lines"] if "line:" + x["id"] == ag), None)
-                ref = {"kind": "main", "id": committed, "at": ""} if ag == "main" else out["hist"]["ref"] if ag == "ref" else dict(tg, kind="ref") if tg else {"kind": "line", "id": ln["id"], "at": ""} if ln else {"kind": "version", "id": st.ref(_mine_name(code, version, who, ag)) or committed, "at": "", "version": ag}
+                return {"kind": "main", "id": committed, "at": ""} if ag == "main" else out["hist"]["ref"] if ag == "ref" else dict(tg, kind="ref") if tg else {"kind": "line", "id": ln["id"], "at": ""} if ln else {"kind": "version", "id": st.ref(_mine_name(code, version, who, ag)) or committed, "at": "", "version": ag}
+            out["cmpat"] = _cmp_at(st, against(str(body.get("cmp") or "ref")), pers)
+            if body.get("since"):
+                ag = str(body.get("since"))
+                ref = against(ag)
                 out["since"] = dict(_since(sid, ref["id"], pers), against=ref, asked=ag)
             return jsonify(out)
         except Conflict as e:
@@ -2356,7 +2397,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                             live[k] = x
             if target and "network" in live:          # what the inventory is compared with travels with it; the reference's is the person's
                 live["network"] = dict(live["network"], cmp={"target": target})
-            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist if pers else None, "prop": _prop(_store(), at or committed) if pers else None, "hasprop": bool(pers), "cmpref": _compared(_store(), hist, pers) if pers else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
+            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist if pers else None, "prop": _prop(_store(), at or committed) if pers else None, "hasprop": bool(pers), "cmpat": _cmp_at(_store(), hist.get("ref"), pers) if pers else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
                  "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "procs": PROCESSES, "actions": ACTIONS, "members": members} if members else None
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
