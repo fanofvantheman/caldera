@@ -24,6 +24,9 @@ from calc.bills import REQUIREMENT_COLUMNS, requirement_sql
     columns=REQUIREMENT_COLUMNS,
     description="Key raw materials: what production draws through the bill in use, by version, plant and period.",
 )
-def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> pd.DataFrame:
+def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> t.Iterator[pd.DataFrame]:
     df = context.fetchdf(requirement_sql(context.resolve_table))
-    return df[list(REQUIREMENT_COLUMNS)] if len(df) else pd.DataFrame(columns=list(REQUIREMENT_COLUMNS))
+    if not len(df):                                     # nothing planned to be made: an empty model, not an empty frame
+        yield from ()
+        return
+    yield df[list(REQUIREMENT_COLUMNS)]

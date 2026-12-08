@@ -20,6 +20,9 @@ from calc.bills import IN_USE_COLUMNS, in_use_sql
     columns=IN_USE_COLUMNS,
     description="The approved alternate bill each product runs on at a plant in a period, where one is in use; elsewhere the standard.",
 )
-def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> pd.DataFrame:
+def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> t.Iterator[pd.DataFrame]:
     df = context.fetchdf(in_use_sql(context.resolve_table))
-    return df[list(IN_USE_COLUMNS)] if len(df) else pd.DataFrame(columns=list(IN_USE_COLUMNS))
+    if not len(df):                                     # no plan runs on an alternate: an empty model, not an empty frame
+        yield from ()
+        return
+    yield df[list(IN_USE_COLUMNS)]
