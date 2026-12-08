@@ -80,6 +80,10 @@ ESTIMATE_COLUMNS = ["act_id", "element_code", "recorded_on", "quantity", "shift_
 ESTIMATES = LogLanding("plan", "reg_supply_estimate", ESTIMATE_COLUMNS)   # expected supply, dated, never rewritten (#299, #304)
 OWN_ESTIMATE_COLUMNS = ["element_code", "quantity", "shift_periods", "reason", "entered_by", "entered_at"]
 ESTIMATE_FACT = "expected_supply"
+# the allocation of supply, held in the plan and never sent (ambiguity #302, #307, #308 (c)): use_kind make (a making bill),
+# pack (a product packed beyond demand), share (a product's share in a shortage) or sell; `cases` what a pack or a share is
+# in the product's cases, worked when it was entered
+ALLOCATION_COLUMNS = ["input_code", "plant_code", "period", "use_kind", "use", "quantity", "cases", "entered_by", "entered_at"]
 RECEIPT_COLUMNS = ["input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 # a source of the plan's own (ambiguity #298 (e)): one the planner added, or a price changed on one of the register's
 SOURCE_COLUMNS = ["contract_code", "contract_name", "supplier", "input_code", "plants", "kind", "price", "lead_periods", "reason", "entered_by", "entered_at"]
@@ -108,7 +112,7 @@ NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_require
          "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill",
          "dims.supply_contract": "supply_source_match", "dims.supply_contract_line": "supply_source_match", "dims.supply_source_match": "supply_source_match",
          "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer",
-         "dims.contract_element": "contract_element", "dims.ref_variety": "ref_variety", "dims.ref_label": "ref_label", "plan.supply_estimate": "supply_estimate"}
+         "dims.contract_element": "contract_element", "dims.ref_variety": "ref_variety", "dims.ref_label": "ref_label", "plan.supply_estimate": "supply_estimate", "dims.ref_making_bill": "ref_making_bill"}
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from
 STRUCTURES = {
     "dims.ref_key_material": "select * from dims.ref_key_material order by input_code, plant_code",
@@ -130,6 +134,7 @@ STRUCTURES = {
     "dims.ref_variety": "select * from dims.ref_variety order by variety",
     "dims.ref_label": "select * from dims.ref_label order by term",
     "plan.supply_estimate": "select * from plan.supply_estimate order by element_code, recorded_on, entered_at",
+    "dims.ref_making_bill": "select * from dims.ref_making_bill order by bill_code",
 }
 COLUMNS = {"plan.material_requirement": ["version_id", "input_code", "plant_code", "period", "quantity"],
            "plan.input_price_in_force": ["version_id", "input_code", "period", "price"],
@@ -397,6 +402,27 @@ def set_purchases(pid: str, cells: dict, notes: dict, who: str) -> None:
         if k in rows and k not in cells:
             rows[k] = {**rows[k], "reason": n}
     _save_receipts(pid, list(rows.values()))
+
+
+# ── the allocation of supply, in the plan only (ambiguity #302, #307, #308) ─────────────────────────────────────────────
+
+def allocation(pid: str) -> list[dict]:
+    """The allocation held in the plan: what supply is made into, packed beyond demand, shared in a shortage or sold."""
+    return [{**r, "quantity": _num(r["quantity"]), "cases": _num(r.get("cases"))} for r in _read_csv(_plans_dir() / pid / "allocation.csv")]
+
+
+def set_allocation(pid: str, cells: dict, who: str) -> None:
+    """{(material, plant, period, use_kind, use): (quantity, cases) or None}: each the whole figure for that use; None takes
+    it away."""
+    key = lambda r: (r["input_code"], r["plant_code"], r["period"], r["use_kind"], r["use"])
+    rows = {key(r): r for r in allocation(pid)}
+    for k, x in cells.items():
+        rows.pop(k, None)
+        if x is not None:
+            rows[k] = {"input_code": k[0], "plant_code": k[1], "period": k[2], "use_kind": k[3], "use": k[4], "quantity": x[0], "cases": x[1],
+                       "entered_by": who, "entered_at": _now()}
+    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
+    _write_csv(_plans_dir() / pid / "allocation.csv", sorted(rows.values(), key=key), ALLOCATION_COLUMNS)
 
 
 # ── the plan's own estimates of expected supply (ambiguity #299 (g), #304 (d), (g)) ──────────────────────────────────────
@@ -690,6 +716,14 @@ def _tables(p: dict, pl: str, meta: dict, con=None):
             return _bills_table([b for b in bills(p["id"]) if b["plant_code"] == pl], src)
         if t == "plan.material_requirement" and worked(p, cd):
             return f"({B.requirement_sql(T)})"
+        if t == "plan.production_requirement":            # the plan's production, with what its allocation packs or shares (#308 (d))
+            adj = [a for a in allocation(p["id"]) if a["plant_code"] == pl and a["use_kind"] in ("pack", "share") and a.get("cases") not in (None, "")]
+            if adj:
+                vals = " union all ".join(f"select {lit(a['use'])} m, {lit(a['period'])} per, {lit(a['use_kind'])} k, {float(a['cases'])} c" for a in adj)
+                return (f"(select b.version_id, b.material_code, b.plant_code, b.period, "
+                        f"coalesce(s.c, b.quantity + coalesce(k.c, 0)) as quantity from {csvf(cd, t)} b "
+                        f"left join (select m, per, sum(c) c from ({vals}) where k = 'share' group by 1, 2) s on s.m = b.material_code and s.per = b.period "
+                        f"left join (select m, per, sum(c) c from ({vals}) where k = 'pack' group by 1, 2) k on k.m = b.material_code and k.per = b.period)")
         if t in STRUCTURES:
             return csvf(st, t)
         return csvf(cd, t)
@@ -733,7 +767,7 @@ def balance(p: dict) -> list[dict]:
             src = meta["source"]
             T = _tables(p, pl, meta)
             ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a.get('source_code') or ''}:{a['period']}"} for a in acts if a["plant_code"] == pl]
-            runs.append((pl, P.prepare(fetch, T, src, acts=ty, own=own_sources(p["id"]), own_estimates=own_estimates(p["id"]))))
+            runs.append((pl, P.prepare(fetch, T, src, acts=ty, own=own_sources(p["id"]), own_estimates=own_estimates(p["id"]), allocations=allocation(p["id"]))))
 
         def run(moves: list[dict]) -> list[dict]:
             return [r for pl, one in runs for r in one(moves) if r["plant_code"] == pl]

@@ -46,6 +46,7 @@ REFERENCE = {
     "ref_variety": (),                                               # each crop's varieties and their windows (ambiguity #299 (c))
     "ref_label": (),                                                 # the world's words for the build's (ambiguity #304 (b))
     "ref_crop_intake": ("delivered_quantity",),
+    "ref_making_bill": ("yield_pct", "conversion_cost"),             # the bills that make an intermediate (ambiguity #308 (b))
     "ref_currency": (),                                              # the rate each currency is read through (ambiguity #306 (e))                      # last season's intake delivered by field (ambiguity #305 (b))
     "ref_storage_capacity": ("pallets", "rate_per_pallet_week", "working_limit"),
     "dim_account": ("payment_terms_days", "settlement_discount_pct"),

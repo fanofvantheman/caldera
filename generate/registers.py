@@ -345,6 +345,7 @@ KEY_MATERIAL_BUYING = [
     ("CUP_120",    "LOX", "spot",     1.5, 1.0, 1.05, "",    0.5, 1, "imported cups bought spot, with the resin index; a shipment on the water"),
     ("PEACH_FROZ", "LOX", "spot",     0.0, 0.0, 1.00, 120.0, "", "", "bought frozen when a frozen-fruit bill is in use; a stock held"),
     ("PEAR_FROZ",  "LOX", "spot",     0.0, 0.0, 1.00, 60.0,  "", "", "bought frozen when a frozen-fruit bill is in use; a stock held"),
+    ("PEACH_PUREE_FROZ", "LOX", "spot", 0.0, 0.0, 1.00, 30.0, "", "", "made in season from fresh peach, or bought; a stock held"),
 ]
 
 

@@ -91,6 +91,13 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     say("how each key material is bought names an input, a plant and a known source", "required",
         [f"{r['input_code']} at {r['plant_code']}" for r in buy if r["input_code"] not in inputs or r["plant_code"] not in plants or (r.get("source") or "") not in SOURCES],
         f"{len(buy)} rows")
+    say("every material declares a useful life — a number of periods, 0 or unlimited", "required",
+        sorted(c for c, r in inputs.items() if not ((r.get("useful_life") or "").strip().lower() == "unlimited"
+                                                    or (r.get("useful_life") or "").strip().replace(".", "", 1).isdigit())), f"{len(inputs)} materials")
+    making = R("ref_making_bill")
+    say("every bill that makes an intermediate takes and makes a material, with a yield above zero", "required",
+        sorted(b["bill_code"] for b in making if b["input_code"] not in inputs or b["output_code"] not in inputs or not float(b.get("yield_pct") or 0) > 0),
+        f"{len(making)} making bills")
     stored = {r["item_code"]: r for r in R("ref_input_storage")}
     bom = R("ref_bom")
     held = {(b["component_material"], b["plant_code"]) for b in bom if b["component_material"] in key}

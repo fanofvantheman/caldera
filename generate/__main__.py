@@ -11,7 +11,7 @@ import random
 from pathlib import Path
 
 from . import calendar as cal
-from .structures import (SHELF_LIFE, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
+from .structures import (USEFUL_LIFE, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
 from .registers import key_material_buying, supply_contracts, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
@@ -58,7 +58,9 @@ def main() -> None:
         "dim_material": dataclass_rows(materials),
         "dim_input_material": [{"material_code": r[0], "material_name": r[1], "material_type": r[2], "base_uom": r[3],
                                 "campaign_window": r[4], "commodity_link": r[5], "origin": r[6], "key_material": r[7], "perishable": r[8],
-                                "shelf_life_periods": SHELF_LIFE.get(r[0], "")} for r in INPUT_MATERIALS],
+                                "useful_life": USEFUL_LIFE.get(r[0], "")} for r in INPUT_MATERIALS],
+        "ref_making_bill": [{"bill_code": b, "bill_name": n, "plant_code": pl, "input_code": i, "output_code": o, "yield_pct": y, "conversion_cost": c}
+                            for b, n, pl, i, o, y, c in MAKING_BILLS],
         "ref_promo_group": [{"promo_group_code": k, "promo_group_name": v[0], "material_code": m} for k, v in PROMO_GROUPS.items() for m in v[1]],
         "ref_bom": build_bom(materials),              # each bill's lines: the standard, and the approved alternates
         "ref_bill": build_bills(materials),           # the bills' header: standard or alternate, approval, the hours a bill adds

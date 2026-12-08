@@ -382,7 +382,8 @@ INPUT_MATERIALS = [
     ("TROP_PULP",  "Tropical fruit, diced, aseptic",        "ingredient", "t",   "",        "", "IMPORT", "", ""),
     ("FRUIT_PULP", "Plums and figs, pulped",                "ingredient", "t",   "",        "", "AU", "", ""),
     ("SAUSAGE",    "Mini sausages, frozen",                 "ingredient", "t",   "",        "", "AU", "", ""),
-    ("PEACH_FROZ", "Peaches, diced, frozen",                "ingredient", "t",   "",        "", "AU", "Y", ""),
+    ("PEACH_FROZ", "Peach cubes, frozen",                   "ingredient", "t",   "",        "", "AU", "Y", ""),
+    ("PEACH_PUREE_FROZ", "Peach puree, frozen",             "ingredient", "t",   "",        "", "AU", "Y", ""),
     ("PEAR_FROZ",  "Pears, diced, frozen",                  "ingredient", "t",   "",        "", "AU", "Y", ""),
     ("SEASONING",  "Herbs, spices, onion and garlic",       "ingredient", "t",   "",        "", "AU", "", ""),
     ("OLIVE_OIL",  "Olive oil",                             "ingredient", "t",   "",        "", "IMPORT", "", ""),
@@ -408,10 +409,21 @@ INPUT_MATERIALS = [
     ("ENERGY",     "Steam and electricity",                 "utility",    "GJ",  "",        "ENERGY_IDX", "AU", "", ""),
 ]
 
-# How long a material keeps once received, in periods (ambiguity #303 (g)): its age layers pass their life after this and
-# what is left of them then is excess perishable stock. A material not named keeps. The fresh crops are not named: the
-# world holds them in store until the next season (the story's simplification until the allocation of supply's world, #302).
-SHELF_LIFE = {"PEACH_FROZ": 18, "PEAR_FROZ": 18, "CUP_120": 36}
+# Every material's useful life once received, in periods (ambiguity #307, #308 (a)): a number, 0 — used in the period it
+# arrives, nothing carried over — or "unlimited". None may be left out: the supply check refuses a world that does.
+USEFUL_LIFE = {
+    "PEACH": 0, "PEAR": 0, "APRICOT": 0, "TOMATO": 0,
+    "SUGAR": "unlimited", "BEANS_DRY": 24, "PASTA_DRY": 24, "STRAW_FROZ": 18, "BERRY_FROZ": 18, "CITRUS": 12, "TROP_PULP": 12, "FRUIT_PULP": 12,
+    "SAUSAGE": 12, "PEACH_FROZ": 18, "PEACH_PUREE_FROZ": 18, "PEAR_FROZ": 18, "SEASONING": 24, "OLIVE_OIL": 24,
+    "CUP_120": 36, "CUP_170": 36, "PORTION_U": 36, "POUCH_2KG_U": 36, "LABEL": 36, "CARTON": 36,
+}
+UNLIMITED = ("TINPLATE", "CAN_130_E", "CAN_220_E", "CAN_400_E", "CAN_410_E", "CAN_800_E", "CAN_825_E", "CAN_3KG_E", "MP_SLEEVE", "JAR_250_U", "JAR_500_U",
+             "BTL_700_U", "TUBE_140_U", "ENERGY")
+USEFUL_LIFE.update({m: "unlimited" for m in UNLIMITED})
+# The bills that make an intermediate from another material (ambiguity #302, #308 (b)): bill, name, plant, material taken,
+# material made, yield (% of what is taken that is made), conversion cost a unit made
+MAKING_BILLS = [("MAKE-CUBES", "Freezing bill, peach cubes", "LOX", "PEACH", "PEACH_FROZ", 90.0, 120.0),
+                ("MAKE-PUREE", "Freezing bill, peach puree", "LOX", "PEACH", "PEACH_PUREE_FROZ", 85.0, 90.0)]
 
 TINPLATE_KG = {130: 0.025, 220: 0.040, 400: 0.057, 410: 0.058, 800: 0.092, 825: 0.095, 3000: 0.300}   # per can
 CAN_ENDS = {130: "CAN_130_E", 220: "CAN_220_E", 400: "CAN_400_E", 410: "CAN_410_E", 800: "CAN_800_E", 825: "CAN_825_E", 3000: "CAN_3KG_E"}
@@ -433,6 +445,7 @@ FRUIT_IN_PER_OUT = 1.35          # tonnes of fresh fruit in per tonne of fruit o
 ALTERNATE_BILLS = [
     ("FROZEN", "Frozen fruit", "LOX", "SNACK_CUPS", "PEACH", "PEACH_FROZ", 92.0, 0.015, "supply.planner@caldera", "2026-06-29"),
     ("FROZEN", "Frozen fruit", "LOX", "SNACK_CUPS", "PEAR",  "PEAR_FROZ",  92.0, 0.015, "supply.planner@caldera", "2026-06-29"),
+    ("PUREE", "Peach puree", "LOX", "SNACK_CUPS", "PEACH", "PEACH_PUREE_FROZ", 95.0, 0.010, "supply.planner@caldera", "2026-06-29"),
 ]
 STANDARD_BILL = ("STD", "Standard")
 
@@ -690,6 +703,7 @@ INPUT_STORAGE = [  # input, class, units a position, the unit
     ("CUP_120",    "ambient", 24000.0, "cups with lidding"),
     ("PEACH_FROZ", "frozen",  0.80,    "t — diced frozen fruit in lined bins"),
     ("PEAR_FROZ",  "frozen",  0.80,    "t — diced frozen fruit in lined bins"),
+    ("PEACH_PUREE_FROZ", "frozen", 0.80, "t — frozen puree in lined drums"),
 ]
 # The stores' pallet positions by node × class × tier — own, then overflow at a rate a pallet a week — and the share of its
 # own positions past which a store is full enough to hurt (ambiguity #295; DEC-20261117-03). Specimen figures.

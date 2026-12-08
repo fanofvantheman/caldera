@@ -133,9 +133,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return {r["period"]: r for r in rows}, f"as it stands in {name}", "at the last run; rows the warehouse does not yet split are blank until its rebuild"
         return None, "", ""
 
-    def table_of(rows: list[dict], fresh: bool, life) -> list[dict]:
+    def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False) -> list[dict]:
         g = lambda k, sign=1: [sign * _f(r.get(k)) for r in rows]
-        t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": "age"},
+        t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": None if fresh else "age"},
              {"key": "transit_quantity", "name": "Receipts in transit", "src": "ERP", "v": g("transit_quantity")},
              {"key": "scheduled_quantity", "name": "Scheduled receipts", "src": "ERP", "v": g("scheduled_quantity"), "pick": "orders"}]
         if any(_f(r.get("intake_quantity")) for r in rows):
@@ -144,12 +144,16 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                "soft": [bool(r.get("contract_soft")) for r in rows]},
               {"key": "planned_market_quantity", "name": "Planned purchases, open market", "src": "typed", "v": g("planned_market_quantity"), "pick": "sources",
                "soft": [bool(r.get("market_soft")) for r in rows]},
-              {"key": "transfer_quantity", "name": "Transfers in and out", "src": "typed", "v": g("transfer_quantity"), "pick": "transfers"},
-              {"key": "consumption_quantity", "name": "Usage in production", "src": "calculated", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1}]
-        if life:
+              {"key": "transfer_quantity", "name": "Transfers in and out", "src": "typed", "v": g("transfer_quantity"), "pick": "transfers"}]
+        if made_here or any(_f(r.get("made_quantity")) for r in rows):       # an intermediate: what the allocation makes of another material (#308 (d))
+            t.insert(3, {"key": "made_quantity", "name": "Receipts from own production", "src": "calculated", "v": g("made_quantity"), "pick": "made", "soft": [True] * len(rows)})
+        t.append({"key": "consumption_quantity", "name": "Usage in production", "src": "calculated", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1})
+        if made_here or any(_f(r.get("sold_quantity")) for r in rows):
+            t.append({"key": "sold_quantity", "name": "Sales", "src": "typed", "v": g("sold_quantity", -1), "pick": "sales", "sign": -1})
+        if life is not None:
             t.append({"key": "excess_quantity", "name": "Excess perishable stock", "src": "calculated", "v": g("excess_quantity", -1), "pick": "excess", "sign": -1})
         t.append({"key": "closing_quantity", "name": "Short of requirement" if fresh else "Projected closing", "src": "calculated", "v": g("closing_quantity"), "sum": True,
-                  "mark": [bool(r.get("short") or r.get("below_cover")) for r in rows]})
+                  "mark": [bool(r.get("short") or r.get("below_cover")) for r in rows], "pick": "short" if any(r.get("short") for r in rows) else None})
         return t
 
     def behind(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, plants: dict, periods: list[str], life) -> str:
@@ -317,17 +321,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     k = next(j for j, (hi, _) in enumerate(BANDS) if hi is None or age <= hi)
                     bands[k][i] += qty
             body = "".join(f"<tr><td>{lab}</td>{_cells(bands[j])}</tr>" for j, (_, lab) in enumerate(BANDS))
-            return (f'<h2>Behind: stock by age<span class="count">{("keeps " + str(life) + " period" + ("s" if str(life) != "1" else "")) if life else "keeps; no life declared"}</span></h2>'
+            return (f'<h2>Behind: stock by age<span class="count">{("keeps " + str(life) + " period" + ("s" if str(life) != "1" else "")) if life is not None else "keeps without end"}</span></h2>'
                     '<p class="hint">The opening as the ERP\'s batches give it, by age; each receipt in the plan adds a layer, and usage takes the oldest first. No lot is followed.</p>'
                     f'<table class="bal">{_thead(["Age at the end of the period"], periods)}<tbody>{body}'
                     f'<tr><td>Past its life before it is used</td>{_cells([_f(r.get("excess_quantity")) for r in rows])}</tr>'
                     f'<tr class="sum"><td>Stock at the end of the period</td>{_cells([sum(b[i] for b in bands) for i in range(len(rows))])}</tr></tbody></table>')
-        if row == "excess":
-            return (f'<h2>Behind: excess perishable stock<span class="count">{q0(sum(_f(r.get("excess_quantity")) for r in rows))} {escape(unit)} more than production will use in time</span></h2>'
-                    '<p class="hint">What arrives and cannot be used before its life runs out. Until a use is given to it, it is written off at its cost in the period it arises.</p>'
-                    f'<table class="bal">{_thead(["", ""], periods)}<tbody><tr><td>Write off</td><td class="small muted">calculated: whatever is left</td>{_cells([_f(r.get("excess_quantity")) for r in rows])}</tr>'
-                    f'<tr><td>Its cost</td><td class="small muted">at the period\'s cost basis</td>{_cells([_f(r.get("excess_value")) for r in rows])}</tr></tbody></table>'
-                    '<div class="barrow"><a href="?row=sources">Reduce what arrives instead: planned purchases</a></div>')
+        if row in ("excess", "short", "made", "sales"):
+            return allocation_panel(row, p, rows, mat, plant, who, unit, names, periods, hidden)
         # nothing chosen: what needs attention
         items = []
         low = [per(r["period"]) for r in rows if r.get("short") or r.get("below_cover")]
@@ -357,6 +357,83 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     def unit_price(unit: str) -> str:
         return f"$ a {unit}" if unit else "Price"
+
+    NOT_SENT = ("<p class='small'><b>Held in this plan only.</b> The IBP plan does not read the allocation of supply yet, and a snapshot does not carry it: "
+                "what it packs, shares, makes and sells moves this plan's balances and nothing else.</p>")
+
+    def allocation_panel(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, periods: list[str], hidden: str) -> str:
+        """The allocation of supply behind its rows (#302, #307, #308): the excess — what this material is made into, packed as,
+        sold, or written off; the shortage — what each product that takes it gets; an intermediate's own production and its
+        sales. Typed by anyone in their own plan; held in the plan only."""
+        al = [a for a in W.allocation(p["id"]) if a["plant_code"] == plant]
+        mk = W.structures(p, "dims.ref_making_bill")
+        mnames = {r["material_code"]: r.get("material_name") or r["material_code"] for r in q("select material_code, material_name from dims.dim_material")}
+        val = lambda kind, use, per_: next((_f(a["quantity"]) for a in al if a["use_kind"] == kind and a["use"] == use and a["period"] == per_ and a["input_code"] == mat), 0.0)
+        def inputs(kind, use, shut=None):
+            return "".join((f'<td class="n shut"></td>' if shut and shut[i] else
+                            f'<td class="n"><input class="cell" name="a|{kind}|{escape(use)}|{r["period"]}" value="{(q0(val(kind, use, r["period"])).replace(",", "")) if val(kind, use, r["period"]) else ""}" inputmode="decimal"></td>')
+                           for i, r in enumerate(rows))
+        form = f'<form method="post" action="{url_for("plan.balance_allocate")}">{hidden}<input type="hidden" name="row" value="{row}">'
+        save = '<div class="barrow"><button class="act">Save in this plan</button></div></form>'
+        by = usage_by_product(p, mat, plant)
+        products = sorted({m for m, _ in by}, key=lambda m: mnames.get(m, m))
+        if row == "excess":
+            ex = [_f(r.get("excess_quantity")) for r in rows]
+            makes = [b for b in mk if b["input_code"] == mat and b["plant_code"] == plant]
+            body = "".join(f'<tr><td>Make {escape(names.get(b["output_code"], b["output_code"]))}</td><td class="small muted">{escape(b["bill_name"])}, yield {_f(b["yield_pct"]):.0f}%; arrives on that material\'s balance</td>{inputs("make", b["bill_code"])}</tr>' for b in makes)
+            body += "".join(f'<tr><td>Pack more {escape(mnames.get(m, m))}</td><td class="small muted">beyond the demand plan: its production rises, and every material it takes</td>{inputs("pack", m)}</tr>' for m in products)
+            body += f'<tr><td>Sell</td><td class="small muted">at an indicative price; leaves the balance as a sale</td>{inputs("sell", mat)}</tr>'
+            off = [max(0.0, ex[i] - sum(val("make", b["bill_code"], r["period"]) for b in makes)) for i, r in enumerate(rows)]
+            body += f'<tr><td>Write off</td><td class="small muted">calculated: whatever is left, at cost</td>{_cells(off)}</tr>'
+            return (f'<h2>Behind: excess perishable stock — the allocation of supply<span class="count">{q0(sum(ex))} {escape(unit)} more than production uses in time</span></h2>'
+                    '<p class="hint">Supply beyond what production uses before its life runs out. Say what is done with it, in the period it arises: one line for each bill that makes something of it, '
+                    'one for each product it can be packed into beyond demand, a sale; what is left is written off. Packing more or selling takes it out of this row; making divides it.</p>'
+                    + NOT_SENT + form + f'<div class="scroll"><table class="bal">{_thead(["Use", ""], periods)}<tbody>{body}'
+                    f'<tr class="sum"><td colspan="2">Excess still in the row above</td>{_cells(ex)}</tr></tbody></table></div>' + save)
+        if row == "short":
+            avail = [_f(r.get("consumption_quantity")) + min(0.0, _f(r.get("closing_quantity"))) for r in rows]
+            body = "".join(f'<tr><td>{escape(mnames.get(m, m))}</td><td class="small muted">demand takes {q0(sum(v for (mm, _), d in by.items() if mm == m for v in d.values()))} {escape(unit)} over the plan</td>'
+                           f'{_cells([sum(d.get(r["period"], 0.0) for (mm, _), d in by.items() if mm == m) for r in rows])}</tr>'
+                           f'<tr><td></td><td class="small">gets</td>{inputs("share", m)}</tr>' for m in products)
+            return (f'<h2>Behind: short of requirement — the allocation of supply<span class="count">{len(products)} product{"s" if len(products) != 1 else ""} take this material here</span></h2>'
+                    '<p class="hint">Where supply is less than production asks for, say what each product gets, in this material; its production in the period is set to what that makes. '
+                    'The shares may not add to more than there is. Until they are entered, the shortage stands and nothing is cut.</p>' + NOT_SENT + form
+                    + f'<div class="scroll"><table class="bal">{_thead(["Product", ""], periods)}<tbody>{body}'
+                    f'<tr class="sum"><td colspan="2">There is, to share</td>{_cells(avail)}</tr></tbody></table></div>' + save)
+        if row == "made":
+            bills_ = [b for b in mk if b["output_code"] == mat and b["plant_code"] == plant]
+            body = ""
+            for b in bills_:
+                fresh_q = [next((_f(a["quantity"]) for a in W.allocation(p["id"]) if a["plant_code"] == plant and a["use_kind"] == "make" and a["use"] == b["bill_code"] and a["period"] == r["period"]), 0.0) for r in rows]
+                body += (f'<tr><td>{escape(b["bill_name"])}</td><td>{escape(names.get(b["input_code"], b["input_code"]))} in</td><td class="small muted">given this use on its balance</td>{_cells(fresh_q)}</tr>'
+                         f'<tr><td></td><td>{escape(names.get(mat, mat))} out</td><td class="small muted">yield {_f(b["yield_pct"]):.0f}% · standard cost: its price ÷ yield + {_f(b.get("conversion_cost")):,.0f}</td>{_cells([x * _f(b["yield_pct"]) / 100 for x in fresh_q])}</tr>')
+            return (f'<h2>Behind: receipts from own production<span class="count">{len(bills_)} bill{"s" if len(bills_) != 1 else ""} make this material here</span></h2>'
+                    '<p class="hint">Made from another material, in the period that material is given this use on its own balance; nothing is typed here. Valued at standard cost, so a product made through it carries that cost.</p>'
+                    + NOT_SENT + f'<table class="bal">{_thead(["Bill", "", ""], periods)}<tbody>{body}<tr class="sum"><td colspan="3">Total — the row above</td>{_cells([_f(r.get("made_quantity")) for r in rows])}</tr></tbody></table>'
+                    + "".join(f'<div class="barrow"><a href="{url_for("plan.material_purchases", material=b["input_code"], plant=plant, row="excess")}">Change it on the {escape(names.get(b["input_code"], b["input_code"]))} balance</a></div>' for b in bills_))
+        return (f'<h2>Behind: sales</h2><p class="hint">This material sold, in the period, at an indicative price; it leaves the balance at its cost. No revenue is carried.</p>'
+                + NOT_SENT + form + f'<table class="bal">{_thead(["", ""], periods)}<tbody><tr><td>Sell</td><td class="small muted">quantity</td>{inputs("sell", mat)}</tr></tbody></table>' + save)
+
+    def per_case(p: dict, mat: str, plant: str) -> dict:
+        """What a case of each product draws of the material in each period, through its bill in use in the plan."""
+        import duckdb
+        from calc import bills as B
+        meta = W.copy_meta(p, p["reads"]["consumption"].get(plant))
+        if not meta or not W.worked(p, W._plans_dir() / p["id"] / "copies" / meta["copy"]):
+            return {}
+        con = duckdb.connect()
+        try:
+            T0 = W._tables(p, plant, meta, con)
+            base = (W._plans_dir() / p["id"] / "copies" / meta["copy"] / "plan.production_requirement.csv").as_posix().replace("'", "''")
+            T = lambda t: f"read_csv_auto('{base}', header=true)" if t == "plan.production_requirement" else T0(t)   # before the allocation
+            sql = (f"select u.material_code, u.period, sum(u.quantity) / nullif(max(c.quantity), 0) from ({B.usage_sql(T)}) u "
+                   f"join {T('plan.production_requirement')} c on c.material_code = u.material_code and c.period = u.period and c.plant_code = u.plant_code "
+                   f"where u.input_code = ? group by 1, 2")
+            return {(m, per_): float(x) for m, per_, x in con.execute(sql, [mat]).fetchall() if x}
+        except Exception:                  # noqa: BLE001
+            return {}
+        finally:
+            con.close()
 
     def usage_by_product(p: dict, mat: str, plant: str) -> dict:
         """Usage of the material at the plant by product and bill, in the plan — `calc.bills.usage_sql` over its copies."""
@@ -396,14 +473,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         unit = (info.get(mat) or {}).get("base_uom") or ""
         life = rows[0].get("life") if rows else None
         life = int(_f(life)) if life not in (None, "") else None
-        fresh = life == 1
+        fresh = life == 0
         cover = _f(k.get("cover_periods"))
         head = " · ".join(x for x in [unit, "fresh, used in the period it arrives" if fresh else (f"cover {cover:g} period{'s' if cover != 1 else ''}" if cover else ""),
-                                      f"in season {season_says(rows)}" if rows and rows[0].get("season") else "", f"keeps {life} periods" if life and not fresh else ""] if x)
+                                      f"in season {season_says(rows)}" if rows and rows[0].get("season") else "", f"keeps {life} periods" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
         row = request.args.get("row") or ""
         against = request.args.get("against") or ""
         againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the IBP plan this plan reads")]
-        table = table_of(rows, fresh, life) if rows else []
+        made_here = any(b["output_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
+        table = table_of(rows, fresh, life, made_here) if rows else []
         cmp, cmp_name, cmp_says = (compared(p, mat, plant, against, len(rows), periods) if against and rows else (None, "", ""))
         if cmp is not None:
             for t in table:
@@ -421,7 +499,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",
                     head=head, fresh=fresh, grades=grades, last=rows[-1]["period"] if rows else None, cmp=cmp is not None, cmp_name=cmp_name, cmp_says=cmp_says,
                     cmp_short=("vs " + cmp_name) if cmp_name else "", against=against, againsts=againsts, per=per, q0=q0, here=here,
-                    last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer", "balance.estimate") else None)
+                    last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer", "balance.estimate", "balance.allocate") else None)
 
     @bp.get("/purchasing/balance")
     def material_purchases():
@@ -602,4 +680,69 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             W.set_estimates(p["id"], cells, who)
         session.last = receipts.write("balance.estimate", who, f"{len(cells)} estimates", checks, kept)
         session.say(f"{len(cells)} estimate{'s' if len(cells) != 1 else ''} held in {p['name']}" if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
+        return redirect(_back())
+
+
+    @bp.post("/purchasing/balance/allocate")
+    def balance_allocate():
+        """The allocation of supply typed behind its rows (#302, #307, #308): each figure the whole quantity of the material for
+        that use in that period. Making may not exceed the excess; shares may not exceed what there is. Held in the plan."""
+        f = request.form; who = who_fn(); p = _mine(who)
+        mat, plant = f.get("material") or "", f.get("plant") or ""
+        cells, bad = {}, []
+        if p:
+            rows = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
+            have = {(a["use_kind"], a["use"], a["period"]): _f(a["quantity"]) for a in W.allocation(p["id"]) if a["plant_code"] == plant and a["input_code"] == mat}
+            pc = per_case(p, mat, plant)
+            make_by, share_by = {}, {}
+            for name, raw in f.items():
+                parts = name.split("|")
+                if len(parts) != 4 or parts[0] != "a":
+                    continue
+                _, kind, use, period = parts
+                raw = raw.strip().replace(",", "")
+                if period not in rows or kind not in ("make", "pack", "share", "sell"):
+                    continue
+                try:
+                    x = float(raw) if raw else 0.0
+                except ValueError:
+                    bad.append(f"{raw!r} in {per(period)}"); continue
+                if x < 0:
+                    bad.append(f"{use} in {per(period)}: not below zero"); continue
+                if kind == "make":
+                    make_by[period] = make_by.get(period, 0.0) + x
+                if kind == "share":
+                    share_by[period] = share_by.get(period, 0.0) + x
+                if raw == "" and (kind, use, period) not in have:
+                    continue                                  # left empty: no use given (a share of 0 is typed as 0)
+                if (kind, use, period) in have and raw != "" and abs(x - have[(kind, use, period)]) < 1e-9:
+                    continue
+                if raw == "":
+                    cells[(mat, plant, period, kind, use)] = None
+                    continue
+                cases = None
+                if kind in ("pack", "share") and x:
+                    k_ = pc.get((use, period))
+                    if not k_:
+                        bad.append(f"{use} in {per(period)}: no production of it to work cases from in this plan's copy"); continue
+                    cases = x / k_
+                elif kind == "share":
+                    cases = 0.0
+                cells[(mat, plant, period, kind, use)] = (x, cases)
+            for period, x in make_by.items():
+                ex = _f(rows[period].get("excess_quantity"))
+                if x > ex + 1e-6:
+                    bad.append(f"{per(period)}: {x:,.0f} made of {ex:,.0f} in excess")
+            for period, x in share_by.items():
+                there = _f(rows[period].get("consumption_quantity")) + min(0.0, _f(rows[period].get("closing_quantity")))
+                was = sum(v for (k_, _, pr_), v in have.items() if k_ == "share" and pr_ == period)
+                if x > max(there, was) + 1e-6:
+                    bad.append(f"{per(period)}: shares of {x:,.0f} where there is {there:,.0f}")
+        checks = [{"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
+                  {"check": "the allocation of supply", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} figure{'s' if len(cells) != 1 else ''} — held in this plan, not read by the IBP plan yet" if cells else "nothing differs")}]
+        kept = receipts.judge(checks)
+        if kept:
+            W.set_allocation(p["id"], cells, who)
+        session.last = receipts.write("balance.allocate", who, f"{len(cells)} figures", checks, kept)
+        session.say(f"the allocation kept in {p['name']} — this plan only" if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
         return redirect(_back())
