@@ -89,7 +89,7 @@ PROCESSES = [
     {"label": "Demand", "of": ["g_base", "g_promo", "g_demand", "g_market", "g_pricing", "g_review"]},
     {"label": "Distribution", "of": ["g_routing", "g_drp", "g_dist", "g_policy", "g_goods", "storage"]},
     {"label": "Supply", "of": ["production", "prod_assumptions", "bom"]},
-    {"label": "Purchasing", "of": ["balance", "opening", "material_assumptions", "g_receipts", "g_supplier"]},
+    {"label": "Materials", "of": ["balance", "opening", "material_assumptions", "g_receipts", "g_supplier"]},
     {"label": "Financial", "of": ["g_payables", "g_payment", "g_cash"]},
 ]
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are

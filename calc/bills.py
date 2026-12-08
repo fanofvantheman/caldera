@@ -28,8 +28,9 @@ JOIN {T('dims.dim_period')} p ON p.period >= a.from_period AND p.period <= a.to_
 QUALIFY ROW_NUMBER() OVER (PARTITION BY a.version_id, a.plant_code, a.material_code, p.period ORDER BY a.entered_at DESC) = 1"""
 
 
-def requirement_sql(T) -> str:
-    """What production draws of each key material: version × input × plant × period, the quantity and the usage read."""
+def usage_sql(T) -> str:
+    """What production draws of each key material, by the product drawing it and the bill it is on: version × input × plant
+    × period × product × bill, the quantity and the usage read. The requirement is its sum (`requirement_sql`)."""
     return f"""
 WITH cases AS (SELECT version_id, material_code, plant_code, period, quantity AS cases FROM {T('plan.production_requirement')}),
 standard AS (SELECT plant_code, parent_material, bill_code FROM {T('dims.ref_bill')} WHERE is_standard),
@@ -40,13 +41,21 @@ pick AS (
   JOIN standard s ON s.plant_code = c.plant_code AND s.parent_material = c.material_code
   LEFT JOIN chosen u ON u.version_id = c.version_id AND u.plant_code = c.plant_code AND u.material_code = c.material_code AND u.period = c.period
 )
-SELECT p.version_id, b.component_material AS input_code, p.plant_code, p.period,
-       SUM(p.cases * b.quantity_per_case * COALESCE(u.value, 100) / 100) AS quantity, ANY_VALUE(COALESCE(u.value, 100)) AS usage_pct
+SELECT p.version_id, b.component_material AS input_code, p.plant_code, p.period, p.material_code, p.bill_code,
+       p.cases * b.quantity_per_case * COALESCE(u.value, 100) / 100 AS quantity, COALESCE(u.value, 100) AS usage_pct
 FROM pick p
 JOIN {T('dims.ref_bom')} b ON b.plant_code = p.plant_code AND b.parent_material = p.material_code AND b.bill_code = p.bill_code
 JOIN {T('dims.ref_key_material')} k ON k.input_code = b.component_material AND k.plant_code = p.plant_code
-LEFT JOIN {T('plan.assumption_in_force')} u ON u.version_id = p.version_id AND u.period = p.period AND u.assumption_code = 'USAGE_' || p.plant_code
-GROUP BY p.version_id, b.component_material, p.plant_code, p.period"""
+LEFT JOIN {T('plan.assumption_in_force')} u ON u.version_id = p.version_id AND u.period = p.period AND u.assumption_code = 'USAGE_' || p.plant_code"""
+
+
+def requirement_sql(T) -> str:
+    """What production draws of each key material: version × input × plant × period, the quantity and the usage read — the
+    sum of `usage_sql` over the products drawing it."""
+    return f"""
+SELECT version_id, input_code, plant_code, period, SUM(quantity) AS quantity, ANY_VALUE(usage_pct) AS usage_pct
+FROM ({usage_sql(T)}) x
+GROUP BY version_id, input_code, plant_code, period"""
 
 
 def effects_sql(T) -> str:

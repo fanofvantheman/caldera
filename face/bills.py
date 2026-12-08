@@ -65,8 +65,10 @@ PANEL = """<h2 id="bills">Bills in use<span class="count">{{ held|length }} in t
 {% else %}<p class="hint">Every product is made on its standard bill in this plan.</p>{% endif %}{% endif %}"""
 
 
-def panel(p: dict, who: str) -> str:
-    """The bills in use of a purchasing plan, with the act of holding one, as a piece of the Material balance page."""
+def panel(p: dict, who: str, plant: str | None = None) -> str:
+    """The bills in use of a purchasing plan, with the act of holding one, as a piece of the Material balance page — behind
+    its usage row, at the plant the page shows (`plant`): the plant is the page's filter, never part of the product picker
+    (CH, 2026-12-08: each dimension its own filter)."""
     from . import reads
     st = purchasing_plan.structures(p, "dims.ref_bill")
     ready = bool(st) and all(purchasing_plan.worked(p, purchasing_plan._plans_dir() / p["id"] / "copies" / c) for c in p["reads"]["consumption"].values() if c)
@@ -74,9 +76,9 @@ def panel(p: dict, who: str) -> str:
     covers = lambda pl: bool(scope) and ("ALL" in scope or pl in scope)
     names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
     plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
-    alts = purchasing_plan.alternates(p) if ready else []
+    alts = [a for a in (purchasing_plan.alternates(p) if ready else []) if plant is None or a["plant_code"] == plant]
     choices = [{"value": f"{a['parent_material']}~{a['plant_code']}~{a['bill_code']}",
-                "label": f"{names.get(a['parent_material'], a['parent_material'])} · {plants.get(a['plant_code'], a['plant_code'])} · {a['bill_name']}"}
+                "label": f"{names.get(a['parent_material'], a['parent_material'])} · " + (f"{plants.get(a['plant_code'], a['plant_code'])} · " if plant is None else "") + a["bill_name"]}
                for a in sorted(alts, key=lambda a: (a["bill_name"], a["plant_code"], names.get(a["parent_material"], ""))) if covers(a["plant_code"])]
     bill_name = {(a["plant_code"], a["parent_material"], a["bill_code"]): a["bill_name"] for a in alts}
     eff = {(s["plant_code"], s["material_code"], s["bill_code"], s["periods"][0], s["periods"][-1]): s for s in _summary(purchasing_plan.effects(p))} if ready else {}

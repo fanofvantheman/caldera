@@ -47,38 +47,55 @@ def blocks(periods: list[str], window: set[str]) -> list[list[str]]:
     return out
 
 
+GRADES = ("on_hand", "confirmed", "firm", "indicative", "speculative")     # most certain first (ambiguity #300, #303 (f))
+
+
 def plan(periods: list[str], requirement: dict[str, float], price: dict[str, float | None], source: str, cover: float,
          opening_quantity: float, opening_cost: float, window: Iterable[str] = (), typed: dict[str, dict] | None = None,
-         contracted: dict[str, dict] | None = None, moved: dict[str, dict] | None = None, transit: dict[str, float] | None = None) -> list[dict]:
+         contracted: dict[str, dict] | None = None, moved: dict[str, dict] | None = None, transit: dict[str, float] | None = None,
+         intake: dict[str, dict] | None = None, planned: dict[str, dict] | None = None, life: int | None = None,
+         layers: list[tuple[int, float]] | None = None) -> list[dict]:
     """One key material at one plant on one version: a row per period, in order. `requirement` and `price` (the price in
-    force, for additional receipts) by period; `contracted` by period — {"quantity": x, "price": y}; `typed` by period —
-    {"quantity": x?, "price": y?, "act_id": ...} — the additional receipt; with none, nothing is received. `moved` by
-    period — {"out": x, "in": y, "in_value": z} — the transfers to and from other plants: what leaves is valued here, at
-    the opening cost basis; what arrives comes with the value it left at. `transit` by period — the stock in transit when
-    the plan opened that arrives then, valued at `opening_cost`."""
+    force) by period. The receipts, most certain first (the movement schedule, ambiguity #303):
+      `transit` by period — the stock in transit when the plan opened that arrives then, valued at `opening_cost`
+      `contracted` by period — {"quantity", "price"}: the scheduled receipts, orders placed with the supplier
+      `intake` by period — {"quantity", "price"}: a crop's expected intake
+      `planned` by period — {"contract": [q, value], "market": [q, value], "grades": {grade: q}, "soft": {kind: bool}}:
+                the planned purchases, by kind of source, each priced at its source
+      `typed` by period — {"quantity", "price"}: a receipt with no source (a plan made before sources), bought on the open
+                market at its price or the price in force
+    `moved` by period — {"out": x, "in": y, "in_value": z} — the transfers to and from other plants. `life` — how many
+    periods the material keeps (None: it keeps); `layers` — the opening's age, [(age in periods at the close, share)]:
+    each period's receipts are a layer, usage and transfers out take the oldest first, and what passes its life before
+    usage reaches it is the excess perishable stock, which leaves the balance at the period's cost basis."""
     typed, contracted, moved, transit = typed or {}, contracted or {}, moved or {}, transit or {}
+    intake, planned = intake or {}, planned or {}
     window = set(window)
     req = {p: float(requirement.get(p) or 0.0) for p in periods}
-    con = {p: (float((contracted.get(p) or {}).get("quantity") or 0.0), (contracted.get(p) or {}).get("price")) for p in periods}
     rows, oq, ov = [], float(opening_quantity or 0.0), float(opening_quantity or 0.0) * float(opening_cost or 0.0)
+    lay = [[-int(a), oq * float(sh)] for a, sh in (layers or [(0, 1.0)])] if oq > 1e-9 else []
+    pool = dict.fromkeys(GRADES, 0.0)
+    pool["on_hand"] = max(oq, 0.0)
     for i, p in enumerate(periods):
-        nxt = req[periods[i + 1]] if i + 1 < len(periods) else req[p]
-        cq, cp = con[p]
-        cp = None if cp is None else float(cp)
-        q = 0.0
+        sq, sp = float((contracted.get(p) or {}).get("quantity") or 0.0), (contracted.get(p) or {}).get("price")
+        iq, ip = float((intake.get(p) or {}).get("quantity") or 0.0), (intake.get(p) or {}).get("price")
+        sp = None if sp is None else float(sp)
+        ip = None if ip is None else float(ip)
         ahead = [req[x] for x in periods[i + 1:i + 1 + COVER_AHEAD]] or [req[p]]
         target = 0.0 if source == "campaign" else cover * sum(ahead) / len(ahead)      # the cover a closing is held against
         pr = price.get(p)
         t = typed.get(p) or {}
         q_typed, pr_typed = t.get("quantity") is not None, t.get("price") is not None
-        if q_typed:
-            q = float(t["quantity"])
-        if pr_typed:
-            pr = float(t["price"])
-        # the opening cost basis; with nothing on hand, the period's contracted price, else the price in force
-        basis = ov / oq if oq > 1e-9 else (cp if cp is not None else pr)
-        cv = cq * cp if cp is not None else 0.0
-        av = q * pr if pr is not None else 0.0
+        lq = float(t["quantity"]) if q_typed else 0.0                   # a receipt with no source: the open market
+        lp = float(t["price"]) if pr_typed else pr
+        pl = planned.get(p) or {}
+        pcq, pcv = (pl.get("contract") or (0.0, 0.0))
+        pmq, pmv = (pl.get("market") or (0.0, 0.0))
+        pmq, pmv = pmq + lq, pmv + (lq * lp if lp is not None else 0.0)
+        cq, cv = sq + iq, (sq * sp if sp is not None else 0.0) + (iq * ip if ip is not None else 0.0)
+        q, av = pcq + pmq, pcv + pmv
+        # the opening cost basis; with nothing on hand, the period's scheduled or intake price, else the price in force
+        basis = ov / oq if oq > 1e-9 else (cv / cq if cq > 1e-9 else pr)
         uq = req[p]
         uv = uq * basis if basis is not None else 0.0
         mv = moved.get(p) or {}
@@ -87,30 +104,71 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
         tq, tv = tin - tout, tinv - toutv
         xq = float(transit.get(p) or 0.0)
         xv = xq * float(opening_cost or 0.0)
-        clq, clv = oq + xq - uq + cq + q + tq, ov + xv - uv + cv + av + tv
+        pre = oq + xq - uq + cq + q + tq
+        # age layers: what arrives is one layer, what leaves takes the oldest first; what has passed its life is excess
+        inflow, out = xq + cq + q + tin, uq + tout
+        if inflow > 1e-9:
+            lay.append([i, inflow])
+        for l in lay:
+            take = min(l[1], out); l[1] -= take; out -= take
+        lay = [l for l in lay if l[1] > 1e-9]
+        held, want = sum(l[1] for l in lay), max(pre, 0.0)
+        for l in lay:                                                   # a shortfall carried is made good from the oldest
+            if held <= want + 1e-9:
+                break
+            take = min(l[1], held - want); l[1] -= take; held -= take
+        lay = [l for l in lay if l[1] > 1e-9]
+        if held < want - 1e-9:
+            lay.append([i, want - held])
+        xs = 0.0
+        if life:
+            gone = [l for l in lay if i - l[0] + 1 >= life]
+            xs = sum(l[1] for l in gone)
+            lay = [l for l in lay if i - l[0] + 1 < life]
+        xsv = xs * basis if basis is not None else 0.0
+        clq, clv = pre - xs, ov + xv - uv + cv + av + tv - xsv
+        # the grades: receipts join their grade, what leaves takes the most certain first, so the closing rests on the least
+        g = pl.get("grades") or {}
+        pool["on_hand"] += tin
+        pool["confirmed"] += xq + sq
+        pool["firm"] += float(g.get("firm") or 0.0)
+        pool["indicative"] += iq + float(g.get("indicative") or 0.0) + lq
+        pool["speculative"] += float(g.get("speculative") or 0.0)
+        leave = uq + tout + xs
+        for k in GRADES:
+            take = min(pool[k], leave); pool[k] -= take; leave -= take
+        if clq < 1e-9:
+            pool = dict.fromkeys(GRADES, 0.0)
+        soft = pl.get("soft") or {}
         rows.append({"period": p, "requirement": req[p], "opening_quantity": oq, "opening_value": ov, "opening_cost": basis,
                      "consumption_quantity": uq, "consumption_value": uv, "average_cost": basis,
-                     "contracted_quantity": cq, "contracted_price": cp, "contracted_value": cv,
-                     "additional_quantity": q, "additional_price": pr, "additional_value": av, "cover_target": target,
+                     "contracted_quantity": cq, "contracted_price": cv / cq if cq > 1e-9 else (sp if sp is not None else ip), "contracted_value": cv,
+                     "scheduled_quantity": sq, "scheduled_value": sq * sp if sp is not None else 0.0, "intake_quantity": iq, "intake_value": iq * ip if ip is not None else 0.0,
+                     "planned_contract_quantity": pcq, "planned_contract_value": pcv, "planned_market_quantity": pmq, "planned_market_value": pmv,
+                     "additional_quantity": q, "additional_price": av / q if q > 1e-9 else lp, "additional_value": av, "cover_target": target,
                      "transit_quantity": xq, "transit_value": xv,
                      "transfer_in_quantity": tin, "transfer_out_quantity": tout, "transfer_quantity": tq, "transfer_value": tv,
                      "transfer_cost": (abs(tv / tq) if abs(tq) > 1e-9 else None) if (tin or tout) else None, "transfer_typed": bool(tin or tout),
+                     "excess_quantity": xs, "excess_value": xsv,
                      "purchase_quantity": cq + q, "purchase_value": cv + av, "purchase_price": (cv + av) / (cq + q) if cq + q > 1e-9 else pr,
                      "closing_quantity": clq, "closing_value": clv, "closing_cost": clv / clq if clq > 1e-9 else None,
+                     **{f"closing_{k}": pool[k] for k in GRADES},
+                     "contract_soft": bool(soft.get("contract")), "market_soft": bool(soft.get("market")) or pmq > 1e-9,
                      "quantity_typed": q_typed, "price_typed": pr_typed, "typed_act": t.get("act_id"), "short": clq < -1e-9,
-                     "below_cover": -1e-9 <= clq < target - 1e-9})
+                     "below_cover": -1e-9 <= clq < target - 1e-9, "layers": [(l[0], l[1]) for l in lay]})
         oq, ov = clq, clv
     return rows
 
 
 COLUMNS = ["version_id", "input_code", "plant_code", "period", "fiscal_year", "source", "requirement", "opening_quantity", "opening_value",
            "opening_cost", "transit_quantity", "transit_value", "consumption_quantity", "consumption_value", "average_cost", "contracted_quantity", "contracted_price",
-           "contracted_value", "additional_quantity", "additional_price", "additional_value",
+           "contracted_value", "scheduled_quantity", "scheduled_value", "intake_quantity", "intake_value", "planned_contract_quantity", "planned_contract_value",
+           "planned_market_quantity", "planned_market_value", "additional_quantity", "additional_price", "additional_value",
            "transfer_in_quantity", "transfer_out_quantity", "transfer_quantity", "transfer_value", "transfer_cost", "cover_target",
-           "purchase_quantity", "purchase_price", "purchase_value", "closing_quantity", "closing_value", "closing_cost",
-           "quantity_typed", "price_typed", "transfer_typed", "typed_act", "short", "below_cover"]
+           "excess_quantity", "excess_value", "purchase_quantity", "purchase_price", "purchase_value", "closing_quantity", "closing_value", "closing_cost",
+           *[f"closing_{g}" for g in GRADES], "contract_soft", "market_soft", "quantity_typed", "price_typed", "transfer_typed", "typed_act", "short", "below_cover"]
 TYPES = {c: "DOUBLE" for c in COLUMNS} | {"version_id": "TEXT", "input_code": "TEXT", "plant_code": "TEXT", "period": "TEXT", "fiscal_year": "INT",
-                                          "source": "TEXT", "quantity_typed": "BOOLEAN", "price_typed": "BOOLEAN", "transfer_typed": "BOOLEAN", "typed_act": "TEXT", "short": "BOOLEAN", "below_cover": "BOOLEAN"}
+                                          "source": "TEXT", "quantity_typed": "BOOLEAN", "price_typed": "BOOLEAN", "transfer_typed": "BOOLEAN", "contract_soft": "BOOLEAN", "market_soft": "BOOLEAN", "typed_act": "TEXT", "short": "BOOLEAN", "below_cover": "BOOLEAN"}
 OPENING_MARGIN = 0.05        # a campaign material opens with what it needs until its window, and this much over
 MONTHS = {"Jul": 1, "Aug": 2, "Sep": 3, "Oct": 4, "Nov": 5, "Dec": 6, "Jan": 7, "Feb": 8, "Mar": 9, "Apr": 10, "May": 11, "Jun": 12}
 
@@ -157,10 +215,43 @@ def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = 
     return settle(run, moves) if moves and all(m.get("unit_value") is None for m in moves) else run(moves)
 
 
-def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None):
+def _maybe(fetch, sql: str) -> list[dict]:
+    """A table the calculation reads where it is held — a purchasing plan's copy older than sources, or a warehouse before
+    its rebuild, does not hold it, and the balance is worked without it."""
+    try:
+        return fetch(sql)
+    except Exception:            # noqa: BLE001 — any engine's "no such table or column"
+        return []
+
+
+def sources_of(fetch, T, own: list[dict] | None = None) -> list[dict]:
+    """The sources of supply a planned purchase can name, a row a source × plant it delivers to (ambiguity #298, #303 (a)):
+    the register's continuous contracts and open-market sources — a crop's contract is its expected intake, not a source
+    typed against — and the plan's own (`own`: a source the planner added, state *own*, or a price changed on one of the
+    register's, `price_changed`). A key material with no open-market source is given one, at the price in force."""
+    rows = _maybe(fetch, f"""select c.contract_code, c.contract_name, c.supplier, c.input_code, c.kind, c.state, c.lead_periods, c.price, c.price_index,
+                                   c.term_from, c.term_through, c.minimum_quantity, c.maximum_quantity, c.period_limit, l.plant_code, l.call_off_quantity
+                            from {T('dims.supply_contract')} c join {T('dims.supply_contract_line')} l on l.contract_code = c.contract_code
+                            where c.kind in ('continuous', 'market')""")
+    out = [dict(r) for r in rows]
+    for o in own or []:
+        hit = [r for r in out if r["contract_code"] == o["contract_code"]]
+        if hit:                                                   # a price changed in the plan on one of the register's
+            for r in hit:
+                if o.get("price") not in (None, ""):
+                    r["price"], r["price_changed"] = float(o["price"]), True
+        else:
+            for pl in str(o.get("plants") or "").split(","):
+                if pl:
+                    out.append({**o, "kind": o.get("kind") or "continuous", "state": "own", "plant_code": pl, "call_off_quantity": None})
+    return out
+
+
+def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None, own: list[dict] | None = None):
     """The inputs of `compute_all` read once; what is returned makes the balance from them for the transfers given, each
     with its unit value, as often as `settle` asks. A transfer applies to the plan it names (`version_id`), or to every
-    plan computed where it names none."""
+    plan computed where it names none. `acts`: the planned purchases, each naming its source (`source_code`) — one naming
+    none is a receipt from before sources, bought on the open market; `own`: the plan's own sources (`sources_of`)."""
     where = f" and version_id = '{version}'" if version else ""
     versions = fetch(f"select version_id, from_period, plan_through from {T('dims.ctl_version')} where version_kind <> 'actual' and from_period is not null{where}")
     keys = fetch(f"""select k.*, i.campaign_window from {T('dims.ref_key_material')} k
@@ -170,6 +261,15 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     idx = {(r["version_id"], r["assumption_code"], r["period"]): r["value"] for r in fetch(f"select version_id, assumption_code, period, value from {T('plan.assumption_in_force')}")}
     cal = fetch(f"select period, fiscal_year, fiscal_period from {T('dims.dim_period')} order by period")
     typed = acts if acts is not None else fetch(f"select * from {T('plan.purchase_act')}")
+    srcs = sources_of(fetch, T, own)
+    match = {r["contract_code"]: r["matched_to"] for r in _maybe(fetch, f"select contract_code, matched_to from {T('dims.supply_source_match')}")}
+    orders: dict[tuple, list[dict]] = {}
+    for o in _maybe(fetch, f"select * from {T('dims.ref_open_order')} where stands and delivered_on is null and period is not null"):
+        orders.setdefault((o["input_code"], o["plant_code"]), []).append(o)
+    layered: dict[tuple, list] = {}
+    for r in _maybe(fetch, f"select input_code, plant_code, age_periods, share from {T('dims.ref_stock_layer')}"):
+        layered.setdefault((r["input_code"], r["plant_code"]), []).append((int(r["age_periods"] or 0), float(r["share"] or 0.0)))
+    life = {r["material_code"]: r["shelf_life_periods"] for r in _maybe(fetch, f"select material_code, shelf_life_periods from {T('dims.dim_input_material')}")}
 
     def run(moves: list[dict] | None = None) -> list[dict]:
         out: list[dict] = []
@@ -186,14 +286,12 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
         for k in keys:
             def in_term(p: str) -> bool:
                 return k["source"] == "contract" and k["contract_price"] is not None and (not k["contract_through"] or p <= k["contract_through"])
-            def pr(p: str):                              # the price in force — what an additional receipt is bought at
+            def pr(p: str):                              # the price in force
                 x = price.get((v["version_id"], k["input_code"], p))
                 return None if x is None else float(x)
-            def contract_pr(p: str):                     # a contract's price, × its index
-                i = idx.get((v["version_id"], k["contract_index"], p), 100.0) if k["contract_index"] else 100.0
-                return float(k["contract_price"]) * float(i) / 100.0
             rq = {p: float(req.get((v["version_id"], k["input_code"], k["plant_code"], p)) or 0.0) for p in periods}
-            window = window_periods(k["campaign_window"], fp) if k["source"] == "campaign" else set()
+            season = window_periods(k["campaign_window"], fp)       # the material's season: every source closed outside it (#298 (f))
+            window = season if k["source"] == "campaign" else set()
             if window:                                       # last season's intake: what is needed until the window opens, and a margin
                 until = next((i for i, p in enumerate(periods) if p in window), len(periods))
                 oq = sum(rq[p] for p in periods[:until]) * (1.0 + OPENING_MARGIN)
@@ -205,17 +303,64 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             xq = float(k.get("transit_periods") or 0.0) * (sum(rq[p] for p in periods[:3]) / len(periods[:3]))
             lands = periods[min(max(int(k.get("transit_arrives") or 1), 1), len(periods)) - 1]
             oc = float(price.get((v["version_id"], k["input_code"], periods[0])) or 0.0) * float(k["opening_cost_factor"] or 1.0)
-            ty = {a["period"]: a for a in typed if a["version_id"] == v["version_id"] and a["input_code"] == k["input_code"] and a["plant_code"] == k["plant_code"]}
-            # contracted receipts (the ERP's, a declared stand-in): a contract material's through its term at its price, a
-            # campaign material's in each window period at the price in force — its crop; a spot material has none
-            cq = float(k.get("contract_quantity") or 0.0)
+            mine = [a for a in typed if a["version_id"] == v["version_id"] and a["input_code"] == k["input_code"] and a["plant_code"] == k["plant_code"]]
+            loose = {a["period"]: a for a in mine if not a.get("source_code")}          # from before sources: the open market
+            named = {(match.get(a["source_code"], a["source_code"]), a["period"]): a for a in mine if a.get("source_code")}
+            # the scheduled receipts: the ERP's open orders, at their source's price (#303 (e))
+            here = [o for o in orders.get((k["input_code"], k["plant_code"]), []) if o["period"] in fp]
+            at = [s_ for s_ in srcs if s_["input_code"] == k["input_code"] and s_["plant_code"] == k["plant_code"]]
+            if not srcs and k["source"] == "contract" and k.get("contract_code") and k.get("contract_quantity"):
+                # a copy or a warehouse from before sources: the material's contract read as its one agreed source, as it was
+                at.append({"contract_code": k["contract_code"], "contract_name": k["contract_code"], "kind": "continuous", "state": "agreed",
+                           "price": k["contract_price"], "price_index": k["contract_index"], "term_through": k["contract_through"], "lead_periods": 0,
+                           "call_off_quantity": k["contract_quantity"], "input_code": k["input_code"], "plant_code": k["plant_code"]})
+            if not any(s_["kind"] == "market" for s_ in at):
+                at.append({"contract_code": "MKT-" + k["input_code"], "contract_name": "Open market", "kind": "market", "state": "market", "price": None,
+                           "price_index": None, "lead_periods": 1, "input_code": k["input_code"], "plant_code": k["plant_code"]})
+
+            def src_price(s_: dict, p: str):
+                if s_.get("price") in (None, ""):
+                    return pr(p)
+                i = idx.get((v["version_id"], s_["price_index"], p), 100.0) if s_.get("price_index") else 100.0
+                return float(s_["price"]) * float(i) / 100.0
+            by_code = {s_["contract_code"]: s_ for s_ in at}
+            sched: dict[str, dict] = {}
+            for o in here:
+                x = sched.setdefault(o["period"], {"quantity": 0.0, "value": 0.0})
+                op = src_price(by_code[o["source_code"]], o["period"]) if o.get("source_code") in by_code else pr(o["period"])
+                x["quantity"] += float(o["quantity"] or 0.0); x["value"] += float(o["quantity"] or 0.0) * (op or 0.0)
+            con = {p: {"quantity": x["quantity"], "price": x["value"] / x["quantity"] if x["quantity"] else None} for p, x in sched.items()}
+            ordered = {(o.get("source_code"), o["period"]) for o in here}
+            intake = {}
             if k["source"] == "campaign" and k.get("contract_area") not in (None, ""):
                 # a crop (ambiguity #286): the plant's contracted area × the yield × the yield assumption in force, a window period its share
                 crop = float(k["contract_area"]) * float(k.get("contract_yield") or 0.0) / max(window_length(k["campaign_window"]), 1)
-                con = {p: {"quantity": crop * float(idx.get((v["version_id"], k.get("yield_assumption"), p), 100.0)) / 100.0, "price": pr(p)} for p in periods if p in window}
-            else:
-                con = {p: {"quantity": cq, "price": contract_pr(p)} for p in periods if cq and in_term(p)} if k["source"] == "contract" else \
-                      {p: {"quantity": cq, "price": pr(p)} for p in periods if cq and p in window} if k["source"] == "campaign" else {}
+                intake = {p: {"quantity": crop * float(idx.get((v["version_id"], k.get("yield_assumption"), p), 100.0)) / 100.0, "price": pr(p)} for p in periods if p in window}
+            elif k["source"] == "campaign" and k.get("contract_quantity"):
+                intake = {p: {"quantity": float(k["contract_quantity"]), "price": pr(p)} for p in periods if p in window}
+            # the planned purchases: a quantity on a source in the period it arrives; an agreed continuous contract's call-off
+            # stands where nothing is typed on it and no order of it arrives (#303 (c)); nothing outside the season
+            planned: dict[str, dict] = {}
+            lines: dict[str, list] = {}
+            for p in periods:
+                pl = planned.setdefault(p, {"contract": [0.0, 0.0], "market": [0.0, 0.0], "grades": {}, "soft": {}})
+                for s_ in at:
+                    a = named.get((s_["contract_code"], p))
+                    term = (not s_.get("term_from") or p >= s_["term_from"]) and (not s_.get("term_through") or p <= s_["term_through"])
+                    default = float(s_.get("call_off_quantity") or 0.0) if (s_["state"] == "agreed" and s_["kind"] == "continuous" and term
+                                                                            and (s_["contract_code"], p) not in ordered) else 0.0
+                    qy = float(a["quantity"] or 0.0) if a and a.get("quantity") not in (None, "") else default
+                    if season and p not in season:
+                        qy = 0.0
+                    sp_ = src_price(s_, p)
+                    grade = "firm" if s_["state"] == "agreed" else ("speculative" if s_["state"] == "own" else "indicative")
+                    kind = "market" if s_["kind"] == "market" else "contract"
+                    pl[kind][0] += qy; pl[kind][1] += qy * (sp_ or 0.0)
+                    pl["grades"][grade] = pl["grades"].get(grade, 0.0) + qy
+                    if qy > 1e-9 and grade != "firm":
+                        pl["soft"][kind] = True
+                    lines.setdefault(s_["contract_code"], []).append({"period": p, "quantity": qy, "typed": bool(a), "default": default, "price": sp_,
+                                                                      "closed": bool(season and p not in season), "act_id": (a or {}).get("act_id")})
             mv: dict[str, dict] = {}
             for m in moves:
                 if m["input_code"] != k["input_code"] or m["period"] not in fp:
@@ -226,10 +371,17 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                 if m["to_plant"] == k["plant_code"]:
                     x["in"] += float(m["quantity"])
                     x["in_value"] += float(m["quantity"]) * float(m.get("unit_value") or 0.0)
-            for r in plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
-                          window, ty, con, mv, {lands: xq} if xq else None):
+            lf = life.get(k["input_code"])
+            rows = plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
+                        window, {p: a for p, a in loose.items() if not (season and p not in season)}, con, mv, {lands: xq} if xq else None,
+                        intake=intake, planned=planned, life=int(lf) if lf not in (None, "") else None, layers=layered.get((k["input_code"], k["plant_code"])))
+            for r in rows:
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
-                            "fiscal_year": fy[r["period"]], "source": k["source"] if k["source"] != "contract" or in_term(r["period"]) else "spot"})
+                            "fiscal_year": fy[r["period"]], "source": k["source"] if k["source"] != "contract" or in_term(r["period"]) else "spot",
+                            "sources": [{**{x: s_.get(x) for x in ("contract_code", "contract_name", "supplier", "kind", "state", "lead_periods", "price_changed",
+                                                                  "minimum_quantity", "maximum_quantity", "period_limit")},
+                                         **next((l for l in lines.get(s_["contract_code"], []) if l["period"] == r["period"]), {})} for s_ in at],
+                            "orders": [o for o in here if o["period"] == r["period"]], "season": sorted(season), "life": lf})
         return out
 
     return run

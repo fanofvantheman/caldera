@@ -120,6 +120,19 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     say("every seasonal contract names a yield assumption the assumptions carry", "required",
         [f"{c['contract_code']}: {c.get('yield_assumption') or 'none'}" for c in seasonal if (c.get("yield_assumption") or "") not in codes], f"{len(seasonal)} seasonal contracts")
     say("every seasonal contract names its growing region", "expected", [c["contract_code"] for c in seasonal if not c.get("region")], "each names its region")
+    # the sources of supply, the open orders and the opening's age (ambiguity #298, #303)
+    typed_on = [c for c in contracts if c.get("kind") in ("continuous", "market")]
+    say("every source of supply has a known state", "required",
+        [f"{c['contract_code']}: {c.get('state')!r}" for c in contracts if (c.get("state") or "agreed") not in ("agreed", "anticipated", "market")], f"{len(contracts)} sources")
+    say("every source a quantity is planned against has a lead time", "expected",
+        [c["contract_code"] for c in typed_on if (c.get("lead_periods") or "") == ""], f"{len(typed_on)} sources planned against")
+    say("every key material held has an open-market source", "expected",
+        sorted({i for i, _ in held} - {c["input_code"] for c in contracts if c.get("kind") == "market"}), "one each; with none, the balance gives one at the price in force")
+    codes_src = {c["contract_code"] for c in contracts}
+    orders = R("ref_open_order")
+    say("every open order names a key material at a plant and a source on file", "expected",
+        sorted({f"{o['order_no']}: {o['input_code']} at {o['plant_code']} from {o.get('source_code') or 'none'}" for o in orders
+                if (o["input_code"], o["plant_code"]) not in held or (o.get("source_code") and o["source_code"] not in codes_src)}), f"{len({o['order_no'] for o in orders})} orders")
 
     # ── the file of arrivals a demonstration reads ─────────────────────────────────────────────────────────────────────
     if arrivals and arrivals.exists():

@@ -408,6 +408,11 @@ INPUT_MATERIALS = [
     ("ENERGY",     "Steam and electricity",                 "utility",    "GJ",  "",        "ENERGY_IDX", "AU", "", ""),
 ]
 
+# How long a material keeps once received, in periods (ambiguity #303 (g)): its age layers pass their life after this and
+# what is left of them then is excess perishable stock. A material not named keeps. The fresh crops are not named: the
+# world holds them in store until the next season (the story's simplification until the allocation of supply's world, #302).
+SHELF_LIFE = {"PEACH_FROZ": 18, "PEAR_FROZ": 18, "CUP_120": 36}
+
 TINPLATE_KG = {130: 0.025, 220: 0.040, 400: 0.057, 410: 0.058, 800: 0.092, 825: 0.095, 3000: 0.300}   # per can
 CAN_ENDS = {130: "CAN_130_E", 220: "CAN_220_E", 400: "CAN_400_E", 410: "CAN_410_E", 800: "CAN_800_E", 825: "CAN_825_E", 3000: "CAN_3KG_E"}
 CONTAINER_UNIT = {"glass jar": {250: "JAR_250_U", 500: "JAR_500_U"}, "glass bottle": {700: "BTL_700_U"},

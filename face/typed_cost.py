@@ -33,7 +33,8 @@ PAGE = """<h1>Typed over the drivers<small>{{ version|plan }} · a component of 
 {% else %}<tr><td colspan="10" class="muted">Nothing typed on {{ version|plan }}: every component is from its drivers.</td></tr>{% endfor %}</tbody></table>
 {% if may and is_open %}<h2 id="type">Type a component<span class="count">a figure per case at a material's plant in a plan period</span></h2>
 <form class="entry" method="post" action="{{ url_for('plan.unit_cost_type') }}">
-<label class="wide">material<select name="material_code">{% for m in materials %}<option value="{{ m.material_code }}">{{ m.material_name }} · {{ m.plant_code }}</option>{% endfor %}</select></label>
+<label class="wide">material<select name="material_code">{% for code, name in mat_choices %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select></label>
+<label>plant<select name="plant_code">{% for pl in plant_choices %}<option>{{ pl }}</option>{% endfor %}</select></label>
 <label>period<select name="period">{% for x in plan_periods %}<option>{{ x }}</option>{% endfor %}</select></label>
 <label>component<select name="component">{% for c, label, _ in components %}<option value="{{ c }}">{{ label }}</option>{% endfor %}</select></label>
 <label>per case<input name="per_case" type="number" step="any" min="0" required></label>
@@ -70,6 +71,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                              join dims.dim_material m using (material_code) where u.version_id = ? order by m.material_name""", version)
             kind = v.get("version_kind")
             return page(PAGE, title="Standard by plant · Typed", active="std_typed", width="none", version=version, typed=typed, materials=materials,
+                        mat_choices=list(dict.fromkeys((m["material_code"], m["material_name"]) for m in materials)), plant_choices=sorted({m["plant_code"] for m in materials}),
                         components=COMPONENTS, plan_periods=reads.version_periods(version)["plan"], may=roles.may(who, VERB, kind=kind),
                         holders=reads.holders(VERB), is_open=v.get("status") == "open", status=v.get("status", "unknown"),
                         last=session.last, receipt_acts=("unit_cost",))
@@ -85,7 +87,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             per_case = float(f.get("per_case") or "")
         except ValueError:
             per_case = None
-        cell = q("select plant_code from plan.planned_unit_cost where version_id = ? and material_code = ? limit 1", version, mat)
+        plant = f.get("plant_code") or ""          # the plant is its own choice, not part of the material's (CH, 2026-12-08)
+        cell = q("select plant_code from plan.planned_unit_cost where version_id = ? and material_code = ? and (? = '' or plant_code = ?) limit 1", version, mat, plant, plant)
         plan_periods = reads.version_periods(version)["plan"]
         may = roles.may(who, VERB, kind=v.get("version_kind"))
         checks = [

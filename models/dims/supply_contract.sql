@@ -11,7 +11,12 @@
                   percentage of the yield here, 100 until moved
    The price is the contract's own (fixed, or × its index ÷ 100) or, with none, the price in force when it is received —
    a crop's is settled at intake. What belongs to one delivery place is on the contract's lines
-   (dims.supply_contract_line). A contract's position in a plan is read from the balance (calc.contracts). */
+   (dims.supply_contract_line). A contract's position in a plan is read from the balance (calc.contracts).
+   It is the register of sources of supply (ambiguity #298, #303 (a)): a source is a continuous contract, a seasonal (crop)
+   contract, or the open market for a material (kind market: no supplier, an indicative price — empty, the price in
+   force), each in a state — agreed (the ERP's, read only in planning), anticipated (kept in planning by whoever prepares
+   the fact, until the ERP's arrives) or market — and with a lead time in whole periods from the act to the arrival. An
+   anticipated source matched to the agreed one is withdrawn naming it (matched_to, dims.supply_source_match). */
 MODEL (name dims.supply_contract, kind FULL, grain (contract_code));
 WITH latest AS (
   SELECT * FROM bronze.reg_supply_contract
@@ -22,6 +27,8 @@ SELECT c.contract_code::TEXT AS contract_code, c.contract_name::TEXT AS contract
        c.kind::TEXT AS kind, NULLIF(c.region::TEXT, '') AS region, i.campaign_window::TEXT AS season, NULLIF(c.term_from::TEXT, '') AS term_from, NULLIF(c.term_through::TEXT, '') AS term_through,
        c.minimum_quantity::DOUBLE AS minimum_quantity, c.maximum_quantity::DOUBLE AS maximum_quantity, c.period_limit::DOUBLE AS period_limit,
        c.yield_per_hectare::DOUBLE AS yield_per_hectare, NULLIF(c.yield_assumption::TEXT, '') AS yield_assumption,
-       c.price::DOUBLE AS price, NULLIF(c.price_index::TEXT, '') AS price_index, NULLIF(c.note::TEXT, '') AS note, c.set_by::TEXT AS set_by, c.set_on::TEXT AS set_on
+       c.price::DOUBLE AS price, NULLIF(c.price_index::TEXT, '') AS price_index,
+       COALESCE(NULLIF(c.state::TEXT, ''), CASE WHEN c.kind::TEXT = 'market' THEN 'market' ELSE 'agreed' END) AS state,
+       TRY_CAST(NULLIF(c.lead_periods::TEXT, '') AS DOUBLE)::INT AS lead_periods, NULLIF(c.note::TEXT, '') AS note, c.set_by::TEXT AS set_by, c.set_on::TEXT AS set_on
 FROM latest c JOIN dims.dim_input_material i ON i.material_code = c.input_code
 WHERE COALESCE(NULLIF(c.status::TEXT, ''), 'live') = 'live'

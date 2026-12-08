@@ -23,7 +23,8 @@ def _records(df: pd.DataFrame) -> list[dict]:
     kind="FULL",
     grain=["version_id", "input_code", "plant_code", "period"],
     depends_on=["plan.material_requirement", "plan.input_price_in_force", "plan.purchase_published", "plan.purchase_published_version", "plan.transfer_published",
-                "dims.ref_key_material", "dims.dim_input_material", "dims.dim_period", "dims.ctl_version", "plan.assumption_in_force"],
+                "dims.ref_key_material", "dims.dim_input_material", "dims.supply_contract", "dims.supply_contract_line",
+                "dims.supply_source_match", "dims.ref_open_order", "dims.ref_stock_layer", "dims.dim_period", "dims.ctl_version", "plan.assumption_in_force"],
     columns={c: TYPES[c] for c in COLUMNS},
     description="Key raw materials: the material balance over purchasing's receipts as last published, for the plans that hold a published copy.",
 )

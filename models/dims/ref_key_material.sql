@@ -32,6 +32,7 @@ WITH declared AS (                                    -- how the business buys e
 contract AS (                                         -- the contract line that names the plant; one a material at a plant is read (ambiguity #291)
   SELECT c.input_code, l.plant_code, c.contract_code, c.price, c.price_index, c.term_through, c.yield_per_hectare, c.yield_assumption, l.call_off_quantity, l.area
   FROM dims.supply_contract c JOIN dims.supply_contract_line l ON l.contract_code = c.contract_code
+  WHERE c.state = 'agreed' AND c.kind <> 'market'      -- the contract a material is bought under; every source is read by the balance (ambiguity #303)
   QUALIFY ROW_NUMBER() OVER (PARTITION BY c.input_code, l.plant_code ORDER BY c.contract_code) = 1
 ),
 transit AS (                                          -- owned stock on its way to the plant when a plan opens

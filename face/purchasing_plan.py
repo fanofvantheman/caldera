@@ -72,15 +72,17 @@ from chassis.warehouse import q
 from calc import bills as B
 from calc import purchases as P
 
-ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
+ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 ACTS = LogLanding("plan", "reg_purchase_act", ACT_COLUMNS)           # the IBP plan's register of typed purchases
 BILL_REGISTER = ["act_id", "version_id"] + B.ACT_COLUMNS
 BILLS = LogLanding("plan", "reg_bill_in_use", BILL_REGISTER)         # the IBP plan's register of bills in use (#289, #293)
-RECEIPT_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
+RECEIPT_COLUMNS = ["input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
+# a source of the plan's own (ambiguity #298 (e)): one the planner added, or a price changed on one of the register's
+SOURCE_COLUMNS = ["contract_code", "contract_name", "supplier", "input_code", "plants", "kind", "price", "lead_periods", "reason", "entered_by", "entered_at"]
 TRANSFER_COLUMNS = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "entered_by", "entered_at"]
 TRANSFER_SHEET = ["input_code", "from_plant", "to_plant", "period", "quantity", "reason", "freight"]   # a transfer, as sent, with its freight
 FREIGHT_COLUMNS = ["input_code", "from_plant", "to_plant", "period", "amount", "entered_by", "entered_at"]
-SHEET_COLUMNS = ["input_code", "plant_code", "period", "quantity", "price", "reason"]   # a receipt, as sent
+SHEET_COLUMNS = ["input_code", "plant_code", "source_code", "period", "quantity", "price", "reason"]   # a planned purchase, as sent
 SUBMITTER = "purchasing"                                             # one submitter, buying for all its plants
 
 # what a consumption copy holds, taken from an IBP plan: each table's query, parameters (the IBP plan, the plant)
@@ -99,17 +101,25 @@ CONSUMPTION = {
 }
 # the tables a copy takes only where the warehouse holds them — before its first run with the bills, a copy is as it was
 NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_requirement": "ref_bill",
-         "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill"}
+         "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill",
+         "dims.supply_contract": "supply_source_match", "dims.supply_contract_line": "supply_source_match", "dims.supply_source_match": "supply_source_match",
+         "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer"}
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from
 STRUCTURES = {
     "dims.ref_key_material": "select * from dims.ref_key_material order by input_code, plant_code",
-    "dims.dim_input_material": "select material_code, material_name, material_type, base_uom, campaign_window, is_perishable from dims.dim_input_material order by material_code",
+    "dims.dim_input_material": "select * from dims.dim_input_material order by material_code",
     "dims.dim_period": "select period, fiscal_year, fiscal_period from dims.dim_period order by period",
     "dims.ref_bill": "select plant_code, parent_material, bill_code, bill_name, is_standard, approved, approved_by, approved_on, added_hours_per_k "
                      "from dims.ref_bill order by plant_code, parent_material, bill_code",
     "dims.ref_bom": "select bill_code, plant_code, parent_material, component_material, quantity_per_case, uom, yield_pct from dims.ref_bom "
                     "where component_material in (select input_code from dims.ref_key_material) order by plant_code, parent_material, bill_code, component_material",
     "dims.ref_route": "select material_code, plant_code, line_code, rate_cases_per_hour, is_primary from dims.ref_route order by material_code, plant_code",
+    # the sources of supply, their delivery places and matches, the ERP's open orders and the opening's age (ambiguity #298, #303)
+    "dims.supply_contract": "select * from dims.supply_contract order by contract_code",
+    "dims.supply_contract_line": "select * from dims.supply_contract_line order by contract_code, plant_code",
+    "dims.supply_source_match": "select * from dims.supply_source_match order by contract_code",
+    "dims.ref_open_order": "select * from dims.ref_open_order order by order_no, line_no, seen_on",
+    "dims.ref_stock_layer": "select * from dims.ref_stock_layer order by input_code, plant_code, age_periods",
 }
 COLUMNS = {"plan.material_requirement": ["version_id", "input_code", "plant_code", "period", "quantity"],
            "plan.input_price_in_force": ["version_id", "input_code", "period", "price"],
@@ -200,8 +210,16 @@ def typed_since(version: str) -> list[dict]:
     if not s:
         return []
     return [{**r, "reason": r.get("reason") or ""} for r in
-            q("select act_id, input_code, plant_code, period, quantity, price, reason, entered_by, entered_at from plan.purchase_act "
-              "where version_id = ? and act_id not like 'STD-%' and entered_at > ? order by 2, 3, 4", version, s["at"])]
+            _acts("select act_id, input_code, plant_code, {src} period, quantity, price, reason, entered_by, entered_at from plan.purchase_act "
+                  "where version_id = ? and act_id not like 'STD-%' and entered_at > ? order by 2, 3, 4", version, s["at"])]
+
+
+def _acts(sql: str, *params) -> list[dict]:
+    """The register of typed purchases read with each one's source — or, from a warehouse not yet rebuilt with sources, without."""
+    try:
+        return q(sql.format(src="source_code,"), *params)
+    except Exception:                      # noqa: BLE001 — no source column before the rebuild
+        return [{**r, "source_code": ""} for r in q(sql.format(src=""), *params)]
 
 
 def stands(version: str) -> list[dict]:
@@ -213,7 +231,7 @@ def stands(version: str) -> list[dict]:
         cells.update({_cell(r): r for r in typed_since(version)})
         return [cells[k] for k in sorted(cells)]
     return [{**r, "reason": r.get("reason") or ""} for r in
-            q("select input_code, plant_code, period, quantity, price, reason from plan.purchase_act where version_id = ? order by 1, 2, 3", version)]
+            _acts("select input_code, plant_code, {src} period, quantity, price, reason from plan.purchase_act where version_id = ? order by 1, 2, 3", version)]
 
 
 def plan_versions(versions: list[dict]) -> dict[str, dict]:
@@ -350,7 +368,71 @@ def typed(pid: str) -> list[dict]:
 
 def _save_receipts(pid: str, rows: list[dict]) -> None:
     (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
-    _write_csv(_plans_dir() / pid / "receipts.csv", sorted(rows, key=lambda r: (r["input_code"], r["plant_code"], r["period"])), RECEIPT_COLUMNS)
+    _write_csv(_plans_dir() / pid / "receipts.csv", sorted(rows, key=lambda r: (r["input_code"], r["plant_code"], r.get("source_code") or "", r["period"])), RECEIPT_COLUMNS)
+
+
+def set_purchases(pid: str, cells: dict, notes: dict, who: str) -> None:
+    """Planned purchases typed in the plan (ambiguity #298 (b)): {(material, plant, source, period): quantity} — the quantity
+    alone; its price is the source's. None takes the cell away, so a contract's call-off stands there again. `notes` —
+    {cell: note}; a cell given none keeps its own."""
+    rows = {_cell(r): r for r in typed(pid)}
+    for (i, pl, src, per), x in cells.items():
+        k = (i, pl, src, per)
+        if x is None:
+            rows.pop(k, None)
+            continue
+        rows[k] = {"input_code": i, "plant_code": pl, "source_code": src, "period": per, "quantity": x, "price": "",
+                   "reason": notes.get(k, (rows.get(k) or {}).get("reason") or ""), "entered_by": who, "entered_at": _now()}
+    for k, n in notes.items():
+        if k in rows and k not in cells:
+            rows[k] = {**rows[k], "reason": n}
+    _save_receipts(pid, list(rows.values()))
+
+
+# ── the plan's own sources (ambiguity #298 (e)) ─────────────────────────────────────────────────────────────────────────
+
+def own_sources(pid: str) -> list[dict]:
+    """The sources the plan holds of its own: one the planner added (a code no register source has), or a price changed on
+    one of the register's (its code). The plan rests on them, and cannot be sent while it does."""
+    return _read_csv(_plans_dir() / pid / "sources.csv")
+
+
+def keep_source(pid: str, row: dict, who: str) -> None:
+    rows = {r["contract_code"]: r for r in own_sources(pid)}
+    rows[row["contract_code"]] = {**{c: row.get(c, "") for c in SOURCE_COLUMNS}, "entered_by": who, "entered_at": _now()}
+    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
+    _write_csv(_plans_dir() / pid / "sources.csv", sorted(rows.values(), key=lambda r: r["contract_code"]), SOURCE_COLUMNS)
+
+
+def drop_source(pid: str, code: str) -> None:
+    rows = [r for r in own_sources(pid) if r["contract_code"] != code]
+    _write_csv(_plans_dir() / pid / "sources.csv", rows, SOURCE_COLUMNS)
+
+
+def register_sources() -> dict[str, dict]:
+    """The register's live sources as they stand, by code — what a send is checked against."""
+    for sql in ("select contract_code, input_code, price, state, plants from dims.supply_contract",
+                "select contract_code, input_code, price, plants from dims.supply_contract"):
+        try:
+            return {r["contract_code"]: r for r in q(sql)}
+        except Exception:                  # noqa: BLE001 — a warehouse not yet rebuilt with sources
+            continue
+    return {}
+
+
+def resting(pid: str) -> list[str]:
+    """What the plan rests on that the register does not hold (ambiguity #298 (e)): a source of its own, or a price it changed —
+    each said; empty when every source it names is the register's at the register's price."""
+    reg, out = register_sources(), []
+    named = {r.get("source_code") for r in typed(pid) if r.get("source_code") and (r.get("quantity") or 0) > 0}
+    for o in own_sources(pid):
+        r = reg.get(o["contract_code"])
+        if not r:
+            if o["contract_code"] in named:
+                out.append(f"{o.get('contract_name') or o['contract_code']} is a source of this plan only — procurement has not taken it on")
+        elif o.get("price") not in (None, "") and (r.get("price") is None or abs(float(o["price"]) - float(r["price"])) > 1e-9):
+            out.append(f"{o.get('contract_name') or o['contract_code']} at {float(o['price']):,.2f} here, {('%.2f' % float(r['price'])) if r.get('price') is not None else 'the price in force'} in the register")
+    return out
 
 
 def merged(pid: str, cells: dict) -> dict:
@@ -375,8 +457,9 @@ def type_cells(pid: str, cells: dict, reason, who: str) -> None:
     _save_receipts(pid, list(rows.values()))
 
 
-def drop(pid: str, cell: tuple[str, str, str]) -> None:
-    _save_receipts(pid, [r for r in typed(pid) if (r["input_code"], r["plant_code"], r["period"]) != cell])
+def drop(pid: str, cell: tuple) -> None:
+    """A typed cell taken away: (material, plant, period) for one from before sources, or (material, plant, source, period)."""
+    _save_receipts(pid, [r for r in typed(pid) if (_cell(r) if len(cell) == 4 else (r["input_code"], r["plant_code"], r["period"])) != cell])
 
 
 # ── transfers between plants typed in a plan (ambiguity #281) ────────────────────────────────────────────────────────────
@@ -591,8 +674,8 @@ def balance(p: dict) -> list[dict]:
                 continue
             src = meta["source"]
             T = _tables(p, pl, meta)
-            ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a['period']}"} for a in acts if a["plant_code"] == pl]
-            runs.append((pl, P.prepare(fetch, T, src, acts=ty)))
+            ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a.get('source_code') or ''}:{a['period']}"} for a in acts if a["plant_code"] == pl]
+            runs.append((pl, P.prepare(fetch, T, src, acts=ty, own=own_sources(p["id"]))))
 
         def run(moves: list[dict]) -> list[dict]:
             return [r for pl, one in runs for r in one(moves) if r["plant_code"] == pl]
@@ -619,7 +702,7 @@ def sent(pid: str) -> dict | None:
 
 
 def _cell(r: dict) -> tuple:
-    return (r["input_code"], r["plant_code"], r["period"])
+    return (r["input_code"], r["plant_code"], r.get("source_code") or "", r["period"])
 
 
 def changed(pid: str) -> list[dict]:
@@ -637,22 +720,36 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     plan_periods = set(reads.version_periods(version)["plan"]) if v else set()
     keys = {(k["input_code"], k["plant_code"]) for k in q("select input_code, plant_code from dims.ref_key_material")}
     taken, dropped, refused = [], [], []
+    reg = register_sources()
+    try:
+        lines = {(r["contract_code"], r["plant_code"]) for r in q("select contract_code, plant_code from dims.supply_contract_line")}
+    except Exception:                      # noqa: BLE001 — a warehouse not yet rebuilt with sources
+        lines = set()
     for r in rows:
         cell = (str(r.get("input_code") or "").strip(), str(r.get("plant_code") or "").strip(), str(r.get("period") or "").strip())
-        where = f"{cell[0] or '—'} at {cell[1] or '—'} in {cell[2] or '—'}"
+        src = str(r.get("source_code") or "").strip()
+        where = f"{cell[0] or '—'} at {cell[1] or '—'}{' from ' + src if src else ''} in {cell[2] or '—'}"
         try:
             qty, pr = _num(r.get("quantity")), _num(r.get("price"))
         except (TypeError, ValueError):
             refused.append(f"{where}: not a number"); continue
         if cell[:2] not in keys:
             refused.append(f"{where}: not a key material at that plant"); continue
-        if qty is None or pr is None:
-            refused.append(f"{where}: a quantity and a price together"); continue
-        if qty < 0 or pr <= 0:
-            refused.append(f"{where}: a quantity not below zero and a price above it"); continue
+        if src:                                             # a planned purchase: a quantity on a source the register holds (#298 (b), (e))
+            if src not in reg or (reg[src].get("input_code") != cell[0]) or (src, cell[1]) not in lines:
+                refused.append(f"{where}: not a source the register holds for that material at that plant"); continue
+            if qty is None or qty < 0:
+                refused.append(f"{where}: a quantity not below zero"); continue
+            pr = None
+        else:                                               # a receipt from before sources: the open market at its price
+            if qty is None or pr is None:
+                refused.append(f"{where}: a quantity and a price together"); continue
+            if qty < 0 or pr <= 0:
+                refused.append(f"{where}: a quantity not below zero and a price above it"); continue
         if cell[2] not in plan_periods:
             dropped.append(where); continue
-        taken.append({"input_code": cell[0], "plant_code": cell[1], "period": cell[2], "quantity": qty, "price": pr, "reason": str(r.get("reason") or "").strip()})
+        taken.append({"input_code": cell[0], "plant_code": cell[1], "source_code": src, "period": cell[2], "quantity": qty, "price": pr, "reason": str(r.get("reason") or "").strip()})
+    rests = resting(p["id"]) if p else []
     moved, unmoved = [], []                                 # the plan's transfers between plants travel with its receipts (#282), each with its freight (#288)
     fr = freight(p["id"]) if p else {}
     for t in (transfers(p["id"]) if p else []):
@@ -686,7 +783,9 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         {"check": "the IBP plan is open", "ok": v.get("status") == "open" and v.get("version_kind") != "actual",
          "says": f"{name} is open" if v.get("status") == "open" else f"{name} is {v.get('status', 'unknown')} — what stands in it is no longer replaced"},
         {"check": "supply is open there", "ok": not lock, "says": lock or f"{STAGE_NAME} is open in {name}"},
-        {"check": "a quantity and a price together", "ok": not refused, "says": "; ".join(refused) if refused else f"{len(taken)} receipt{'s' if len(taken) != 1 else ''} from {source}"},
+        {"check": "planned purchases on the register's sources", "ok": not refused, "says": "; ".join(refused) if refused else f"{len(taken)} planned purchase{'s' if len(taken) != 1 else ''} from {source}"},
+        {"check": "rests only on what procurement holds", "ok": not rests,
+         "says": ("the plan rests on what is not yet the register's — match it there first: " + "; ".join(rests)) if rests else "every source named is the register's, at its price"},
         {"check": "periods the IBP plan plans", "ok": True, "flag": bool(dropped), "says": ("left out: " + "; ".join(dropped)) if dropped else "every period is planned there"},
         {"check": "what it replaces", "ok": True, "flag": bool(gone),
          "says": ((f"replaces {was['source']}, carried across from {reads.plan_codes().get(was['carried']['from'], (was['carried']['from'],) * 2)[1]}"
@@ -780,7 +879,7 @@ def sheet_columns() -> list[str]:
     """What a send carries and a seed takes back: the cell, and the fields of the figure the kind owns."""
     owned = next((f for f in figures_of() if f["relation"] == "owns"), None)
     fields = [FIELD.get(x.strip(), x.strip()) for x in (owned or {}).get("fields", "").split(",") if x.strip()] if owned else []
-    return ["input_code", "plant_code", "period"] + (fields or SHEET_COLUMNS[3:])
+    return ["input_code", "plant_code", "source_code", "period"] + (fields or SHEET_COLUMNS[4:])
 
 
 def stage(version: str) -> dict:

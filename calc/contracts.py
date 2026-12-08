@@ -21,7 +21,12 @@ A seasonal contract is for an area and the whole crop is taken, so it has no min
   at contract           the area contracted at the covered plants × the contract's yield
   estimate              the crop of the whole cycle as the plan has it; to come — the estimate less the cumulative
 
-Nothing here changes a balance: it marks, it does not prevent."""
+Nothing here changes a balance: it marks, it does not prevent.
+
+With sources of supply (ambiguity #298, #303), a continuous contract draws only what names it: the open orders on it (on
+order — committed) and the planned purchases under it (planned); `before` stands for what was received. Read from a
+balance's rows where they carry each source and order (a purchasing plan's); from the warehouse's rows, which carry the
+sums only, as the scheduled receipts and the planned purchases under contract of the material at the plant."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -58,9 +63,18 @@ def position(stock: list[dict], contracts: list[dict], keys: list[dict], cal: li
     num = lambda x: float(x) if x not in (None, "") else 0.0
     con: dict[tuple, float] = defaultdict(float)             # (input, plant, period) → contracted receipts
     add: dict[tuple, float] = defaultdict(float)             # … → additional receipts
+    own: dict[tuple, list] = {}                              # (contract, plant, period) → [on order, planned], where the rows say
     for r in stock:
-        con[(r["input_code"], r["plant_code"], r["period"])] += num(r.get("contracted_quantity"))
-        add[(r["input_code"], r["plant_code"], r["period"])] += num(r.get("additional_quantity"))
+        k = (r["input_code"], r["plant_code"], r["period"])
+        con[k] += num(r.get("contracted_quantity"))
+        add[k] += num(r.get("additional_quantity"))
+        if "sources" in r:
+            for x in r.get("sources") or []:
+                own.setdefault((x["contract_code"], r["plant_code"], r["period"]), [0.0, 0.0])[1] += num(x.get("quantity"))
+            for o in r.get("orders") or []:
+                own.setdefault((o.get("source_code"), r["plant_code"], r["period"]), [0.0, 0.0])[0] += num(o.get("quantity"))
+        elif "scheduled_quantity" in r:
+            own.setdefault(("*", r["input_code"], r["plant_code"], r["period"]), [num(r.get("scheduled_quantity")), num(r.get("planned_contract_quantity"))])
     out: list[dict] = []
     for c in contracts:
         plants = [x for x in str(c.get("plants") or "").split(",") if x]
@@ -80,7 +94,11 @@ def position(stock: list[dict], contracts: list[dict], keys: list[dict], cal: li
             schedule = sum(each.values())
             before = schedule * sum(1 for p in ps if p < plan[0])
             complete, cum = ps[-1] <= plan[-1], before
-            by = {p: {pl: each.get(pl, 0.0) if pl in absent else con.get((c["input_code"], pl, p), 0.0) + (0.0 if seasonal else add.get((c["input_code"], pl, p), 0.0))
+            def split(pl: str, p: str) -> list[float] | None:      # [on order, planned] of this contract at the plant, where the rows say
+                return own.get((c["contract_code"], pl, p)) or own.get(("*", c["input_code"], pl, p)) if own else None
+            parts = {p: {pl: (split(pl, p) or [0.0, 0.0]) for pl in plants if pl not in absent} for p in inside} if own and not seasonal else {}
+            by = {p: {pl: each.get(pl, 0.0) if pl in absent else (sum(parts[p][pl]) if parts else
+                                                                  con.get((c["input_code"], pl, p), 0.0) + (0.0 if seasonal else add.get((c["input_code"], pl, p), 0.0)))
                       for pl in plants} for p in inside}
             base = {"contract_code": c["contract_code"], "input_code": c["input_code"], "kind": c["kind"], "cycle": fy, "before": before, "complete": complete}
             if seasonal:
@@ -98,6 +116,8 @@ def position(stock: list[dict], contracts: list[dict], keys: list[dict], cal: li
                 drawn = sum(by[p].values())
                 cum += drawn
                 out.append({**base, "period": p, "drawn": drawn, "by_plant": by[p], "cumulative": cum, "minimum": lo, "maximum": hi, "period_limit": limit,
+                            "on_order": sum(x[0] for x in parts.get(p, {}).values()) if parts else None,
+                            "planned": sum(x[1] for x in parts.get(p, {}).values()) if parts else None,
                             "remaining_obligation": max(0.0, lo - cum), "remaining_right": max(0.0, hi - cum),
                             "over_limit": limit is not None and drawn > limit + 1e-9, "over_maximum": cum > hi + 1e-9,
                             "under_minimum": p == inside[-1] and complete and cum < lo - 1e-9})

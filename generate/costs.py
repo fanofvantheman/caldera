@@ -232,7 +232,7 @@ def schedule_edits(version: str, actuals: list[dict], window: list[str]) -> list
 # holds 1 January 2027. Riverbend kept its own agreement, about 3% below Caldera's.
 def purchase_acts() -> list[dict]:
     """What the buyer typed over the purchase plan: one spot price quoted for the 120 g cup at Loxton. Draws nothing."""
-    return [{"act_id": "PUR-0001", "action": "set", "withdraws": "", "version_id": "F202705", "input_code": "CUP_120", "plant_code": "LOX",
+    return [{"act_id": "PUR-0001", "action": "set", "withdraws": "", "version_id": "F202705", "input_code": "CUP_120", "plant_code": "LOX", "source_code": "",
              "period": "2027P06", "quantity": "", "price": 0.064, "reason": "quoted by the importer for the October shipment",
              "entered_by": "supply.planner@caldera", "entered_at": "2026-11-09T10:30:00"}]
 

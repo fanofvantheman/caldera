@@ -307,7 +307,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             taken = [v["version_id"] for v in reads.versions()] + [w.get("version_id") for w in _waiting() if w.get("act") == "name"]
             here = reads.version(request.args.get("version") or "") or reads.version(reads.default_version() or "")
             s = purchasing_plan.standing(here["version_id"]) if here else None
-            parts = [{"name": "Purchasing", "held": s, "carried": bool((s.get("carried") or {}).get("from")), "sent": not (s.get("carried") or {}).get("from")}] if s else []
+            parts = [{"name": "Materials", "held": s, "carried": bool((s.get("carried") or {}).get("from")), "sent": not (s.get("carried") or {}).get("from")}] if s else []
             plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_input_material")}
             return page(START, title="Start a plan", active="start", width="1240px", bases=bases, base=base, from_points=from_points, from_p=from_p,

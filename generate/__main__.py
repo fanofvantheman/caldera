@@ -11,10 +11,10 @@ import random
 from pathlib import Path
 
 from . import calendar as cal
-from .structures import (INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
+from .structures import (SHELF_LIFE, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
-from .registers import key_material_buying, supply_contracts, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
+from .registers import key_material_buying, supply_contracts, open_orders, stock_layers, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
 from .plan import business_plan_entries, latest_view_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
 from .emit import emit_all, dataclass_rows, header_only
 from . import sender
@@ -57,7 +57,8 @@ def main() -> None:
         "dim_format": [{"format_code": k, "format_name": v[0], "container": v[1], "size_g": v[2], "units_per_case": v[3], "case_net_kg": v[4]} for k, v in FORMATS.items()],
         "dim_material": dataclass_rows(materials),
         "dim_input_material": [{"material_code": r[0], "material_name": r[1], "material_type": r[2], "base_uom": r[3],
-                                "campaign_window": r[4], "commodity_link": r[5], "origin": r[6], "key_material": r[7], "perishable": r[8]} for r in INPUT_MATERIALS],
+                                "campaign_window": r[4], "commodity_link": r[5], "origin": r[6], "key_material": r[7], "perishable": r[8],
+                                "shelf_life_periods": SHELF_LIFE.get(r[0], "")} for r in INPUT_MATERIALS],
         "ref_promo_group": [{"promo_group_code": k, "promo_group_name": v[0], "material_code": m} for k, v in PROMO_GROUPS.items() for m in v[1]],
         "ref_bom": build_bom(materials),              # each bill's lines: the standard, and the approved alternates
         "ref_bill": build_bills(materials),           # the bills' header: standard or alternate, approval, the hours a bill adds
@@ -122,6 +123,8 @@ def main() -> None:
     plan.update({**fcst, "reg_door_act": plan["reg_door_act"] + fcst["reg_door_act"]})     # one act register for every door
     waiting = sender.next_export(events, {p["period"]: p["period_start"] for p in cal.periods(weeks)}, PLAN_FY)
     periods = cal.periods(weeks)
+    tables["ref_open_order"] = open_orders(periods, LATEST_CLOSED)      # the ERP's open orders, each due date as planning saw it (ambiguity #303 (e))
+    tables["ref_stock_layer"] = stock_layers()                           # the opening's age, as layers (ambiguity #303 (g))
     tables.update(costs.reference(periods))           # the entities, their ledgers' cost centres, the mapping, the chart
     tables.update(costs.labour_registers(periods))    # the agreements, positions by role, people by name, on-costs
     tables["ref_entitlement_kind"] = costs.entitlement_kinds()

@@ -41,6 +41,8 @@ REFERENCE = {
     "ref_bill": ("added_hours_per_k",),
     "ref_key_material_buying": ("cover_periods", "opening_periods", "opening_cost_factor", "opening_quantity", "transit_periods", "transit_arrives"),
     "ref_input_storage": ("units_per_pallet",),
+    "ref_open_order": ("quantity", "delivered_quantity"),            # the ERP's open orders, each due date as seen (ambiguity #303 (e))
+    "ref_stock_layer": ("age_periods", "share"),                     # the opening's age, as layers (ambiguity #303 (g))
     "ref_storage_capacity": ("pallets", "rate_per_pallet_week", "working_limit"),
     "dim_account": ("payment_terms_days", "settlement_discount_pct"),
     "dim_ship_to": ("stores_served",),
@@ -125,7 +127,7 @@ PLAN = {
     "reg_stage_setting": (),
     "reg_recalc_setting": (),
     "reg_supersession": ("share", "uplift_pct"),
-    "reg_supply_contract": ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price"),
+    "reg_supply_contract": ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price", "lead_periods"),
     "reg_supply_contract_line": ("call_off_quantity", "area"),
     "reg_bill_in_use": (),
 }

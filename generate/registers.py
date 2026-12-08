@@ -351,13 +351,75 @@ def key_material_buying() -> list[dict]:
 CONTRACT_REGION = {"TOMATO-G": "Goulburn Valley", "PEACH-RIV": "Riverland", "PEACH-GV": "Goulburn Valley", "PEAR-G": "Goulburn Valley"}
 
 
+# a source's lead time (ambiguity #298 (c), #303 (d)): whole periods from the act to the arrival — specimen figures
+SOURCE_LEAD = {"SUGAR-A": 1, "BEANS-A": 1, "CANS-A": 2}
+MARKET_LEAD = 1                     # the open market's, for every material
+# the open market as a source (ambiguity #298 (a)): one a key material, no supplier, its price empty (read as the price in force)
+MARKET = "MKT-"                     # its code is this and the material's
+
+
 def supply_contracts() -> dict[str, list[dict]]:
-    """The supply contracts as agreed, and each one's delivery places — specimen figures: Caldera loads no contracts."""
+    """The sources of supply as agreed, and each one's delivery places — specimen figures: Caldera loads no contracts. The
+    world's contracts stand in for the ERP's and load as agreed (ambiguity #298 (a)); one open-market source a key material
+    delivers to every plant holding it, at an indicative price (empty: the price in force)."""
     by = {"set_by": "procurement@caldera", "set_on": "2026-06-29T09:00:00"}
     cols = ("contract_code", "contract_name", "supplier", "input_code", "kind", "term_from", "term_through", "minimum_quantity", "maximum_quantity", "period_limit",
             "yield_per_hectare", "yield_assumption", "price", "price_index", "note")
-    return {"reg_supply_contract": [{**dict(zip(cols, c)), "region": CONTRACT_REGION.get(c[0], ""), "status": "live", **by} for c in SUPPLY_CONTRACTS],
-            "reg_supply_contract_line": [{"contract_code": c, "plant_code": p, "call_off_quantity": q, "area": a, "status": "live", **by} for c, p, q, a in SUPPLY_CONTRACT_LINES]}
+    held: dict[str, list[str]] = {}
+    for i, pl, *_ in KEY_MATERIAL_BUYING:
+        held.setdefault(i, []).append(pl)
+    market = [{"contract_code": MARKET + i, "contract_name": "Open market", "supplier": "", "input_code": i, "kind": "market", "term_from": "", "term_through": "",
+               "minimum_quantity": "", "maximum_quantity": "", "period_limit": "", "yield_per_hectare": "", "yield_assumption": "", "price": "", "price_index": "",
+               "note": "what can be found, at an indicative price", "region": "", "state": "market", "lead_periods": MARKET_LEAD, "matched_to": "", "status": "live", **by}
+              for i in held]
+    return {"reg_supply_contract": [{**dict(zip(cols, c)), "region": CONTRACT_REGION.get(c[0], ""), "state": "agreed", "lead_periods": SOURCE_LEAD.get(c[0], ""),
+                                     "matched_to": "", "status": "live", **by} for c in SUPPLY_CONTRACTS] + market,
+            "reg_supply_contract_line": [{"contract_code": c, "plant_code": p, "call_off_quantity": q, "area": a, "status": "live", **by} for c, p, q, a in SUPPLY_CONTRACT_LINES]
+                                        + [{"contract_code": MARKET + i, "plant_code": pl, "call_off_quantity": "", "area": "", "status": "live", **by}
+                                           for i, pls in held.items() for pl in pls]}
+
+
+# The ERP's open orders (ambiguity #298, #303 (e)), a specimen standing in for Caldera's: each agreed continuous contract
+# line's call-off in the periods its lead time closes after the actuals close, so no balance moves. Each row is a due date
+# planning saw on a day; an order whose date moved has a row for each date seen. Two have moved — within their period.
+MOVED_ORDERS = {("SUGAR-A", "ECH", 0): (3, 7), ("CANS-A", "LOX", 1): (6,)}     # (contract, plant, which period after the close): days later each time seen
+
+
+def open_orders(periods: list[dict], latest_closed: str) -> list[dict]:
+    import datetime as _dt
+    after = [p for p in periods if p["period"] > latest_closed]
+    close = next(p for p in periods if p["period"] == latest_closed)
+    seen0 = _dt.date.fromisoformat(str(close["period_end"])[:10]) - _dt.timedelta(days=21)
+    supplier = {c[0]: c[2] for c in SUPPLY_CONTRACTS}
+    out, n = [], 4500200
+    for c, pl, q, _a in SUPPLY_CONTRACT_LINES:
+        if q in ("", None):
+            continue
+        for k in range(SOURCE_LEAD.get(c, 0)):
+            if k >= len(after):
+                break
+            n += 1
+            due = _dt.date.fromisoformat(str(after[k]["period_start"])[:10]) + _dt.timedelta(days=4)
+            base = {"order_no": str(n), "line_no": "10", "supplier": supplier[c], "source_code": c, "input_code": next(x[3] for x in SUPPLY_CONTRACTS if x[0] == c),
+                    "plant_code": pl, "quantity": q, "delivered_on": "", "delivered_quantity": ""}
+            out.append({**base, "due_date": due.isoformat(), "seen_on": seen0.isoformat()})
+            for j, d in enumerate(MOVED_ORDERS.get((c, pl, k), ()), start=1):
+                out.append({**base, "due_date": (due + _dt.timedelta(days=d)).isoformat(), "seen_on": (seen0 + _dt.timedelta(days=9 * j)).isoformat()})
+    return out
+
+
+# The opening's age (ambiguity #303 (g)): the ERP's batches as layers — each a share of the opening and its age in periods
+# at the close; the opening itself stays the stand-in it is. A material with none is one layer received at the close.
+STOCK_LAYERS = [  # input, plant, age in periods at the close, share of the opening
+    ("PEACH_FROZ", "LOX", 9, 0.35), ("PEACH_FROZ", "LOX", 7, 0.65),
+    ("PEAR_FROZ", "LOX", 8, 1.0),
+    ("SUGAR", "ECH", 1, 0.6), ("SUGAR", "ECH", 0, 0.4),
+    ("CUP_120", "LOX", 3, 0.5), ("CUP_120", "LOX", 1, 0.5),
+]
+
+
+def stock_layers() -> list[dict]:
+    return [{"input_code": i, "plant_code": p, "age_periods": a, "share": s} for i, p, a, s in STOCK_LAYERS]
 
 
 def roles() -> tuple[list[dict], list[dict], list[dict]]:

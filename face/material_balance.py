@@ -1,0 +1,512 @@
+"""The Material balance under Materials (ambiguity #298, #300, #303; the movement schedule's ruled rows; CH's page layout of
+2026-12-08): one key material at one plant of one of the planner's own purchasing plans — the material and the plant two
+filters — its balance by period on top, and below it what is behind the row chosen, where the changes are typed and the
+balance moves. Nothing typed here reaches an IBP plan until a snapshot is sent from My plans.
+
+The rows, receipts most certain first, then what leaves, then the closing: opening stock, receipts in transit, scheduled
+receipts (the ERP's open orders, read), expected intake (a crop), planned purchases under contract and on the open market
+(a quantity on a source, in the period it arrives), transfers in and out (one net row), usage in production, excess
+perishable stock (what passes its life before usage reaches it), projected closing — for a fresh material, short of
+requirement. A figure resting on supply that is not agreed is marked, and the head says how the closing rests on the
+grades of certainty (#300). Another plan — one of the person's own, or what stands in the IBP plan this one reads — may be
+chosen to compare with: each row then shows its difference beneath it (#287's standard, amount or percent held for the
+person in the browser, the same setting as every other table carrying it).
+
+The calculation is `calc.purchases`, the warehouse's, over the plan's copies (face/purchasing_plan.py)."""
+from __future__ import annotations
+
+from chassis import receipts
+from chassis.warehouse import Busy, q
+from flask import redirect, request, url_for
+from markupsafe import Markup, escape
+
+from . import bills, purchasing_plan as W
+
+QFACT, TFACT = "purchasing_quantities", "material_transfers"
+STATE = {"agreed": "agreed", "anticipated": "anticipated", "market": "indicative", "own": "this plan only"}
+GRADE_SAYS = {"on_hand": "on hand", "confirmed": "confirmed delivery", "firm": "firm right", "indicative": "indicative", "speculative": "speculative"}
+BANDS = ((3, "Up to 3 periods old"), (6, "3 to 6 periods"), (12, "6 to 12 periods"), (None, "Over 12 periods"))
+
+PAGE = """<h1 title="{% filter striptags %}The balance of one key material at one plant in {{ p.name }}, period by period. Each row has one source: the opening is the stock on hand at the close of {{ per(p.actuals_to) }}, then the period before's closing; receipts in transit, scheduled receipts (orders placed with the supplier) and the open orders' dates are the ERP's; expected intake is a crop's; planned purchases are yours — a quantity against the source it comes from, in the period it arrives, priced by the source; usage is the production plan through the bill in use. Click a row to see and change what is behind it.{% endfilter %}">Material balance<small>{{ p.name }} · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a></small></h1>
+<form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}">
+<label class="field small">Material <select name="material" onchange="this.form.submit()">{% for code, name in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ name }}</option>{% endfor %}</select></label>
+<label class="field small">Plant <select name="plant" onchange="this.form.submit()">{% for code in p.plants %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
+<label class="field small">Compared with <select name="against" onchange="this.form.submit()"><option value="">nothing</option>{% for v, l in againsts %}<option value="{{ v }}"{{ ' selected' if v == against }}>{{ l }}</option>{% endfor %}</select></label>
+{% if row %}<input type="hidden" name="row" value="{{ row }}">{% endif %}<noscript><button class="act">Show</button></noscript>
+<span class="small muted">{{ head }}</span></form>
+{% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan{{ ', or its consumption there has not been received' if mat in held_mats }}.</p>
+{% else %}
+{% if grades %}<p class="small muted">The closing at {{ per(last) }} rests on: {% for g, x in grades %}<b>{{ q0(x) }}</b> {{ g }}{{ ' · ' if not loop.last }}{% endfor %}.</p>{% endif %}
+{% if cmp %}<p class="cbar"><span class="lab">Compared with</span><b class="on fx">{{ cmp_name }}</b><span class="seg"><a data-cpct="0">Amount</a><a data-cpct="1">%</a></span>{% if cmp_says %}<span class="small muted">&nbsp;{{ cmp_says }}</span>{% endif %}</p>{% endif %}
+<div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in table %}<tr class="{{ 'pick' if r.pick }}{{ ' chosen' if r.pick and r.pick == row }}{{ ' sum' if r.sum }}">
+<td>{% if r.pick %}<a class="rowpick" href="{{ here(row=None if r.pick == row else r.pick) }}"><span class="caret">{{ '▾' if r.pick == row else '▸' }}</span>{{ r.name }}</a>{% else %}<span class="caret"></span>{{ r.name }}{% endif %}<span class="from">{{ r.src }}</span></td>
+{% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
+{% if cmp and r.c %}<tr class="sub"><td>{{ cmp_short }}</td>{% for x in periods %}{% set a = r.v[loop.index0] %}{% set b = r.c[loop.index0] %}{% if b is none %}<td class="cv none"></td>{% elif (a - b)|abs < 0.5 %}<td class="cv none" title="{{ cmp_name }}: {{ q0(b) }}">·</td>{% else %}<td class="cv" data-amt="{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}" data-pct="{{ (('+' if a > b else '−') ~ '%.1f'|format(((a - b) / b * 100)|abs) ~ '%') if b > 0 else '' }}" title="{{ cmp_name }}: {{ q0(b) }}">{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}</td>{% endif %}{% endfor %}</tr>{% endif %}
+{% endfor %}</tbody></table></div>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }}</p>
+<div class="behind" id="behind">{{ behind|safe }}</div>
+{% endif %}
+{% if last_receipt %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
+{% for c in last_receipt.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<style>
+.pickers{display:flex;gap:1.2rem;align-items:end;flex-wrap:wrap;margin:0 0 1rem}.pickers select{font:inherit;padding:.25rem .5rem}
+table.bal{width:100%}table.bal td.n,table.bal th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.bal tr.chosen td{background:var(--soft)}table.bal tr.chosen td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
+table.bal tr.sum td{font-weight:600;border-top:1px solid var(--ink)}td.short,b.shortmark{font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
+.soft-mark{border-bottom:1px dashed var(--ink)}.from{font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-left:.5rem}
+.caret{display:inline-block;width:1rem;color:var(--muted)}a.rowpick{color:inherit;text-decoration:none}a.rowpick:hover{text-decoration:underline}
+tr.sub td{font-size:.72rem;color:var(--muted);background:rgba(0,0,0,.025)}tr.sub td:first-child{padding-left:1.4rem;font-style:italic}
+.behind{border:1px solid var(--ink);border-radius:var(--radius-s,.4rem);padding:1rem 1.2rem 1.1rem;margin-top:1.1rem;background:var(--panel)}
+.behind h2{margin:0 0 .2rem}.behind .hint{margin:.1rem 0 .8rem}.behind td input.cell{width:5.2rem;text-align:right}.behind td.attr{white-space:nowrap}
+.pill{display:inline-block;border:1px solid var(--line,#bbb);border-radius:999px;padding:0 .5rem;font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.pill.firm{border-color:var(--ink);font-weight:600}.pill.dash{border-style:dashed;border-color:var(--ink)}
+td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line,#ccc) 5px 6px)}tr.reg td{background:var(--soft);font-weight:600}
+.barrow{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap;margin-top:.9rem}.barrow input,.barrow select{font:inherit;padding:.2rem .4rem}
+ul.todo{margin:.3rem 0 0;padding-left:1.1rem}ul.todo li{margin:.25rem 0}
+.cbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:.3rem 0 .4rem;font-size:.72rem}.cbar .lab{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.62rem;margin-right:3px}.cbar a,.cbar b{font-weight:400;padding:1px 7px;border:1px solid var(--rule,#ccc);border-radius:999px;color:var(--muted);cursor:pointer;text-decoration:none}.cbar .on{color:var(--ink);border-color:var(--ink)}.cbar .seg{margin-left:6px;display:inline-flex}.cbar .seg a{border-radius:0}.cbar .seg a:first-child{border-radius:999px 0 0 999px}.cbar .seg a:last-child{border-radius:0 999px 999px 0;margin-left:-1px}
+</style>
+<script>(function(){ var s = null; try { s = JSON.parse(localStorage.getItem("pg-cmp") || "null"); } catch (e) { s = null; }
+s = s && s.show ? s : {show: {since: true, target: true, prior_plan: false, prior_year: false}, pct: false};
+function draw(){ document.querySelectorAll("td.cv[data-amt]").forEach(function(td){ td.textContent = s.pct && td.dataset.pct ? td.dataset.pct : td.dataset.amt; });
+  document.querySelectorAll("[data-cpct]").forEach(function(a){ a.classList.toggle("on", (a.dataset.cpct === "1") === !!s.pct); }); }
+document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-cpct]"); if (!b) return; e.preventDefault(); s.pct = b.dataset.cpct === "1";
+  try { localStorage.setItem("pg-cmp", JSON.stringify(s)); } catch (x) {} draw(); }); draw(); })();</script>"""
+
+NONE = """<h1>Material balance<small>a purchasing plan's balance</small></h1>
+<p class="lede">You have no purchasing plan yet. Make one on <a href="{{ url_for('plan.purchasing_plans') }}">My plans</a>; it opens here.</p>"""
+
+
+def per(x: str | None) -> str:
+    return (x or "").replace("P", " P", 1)
+
+
+def q0(x) -> str:
+    return "" if x is None else f"{x:,.0f}".replace("-", "−")
+
+
+def _f(x) -> float:
+    try:
+        return float(x) if x not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _pill(state: str) -> str:
+    return f'<span class="pill {"firm" if state == "agreed" else "dash"}">{escape(STATE.get(state, state))}</span>'
+
+
+def _thead(lead: list[str], periods: list[str]) -> str:
+    return "<thead><tr>" + "".join(f"<th>{escape(h)}</th>" for h in lead) + "".join(f'<th class="n">{per(x)}</th>' for x in periods) + "</tr></thead>"
+
+
+def _cells(vals) -> str:
+    return "".join(f'<td class="n">{q0(v) if v else "–"}</td>' for v in vals)
+
+
+def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
+    from . import reads
+
+    def chosen(p: dict, mats: list[tuple[str, str]]) -> tuple[str, str]:
+        mat = request.args.get("material") or (mats[0][0] if mats else "")
+        plant = request.args.get("plant") or (p["plants"][0] if p["plants"] else "")
+        return mat, plant
+
+    def compared(p: dict, mat: str, plant: str, against: str, n: int, periods: list[str]) -> tuple[dict | None, str, str]:
+        """The other plan's rows for the material at the plant, by period, and its name: another of the person's own plans,
+        or what stands in the IBP plan this plan's consumption at the plant is copied from (its balance at the last run)."""
+        if against.startswith("plan:"):
+            o = W.plan(against[5:])
+            if not o or o["owner"] != p["owner"]:
+                return None, "", ""
+            rows = [r for r in W.balance(o) if r["input_code"] == mat and r["plant_code"] == plant]
+            return {r["period"]: r for r in rows}, o["name"], ""
+        if against == "stands":
+            c = W.reads_of(p)["consumption"].get(plant)
+            if not c:
+                return None, "", ""
+            try:
+                rows = q("select * from plan.material_stock where version_id = ? and input_code = ? and plant_code = ?", c["source"], mat, plant)
+            except Busy:
+                raise
+            name = reads.plan_codes().get(c["source"], (c["source"], c["source"]))[1]
+            return {r["period"]: r for r in rows}, f"as it stands in {name}", "at the last run; rows the warehouse does not yet split are blank until its rebuild"
+        return None, "", ""
+
+    def table_of(rows: list[dict], fresh: bool, life) -> list[dict]:
+        g = lambda k, sign=1: [sign * _f(r.get(k)) for r in rows]
+        t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": "age"},
+             {"key": "transit_quantity", "name": "Receipts in transit", "src": "ERP", "v": g("transit_quantity")},
+             {"key": "scheduled_quantity", "name": "Scheduled receipts", "src": "ERP", "v": g("scheduled_quantity"), "pick": "orders"}]
+        if any(_f(r.get("intake_quantity")) for r in rows):
+            t.append({"key": "intake_quantity", "name": "Expected intake", "src": "estimated", "v": g("intake_quantity"), "pick": "intake", "soft": [True] * len(rows)})
+        t += [{"key": "planned_contract_quantity", "name": "Planned purchases, under contract", "src": "typed", "v": g("planned_contract_quantity"), "pick": "sources",
+               "soft": [bool(r.get("contract_soft")) for r in rows]},
+              {"key": "planned_market_quantity", "name": "Planned purchases, open market", "src": "typed", "v": g("planned_market_quantity"), "pick": "sources",
+               "soft": [bool(r.get("market_soft")) for r in rows]},
+              {"key": "transfer_quantity", "name": "Transfers in and out", "src": "typed", "v": g("transfer_quantity"), "pick": "transfers"},
+              {"key": "consumption_quantity", "name": "Usage in production", "src": "calculated", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1}]
+        if life:
+            t.append({"key": "excess_quantity", "name": "Excess perishable stock", "src": "calculated", "v": g("excess_quantity", -1), "pick": "excess", "sign": -1})
+        t.append({"key": "closing_quantity", "name": "Short of requirement" if fresh else "Projected closing", "src": "calculated", "v": g("closing_quantity"), "sum": True,
+                  "mark": [bool(r.get("short") or r.get("below_cover")) for r in rows]})
+        return t
+
+    def behind(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, plants: dict, periods: list[str], life) -> str:
+        may_q = reads.may_enter(who, QFACT, plant)
+        back = request.full_path.rstrip("?")
+        hidden = (f'<input type="hidden" name="back" value="{escape(back)}"><input type="hidden" name="material" value="{escape(mat)}">'
+                  f'<input type="hidden" name="plant" value="{escape(plant)}">')
+        if row == "sources":
+            srcs = rows[0].get("sources") or []
+            season = set(rows[0].get("season") or [])
+            body = []
+            for s_ in srcs:
+                code = s_["contract_code"]
+                lead = int(_f(s_.get("lead_periods")))
+                cells, first_price = [], None
+                for i, r in enumerate(rows):
+                    l = next((x for x in r.get("sources") or [] if x["contract_code"] == code), {})
+                    first_price = first_price if first_price is not None else l.get("price")
+                    shut = (season and r["period"] not in season) or i < lead
+                    why = "Out of season: nothing can be bought" if season and r["period"] not in season else f"Inside the lead time of {lead} period{'s' if lead != 1 else ''}: too late to order"
+                    if shut:
+                        cells.append(f'<td class="n shut" title="{why}"></td>')
+                    elif may_q:
+                        val = q0(l.get("quantity")) if l.get("typed") else ""
+                        ph = q0(l.get("default")) if l.get("default") else ""
+                        order_by = per(periods[i - lead]) if lead and i - lead >= 0 else per(p["actuals_to"]) if lead else ""
+                        tip = (f"order by {order_by} · " if lead else "") + ("the contract's call-off stands unless you type" if ph else "")
+                        cells.append(f'<td class="n"><input class="cell" name="q|{escape(code)}|{r["period"]}" value="{val.replace("−", "-").replace(",", "")}" placeholder="{ph}" title="{escape(tip)}" inputmode="decimal"></td>')
+                    else:
+                        cells.append(f'<td class="n">{q0(l.get("quantity")) if l.get("quantity") else "–"}</td>')
+                band = " · ".join(x for x in [f"at least {q0(_f(s_.get('minimum_quantity')))}" if s_.get("minimum_quantity") not in (None, "") else "",
+                                              f"at most {q0(_f(s_.get('maximum_quantity')))} a year" if s_.get("maximum_quantity") not in (None, "") else "",
+                                              f"{q0(_f(s_.get('period_limit')))} a period" if s_.get("period_limit") not in (None, "") else ""] if x)
+                total = sum(_f(next((x for x in r.get("sources") or [] if x["contract_code"] == code), {}).get("quantity")) for r in rows)
+                pos = (band + " · " if band else "") + f"{q0(total)} planned here"
+                name = (s_.get("contract_name") or code) + (f" — {s_['supplier']}" if s_.get("supplier") else "")
+                price = f"{first_price:,.2f}" if first_price is not None else "in force"
+                body.append(f'<tr><td>{escape(name)}{" <span class=\"pill dash\">price changed here</span>" if s_.get("price_changed") else ""}</td><td>{_pill(s_["state"])}</td>'
+                            f'<td class="n">{price}</td><td class="attr small">{lead} period{"s" if lead != 1 else ""}</td><td class="small muted">{escape(pos)}</td>{"".join(cells)}</tr>')
+            tot = [_f(r.get("planned_contract_quantity")) + _f(r.get("planned_market_quantity")) for r in rows]
+            own = W.own_sources(p["id"])
+            options = "".join(f'<option value="{escape(x["contract_code"])}">{escape(x.get("contract_name") or x["contract_code"])}</option>' for x in srcs if x["state"] != "own")
+            rest = W.resting(p["id"])
+            form_open = f'<form method="post" action="{url_for("plan.balance_plan")}">{hidden}' if may_q else ""
+            return (f'<h2>Behind: planned purchases<span class="count">{len(srcs)} source{"s" if len(srcs) != 1 else ""} for this material at this plant</span></h2>'
+                    f'<p class="hint">Type a quantity against the source it is bought from, in the period it is to arrive; its price, lead time and limits are the source\'s, kept by procurement. '
+                    f'An agreed contract\'s call-off stands in a cell you leave empty (shown faint); type 0 to take it out. A period inside a source\'s lead time is too late to order and is hatched'
+                    + (f'; outside the season ({escape(season_says(rows))}) nothing can be bought from any source, the open market included.' if season else ".") + "</p>"
+                    + form_open + f'<div class="scroll"><table class="bal">{_thead(["Source", "", unit_price(unit), "Lead time", "Position"], periods)}<tbody>{"".join(body)}'
+                    f'<tr class="sum"><td colspan="5">Total — the two planned purchase rows</td>{_cells(tot)}</tr></tbody></table></div>'
+                    + (f'<div class="barrow"><button class="act">Save in this plan</button><span class="small muted">nothing in an IBP plan changes until you send a snapshot from My plans</span></div></form>' if may_q else "")
+                    + (f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Add a source I expect</b>'
+                       f'<input name="name" placeholder="name" size="22" required><input name="supplier" placeholder="supplier" size="16"><input name="price" placeholder="price" size="7" inputmode="decimal" required>'
+                       f'<input name="lead" placeholder="lead, periods" size="5" inputmode="numeric"><button class="act">Add</button>'
+                       f'<span class="small muted">held in your plan; it cannot be sent into the IBP plan until procurement takes it on</span></form>'
+                       f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Change a price in my plan</b>'
+                       f'<select name="code">{options}</select>'
+                       f'<input name="price" placeholder="price" size="7" inputmode="decimal" required><button class="act">Change</button></form>' if may_q else "")
+                    + (("<p class='small'><b>This plan rests on what procurement does not hold</b> — it cannot be sent until the register matches: " + escape("; ".join(rest)) + "</p>") if rest else "")
+                    + ("".join(f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<input type="hidden" name="drop" value="{escape(o["contract_code"])}">'
+                               f'<span class="small">{escape(o.get("contract_name") or o["contract_code"])}{" at " + escape(o["price"]) if o.get("price") else ""} — yours</span><button class="act">Take it out</button></form>'
+                               for o in own if o.get("input_code") == mat) if may_q else "")
+                    + f'<div class="barrow"><a href="{url_for("plan.purchasing_contracts")}">Open in Sources of supply</a></div>')
+        if row == "orders":
+            hist: dict = {}
+            for o in W.structures(p, "dims.ref_open_order"):
+                hist.setdefault((o["order_no"], o["line_no"]), []).append(o)
+            seen = {}
+            for r in rows:
+                for o in r.get("orders") or []:
+                    seen[(o["order_no"], o["line_no"])] = o
+            body = []
+            for k, o in sorted(seen.items()):
+                trail = sorted(hist.get(k, [o]), key=lambda x: str(x["seen_on"]))
+                moved = len(trail) - 1
+                says = (f"<b>moved {'once' if moved == 1 else str(moved) + ' times'}</b> · " + " → ".join(f"{escape(str(x['due_date'])[:10])} <span class='muted'>{escape(str(x['seen_on'])[:10])}</span>" for x in trail)
+                        if moved else f"<span class='muted'>as first promised, {escape(str(trail[0]['seen_on'])[:10])}</span>")
+                vals = [_f(o["quantity"]) if r["period"] == o["period"] else 0 for r in rows]
+                body.append(f"<tr><td>{escape(o['order_no'])}</td><td>{escape(o.get('supplier') or '')}</td><td class='attr'>{escape(str(o['due_date'])[:10])}</td><td class='small'>{says}</td>{_cells(vals)}</tr>")
+            return (f'<h2>Behind: scheduled receipts<span class="count">{len(seen)} order{"s" if len(seen) != 1 else ""} placed with suppliers</span></h2>'
+                    '<p class="hint">Placed with the supplier and not yet shipped. Read from the ERP; nothing is typed here. The ERP holds only the date as it stands, so planning keeps each date it has seen — the grey date is the day it was seen.</p>'
+                    + (f'<table class="bal">{_thead(["Order", "Supplier", "Due", "How the date has moved"], periods)}<tbody>{"".join(body)}'
+                       f'<tr class="sum"><td colspan="4">Total — the row above</td>{_cells([_f(r.get("scheduled_quantity")) for r in rows])}</tr></tbody></table>' if body else '<p class="muted">No open order for this material here.</p>'))
+        if row == "intake":
+            return ('<h2>Behind: expected intake</h2><p class="hint">The crop at the supply now expected against its contract, spread over the window. The estimate is kept field by field by whoever prepares it; '
+                    'until the fields are held, it is the contracted area × the yield expected a hectare × the yield now expected.</p>'
+                    f'<table class="bal">{_thead(["", ""], periods)}<tbody><tr><td>Expected intake</td><td class="small muted">indicative</td>{_cells([_f(r.get("intake_quantity")) for r in rows])}</tr></tbody></table>')
+        if row == "transfers":
+            hold = W.holds(p).get(mat, [])
+            other = [x for x in hold if x != plant]
+            scope = reads.prepares(who, TFACT)
+            ok = len(other) == 1 and bool(scope) and ("ALL" in scope or {plant, other[0]} <= scope) and W.applies(p, {"input_code": mat, "from_plant": other[0], "to_plant": plant})
+            vals = [_f(r.get("transfer_quantity")) for r in rows]
+            if ok:
+                cells = "".join(f'<td class="n"><input class="cell" name="t|{r["period"]}" value="{(q0(v).replace("−", "-").replace(",", "")) if v else ""}" inputmode="decimal"></td>' for r, v in zip(rows, vals))
+                return (f'<h2>Behind: transfers<span class="count">with {escape(plants.get(other[0], other[0]))}</span></h2>'
+                        '<p class="hint">Type this plant\'s net in a period: above zero comes in from the other plant, below zero goes out to it; the other plant\'s balance moves with it. A transfer leaves and arrives in the same period.</p>'
+                        f'<form method="post" action="{url_for("plan.balance_transfer")}">{hidden}<input type="hidden" name="other" value="{escape(other[0])}">'
+                        f'<table class="bal">{_thead(["Net with " + plants.get(other[0], other[0])], periods)}<tbody><tr><td></td>{cells}</tr></tbody></table>'
+                        f'<div class="barrow"><button class="act">Save in this plan</button><a href="{url_for("plan.transfers")}">Freight and the lane, on Transfers</a></div></form>')
+            why = ("no other plant of this plan holds it" if not other else "more than one other plant holds it") if len(other) != 1 else \
+                  "transfers are typed by someone whose roles prepare them at both plants" if not (scope and ("ALL" in scope or {plant, other[0]} <= scope)) else "both plants' consumption must be received"
+            return (f'<h2>Behind: transfers</h2><p class="hint">Read only here: {escape(why)}.</p>'
+                    f'<table class="bal">{_thead([""], periods)}<tbody><tr><td>Net</td>{_cells(vals)}</tr></tbody></table>')
+        if row == "usage":
+            by = usage_by_product(p, mat, plant)
+            names_m = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
+            bills_names = {(b["plant_code"], b["parent_material"], b["bill_code"]): b["bill_name"] for b in W.structures(p, "dims.ref_bill")}
+            body = "".join(f"<tr><td>{escape(names_m.get(m, m))}</td><td class='small'>{escape(bills_names.get((plant, m, b), b))}</td>{_cells([v.get(r['period'], 0.0) for r in rows])}</tr>"
+                           for (m, b), v in sorted(by.items(), key=lambda kv: -sum(kv[1].values())))
+            return (f'<h2>Behind: usage in production<span class="count">{len({m for m, _ in by})} products consume this material here</span></h2>'
+                    '<p class="hint">Calculated from the production plan through the bill each product is on, nothing typed. An approved other bill may be put in use for chosen periods, below.</p>'
+                    + (f'<table class="bal">{_thead(["Product", "Bill in use"], periods)}<tbody>{body}<tr class="sum"><td colspan="2">Total — the row above</td>{_cells([_f(r.get("consumption_quantity")) for r in rows])}</tr></tbody></table>'
+                       if body else "<p class='muted'>The split by product needs this plan's copies to hold production and the bills; take a new copy on My plans.</p>")
+                    + bills.panel(p, who, plant))
+        if row == "age":
+            bands = [[0.0] * len(rows) for _ in BANDS]
+            for i, r in enumerate(rows):
+                for born, qty in r.get("layers") or []:
+                    age = i - born + 1
+                    k = next(j for j, (hi, _) in enumerate(BANDS) if hi is None or age <= hi)
+                    bands[k][i] += qty
+            body = "".join(f"<tr><td>{lab}</td>{_cells(bands[j])}</tr>" for j, (_, lab) in enumerate(BANDS))
+            return (f'<h2>Behind: stock by age<span class="count">{("keeps " + str(life) + " period" + ("s" if str(life) != "1" else "")) if life else "keeps; no life declared"}</span></h2>'
+                    '<p class="hint">The opening as the ERP\'s batches give it, by age; each receipt in the plan adds a layer, and usage takes the oldest first. No lot is followed.</p>'
+                    f'<table class="bal">{_thead(["Age at the end of the period"], periods)}<tbody>{body}'
+                    f'<tr><td>Past its life before it is used</td>{_cells([_f(r.get("excess_quantity")) for r in rows])}</tr>'
+                    f'<tr class="sum"><td>Stock at the end of the period</td>{_cells([sum(b[i] for b in bands) for i in range(len(rows))])}</tr></tbody></table>')
+        if row == "excess":
+            return (f'<h2>Behind: excess perishable stock<span class="count">{q0(sum(_f(r.get("excess_quantity")) for r in rows))} {escape(unit)} more than production will use in time</span></h2>'
+                    '<p class="hint">What arrives and cannot be used before its life runs out. Until a use is given to it, it is written off at its cost in the period it arises.</p>'
+                    f'<table class="bal">{_thead(["", ""], periods)}<tbody><tr><td>Write off</td><td class="small muted">calculated: whatever is left</td>{_cells([_f(r.get("excess_quantity")) for r in rows])}</tr>'
+                    f'<tr><td>Its cost</td><td class="small muted">at the period\'s cost basis</td>{_cells([_f(r.get("excess_value")) for r in rows])}</tr></tbody></table>'
+                    '<div class="barrow"><a href="?row=sources">Reduce what arrives instead: planned purchases</a></div>')
+        # nothing chosen: what needs attention
+        items = []
+        low = [per(r["period"]) for r in rows if r.get("short") or r.get("below_cover")]
+        items.append(f"<li><b>{'Short' if any(r.get('short') for r in rows) else 'Below cover'} in {', '.join(low)}.</b></li>" if low else "<li>Supply meets requirement in every period.</li>")
+        ex = sum(_f(r.get("excess_quantity")) for r in rows)
+        if ex > 0.5:
+            items.append(f"<li><b>{q0(ex)} {escape(unit)} of excess perishable stock</b> to be dealt with.</li>")
+        for s_ in rows[0].get("sources") or []:
+            if s_["state"] != "agreed":
+                tot = sum(_f(next((x for x in r.get("sources") or [] if x["contract_code"] == s_["contract_code"]), {}).get("quantity")) for r in rows)
+                if tot > 0.5:
+                    items.append(f"<li><b>{q0(tot)} {escape(unit)} rests on {escape(s_.get('contract_name') or s_['contract_code'])}</b>, which is {escape(STATE.get(s_['state'], s_['state']))}.</li>")
+        hist: dict = {}
+        for o in W.structures(p, "dims.ref_open_order"):
+            if o["input_code"] == mat and o["plant_code"] == plant:
+                hist.setdefault(o["order_no"], []).append(o)
+        for no, tr in sorted(hist.items()):
+            if len(tr) > 1:
+                tr = sorted(tr, key=lambda x: str(x["seen_on"]))
+                items.append(f"<li><b>Order {escape(no)} has moved to {escape(str(tr[-1]['due_date'])[:10])}</b>, first promised {escape(str(tr[0]['due_date'])[:10])}.</li>")
+        return ('<h2>What needs attention</h2><p class="hint">Nothing is selected. Click a row of the balance to see and change what is behind it.</p>'
+                f'<ul class="todo">{"".join(items)}</ul>')
+
+    def season_says(rows: list[dict]) -> str:
+        s_ = rows[0].get("season") or []
+        return f"{per(s_[0])} to {per(s_[-1])} in this plan" if s_ else ""
+
+    def unit_price(unit: str) -> str:
+        return f"$ a {unit}" if unit else "Price"
+
+    def usage_by_product(p: dict, mat: str, plant: str) -> dict:
+        """Usage of the material at the plant by product and bill, in the plan — `calc.bills.usage_sql` over its copies."""
+        import duckdb
+        from calc import bills as B
+        meta = W.copy_meta(p, p["reads"]["consumption"].get(plant))
+        if not meta or not W.worked(p, W._plans_dir() / p["id"] / "copies" / meta["copy"]):
+            return {}
+        con = duckdb.connect()
+        try:
+            T = W._tables(p, plant, meta, con)
+            out: dict = {}
+            for m, b, per_, x in con.execute(f"select material_code, bill_code, period, sum(quantity) from ({B.usage_sql(T)}) u where input_code = ? group by 1, 2, 3", [mat]).fetchall():
+                out.setdefault((m, b), {})[per_] = float(x or 0.0)
+            return out
+        except Exception:                  # noqa: BLE001 — a copy that cannot be worked this way shows no split
+            return {}
+        finally:
+            con.close()
+
+    def view():
+        c = ctx_fn(); who = who_fn()
+        p = W.plan(c.get("purchasing"))
+        if not p or p["owner"] != who:
+            return page(NONE, title="Material balance", active="purchases")
+        names = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(p, "dims.dim_input_material")}
+        info = {r["material_code"]: r for r in W.structures(p, "dims.dim_input_material")}
+        keys = {(k["input_code"], k["plant_code"]): k for k in W.structures(p, "dims.ref_key_material")}
+        held = sorted({i for i, pl in keys if pl in p["plants"]}, key=lambda i: names.get(i, i))
+        mats = [(i, names.get(i, i)) for i in held]
+        mat, plant = chosen(p, mats)
+        plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
+        everything = W.balance(p)
+        rows = sorted([r for r in everything if r["input_code"] == mat and r["plant_code"] == plant], key=lambda r: r["period"])
+        periods = [r["period"] for r in rows]
+        k = keys.get((mat, plant)) or {}
+        unit = (info.get(mat) or {}).get("base_uom") or ""
+        life = rows[0].get("life") if rows else None
+        life = int(_f(life)) if life not in (None, "") else None
+        fresh = life == 1
+        cover = _f(k.get("cover_periods"))
+        head = " · ".join(x for x in [unit, "fresh, used in the period it arrives" if fresh else (f"cover {cover:g} period{'s' if cover != 1 else ''}" if cover else ""),
+                                      f"in season {season_says(rows)}" if rows and rows[0].get("season") else "", f"keeps {life} periods" if life and not fresh else ""] if x)
+        row = request.args.get("row") or ""
+        against = request.args.get("against") or ""
+        againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the IBP plan this plan reads")]
+        table = table_of(rows, fresh, life) if rows else []
+        cmp, cmp_name, cmp_says = (compared(p, mat, plant, against, len(rows), periods) if against and rows else (None, "", ""))
+        if cmp is not None:
+            for t in table:
+                sign = t.get("sign", 1)
+                t["c"] = [(sign * _f(cmp[x].get(t["key"])) if x in cmp and (t["key"] in cmp[x]) else None) for x in periods]
+        grades = []
+        if rows:
+            lr = rows[-1]
+            grades = [(GRADE_SAYS[g], _f(lr.get(f"closing_{g}"))) for g in ("on_hand", "confirmed", "firm", "indicative", "speculative") if _f(lr.get(f"closing_{g}")) > 0.5]
+
+        def here(**kw):
+            a = {"material": mat, "plant": plant, "against": against or None, "row": row or None, **kw}
+            return url_for("plan.material_purchases", **{x: v for x, v in a.items() if v}) + ("#behind" if kw.get("row") else "")
+        return page(PAGE, title="Material balance", active="purchases", width="none", p=p, materials=mats, mat=mat, plant=plant, plants=plants, names=names, held_mats=held,
+                    rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",
+                    head=head, fresh=fresh, grades=grades, last=rows[-1]["period"] if rows else None, cmp=cmp is not None, cmp_name=cmp_name, cmp_says=cmp_says,
+                    cmp_short=("vs " + cmp_name) if cmp_name else "", against=against, againsts=againsts, per=per, q0=q0, here=here,
+                    last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer") else None)
+
+    @bp.get("/purchasing/balance")
+    def material_purchases():
+        try:
+            return view()
+        except Busy as e:
+            return busy("Material balance", e)
+
+    def _mine(who: str) -> dict | None:
+        p = W.plan(ctx_fn().get("purchasing"))
+        return p if p and p["owner"] == who else None
+
+    def _back() -> str:
+        b = request.form.get("back") or url_for("plan.material_purchases")
+        return b if b.startswith("/") and not b.startswith("//") else url_for("plan.material_purchases")
+
+    @bp.post("/purchasing/balance/plan")
+    def balance_plan():
+        """Planned purchases typed behind their rows: a quantity on a source in the period it arrives (#298 (b)); emptied, the
+        cell is taken away and a contract's call-off stands again. Refused in a closed period — out of season, or inside
+        the source's lead time — and where the person does not prepare the quantities at the plant."""
+        f = request.form; who = who_fn(); p = _mine(who)
+        mat, plant = f.get("material") or "", f.get("plant") or ""
+        bad, cells = [], {}
+        if p:
+            rows = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
+            order = sorted(rows)
+            have = {(r.get("source_code") or "", r["period"]): r for r in W.typed(p["id"]) if r["input_code"] == mat and r["plant_code"] == plant}
+            for name, raw in f.items():
+                tag, _, rest = name.partition("|")
+                if tag != "q":
+                    continue
+                code, _, period = rest.rpartition("|")
+                r = rows.get(period)
+                l = next((x for x in (r or {}).get("sources") or [] if x["contract_code"] == code), None)
+                raw = raw.strip().replace(",", "").replace("−", "-")
+                was = have.get((code, period))
+                if raw == "" and not was:
+                    continue
+                if r is None or l is None:
+                    bad.append(f"{code} in {per(period)}: not a source of this material at this plant"); continue
+                lead = int(_f(l.get("lead_periods")))
+                if l.get("closed") or order.index(period) < lead:
+                    if raw:
+                        bad.append(f"{l.get('contract_name') or code} in {per(period)}: " + ("out of season — nothing can be bought" if l.get("closed") else f"inside its lead time of {lead} period{'s' if lead != 1 else ''}"))
+                    continue
+                if raw == "":
+                    cells[(mat, plant, code, period)] = None; continue
+                try:
+                    x = float(raw)
+                except ValueError:
+                    bad.append(f"{raw!r} for {code} in {per(period)}"); continue
+                if x < 0:
+                    bad.append(f"{code} in {per(period)}: a quantity not below zero"); continue
+                if was and abs(_f(was.get("quantity")) - x) < 1e-9:
+                    continue
+                cells[(mat, plant, code, period)] = x
+        checks = [reads.entering(who, QFACT, plant),
+                  {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
+                  {"check": "a quantity on an open source", "ok": bool(cells) and not bad,
+                   "says": "; ".join(bad) if bad else (f"{len(cells)} cell{'s' if len(cells) != 1 else ''}" if cells else "nothing typed differs from what was shown")}]
+        kept = receipts.judge(checks)
+        if kept:
+            W.set_purchases(p["id"], cells, {}, who)
+        session.last = receipts.write("balance.plan", who, f"{len(cells)} cells", checks, kept)
+        session.say(f"{len(cells)} planned purchase{'s' if len(cells) != 1 else ''} kept in {p['name']} — send a snapshot from My plans to put them into an IBP plan" if kept
+                    else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
+        return redirect(_back())
+
+    @bp.post("/purchasing/balance/source")
+    def balance_source():
+        """A source of the plan's own (#298 (e)): one the planner expects, or a price changed on one of the register's; or one
+        taken out again. Held in the plan; it cannot be sent until procurement holds the same."""
+        f = request.form; who = who_fn(); p = _mine(who)
+        mat, plant = f.get("material") or "", f.get("plant") or ""
+        ok, says = False, ""
+        if p and reads.may_enter(who, QFACT, plant):
+            try:
+                if f.get("drop"):
+                    W.drop_source(p["id"], f["drop"]); ok, says = True, "taken out of your plan"
+                elif f.get("code"):
+                    pr = float((f.get("price") or "").replace(",", ""))
+                    if pr <= 0:
+                        raise ValueError
+                    W.keep_source(p["id"], {"contract_code": f["code"], "price": pr, "input_code": mat}, who); ok, says = True, f"price {pr:,.2f} held in your plan"
+                elif f.get("name"):
+                    pr = float((f.get("price") or "").replace(",", ""))
+                    if pr <= 0:
+                        raise ValueError
+                    import re as _re
+                    code = "OWN-" + _re.sub(r"[^A-Z0-9]+", "-", f["name"].upper()).strip("-")[:20]
+                    W.keep_source(p["id"], {"contract_code": code, "contract_name": f["name"].strip(), "supplier": (f.get("supplier") or "").strip(), "input_code": mat,
+                                            "plants": plant, "kind": "continuous", "price": pr, "lead_periods": int(_f(f.get("lead"))) if f.get("lead") else 1}, who)
+                    ok, says = True, f"{f['name'].strip()} held in your plan as a source you expect"
+            except (ValueError, KeyError):
+                says = "a price above zero"
+        else:
+            says = "not a plan of yours, or you do not prepare purchases at this plant"
+        checks = [{"check": "a source in your plan", "ok": ok, "says": says}]
+        session.last = receipts.write("balance.source", who, says, checks, ok)
+        session.say(says if ok else "refused: " + says, ok)
+        return redirect(_back())
+
+    @bp.post("/purchasing/balance/transfer")
+    def balance_transfer():
+        """Transfers typed behind their row: this plant's net with the one other plant, a period at a time (#281)."""
+        f = request.form; who = who_fn(); p = _mine(who)
+        mat, plant, other = f.get("material") or "", f.get("plant") or "", f.get("other") or ""
+        scope = reads.prepares(who, TFACT)
+        ok_both = bool(scope) and ("ALL" in scope or {plant, other} <= scope)
+        moved, bad = {}, []
+        if p and ok_both and W.applies(p, {"input_code": mat, "from_plant": other, "to_plant": plant}):
+            now = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
+            for name, raw in f.items():
+                tag, _, period = name.partition("|")
+                if tag != "t" or period not in now:
+                    continue
+                raw = raw.strip().replace(",", "").replace("−", "-")
+                try:
+                    x = float(raw) if raw else 0.0
+                except ValueError:
+                    bad.append(f"{raw!r} in {per(period)}"); continue
+                if abs(x - _f(now[period].get("transfer_quantity"))) > 1e-9:
+                    moved[(mat, plant, other, period)] = x
+        checks = [{"check": "who prepares transfers at both plants", "ok": ok_both, "says": "yours to type" if ok_both else "typed by someone whose roles prepare transfers at both plants"},
+                  {"check": "a transfer typed", "ok": bool(moved) and not bad, "says": "; ".join(bad) if bad else f"{len(moved)} period{'s' if len(moved) != 1 else ''}" if moved else "nothing differs"}]
+        kept = receipts.judge(checks) and bool(p)
+        if kept:
+            W.set_net(p["id"], moved, who)
+        session.last = receipts.write("balance.transfer", who, f"{len(moved)} transfers", checks, kept)
+        session.say(f"transfers kept in {p['name']} — both plants' balances move" if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
+        return redirect(_back())
