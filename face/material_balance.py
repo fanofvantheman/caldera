@@ -184,7 +184,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                               f"at most {q0(_f(s_.get('maximum_quantity')))} a year" if s_.get("maximum_quantity") not in (None, "") else "",
                                               f"{q0(_f(s_.get('period_limit')))} a period" if s_.get("period_limit") not in (None, "") else ""] if x)
                 total = sum(_f(next((x for x in r.get("sources") or [] if x["contract_code"] == code), {}).get("quantity")) for r in rows)
-                pos = (band + " · " if band else "") + f"{q0(total)} planned here"
+                ls_ = [next((x for x in r.get("sources") or [] if x["contract_code"] == code), {}) for r in rows]
+                opt, over = sum(_f(x.get("optional")) for x in ls_), sum(_f(x.get("over")) for x in ls_)
+                out_ = [per(r["period"]) for r, x in zip(rows, ls_) if x.get("outside")]
+                pos = (band + " · " if band else "") + f"{q0(total)} planned here" + (f" · {q0(opt)} of it optional volume" if opt > 0.5 else "") \
+                    + (f" · {q0(over)} over the maximum" if over > 0.5 else "") + (f" · outside the right in {', '.join(out_)}" if out_ else "")
                 name = (s_.get("contract_name") or code) + (f" — {s_['supplier']}" if s_.get("supplier") else "")
                 price = f"{first_price:,.2f}" if first_price is not None else "in force"
                 body.append(f'<tr><td>{escape(name)}{" <span class=\"pill dash\">price changed here</span>" if s_.get("price_changed") else ""}</td><td>{_pill(s_["state"])}</td>'
@@ -247,6 +251,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             pct = lambda f_: (100.0 * f_["estimate"] / f_["contracted_quantity"]) if _f(f_.get("contracted_quantity")) else 0.0
             def trail(f_) -> str:
                 h = sorted(hist.get(f_["element_code"], []), key=lambda x: (str(x["recorded_on"]), str(x["entered_at"])))
+                if h:                                         # this season's: recorded within ten months of the estimate standing (#305 (b))
+                    import datetime as _dt
+                    end = _dt.date.fromisoformat(str(h[-1]["recorded_on"])[:10])
+                    h = [x for x in h if (end - _dt.date.fromisoformat(str(x["recorded_on"])[:10])).days <= 300]
                 c_ = _f(f_.get("contracted_quantity")) or 1.0
                 t = " → ".join(f"{100 * _f(x['quantity']) / c_:.0f} <span class='muted'>{escape(str(x['recorded_on'])[:10])}</span>" for x in h)
                 return t + (f" → <b>{pct(f_):.0f}</b> <span class='pill dash'>yours</span>" if f_.get("mine") else "")

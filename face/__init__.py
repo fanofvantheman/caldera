@@ -88,6 +88,8 @@ PROCESSES = [
             Section("my_plans", "My plans", "plan.purchasing_plans", verbs=PURCHASING + ["delta.supply.enter"]),
             Section("purchases", "Material balance", "plan.material_purchases", verbs=PURCHASING, uses=("purchasing",)),
             Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=PURCHASING, uses=("purchasing",)),
+            # read only: how suppliers' orders and growers' estimates have held up (ambiguity #301, #305)
+            Section("suppliers", "Supplier performance", "plan.supplier_performance", verbs=PURCHASING + ["register.supplier_price_list.maintain"]),
         ]),
     ]),
     Process("ibp", "Integrated business planning", says="Demand through supply to the one set of numbers the business runs on.", areas=[

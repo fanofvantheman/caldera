@@ -30,10 +30,13 @@ from .figures import Filter, Measure
 from .planning_roles import _latest
 
 FACT = "supply_contracts"
-NUMBERS = ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price", "lead_periods")
+NUMBERS = ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price", "lead_periods", "option_notice_periods", "option_last_period",
+           "option_price", "shortfall_charge", "over_max_price")
+TERMS = ("option_notice_periods", "option_last_period", "option_price", "option_condition", "shortfall_charge", "over_max_price", "carry_shortfall", "carry_unused")
 CONTRACTS = LogLanding("plan", "reg_supply_contract", ["contract_code", "contract_name", "supplier", "input_code", "kind", "term_from", "term_through", *NUMBERS[:3],
                                                        "yield_per_hectare", "yield_assumption", "price", "price_index", "note", "status", "set_by", "set_on", "region",
-                                                       "state", "lead_periods", "matched_to"])
+                                                       "state", "lead_periods", "matched_to", "currency", "option_notice_periods", "option_last_period",
+                                                       "option_price", "option_condition", "shortfall_charge", "over_max_price", "carry_shortfall", "carry_unused"])
 LINES = LogLanding("plan", "reg_supply_contract_line", ["contract_code", "plant_code", "call_off_quantity", "area", "status", "set_by", "set_on"])
 KINDS = {"continuous": "continuous supply", "seasonal": "seasonal intake", "market": "open market"}
 STATES = {"agreed": "agreed — from the ERP, read only here", "anticipated": "anticipated — kept here until the ERP's contract arrives", "market": "open market — an indicative price"}
@@ -58,7 +61,9 @@ PAGE = """<h1>{{ title }}<small>{{ (version|plan) if finance else p.name }} · {
 <tr><td>Name</td><td><input name="contract_name" value="{{ c.contract_name }}" size="34" {{ dis }}></td></tr>
 <tr><td>Supplier</td><td><input name="supplier" value="{{ c.supplier or '' }}" size="34" {{ dis }}></td></tr>
 {% if c.kind != 'seasonal' %}<tr><td>Lead time</td><td><input name="lead_periods" value="{{ c.lead_periods or '' }}" size="4" {{ dis }}> periods from the order to the arrival</td></tr>{% endif %}
-{% if c.kind == 'market' %}<tr><td>Price</td><td><input name="price" value="{{ num(c.price) }}" size="9" placeholder="in force" {{ dis }}> a {{ c.uom }}, indicative</td></tr>{% endif %}
+{% if c.kind == 'market' %}<tr><td>Price</td><td><input name="price" value="{{ num(c.price) }}" size="9" placeholder="in force" {{ dis }}> a {{ c.uom }}, indicative · in <input name="currency" value="{{ c.currency or '' }}" size="4" placeholder="AUD" {{ dis }}></td></tr>{% endif %}
+{% if c.kind == 'continuous' %}<tr><td>Optional volume</td><td>between the minimum and the maximum: called with <input name="option_notice_periods" value="{{ num(c.option_notice_periods) }}" size="3" {{ dis }}> periods' notice, up to period <input name="option_last_period" value="{{ num(c.option_last_period) }}" size="3" placeholder="12" {{ dis }}> of the year, at <input name="option_price" value="{{ num(c.option_price) }}" size="8" placeholder="the contract's" {{ dis }}> · <input name="option_condition" value="{{ c.option_condition or '' }}" size="40" placeholder="a condition, in words — shown, not tested" {{ dis }}></td></tr>
+<tr><td>Outside the band</td><td>under the minimum at the year's end: <input name="shortfall_charge" value="{{ num(c.shortfall_charge) }}" size="7" placeholder="no charge" {{ dis }}> a {{ c.uom }} · over the maximum at <input name="over_max_price" value="{{ num(c.over_max_price) }}" size="8" placeholder="open market" {{ dis }}> · <label><input type="checkbox" name="carry_shortfall" value="Y"{{ ' checked' if c.carry_shortfall in ('Y', True, 'True', 'true') }} {{ dis }}> a shortfall adds to next year's minimum</label> · <label><input type="checkbox" name="carry_unused" value="Y"{{ ' checked' if c.carry_unused in ('Y', True, 'True', 'true') }} {{ dis }}> an unused right adds to next year's maximum</label></td></tr>{% endif %}
 {% if c.kind == 'continuous' %}<tr><td>Term</td><td><input name="term_from" value="{{ c.term_from or '' }}" size="8" placeholder="2026P01" {{ dis }}> through <input name="term_through" value="{{ c.term_through or '' }}" size="8" placeholder="2028P06" {{ dis }}></td></tr>
 <tr><td>A year takes</td><td>at least <input name="minimum_quantity" value="{{ num(c.minimum_quantity) }}" size="11" {{ dis }}> at most <input name="maximum_quantity" value="{{ num(c.maximum_quantity) }}" size="11" {{ dis }}> · a period at most <input name="period_limit" value="{{ num(c.period_limit) }}" size="10" placeholder="no limit" {{ dis }}> {{ c.uom }}</td></tr>
 <tr><td>Price</td><td><input name="price" value="{{ num(c.price) }}" size="9" placeholder="in force" {{ dis }}> a {{ c.uom }} · moving with <select name="price_index" {{ dis }}><option value="">nothing — fixed</option>{% for a in indices %}<option value="{{ a.assumption_code }}"{{ ' selected' if a.assumption_code == c.price_index }}>{{ a.assumption_name }}</option>{% endfor %}</select></td></tr>
@@ -278,8 +283,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         row = {"contract_code": code, "contract_name": (f.get("contract_name") or "").strip(), "supplier": (f.get("supplier") or "").strip(), "input_code": inp, "kind": kind,
                "note": (f.get("note") or "").strip(), "status": "live", "set_by": who, "set_on": at,
                "state": (old or {}).get("state") or ("market" if kind == "market" else "anticipated"), "lead_periods": (f.get("lead_periods") or "").strip(), "matched_to": ""}
-        fields = ("term_from", "term_through", "minimum_quantity", "maximum_quantity", "period_limit", "price", "price_index") if kind == "continuous" else \
-                 ("price",) if kind == "market" else ("yield_per_hectare", "region")
+        fields = ("term_from", "term_through", "minimum_quantity", "maximum_quantity", "period_limit", "price", "price_index", "currency", *TERMS) if kind == "continuous" else \
+                 ("price", "currency") if kind == "market" else ("yield_per_hectare", "region")
         row.update({k: (f.get(k) or "").strip() for k in fields})
         n = {k: _num(row.get(k)) for k in NUMBERS}
         figs = {pl: _num((f.get(f"line_{pl}") or "").strip()) for pl in sorted(held.get(inp, set()))}

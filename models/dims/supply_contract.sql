@@ -29,6 +29,12 @@ SELECT c.contract_code::TEXT AS contract_code, c.contract_name::TEXT AS contract
        c.yield_per_hectare::DOUBLE AS yield_per_hectare, NULLIF(c.yield_assumption::TEXT, '') AS yield_assumption,
        c.price::DOUBLE AS price, NULLIF(c.price_index::TEXT, '') AS price_index,
        COALESCE(NULLIF(c.state::TEXT, ''), CASE WHEN c.kind::TEXT = 'market' THEN 'market' ELSE 'agreed' END) AS state,
-       TRY_CAST(NULLIF(c.lead_periods::TEXT, '') AS DOUBLE)::INT AS lead_periods, NULLIF(c.note::TEXT, '') AS note, c.set_by::TEXT AS set_by, c.set_on::TEXT AS set_on
+       TRY_CAST(NULLIF(c.lead_periods::TEXT, '') AS DOUBLE)::INT AS lead_periods,
+       -- the terms beyond the band and the currency of the price (ambiguity #300, #306)
+       TRY_CAST(NULLIF(c.option_notice_periods::TEXT, '') AS DOUBLE)::INT AS option_notice_periods, TRY_CAST(NULLIF(c.option_last_period::TEXT, '') AS DOUBLE)::INT AS option_last_period,
+       TRY_CAST(NULLIF(c.option_price::TEXT, '') AS DOUBLE) AS option_price, NULLIF(c.option_condition::TEXT, '') AS option_condition,
+       TRY_CAST(NULLIF(c.shortfall_charge::TEXT, '') AS DOUBLE) AS shortfall_charge, TRY_CAST(NULLIF(c.over_max_price::TEXT, '') AS DOUBLE) AS over_max_price,
+       COALESCE(c.carry_shortfall::TEXT, '') = 'Y' AS carry_shortfall, COALESCE(c.carry_unused::TEXT, '') = 'Y' AS carry_unused,
+       NULLIF(c.currency::TEXT, '') AS currency, NULLIF(c.note::TEXT, '') AS note, c.set_by::TEXT AS set_by, c.set_on::TEXT AS set_on
 FROM latest c JOIN dims.dim_input_material i ON i.material_code = c.input_code
 WHERE COALESCE(NULLIF(c.status::TEXT, ''), 'live') = 'live'

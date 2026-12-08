@@ -381,7 +381,7 @@ def contract_elements() -> dict[str, list[dict]]:
     yld = {c[0]: float(c[10]) for c in SUPPLY_CONTRACTS if c[4] == "seasonal"}
     return {"reg_contract_element": [{"contract_code": c, "element_code": e, "element_name": n, "area": a, "variety": v, "region": r, "plant_code": pl, "status": "live", **by}
                                      for c, e, n, a, v, r, pl in CONTRACT_ELEMENTS],
-            "reg_supply_estimate": [{"act_id": f"EST-{i:04d}", "element_code": e, "recorded_on": ESTIMATED_ON, "quantity": a * yld[c], "shift_periods": 0,
+            "reg_supply_estimate": last_season()[0] + [{"act_id": f"EST-{i:04d}", "element_code": e, "recorded_on": ESTIMATED_ON, "quantity": a * yld[c], "shift_periods": 0,
                                      "reason": "the season's first estimate: as contracted", "entered_by": "procurement@caldera", "entered_at": ESTIMATED_ON + "T09:00:00"}
                                     for i, (c, e, n, a, v, r, pl) in enumerate(CONTRACT_ELEMENTS, start=1)]}
 
@@ -397,6 +397,22 @@ def labels() -> list[dict]:
 # a source's lead time (ambiguity #298 (c), #303 (d)): whole periods from the act to the arrival — specimen figures
 SOURCE_LEAD = {"SUGAR-A": 1, "BEANS-A": 1, "CANS-A": 2}
 MARKET_LEAD = 1                     # the open market's, for every material
+# A continuous contract's terms beyond its band (ambiguity #300, #306): the optional volume's notice (periods), the last fiscal
+# period of the cycle it may be called for, its price and its condition in words; a charge a unit for ending a cycle under the
+# minimum; a price above the maximum (none: what is over is open-market supply); whether a shortfall or an unused right
+# carries into the next cycle. Specimen figures.
+TERM_COLUMNS = ("option_notice_periods", "option_last_period", "option_price", "option_condition", "shortfall_charge", "over_max_price",
+                "carry_shortfall", "carry_unused")
+SOURCE_TERMS = {
+    "SUGAR-A": {"option_notice_periods": 2, "option_last_period": 10, "option_price": 905.0, "option_condition": "called in writing with two periods' notice, while the mill has cane",
+                "shortfall_charge": 40.0, "carry_shortfall": "Y", "carry_unused": "N"},
+    "CANS-A": {"over_max_price": 0.052, "carry_shortfall": "N", "carry_unused": "Y"},
+    "BEANS-A": {"carry_shortfall": "N", "carry_unused": "N"},
+}
+# A source's price in a currency not the business's own (ambiguity #306 (e)): the open market for cups, quoted in US dollars
+SOURCE_CURRENCY = {"MKT-CUP_120": ("USD", 0.043)}
+# Each currency a price may be quoted in: the rate assumption that converts it, and how that rate is quoted
+CURRENCIES = [("USD", "FX_AUDUSD", "foreign_per_home")]
 # the open market as a source (ambiguity #298 (a)): one a key material, no supplier, its price empty (read as the price in force)
 MARKET = "MKT-"                     # its code is this and the material's
 
@@ -411,12 +427,14 @@ def supply_contracts() -> dict[str, list[dict]]:
     held: dict[str, list[str]] = {}
     for i, pl, *_ in KEY_MATERIAL_BUYING:
         held.setdefault(i, []).append(pl)
+    no_terms = dict.fromkeys(TERM_COLUMNS, "")
     market = [{"contract_code": MARKET + i, "contract_name": "Open market", "supplier": "", "input_code": i, "kind": "market", "term_from": "", "term_through": "",
-               "minimum_quantity": "", "maximum_quantity": "", "period_limit": "", "yield_per_hectare": "", "yield_assumption": "", "price": "", "price_index": "",
-               "note": "what can be found, at an indicative price", "region": "", "state": "market", "lead_periods": MARKET_LEAD, "matched_to": "", "status": "live", **by}
-              for i in held]
+               "minimum_quantity": "", "maximum_quantity": "", "period_limit": "", "yield_per_hectare": "", "yield_assumption": "",
+               "price": SOURCE_CURRENCY.get(MARKET + i, ("", ""))[1], "price_index": "", "currency": SOURCE_CURRENCY.get(MARKET + i, ("", ""))[0],
+               "note": "what can be found, at an indicative price", "region": "", "state": "market", "lead_periods": MARKET_LEAD, "matched_to": "", "status": "live",
+               **no_terms, **by} for i in held]
     return {"reg_supply_contract": [{**dict(zip(cols, c)), "region": CONTRACT_REGION.get(c[0], ""), "state": "agreed", "lead_periods": SOURCE_LEAD.get(c[0], ""),
-                                     "matched_to": "", "status": "live", **by} for c in SUPPLY_CONTRACTS] + market,
+                                     "currency": "", "matched_to": "", "status": "live", **no_terms, **SOURCE_TERMS.get(c[0], {}), **by} for c in SUPPLY_CONTRACTS] + market,
             "reg_supply_contract_line": [{"contract_code": c, "plant_code": p, "call_off_quantity": q, "area": a, "status": "live", **by} for c, p, q, a in SUPPLY_CONTRACT_LINES]
                                         + [{"contract_code": MARKET + i, "plant_code": pl, "call_off_quantity": "", "area": "", "status": "live", **by}
                                            for i, pls in held.items() for pl in pls]}
@@ -444,11 +462,71 @@ def open_orders(periods: list[dict], latest_closed: str) -> list[dict]:
             n += 1
             due = _dt.date.fromisoformat(str(after[k]["period_start"])[:10]) + _dt.timedelta(days=4)
             base = {"order_no": str(n), "line_no": "10", "supplier": supplier[c], "source_code": c, "input_code": next(x[3] for x in SUPPLY_CONTRACTS if x[0] == c),
-                    "plant_code": pl, "quantity": q, "delivered_on": "", "delivered_quantity": ""}
+                    "plant_code": pl, "quantity": q, "ordered_on": (due - _dt.timedelta(days=28 * SOURCE_LEAD.get(c, 1))).isoformat(), "delivered_on": "", "delivered_quantity": ""}
             out.append({**base, "due_date": due.isoformat(), "seen_on": seen0.isoformat()})
             for j, d in enumerate(MOVED_ORDERS.get((c, pl, k), ()), start=1):
                 out.append({**base, "due_date": (due + _dt.timedelta(days=d)).isoformat(), "seen_on": (seen0 + _dt.timedelta(days=9 * j)).isoformat()})
+    return out + past_orders(periods, latest_closed)
+
+
+# Past orders, delivered (ambiguity #301, #305 (g)): sixteen periods before the close for each agreed contract line, so
+# suppliers read visibly different — sugar on time and in full; cans often moved and late; beans short-delivered.
+# For an order k periods back: (days the date moved each time it was seen, days delivered after the date first promised, share delivered)
+PAST_PATTERN = {
+    "SUGAR-A": lambda k: ((), 0, 1.0),
+    "CANS-A": lambda k: ((7,) if k % 3 == 0 else (), 10 if k % 4 == 0 else (7 if k % 3 == 0 else 0), 1.0),
+    "BEANS-A": lambda k: ((5,) if k == 6 else (), 5 if k == 6 else 0, 0.85 if k % 2 == 0 else 1.0),
+}
+PAST_PERIODS = 16
+
+
+def past_orders(periods: list[dict], latest_closed: str) -> list[dict]:
+    import datetime as _dt
+    before = [p for p in periods if p["period"] <= latest_closed][-PAST_PERIODS:]
+    supplier = {c[0]: c[2] for c in SUPPLY_CONTRACTS}
+    out, n = [], 4500000
+    for c, pl, q, _a in SUPPLY_CONTRACT_LINES:
+        if q in ("", None) or c not in PAST_PATTERN:
+            continue
+        for k, per in enumerate(reversed(before), start=1):
+            n += 1
+            moves, late, share = PAST_PATTERN[c](k)
+            due = _dt.date.fromisoformat(str(per["period_start"])[:10]) + _dt.timedelta(days=4)
+            ordered = due - _dt.timedelta(days=28 * SOURCE_LEAD.get(c, 1))
+            base = {"order_no": str(n), "line_no": "10", "supplier": supplier[c], "source_code": c, "input_code": next(x[3] for x in SUPPLY_CONTRACTS if x[0] == c),
+                    "plant_code": pl, "quantity": q, "ordered_on": ordered.isoformat(), "delivered_on": (due + _dt.timedelta(days=late)).isoformat(),
+                    "delivered_quantity": round(float(q) * share, 2)}
+            out.append({**base, "due_date": due.isoformat(), "seen_on": (ordered + _dt.timedelta(days=2)).isoformat()})
+            seen, d = ordered + _dt.timedelta(days=2), due
+            for j, m in enumerate(moves, start=1):
+                d, seen = d + _dt.timedelta(days=m), seen + _dt.timedelta(days=10)
+                out.append({**base, "due_date": d.isoformat(), "seen_on": seen.isoformat()})
     return out
+
+
+# Last season on each field (ambiguity #305 (b), (g)): its first estimate (as contracted), its last, and what was delivered —
+# each as a share of what the field was contracted to yield
+LAST_SEASON = 2026
+LAST_SEASON_SHARES = {  # grower contract: (last estimate, delivered)
+    "PEACH-KEMP": (0.96, 0.94), "PEACH-ALESSI": (1.0, 0.82), "PEACH-DOYLE": (1.02, 1.01), "PEACH-MURRAY": (1.0, 0.97), "PEACH-PETRIE": (1.0, 1.0),
+    "PEAR-LOWE": (0.97, 0.95), "TOMATO-ROSSI": (1.0, 1.03), "TOMATO-BIANCHI": (0.95, 0.9),
+}
+
+
+def last_season() -> tuple[list[dict], list[dict]]:
+    """Last season's estimates on every field and its delivered intake — specimen figures."""
+    yld = {c[0]: float(c[10]) for c in SUPPLY_CONTRACTS if c[4] == "seasonal"}
+    est, intake = [], []
+    for i, (c, e, n, a, v, r, pl) in enumerate(CONTRACT_ELEMENTS, start=1):
+        last, got = LAST_SEASON_SHARES.get(c, (1.0, 1.0))
+        q = a * yld[c]
+        est.append({"act_id": f"EST-L{i:04d}-1", "element_code": e, "recorded_on": "2025-10-01", "quantity": q, "shift_periods": 0,
+                    "reason": "last season's first estimate: as contracted", "entered_by": "procurement@caldera", "entered_at": "2025-10-01T09:00:00"})
+        if abs(last - 1.0) > 1e-9:
+            est.append({"act_id": f"EST-L{i:04d}-2", "element_code": e, "recorded_on": "2026-01-20", "quantity": round(q * last, 2), "shift_periods": 0,
+                        "reason": "revised before intake", "entered_by": "procurement@caldera", "entered_at": "2026-01-20T09:00:00"})
+        intake.append({"element_code": e, "fiscal_year": LAST_SEASON, "delivered_quantity": round(q * got, 2)})
+    return est, intake
 
 
 # The opening's age (ambiguity #303 (g)): the ERP's batches as layers — each a share of the opening and its age in periods
@@ -568,3 +646,7 @@ def strategic_growth(plan_fy: int) -> list[dict]:
     return [{"plan_id": f"SP-FY{plan_fy}", "category_code": c, "fiscal_year": y, "growth_pct": g,
              "note": "category trend held", "entered_by": "finance.manager@caldera", "entered_on": "2026-11-02T10:00:00"}
             for y in range(plan_fy + 3, plan_fy + 5) for c, g in STRATEGIC_GROWTH.items()]
+
+
+def currencies() -> list[dict]:
+    return [{"currency": c, "rate_assumption": a, "quoted": q} for c, a, q in CURRENCIES]
