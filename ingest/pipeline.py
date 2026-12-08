@@ -43,6 +43,8 @@ REFERENCE = {
     "ref_input_storage": ("units_per_pallet",),
     "ref_open_order": ("quantity", "delivered_quantity"),            # the ERP's open orders, each due date as seen (ambiguity #303 (e))
     "ref_stock_layer": ("age_periods", "share"),                     # the opening's age, as layers (ambiguity #303 (g))
+    "ref_variety": (),                                               # each crop's varieties and their windows (ambiguity #299 (c))
+    "ref_label": (),                                                 # the world's words for the build's (ambiguity #304 (b))
     "ref_storage_capacity": ("pallets", "rate_per_pallet_week", "working_limit"),
     "dim_account": ("payment_terms_days", "settlement_discount_pct"),
     "dim_ship_to": ("stores_served",),
@@ -130,6 +132,8 @@ PLAN = {
     "reg_supply_contract": ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price", "lead_periods"),
     "reg_supply_contract_line": ("call_off_quantity", "area"),
     "reg_bill_in_use": (),
+    "reg_contract_element": ("area",),
+    "reg_supply_estimate": ("quantity", "shift_periods"),
 }
 # The models that first read each register the face writes — the one map every run's scope is read from
 # (DEC-20261119-06 point 2). A run loads the registers waiting and evaluates these and everything after them.
@@ -173,6 +177,8 @@ READ_BY = {
     "reg_supply_contract": ("dims.supply_contract", "dims.supply_contract_line"),
     "reg_supply_contract_line": ("dims.supply_contract_line",),
     "reg_bill_in_use": ("plan.bill_in_use_act",),
+    "reg_contract_element": ("dims.contract_element",),
+    "reg_supply_estimate": ("plan.supply_estimate",),
     "price_list": ("history.price_list",),
 }
 # a run's scope is read from the landing by ingest/scope.py; tests/run_scope.py checks this map against the models

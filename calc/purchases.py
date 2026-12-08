@@ -247,11 +247,14 @@ def sources_of(fetch, T, own: list[dict] | None = None) -> list[dict]:
     return out
 
 
-def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None, own: list[dict] | None = None):
+def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None, own: list[dict] | None = None,
+            own_estimates: dict[str, dict] | None = None):
     """The inputs of `compute_all` read once; what is returned makes the balance from them for the transfers given, each
     with its unit value, as often as `settle` asks. A transfer applies to the plan it names (`version_id`), or to every
     plan computed where it names none. `acts`: the planned purchases, each naming its source (`source_code`) — one naming
-    none is a receipt from before sources, bought on the open market; `own`: the plan's own sources (`sources_of`)."""
+    none is a receipt from before sources, bought on the open market; `own`: the plan's own sources (`sources_of`);
+    `own_estimates`: the plan's own estimates of expected supply, {element: {"quantity", "shift_periods"}}, read over the
+    standing ones (ambiguity #299, #304 (d))."""
     where = f" and version_id = '{version}'" if version else ""
     versions = fetch(f"select version_id, from_period, plan_through from {T('dims.ctl_version')} where version_kind <> 'actual' and from_period is not null{where}")
     keys = fetch(f"""select k.*, i.campaign_window from {T('dims.ref_key_material')} k
@@ -270,6 +273,12 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     for r in _maybe(fetch, f"select input_code, plant_code, age_periods, share from {T('dims.ref_stock_layer')}"):
         layered.setdefault((r["input_code"], r["plant_code"]), []).append((int(r["age_periods"] or 0), float(r["share"] or 0.0)))
     life = {r["material_code"]: r["shelf_life_periods"] for r in _maybe(fetch, f"select material_code, shelf_life_periods from {T('dims.dim_input_material')}")}
+    # expected supply (ambiguity #299, #304): each element's standing estimate, the plan's own over it
+    standing = {r["element_code"]: r for r in _maybe(fetch, f"select element_code, quantity, shift_periods, recorded_on from {T('plan.supply_estimate')} where stands")}
+    elements: dict[tuple, list[dict]] = {}
+    for e in _maybe(fetch, f"select * from {T('dims.contract_element')} order by contract_code, element_code"):
+        elements.setdefault((e["input_code"], e["plant_code"]), []).append(e)
+    order = [c["period"] for c in cal]
 
     def run(moves: list[dict] | None = None) -> list[dict]:
         out: list[dict] = []
@@ -332,7 +341,38 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             con = {p: {"quantity": x["quantity"], "price": x["value"] / x["quantity"] if x["quantity"] else None} for p, x in sched.items()}
             ordered = {(o.get("source_code"), o["period"]) for o in here}
             intake = {}
-            if k["source"] == "campaign" and k.get("contract_area") not in (None, ""):
+            fields: list[dict] = []
+            if elements.get((k["input_code"], k["plant_code"])):
+                # expected intake (ambiguity #299 (e)): over the elements delivering here, the estimate standing — the plan's own
+                # over it — spread evenly over its variety's window, moved by its shift; the season the plan opens in or before
+                # the first it reaches takes the estimate, a later one what was contracted
+                for e in elements[(k["input_code"], k["plant_code"])]:
+                    mine = (own_estimates or {}).get(e["element_code"])
+                    st_ = mine or standing.get(e["element_code"]) or {}
+                    est = float(st_["quantity"]) if st_.get("quantity") not in (None, "") else float(e["contracted_quantity"] or 0.0)
+                    shift = int(float(st_.get("shift_periods") or 0))
+                    wn = window_length(e["intake_window"]) or 1
+                    inside = sorted(window_periods(e["intake_window"], {c["period"]: int(c["fiscal_period"]) for c in cal}))
+                    by_year: dict = {}
+                    for x in inside:
+                        by_year.setdefault(next(c["fiscal_year"] for c in cal if c["period"] == x), []).append(x)
+                    per_: dict[str, float] = {}
+                    first = True
+                    for fy_, xs in sorted(by_year.items()):
+                        if xs[-1] <= periods[0] and not any(x in fp for x in xs):
+                            continue
+                        q_ = est if first else float(e["contracted_quantity"] or 0.0)
+                        first = False
+                        for x in xs:
+                            j = order.index(x) + shift
+                            if 0 <= j < len(order) and order[j] in fp:
+                                per_[order[j]] = per_.get(order[j], 0.0) + q_ / wn
+                    for p_, x in per_.items():
+                        intake.setdefault(p_, {"quantity": 0.0, "price": pr(p_)})["quantity"] += x
+                    fields.append({**{c_: e.get(c_) for c_ in ("contract_code", "element_code", "element_name", "area", "variety", "variety_name", "region",
+                                                               "supplier", "yield_per_hectare", "contracted_quantity", "intake_window")},
+                                   "estimate": est, "shift": shift, "mine": bool(mine), "by": per_})
+            elif k["source"] == "campaign" and k.get("contract_area") not in (None, ""):
                 # a crop (ambiguity #286): the plant's contracted area × the yield × the yield assumption in force, a window period its share
                 crop = float(k["contract_area"]) * float(k.get("contract_yield") or 0.0) / max(window_length(k["campaign_window"]), 1)
                 intake = {p: {"quantity": crop * float(idx.get((v["version_id"], k.get("yield_assumption"), p), 100.0)) / 100.0, "price": pr(p)} for p in periods if p in window}
@@ -381,7 +421,8 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                             "sources": [{**{x: s_.get(x) for x in ("contract_code", "contract_name", "supplier", "kind", "state", "lead_periods", "price_changed",
                                                                   "minimum_quantity", "maximum_quantity", "period_limit")},
                                          **next((l for l in lines.get(s_["contract_code"], []) if l["period"] == r["period"]), {})} for s_ in at],
-                            "orders": [o for o in here if o["period"] == r["period"]], "season": sorted(season), "life": lf})
+                            "orders": [o for o in here if o["period"] == r["period"]], "season": sorted(season), "life": lf,
+                            "fields": [{**{x: f_[x] for x in f_ if x != "by"}, "quantity": f_["by"].get(r["period"], 0.0)} for f_ in fields]})
         return out
 
     return run

@@ -231,13 +231,14 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
     ("PLANT_MANAGER", "Plant manager", "Plans what a plant makes and who makes it.", "multiple", "plant", "", ""),
     ("COMMERCIAL_FINANCE", "Commercial finance", "Values the plan.", "single", "", "", ""),
     ("LOGISTICS_PLANNER", "Logistics planner", "Moves what is sent between sites and keeps what it costs.", "single", "", "", ""),
+    ("GROWER_SERVICES", "Grower services", "Keeps what each grower's ground is expected to deliver.", "single", "", "", ""),
     ("PEOPLE", "People and culture", "Keeps what labour costs.", "single", "", "", ""),
     # financial planning (DEC-20261124-08): its own types, not reconciled with those above
     ("FINANCIAL_PLANNER", "Financial planner", "Values the plan: stock, overhead and shrinkage.", "single", "", "", "", "financial"),
 ]
 TYPE_DOMAIN = {  # the domain of its process each type plans in (dims.ref_domain)
     "HEAD_OF_DEMAND": "demand", "DEMAND_PLANNER": "demand", "SUPPLY_PLANNER": "supply", "PLANT_MANAGER": "manufacturing",
-    "PROCUREMENT_MANAGER": "procurement", "PURCHASING_MANAGER": "procurement", "CENTRAL_MATERIALS_PLANNER": "procurement", "LOGISTICS_PLANNER": "inventory", "PEOPLE": "people", "COMMERCIAL_FINANCE": "finance",
+    "PROCUREMENT_MANAGER": "procurement", "PURCHASING_MANAGER": "procurement", "CENTRAL_MATERIALS_PLANNER": "procurement", "LOGISTICS_PLANNER": "inventory", "GROWER_SERVICES": "procurement", "PEOPLE": "people", "COMMERCIAL_FINANCE": "finance",
     "FINANCIAL_PLANNER": "fpa",
 }
 PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
@@ -246,6 +247,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1003", "DEMAND_PLANNER", "Demand planner, Other independents", "", "PU_IND", ""), ("1004", "DEMAND_PLANNER", "Demand planner, Merritt", "", "PU_MER", ""),
     ("1005", "DEMAND_PLANNER", "Demand planner, Westbrook", "", "PU_WES", ""),
     ("1010", "SUPPLY_PLANNER", "Supply planner", "", "", ""), ("1015", "PROCUREMENT_MANAGER", "Procurement manager", "", "", ""),
+    ("1016", "GROWER_SERVICES", "Grower services", "", "", ""),
     ("1018", "CENTRAL_MATERIALS_PLANNER", "Central materials planner", "", "", ""),
     ("1020", "PURCHASING_MANAGER", "Materials planner, Echuca", "ECH", "", ""), ("1021", "PURCHASING_MANAGER", "Materials planner, Loxton", "LOX", "", ""),
     ("1030", "PLANT_MANAGER", "Plant manager, Echuca", "ECH", "", ""), ("1031", "PLANT_MANAGER", "Plant manager, Loxton", "LOX", "", ""),
@@ -257,7 +259,8 @@ PLANNING_ASSIGNMENTS = [
     ("planner.merritt@caldera", "1004"), ("planner.westbrook@caldera", "1005"),
     # two materials planners — one central and at Echuca, one at Loxton only — and procurement its own person (charter §4, 4)
     ("supply.planner@caldera", "1010"), ("procurement@caldera", "1015"),
-    ("supply.planner@caldera", "1045"),     # logistics: the person who holds the network's lanes, until CH says who (ambiguity #288, #292)
+    ("supply.planner@caldera", "1045"),
+    ("procurement@caldera", "1016"),        # grower services: held by the procurement manager's person (ambiguity #299 (i); CH, 2026-12-08)     # logistics: the person who holds the network's lanes, until CH says who (ambiguity #288, #292)
     ("materials.planner@caldera", "1018"), ("materials.planner@caldera", "1020"), ("materials.loxton@caldera", "1021"),
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"),
@@ -273,6 +276,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "bills_in_use": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PLANT_MANAGER": "review", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "material_write_offs": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "COMMERCIAL_FINANCE": "read"},
     "purchase_prices": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review"},
+    "expected_supply": {"GROWER_SERVICES": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "PURCHASING_MANAGER": "read", "PROCUREMENT_MANAGER": "read", "SUPPLY_PLANNER": "read"},
     "supply_contracts": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review", "CENTRAL_MATERIALS_PLANNER": "review", "COMMERCIAL_FINANCE": "read"},
     "storage_capacity": {"SUPPLY_PLANNER": "prepare", "COMMERCIAL_FINANCE": "read"},
     "shrinkage_volume": {"SUPPLY_PLANNER": "prepare", "PLANT_MANAGER": "read"},
@@ -304,18 +308,21 @@ SUPPLY_CONTRACTS = [  # code, name, supplier, material, kind, from, through, min
      "fixed price to December; spot after it"),
     ("CANS-A", "Can supply agreement", "Southern Can Company", "CAN_410_E", "continuous", "2026P01", "2028P06", 36000000.0, 54000000.0, 5000000.0, "", "", 0.048, "",
      "fixed for the year; both plants call off against it"),
-    ("TOMATO-G", "Tomato grower contracts", "Goulburn Valley tomato growers", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "YIELD_TOMATO", "", "",
-     "grower blocks: the whole crop is taken, settled at intake"),
-    ("PEACH-RIV", "Peach grower contracts, Riverland", "Riverland orchardists", "PEACH", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEACH_RIV", "", "",
-     "orchard blocks delivering to Loxton: the whole crop is taken"),
-    ("PEACH-GV", "Peach grower contracts, Goulburn Valley", "Goulburn Valley orchardists", "PEACH", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEACH_GV", "", "",
-     "orchard blocks delivering to Echuca: the whole crop is taken"),
-    ("PEAR-G", "Pear grower contracts", "Goulburn Valley orchardists", "PEAR", "seasonal", "", "", "", "", "", 30.0, "YIELD_PEAR", "", "",
-     "orchard blocks, each delivering to its plant: the whole crop is taken"),
+    # crops (ambiguity #299, #304): a grower's contract — the crop, its yield a hectare at contract — over its fields (CONTRACT_ELEMENTS)
+    ("TOMATO-ROSSI", "Tomato grower contract, Rossi", "Rossi Farms", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "", "", "", "the whole crop is taken, settled at intake"),
+    ("TOMATO-BIANCHI", "Tomato grower contract, Bianchi", "Bianchi and Sons", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "", "", "", "the whole crop is taken, settled at intake"),
+    ("PEACH-KEMP", "Peach grower contract, Kemp", "Kemp Orchards", "PEACH", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken"),
+    ("PEACH-ALESSI", "Peach grower contract, Alessi", "Alessi Family Orchards", "PEACH", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken"),
+    ("PEACH-DOYLE", "Peach grower contract, Doyle", "Doyle Horticulture", "PEACH", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken"),
+    ("PEACH-MURRAY", "Peach grower contract, Murray", "Murray Bend Orchards", "PEACH", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken"),
+    ("PEACH-PETRIE", "Peach grower contract, Petrie", "Petrie Brothers", "PEACH", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken"),
+    ("PEAR-LOWE", "Pear grower contract, Lowe", "Lowe Orchards", "PEAR", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken; its fields deliver to both plants"),
 ]
 SUPPLY_CONTRACT_LINES = [  # contract, plant, the plant's call-off a period (continuous), hectares contracted for delivery to it (seasonal)
     ("SUGAR-A", "ECH", 80.0, ""), ("SUGAR-A", "LOX", 30.0, ""), ("BEANS-A", "ECH", 110.0, ""), ("CANS-A", "ECH", 2200000.0, ""), ("CANS-A", "LOX", 1100000.0, ""),
-    ("TOMATO-G", "ECH", "", 150.0), ("PEACH-RIV", "LOX", "", 300.0), ("PEACH-GV", "ECH", "", 70.0), ("PEAR-G", "ECH", "", 60.0), ("PEAR-G", "LOX", "", 17.0),
+    # a crop's line a plant carries the hectares its fields deliver there (their sum), read where a contract holds no fields
+    ("TOMATO-ROSSI", "ECH", "", 80.0), ("TOMATO-BIANCHI", "ECH", "", 70.0), ("PEACH-KEMP", "LOX", "", 120.0), ("PEACH-ALESSI", "LOX", "", 90.0),
+    ("PEACH-DOYLE", "LOX", "", 90.0), ("PEACH-MURRAY", "ECH", "", 40.0), ("PEACH-PETRIE", "ECH", "", 30.0), ("PEAR-LOWE", "ECH", "", 60.0), ("PEAR-LOWE", "LOX", "", 17.0),
 ]
 
 
@@ -348,7 +355,43 @@ def key_material_buying() -> list[dict]:
 
 # the growing region a seasonal contract's crop is grown in (ambiguity #290, #294): each region's contract names its own
 # yield assumption, so one region's season moves only its own crop
-CONTRACT_REGION = {"TOMATO-G": "Goulburn Valley", "PEACH-RIV": "Riverland", "PEACH-GV": "Goulburn Valley", "PEAR-G": "Goulburn Valley"}
+CONTRACT_REGION = {"TOMATO-ROSSI": "Goulburn Valley", "TOMATO-BIANCHI": "Goulburn Valley", "PEACH-KEMP": "Riverland", "PEACH-ALESSI": "Riverland",
+                   "PEACH-DOYLE": "Riverland", "PEACH-MURRAY": "Goulburn Valley", "PEACH-PETRIE": "Goulburn Valley", "PEAR-LOWE": "Goulburn Valley"}
+# A crop contract's elements (ambiguity #299, #304): a piece of ground — its area, variety, growing region and the plant it
+# delivers to. Their areas sum to the hectares each region's pooled contract had at each plant, so the tonnage is unchanged.
+CONTRACT_ELEMENTS = [  # contract, element, name, hectares, variety, region, plant
+    ("PEACH-KEMP", "KEMP-N", "North", 70.0, "GOLDEN_QUEEN", "Riverland", "LOX"), ("PEACH-KEMP", "KEMP-RF", "River flat", 50.0, "TATURA_204", "Riverland", "LOX"),
+    ("PEACH-ALESSI", "ALESSI-H", "Home", 90.0, "GOLDEN_QUEEN", "Riverland", "LOX"),
+    ("PEACH-DOYLE", "DOYLE-L", "Lake", 50.0, "TATURA_204", "Riverland", "LOX"), ("PEACH-DOYLE", "DOYLE-R", "Ridge", 40.0, "GOLDEN_QUEEN", "Riverland", "LOX"),
+    ("PEACH-MURRAY", "MURRAY-A", "Block A", 40.0, "GOLDEN_QUEEN", "Goulburn Valley", "ECH"), ("PEACH-PETRIE", "PETRIE-C", "Creek", 30.0, "TATURA_204", "Goulburn Valley", "ECH"),
+    ("PEAR-LOWE", "LOWE-O", "Orchard", 60.0, "PACKHAM", "Goulburn Valley", "ECH"), ("PEAR-LOWE", "LOWE-S", "South", 17.0, "PACKHAM", "Goulburn Valley", "LOX"),
+    ("TOMATO-ROSSI", "ROSSI-1", "Field one", 80.0, "H1015", "Goulburn Valley", "ECH"), ("TOMATO-BIANCHI", "BIANCHI-1", "River paddock", 70.0, "H1015", "Goulburn Valley", "ECH"),
+]
+# Varieties (ambiguity #299 (c)): each of one material, its fruit coming in over a window inside the season
+VARIETIES = [("GOLDEN_QUEEN", "Golden Queen", "PEACH", "Jan-Mar"), ("TATURA_204", "Tatura 204", "PEACH", "Jan-Feb"),
+             ("PACKHAM", "Packham's Triumph", "PEAR", "Feb-Apr"), ("H1015", "H 1015", "TOMATO", "Feb-Apr")]
+# The world's words for the build's (ambiguity #304 (b)): what an element of a crop contract is called here
+LABELS = [("element", "field"), ("elements", "fields")]
+ESTIMATED_ON = "2026-10-01"          # the season's first estimate on every field: the area × the yield at contract
+
+
+def contract_elements() -> dict[str, list[dict]]:
+    """The crop contracts' fields, and the first estimate on each — specimen figures; Caldera loads none."""
+    by = {"set_by": "procurement@caldera", "set_on": "2026-06-29T09:00:00"}
+    yld = {c[0]: float(c[10]) for c in SUPPLY_CONTRACTS if c[4] == "seasonal"}
+    return {"reg_contract_element": [{"contract_code": c, "element_code": e, "element_name": n, "area": a, "variety": v, "region": r, "plant_code": pl, "status": "live", **by}
+                                     for c, e, n, a, v, r, pl in CONTRACT_ELEMENTS],
+            "reg_supply_estimate": [{"act_id": f"EST-{i:04d}", "element_code": e, "recorded_on": ESTIMATED_ON, "quantity": a * yld[c], "shift_periods": 0,
+                                     "reason": "the season's first estimate: as contracted", "entered_by": "procurement@caldera", "entered_at": ESTIMATED_ON + "T09:00:00"}
+                                    for i, (c, e, n, a, v, r, pl) in enumerate(CONTRACT_ELEMENTS, start=1)]}
+
+
+def varieties() -> list[dict]:
+    return [{"variety": v, "variety_name": n, "material_code": m, "window": w} for v, n, m, w in VARIETIES]
+
+
+def labels() -> list[dict]:
+    return [{"term": t, "label": l} for t, l in LABELS]
 
 
 # a source's lead time (ambiguity #298 (c), #303 (d)): whole periods from the act to the arrival — specimen figures
@@ -466,10 +509,6 @@ def assumptions() -> list[dict]:
         "TINPLATE_IDX":("Tinplate price index (FY2027P01 = 100)", "index", 100.0),
         "RESIN_IDX":   ("PP resin price index (FY2027P01 = 100)", "index", 100.0),
         "SUGAR_IDX":   ("Sugar price index (FY2027P01 = 100)", "index", 100.0),
-        "YIELD_TOMATO": ("Tomato crop yield expected, % of the yield at contract", "index", 100.0),
-        "YIELD_PEACH_RIV": ("Peach crop yield expected, Riverland, % of the yield at contract", "index", 100.0),
-        "YIELD_PEACH_GV": ("Peach crop yield expected, Goulburn Valley, % of the yield at contract", "index", 100.0),
-        "YIELD_PEAR":  ("Pear crop yield expected, % of the yield at contract", "index", 100.0),
         "USAGE_ECH":   ("Expected usage at Echuca, % of the bill", "index", 100.0),
         "USAGE_LOX":   ("Expected usage at Loxton, % of the bill", "index", 100.0),
         "EFFICIENCY_ECH": ("Expected efficiency at Echuca, % of the route's rate achieved", "index", 100.0),

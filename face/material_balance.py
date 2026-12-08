@@ -234,9 +234,45 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     + (f'<table class="bal">{_thead(["Order", "Supplier", "Due", "How the date has moved"], periods)}<tbody>{"".join(body)}'
                        f'<tr class="sum"><td colspan="4">Total — the row above</td>{_cells([_f(r.get("scheduled_quantity")) for r in rows])}</tr></tbody></table>' if body else '<p class="muted">No open order for this material here.</p>'))
         if row == "intake":
-            return ('<h2>Behind: expected intake</h2><p class="hint">The crop at the supply now expected against its contract, spread over the window. The estimate is kept field by field by whoever prepares it; '
-                    'until the fields are held, it is the contracted area × the yield expected a hectare × the yield now expected.</p>'
-                    f'<table class="bal">{_thead(["", ""], periods)}<tbody><tr><td>Expected intake</td><td class="small muted">indicative</td>{_cells([_f(r.get("intake_quantity")) for r in rows])}</tr></tbody></table>')
+            fields = rows[0].get("fields") or []
+            if not fields:
+                return ('<h2>Behind: expected intake</h2><p class="hint">The crop at the supply now expected against its contract, spread over its window.</p>'
+                        f'<table class="bal">{_thead(["", ""], periods)}<tbody><tr><td>Expected intake</td><td class="small muted">indicative</td>{_cells([_f(r.get("intake_quantity")) for r in rows])}</tr></tbody></table>')
+            lab = {r["term"]: r["label"] for r in W.structures(p, "dims.ref_label")}
+            one, many = lab.get("element", "element"), lab.get("elements", "elements")
+            hist: dict = {}
+            for e in W.structures(p, "plan.supply_estimate"):
+                hist.setdefault(e["element_code"], []).append(e)
+            per_el = {f_["element_code"]: [next((x for x in r.get("fields") or [] if x["element_code"] == f_["element_code"]), {}).get("quantity", 0.0) for r in rows] for f_ in fields}
+            pct = lambda f_: (100.0 * f_["estimate"] / f_["contracted_quantity"]) if _f(f_.get("contracted_quantity")) else 0.0
+            def trail(f_) -> str:
+                h = sorted(hist.get(f_["element_code"], []), key=lambda x: (str(x["recorded_on"]), str(x["entered_at"])))
+                c_ = _f(f_.get("contracted_quantity")) or 1.0
+                t = " → ".join(f"{100 * _f(x['quantity']) / c_:.0f} <span class='muted'>{escape(str(x['recorded_on'])[:10])}</span>" for x in h)
+                return t + (f" → <b>{pct(f_):.0f}</b> <span class='pill dash'>yours</span>" if f_.get("mine") else "")
+            regions = sorted({f_.get("region") or "" for f_ in fields})
+            body = []
+            for rg in regions:
+                fs = [f_ for f_ in fields if (f_.get("region") or "") == rg]
+                same = len({round(pct(f_), 3) for f_ in fs}) == 1
+                body.append(f'<tr class="reg"><td colspan="3">{escape(rg or "no region")}<span class="from">{len(fs)} {escape(one if len(fs) == 1 else many)}</span></td>'
+                            f'<td class="n">{q0(sum(_f(f_["area"]) for f_ in fs))}</td>'
+                            f'<td class="n"><input class="cell" name="r|{escape(rg)}" value="{("%.0f" % pct(fs[0])) if same else ""}" placeholder="mixed" inputmode="decimal"></td><td></td><td></td>'
+                            f'{_cells([sum(per_el[f_["element_code"]][i] for f_ in fs) for i in range(len(rows))])}</tr>')
+                for f_ in fs:
+                    body.append(f'<tr><td>{escape(f_.get("supplier") or f_["contract_code"])}</td><td>{escape(f_.get("element_name") or f_["element_code"])}</td>'
+                                f'<td class="small">{escape(f_.get("variety_name") or "")}</td><td class="n">{q0(_f(f_["area"]))}</td>'
+                                f'<td class="n"><input class="cell" name="e|{escape(f_["element_code"])}" value="{pct(f_):.0f}" inputmode="decimal"></td>'
+                                f'<td class="n"><input class="cell" style="width:3rem" name="s|{escape(f_["element_code"])}" value="{f_.get("shift") or 0}" inputmode="numeric" title="periods earlier (below zero) or later than the variety\'s window"></td>'
+                                f'<td class="small">{trail(f_)}</td>{_cells(per_el[f_["element_code"]])}</tr>')
+            prep = reads.fact_preparer(W.ESTIMATE_FACT) or {}
+            return (f'<h2>Behind: expected intake<span class="count">{len(fields)} {escape(many)} delivering to this plant</span></h2>'
+                    f'<p class="hint">The estimate on each {escape(one)} is kept by {escape(prep.get("type_name") or "nobody yet")}: the share of what it was contracted to yield now expected, and how many periods its intake runs earlier or later than its variety\'s window. '
+                    f'Type on a {escape(one)}, or on a region\'s line to set every {escape(one)} in it. A change made here is held in your plan; a snapshot records it only if you keep the estimates, and otherwise says whose they are.</p>'
+                    f'<form method="post" action="{url_for("plan.balance_estimate")}">{hidden}'
+                    f'<div class="scroll"><table class="bal">{_thead(["Grower", one.capitalize(), "Variety", "ha", "Now expected, % of contract", "Shift", "How it has moved"], periods)}<tbody>{"".join(body)}'
+                    f'<tr class="sum"><td colspan="7">Total — the row above</td>{_cells([_f(r.get("intake_quantity")) for r in rows])}</tr></tbody></table></div>'
+                    '<div class="barrow"><button class="act">Save in this plan</button><span class="small muted">empty a field\'s figure to read the estimate standing again</span></div></form>')
         if row == "transfers":
             hold = W.holds(p).get(mat, [])
             other = [x for x in hold if x != plant]
@@ -377,7 +413,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",
                     head=head, fresh=fresh, grades=grades, last=rows[-1]["period"] if rows else None, cmp=cmp is not None, cmp_name=cmp_name, cmp_says=cmp_says,
                     cmp_short=("vs " + cmp_name) if cmp_name else "", against=against, againsts=againsts, per=per, q0=q0, here=here,
-                    last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer") else None)
+                    last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer", "balance.estimate") else None)
 
     @bp.get("/purchasing/balance")
     def material_purchases():
@@ -509,4 +545,53 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             W.set_net(p["id"], moved, who)
         session.last = receipts.write("balance.transfer", who, f"{len(moved)} transfers", checks, kept)
         session.say(f"transfers kept in {p['name']} — both plants' balances move" if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
+        return redirect(_back())
+
+
+    @bp.post("/purchasing/balance/estimate")
+    def balance_estimate():
+        """Expected intake changed in one place, the element's line (#299 (g)): a percentage of what it was contracted to yield
+        and a shift in periods, or a region's line setting every element in it. Held in the person's own plan; anyone may try
+        it there, and the snapshot records it only where its sender prepares the fact (#304 (g))."""
+        f = request.form; who = who_fn(); p = _mine(who)
+        mat, plant = f.get("material") or "", f.get("plant") or ""
+        cells, bad = {}, []
+        if p:
+            rows = [r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant]
+            fields = {x["element_code"]: x for x in (rows[0].get("fields") if rows else []) or []}
+            own = W.own_estimates(p["id"])
+            def num(raw):
+                raw = (raw or "").strip().replace(",", "").replace("%", "")
+                return None if raw == "" else float(raw)
+            try:
+                for rg in {x.get("region") or "" for x in fields.values()}:
+                    v = num(f.get(f"r|{rg}"))
+                    fs = [x for x in fields.values() if (x.get("region") or "") == rg]
+                    if v is not None and not (len({round(100 * x["estimate"] / (x["contracted_quantity"] or 1), 3) for x in fs}) == 1 and abs(100 * fs[0]["estimate"] / (fs[0]["contracted_quantity"] or 1) - v) < 1e-6):
+                        for x in fs:
+                            cells[x["element_code"]] = {"quantity": _f(x["contracted_quantity"]) * v / 100, "shift_periods": x.get("shift") or 0}
+                for e, x in fields.items():
+                    v, sh = num(f.get(f"e|{e}")), num(f.get(f"s|{e}"))
+                    now_pct = 100 * x["estimate"] / (x["contracted_quantity"] or 1)
+                    if e in cells:
+                        if sh is not None and int(sh) != (x.get("shift") or 0):
+                            cells[e]["shift_periods"] = int(sh)
+                        continue
+                    if v is None:
+                        if e in own:
+                            cells[e] = None
+                        continue
+                    if v < 0 or (sh is not None and abs(sh) > 6):
+                        bad.append(f"{x.get('element_name') or e}: a percentage not below zero, a shift of at most six periods"); continue
+                    if abs(v - now_pct) > 1e-6 or (sh is not None and int(sh) != (x.get("shift") or 0)):
+                        cells[e] = {"quantity": _f(x["contracted_quantity"]) * v / 100, "shift_periods": int(sh or 0)}
+            except ValueError:
+                bad.append("a number")
+        checks = [{"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
+                  {"check": "an estimate typed", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} estimate{'s' if len(cells) != 1 else ''}" if cells else "nothing differs")}]
+        kept = receipts.judge(checks)
+        if kept:
+            W.set_estimates(p["id"], cells, who)
+        session.last = receipts.write("balance.estimate", who, f"{len(cells)} estimates", checks, kept)
+        session.say(f"{len(cells)} estimate{'s' if len(cells) != 1 else ''} held in {p['name']}" if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
         return redirect(_back())

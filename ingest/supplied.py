@@ -22,7 +22,7 @@ from pathlib import Path
 
 BUILD = Path(__file__).resolve().parents[1]
 SOURCES = ("contract", "spot", "campaign")
-ARRIVAL_KINDS = ("baseline", "adjustment", "service", "yield")
+ARRIVAL_KINDS = ("baseline", "adjustment", "service", "estimate")
 
 
 def _rows(root: Path, landing: Path, sub: str, name: str) -> list[dict]:
@@ -117,9 +117,17 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     contracts = [r for r in _latest(R("reg_supply_contract", "plan"), ("contract_code",), "set_on").values() if (r.get("status") or "live") == "live"]
     codes = {r["assumption_code"] for r in R("reg_assumption")}
     seasonal = [c for c in contracts if c.get("kind") == "seasonal"]
-    say("every seasonal contract names a yield assumption the assumptions carry", "required",
-        [f"{c['contract_code']}: {c.get('yield_assumption') or 'none'}" for c in seasonal if (c.get("yield_assumption") or "") not in codes], f"{len(seasonal)} seasonal contracts")
-    say("every seasonal contract names its growing region", "expected", [c["contract_code"] for c in seasonal if not c.get("region")], "each names its region")
+    # a crop contract's elements and the varieties they name (ambiguity #299, #304)
+    elements = [e for e in _latest(R("reg_contract_element", "plan"), ("element_code",), "set_on").values() if (e.get("status") or "live") == "live"]
+    known_v = {v["variety"]: v for v in R("ref_variety")}
+    seasonal_codes = {c["contract_code"] for c in seasonal}
+    say("every element names a seasonal contract, a plant and an area above zero", "required",
+        sorted(f"{e['element_code']}" for e in elements if e["contract_code"] not in seasonal_codes or e.get("plant_code") not in plants or not float(e.get("area") or 0) > 0),
+        f"{len(elements)} elements")
+    say("every element's variety is known, and of its contract's crop", "expected",
+        sorted(f"{e['element_code']}: {e.get('variety')}" for e in elements if e.get("variety") and (e["variety"] not in known_v or known_v[e["variety"]]["material_code"]
+               != next((c["input_code"] for c in seasonal if c["contract_code"] == e["contract_code"]), None))), "each variety of its crop")
+    say("every element names its growing region", "expected", [e["element_code"] for e in elements if not e.get("region")], "each names its region")
     # the sources of supply, the open orders and the opening's age (ambiguity #298, #303)
     typed_on = [c for c in contracts if c.get("kind") in ("continuous", "market")]
     say("every source of supply has a known state", "required",
@@ -138,14 +146,14 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     if arrivals and arrivals.exists():
         import yaml
         d = yaml.safe_load(arrivals.read_text(encoding="utf-8")) or {}
-        named = {c.get("yield_assumption") for c in seasonal}
+        regions = {e.get("region") for e in elements}
         bad = []
         for a in d.get("arrivals") or []:
             ch = (a or {}).get("change") or {}
             if ch.get("kind") not in ARRIVAL_KINDS:
                 bad.append(f"{a.get('key')}: kind {ch.get('kind')!r}")
-            elif ch.get("kind") == "yield" and ch.get("assumption") not in named:
-                bad.append(f"{a.get('key')}: {ch.get('assumption')} is named by no seasonal contract")
+            elif ch.get("kind") == "estimate" and ch.get("region") not in regions:
+                bad.append(f"{a.get('key')}: no element is grown in {ch.get('region')!r}")
         say(f"every arrival in {arrivals.name} is of a known kind", "expected", bad, f"{len(d.get('arrivals') or [])} arrivals")
     return out
 

@@ -24,6 +24,7 @@ WITH t AS (SELECT * FROM (VALUES
   ('material_write_offs',      'Material write-off assumptions',  'material × plant',             'standing',   NULL, 16, 'ibp'),
   ('supply_contracts',         'Supply contracts',                'contract; contract × plant',   'standing',   NULL, 17, 'ibp'),
   ('transfer_freight',         'Freight on transfers between plants', 'transfer',                  'calculated', NULL, 18, 'ibp'),
-  ('bills_in_use',             'Bills of materials in use',       'material × plant × period',    'calculated', NULL, 19, 'ibp')
+  ('bills_in_use',             'Bills of materials in use',       'material × plant × period',    'calculated', NULL, 19, 'ibp'),
+  ('expected_supply',          'Supply expected against contract', 'contract element × day',      'standing',   NULL, 20, 'ibp')
 ) AS t (fact, fact_name, grain, kind, right_verb, ord, process))
 SELECT t.*, t.process IN (SELECT process FROM dims.ref_process) AS process_known FROM t

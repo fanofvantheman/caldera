@@ -1946,31 +1946,32 @@ DEMO_AMEND = "AA-DEMO-"                  # the id a demonstration's own amendmen
 
 
 def _crop_update(version: str | None, a: dict, by: str) -> None:
-    """A crop update arriving (ambiguity #294): the yield assumption it names amended on the plan's version from the period
-    it says (or the version's first open one), to the figure it says — in the plan after the next run."""
+    """Crop news arriving (ambiguity #299 (h), #304 (h)): a dated estimate on every element of the material grown in the
+    region it names, at the share of what each was contracted to yield it says — in the plan after the next run."""
     import datetime as dt
-    from . import assumptions
+    from . import purchasing_plan
     ch = a["change"]
-    code = str(ch.get("assumption") or "")
-    open_ = [r["period"] for r in q("select period from plan.assumption_in_force where version_id = ? and assumption_code = ? and period > "
-                                      "(select from_period from dims.ctl_version where version_id = ?) order by period", version, code, version)]
-    start = str(ch.get("from") or "") if str(ch.get("from") or "") in open_ else (open_[0] if open_ else None)
-    if not version or not start or ch.get("pct") is None:
+    if ch.get("pct") is None:
         return
+    els = q("select element_code, contracted_quantity from dims.contract_element where region = ? and (? = '' or input_code = ?)",
+            str(ch.get("region") or ""), str(ch.get("material") or ""), str(ch.get("material") or ""))
     at = dt.datetime.now()
-    assumptions.LANDING.place([{"amend_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}", "version_id": version, "assumption_code": code,
-                                "valid_from": start, "value": repr(float(ch["pct"])), "note": str(a.get("label") or a["key"]),
-                                "entered_by": by, "entered_on": at.isoformat(timespec="seconds")}], by)
+    purchasing_plan.ESTIMATES.place([{"act_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}-{i:03d}", "element_code": e["element_code"],
+                                      "recorded_on": at.date().isoformat(), "quantity": float(e["contracted_quantity"] or 0.0) * float(ch["pct"]) / 100.0,
+                                      "shift_periods": int(ch.get("shift") or 0), "reason": str(a.get("label") or a["key"]), "entered_by": by,
+                                      "entered_at": at.isoformat(timespec="seconds")} for i, e in enumerate(els, start=1)], by)
 
 
 def _crop_updates_removed() -> int:
-    """The demonstration's own amendments taken out of the landing again; the next run restores what they moved."""
-    from . import assumptions
+    """The demonstration's own estimates (and any amendment of the build before them) taken out of the landing again; the
+    next run restores what they moved."""
+    from . import assumptions, purchasing_plan
     n = 0
-    for f in sorted(assumptions.LANDING.folder.glob("*.csv")) if assumptions.LANDING.folder.is_dir() else []:
-        with open(f, encoding="utf-8") as fh:
-            if DEMO_AMEND in fh.read():
-                f.unlink(); n += 1
+    for land in (assumptions.LANDING, purchasing_plan.ESTIMATES):
+        for f in sorted(land.folder.glob("*.csv")) if land.folder.is_dir() else []:
+            with open(f, encoding="utf-8") as fh:
+                if DEMO_AMEND in fh.read():
+                    f.unlink(); n += 1
     return n
 
 
@@ -2108,10 +2109,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
             def arrive(a, committed):
                 """Content arriving in the main plan from someone else, as the demonstration declares it. Nobody's own state is touched.
-                A crop update (`yield`) is an amendment of a yield assumption on the plan's version, placed in the landing as any
-                amendment is and taken in by the next run (ambiguity #294): nothing of the plan's own store moves."""
+                Crop news (`estimate`) is a dated estimate of expected supply on every field of a region, placed in the landing as
+                any estimate is and taken in by the next run (ambiguity #299 (h), #304 (h)): nothing of the plan's own store moves."""
                 ch, by = a["change"], str(a.get("from") or "another planner")
-                if ch.get("kind") == "yield":
+                if ch.get("kind") == "estimate":
                     _crop_update(version, a, by)
                     return committed
                 contents = {k: st.rows(committed, k) for k in st.facts(committed)}

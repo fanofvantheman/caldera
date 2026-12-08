@@ -68,6 +68,8 @@ def position(stock: list[dict], contracts: list[dict], keys: list[dict], cal: li
         k = (r["input_code"], r["plant_code"], r["period"])
         con[k] += num(r.get("contracted_quantity"))
         add[k] += num(r.get("additional_quantity"))
+        for x in r.get("fields") or []:                      # a crop's intake by the contract its field is under (ambiguity #304)
+            own.setdefault(("crop", x["contract_code"], r["plant_code"], r["period"]), [0.0, 0.0])[1] += num(x.get("quantity"))
         if "sources" in r:
             for x in r.get("sources") or []:
                 own.setdefault((x["contract_code"], r["plant_code"], r["period"]), [0.0, 0.0])[1] += num(x.get("quantity"))
@@ -97,7 +99,13 @@ def position(stock: list[dict], contracts: list[dict], keys: list[dict], cal: li
             def split(pl: str, p: str) -> list[float] | None:      # [on order, planned] of this contract at the plant, where the rows say
                 return own.get((c["contract_code"], pl, p)) or own.get(("*", c["input_code"], pl, p)) if own else None
             parts = {p: {pl: (split(pl, p) or [0.0, 0.0]) for pl in plants if pl not in absent} for p in inside} if own and not seasonal else {}
-            by = {p: {pl: each.get(pl, 0.0) if pl in absent else (sum(parts[p][pl]) if parts else
+            if seasonal:                                         # several growers' contracts may share a plant: each takes its own fields
+                share = {pl: (num(k.get("contract_area")) / tot) if (tot := sum(num(k2.get("contract_area")) for k2 in keys if k2["input_code"] == c["input_code"]
+                                                                                and k2["plant_code"] == pl)) else 1.0 for pl, k in mine.items()}
+                crop = {p: {pl: (own[("crop", c["contract_code"], pl, p)][1] if ("crop", c["contract_code"], pl, p) in own
+                                 else (each.get(pl, 0.0) if pl in absent else con.get((c["input_code"], pl, p), 0.0) * share.get(pl, 1.0)))
+                            for pl in plants} for p in inside}
+            by = crop if seasonal else {p: {pl: each.get(pl, 0.0) if pl in absent else (sum(parts[p][pl]) if parts else
                                                                   con.get((c["input_code"], pl, p), 0.0) + (0.0 if seasonal else add.get((c["input_code"], pl, p), 0.0)))
                       for pl in plants} for p in inside}
             base = {"contract_code": c["contract_code"], "input_code": c["input_code"], "kind": c["kind"], "cycle": fy, "before": before, "complete": complete}

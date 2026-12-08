@@ -30,7 +30,4 @@ UNION ALL
 SELECT 'EFFICIENCY_' || n.node_code, 'planned unit cost: efficiency', 'Cost of goods', 'plan.revenue', NULL,
        'the crew hours of a case at ' || n.node_name || ' = the route''s hours ÷ (efficiency ÷ 100)', TRUE
 FROM dims.dim_node n WHERE n.node_kind = 'plant'
-UNION ALL                                             -- one a crop and region: the yield assumption its contract names
-SELECT c.yield_assumption, 'crop intake: ' || string_agg(c.contract_name, '; ' ORDER BY c.contract_code), 'Material stock', 'plan.material_stock', NULL,
-       'the crop received in each period of the intake window = the area contracted × the yield at contract × this ÷ 100', TRUE
-FROM dims.supply_contract c WHERE c.kind = 'seasonal' AND c.yield_assumption IS NOT NULL GROUP BY c.yield_assumption
+-- a crop's expected yield is no longer an assumption: it is the expected supply on each field (ambiguity #299 (d), #304 (i))

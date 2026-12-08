@@ -76,6 +76,10 @@ ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "pla
 ACTS = LogLanding("plan", "reg_purchase_act", ACT_COLUMNS)           # the IBP plan's register of typed purchases
 BILL_REGISTER = ["act_id", "version_id"] + B.ACT_COLUMNS
 BILLS = LogLanding("plan", "reg_bill_in_use", BILL_REGISTER)         # the IBP plan's register of bills in use (#289, #293)
+ESTIMATE_COLUMNS = ["act_id", "element_code", "recorded_on", "quantity", "shift_periods", "reason", "entered_by", "entered_at"]
+ESTIMATES = LogLanding("plan", "reg_supply_estimate", ESTIMATE_COLUMNS)   # expected supply, dated, never rewritten (#299, #304)
+OWN_ESTIMATE_COLUMNS = ["element_code", "quantity", "shift_periods", "reason", "entered_by", "entered_at"]
+ESTIMATE_FACT = "expected_supply"
 RECEIPT_COLUMNS = ["input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 # a source of the plan's own (ambiguity #298 (e)): one the planner added, or a price changed on one of the register's
 SOURCE_COLUMNS = ["contract_code", "contract_name", "supplier", "input_code", "plants", "kind", "price", "lead_periods", "reason", "entered_by", "entered_at"]
@@ -103,7 +107,8 @@ CONSUMPTION = {
 NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_requirement": "ref_bill",
          "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill",
          "dims.supply_contract": "supply_source_match", "dims.supply_contract_line": "supply_source_match", "dims.supply_source_match": "supply_source_match",
-         "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer"}
+         "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer",
+         "dims.contract_element": "contract_element", "dims.ref_variety": "ref_variety", "dims.ref_label": "ref_label", "plan.supply_estimate": "supply_estimate"}
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from
 STRUCTURES = {
     "dims.ref_key_material": "select * from dims.ref_key_material order by input_code, plant_code",
@@ -120,6 +125,11 @@ STRUCTURES = {
     "dims.supply_source_match": "select * from dims.supply_source_match order by contract_code",
     "dims.ref_open_order": "select * from dims.ref_open_order order by order_no, line_no, seen_on",
     "dims.ref_stock_layer": "select * from dims.ref_stock_layer order by input_code, plant_code, age_periods",
+    # a crop's fields, their varieties, the world's words and every estimate recorded on them (ambiguity #299, #304)
+    "dims.contract_element": "select * from dims.contract_element order by contract_code, element_code",
+    "dims.ref_variety": "select * from dims.ref_variety order by variety",
+    "dims.ref_label": "select * from dims.ref_label order by term",
+    "plan.supply_estimate": "select * from plan.supply_estimate order by element_code, recorded_on, entered_at",
 }
 COLUMNS = {"plan.material_requirement": ["version_id", "input_code", "plant_code", "period", "quantity"],
            "plan.input_price_in_force": ["version_id", "input_code", "period", "price"],
@@ -387,6 +397,54 @@ def set_purchases(pid: str, cells: dict, notes: dict, who: str) -> None:
         if k in rows and k not in cells:
             rows[k] = {**rows[k], "reason": n}
     _save_receipts(pid, list(rows.values()))
+
+
+# ── the plan's own estimates of expected supply (ambiguity #299 (g), #304 (d), (g)) ──────────────────────────────────────
+
+def own_estimates(pid: str) -> dict[str, dict]:
+    """The estimates this plan holds of its own, by element — read over the standing ones in its balance; a snapshot carries
+    them only where its sender prepares the fact."""
+    return {r["element_code"]: {**r, "quantity": _num(r["quantity"]), "shift_periods": int(_num(r.get("shift_periods")) or 0)}
+            for r in _read_csv(_plans_dir() / pid / "estimates.csv")}
+
+
+def set_estimates(pid: str, cells: dict[str, dict | None], who: str) -> None:
+    """Estimates typed in the plan: {element: {"quantity", "shift_periods"}}; None takes the plan's own away, so the standing
+    estimate is read again."""
+    rows = {k: v for k, v in own_estimates(pid).items()}
+    for e, x in cells.items():
+        if x is None:
+            rows.pop(e, None)
+        else:
+            rows[e] = {"element_code": e, "quantity": x["quantity"], "shift_periods": x.get("shift_periods") or 0, "reason": x.get("reason") or "",
+                       "entered_by": who, "entered_at": _now()}
+    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
+    _write_csv(_plans_dir() / pid / "estimates.csv", sorted(rows.values(), key=lambda r: r["element_code"]), OWN_ESTIMATE_COLUMNS)
+
+
+def standing_estimates(p: dict) -> dict[str, dict]:
+    """The estimate standing on each element in the plan's copy."""
+    return {r["element_code"]: r for r in structures(p, "plan.supply_estimate") if str(r.get("stands")).lower() in ("true", "1")}
+
+
+def place_estimates(p: dict, who: str) -> tuple[list[str], list[str]]:
+    """The plan's own estimates that differ from what stands, placed as new dated estimates — where `who` prepares the fact.
+    Returns what was placed and what was left out, said."""
+    from . import reads
+    mine = own_estimates(p["id"])
+    now = standing_estimates(p)
+    diff = {e: x for e, x in mine.items() if not now.get(e) or abs((_num(now[e].get("quantity")) or 0.0) - (x["quantity"] or 0.0)) > 1e-6
+            or int(_num(now[e].get("shift_periods")) or 0) != int(x["shift_periods"] or 0)}
+    if not diff:
+        return [], []
+    if not reads.may_enter(who, ESTIMATE_FACT):
+        o = reads.fact_preparer(ESTIMATE_FACT) or {}
+        return [], [f"{len(diff)} estimate{'s' if len(diff) != 1 else ''} of expected supply — prepared by {o.get('type_name') or 'nobody yet'}"]
+    at = dt.datetime.now()
+    ESTIMATES.place([{"act_id": f"EST-{at.strftime('%Y%m%d-%H%M%S-%f')}-{i:03d}", "element_code": e, "recorded_on": at.date().isoformat(), "quantity": x["quantity"],
+                      "shift_periods": x["shift_periods"], "reason": x.get("reason") or f"sent from {p['name']}", "entered_by": who, "entered_at": at.isoformat(timespec="seconds")}
+                     for i, (e, x) in enumerate(sorted(diff.items()), start=1)], who)
+    return [f"{len(diff)} estimate{'s' if len(diff) != 1 else ''} of expected supply recorded"], []
 
 
 # ── the plan's own sources (ambiguity #298 (e)) ─────────────────────────────────────────────────────────────────────────
@@ -675,7 +733,7 @@ def balance(p: dict) -> list[dict]:
             src = meta["source"]
             T = _tables(p, pl, meta)
             ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a.get('source_code') or ''}:{a['period']}"} for a in acts if a["plant_code"] == pl]
-            runs.append((pl, P.prepare(fetch, T, src, acts=ty, own=own_sources(p["id"]))))
+            runs.append((pl, P.prepare(fetch, T, src, acts=ty, own=own_sources(p["id"]), own_estimates=own_estimates(p["id"]))))
 
         def run(moves: list[dict]) -> list[dict]:
             return [r for pl, one in runs for r in one(moves) if r["plant_code"] == pl]
@@ -807,6 +865,10 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
                   + (f" and {len(since) - 6} more" if len(since) > 6 else "")) if since else "nothing typed there since the last copy"},
     ]
     placed = receipts.judge(checks)
+    if placed and p:                                     # the plan's own estimates, recorded where the sender prepares them (#304 (g))
+        done, left = place_estimates(p, who)
+        if done or left:
+            checks.append({"check": "expected supply", "ok": True, "flag": bool(left), "says": "; ".join(done + [("left out: " + x) for x in left])})
     now = dt.datetime.now()
     copy = {"version": version, "submitter": SUBMITTER, "plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None,
             "by": who, "at": now.isoformat(timespec="seconds"), "receipts": taken, "transfers": moved, "bills": held, "dropped": dropped,
