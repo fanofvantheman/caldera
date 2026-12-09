@@ -1300,7 +1300,8 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
     box.querySelectorAll("tr[data-focus]").forEach(r => { if (r.dataset.focus === S.focus) r.classList.add("on"); });
     const acts = D.actions.filter(a => a.on.indexOf(S.big) >= 0), h3 = box.querySelector("h3"), part = t => "<p class='part'>" + t + "</p>";
     // the way through to the object's own screen: a small boxed arrow after its name, on the opened object only
-    if (h3 && D.screens && D.screens[S.big]) h3.insertAdjacentHTML("beforeend", " <a class='toscreen' href='" + esc(D.screens[S.big]) + "' title='Open its own screen'><svg viewBox='-8 -8 16 16'><rect x='-6.5' y='-6.5' width='13' height='13' rx='2.5'/><path d='M-2.6,2.6L2.6,-2.6M-1.2,-2.6H2.6V1.2'/></svg></a>");
+    if (h3 && D.screens && D.screens[S.big]){ const sc = D.screens[S.big], lay = S.layer && S.layer[S.big], to = sc.url + (S.focus ? "&material=" + encodeURIComponent(S.focus) : "") + (lay && sc.plants[lay] ? "&plant=" + encodeURIComponent(sc.plants[lay]) : "");
+      h3.insertAdjacentHTML("beforeend", " <a class='toscreen' href='" + esc(to) + "' title='Open this in your own plan, beside what stands in the plan the graph is open on'><svg viewBox='-8 -8 16 16'><rect x='-6.5' y='-6.5' width='13' height='13' rx='2.5'/><path d='M-2.6,2.6L2.6,-2.6M-1.2,-2.6H2.6V1.2'/></svg></a>"); }
     if (META[S.big] && h3){ const f = figure(S.big, mem()); let c = "<p class='fig'>" + esc(f.fig) + " <span>" + esc(f.rs ? f.sub : f.sub.split(" · ")[0]) + "</span></p>" + (f.rs ? sparkHTML(f.rs) : "");
       if (n.kind === "balance"){ const short = M.map(x => x.moves.closing.filter((v, i) => (v || 0) < (x.moves.cover[i] || 0) - 1e-6).length), gaps = short.reduce((t, x) => t + x, 0);
         c += "<p class='line'><b>" + gaps + "</b> gaps <span>periods closing below cover, on " + short.filter(x => x).length + " of " + M.length + " materials</span></p>"; }
@@ -2444,8 +2445,12 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 live["network"] = dict(live["network"], cmp={"target": target})
             d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist if pers else None, "prop": _prop(_store(), at or committed) if pers else None, "hasprop": bool(pers), "cmpat": _cmp_at(_store(), hist.get("ref"), pers) if pers else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
                  "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "procs": PROCESSES, "actions": ACTIONS, "members": members} if members else None
+            # the objects that have a screen of their own, and where it is — on the same plan the graph is open on: the person's
+            # newest material plan holding consumption copied from this IBP plan, compared with what stands in it (ambiguity #317)
             from flask import url_for
-            d["screens"] = {"balance": url_for("plan.material_purchases")}   # the objects that have a screen of their own, and where it is
+            from . import purchasing_plan as W
+            own = next((p for p in W.plans(who_fn()) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())), None)
+            d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=own["id"], against="stands"), "plants": {name: code for code, name in plants.items() if code in own["plants"]}}} if own else {}
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:
