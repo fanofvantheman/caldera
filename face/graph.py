@@ -2450,7 +2450,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             from flask import url_for
             from . import purchasing_plan as W
             own = next((p for p in W.plans(who_fn()) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())), None)
-            d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=own["id"], against="stands"), "plants": {name: code for code, name in plants.items() if code in own["plants"]}}} if own else {}
+            # everyone has the way through (ambiguity #318): with no such plan it opens the screen as the person, naming no plan
+            d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=own["id"], against="stands"), "plants": {name: code for code, name in plants.items() if code in own["plants"]}}
+                            if own else {"url": url_for("plan.material_purchases") + "?", "plants": {}}}
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:
