@@ -37,7 +37,7 @@ from face import supply as FS                         # noqa: E402
 
 chassis.configure(root=BUILD, db="data/caldera.duckdb", receipts="data/receipts", landing="data/landing")
 LV = "F202705"
-PLANNER, FINANCE = "supply.planner@caldera", "finance.manager@caldera"
+PLANNER, MANAGER, FINANCE = "supply.planner@caldera", "plant.manager@caldera", "finance.manager@caldera"   # production is typed by who prepares it
 
 
 def close(a, b, tol=1e-6) -> bool:
@@ -115,15 +115,18 @@ def main() -> None:
           f"a sales shock of −10% with production held two periods raises the plants' finished stock (period ends summed) {fg(base):,.0f} → {fg(shocked):,.0f} cases; nothing saved")
 
     # 4 · the pages and an act
-    assert "Projected stock" in c.get(f"/supply/inventory?version={LV}&location=MEL&material={s0['material_code']}").data.decode()
+    assert "projected stock" in c.get(f"/supply/inventory?version={LV}&location=MEL&material={s0['material_code']}").data.decode()
     h = c.get(f"/supply/plan?version={LV}").data.decode()
-    assert "To make" in h and 'action="/supply/plan/type' in h
+    assert "to make" in h and 'action="/supply/plan/type' not in h, "the supply planner reads the plan and is offered no typing"
+    session.become(MANAGER)
+    h = c.get(f"/supply/plan?version={LV}").data.decode()
+    assert "to make" in h and 'action="/supply/plan/type' in h
     r0 = max(req, key=lambda r: r["quantity"])
     before = set(FS.ACTS.files())
     session.become(FINANCE)
     c.post(f"/supply/plan/type?version={LV}", data={"key": f"{r0['material_code']}|{r0['plant_code']}", "period": r0["period"], "quantity": "1000", "reason": "test"})
     assert set(FS.ACTS.files()) == before, "Finance typed a production quantity"
-    session.become(PLANNER)
+    session.become(MANAGER)
     c.post(f"/supply/plan/type?version={LV}", data={"key": f"{r0['material_code']}|{r0['plant_code']}", "period": r0["period"], "quantity": "1000", "reason": "a line down"})
     new = set(FS.ACTS.files()) - before
     try:
@@ -131,7 +134,7 @@ def main() -> None:
     finally:
         for p in new:
             p.unlink()
-    print("pages           Inventory and Supply plan drawn; a typed production quantity refused to Finance, placed by the supply planner (removed again); Storage's stress test drawn")
+    print("pages           Inventory and Supply plan drawn; a typed production quantity refused to Finance, placed by the plant manager (removed again); Storage's stress test drawn")
 
 
 if __name__ == "__main__":
