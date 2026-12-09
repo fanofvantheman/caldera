@@ -230,7 +230,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl input::-webkit-inner-spin-button{display:none}
 
 .pg .n.far .sub,.pg .n.far .spark,.pg .n.far .zero,.pg .n.far .mark{display:none}.pg .n.ghost{cursor:pointer}.pg-canvas.drag,.pg-canvas.drag *{cursor:grabbing!important}
-.pg .drill{cursor:pointer}.pg .drill rect{fill:var(--panel);stroke:var(--ink);stroke-width:.9}.pg .drill path{fill:none;stroke:var(--ink);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}.pg .drill:hover rect{fill:var(--ink)}.pg .drill:hover path{stroke:var(--panel)}
+.pg a.toscreen{cursor:pointer}.pg a.toscreen rect{fill:var(--panel);stroke:var(--ink);stroke-width:.9}.pg a.toscreen path{fill:none;stroke:var(--ink);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}.pg a.toscreen:hover rect{fill:var(--ink)}.pg a.toscreen:hover path{stroke:var(--panel)}
 .pg .sync{cursor:help}.pg .sync circle{fill:var(--panel);stroke:rgba(var(--ink-rgb),.7);stroke-width:.9;filter:none}.pg .sync path{fill:none;stroke:var(--ink);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
 .pg .sync.me circle,.pg .sync.push circle{fill:var(--ink);stroke:var(--ink)}.pg .sync.me path,.pg .sync.push path{stroke:var(--panel)}.pg .sync.me .d{fill:var(--panel);stroke:none}.pg .sync.pull,.pg .sync.push{cursor:pointer}.pg .sync.push.idle circle{fill:var(--panel);stroke:rgba(var(--ink-rgb),.3)}.pg .sync.push.idle path{stroke:rgba(var(--ink-rgb),.38)}.pg .sync:hover circle{stroke-width:2}
 .pg-in .ops{margin:4px 0 2px}.pg-in a[data-c],.pg-in a[data-mv],.pg-in a[data-take]{color:var(--ink);cursor:pointer;text-decoration:underline;text-underline-offset:2px}.pg-in .off{color:var(--faint)}.pg-in .sim{margin-top:5px;color:var(--muted);font-size:8px}.pg-in .sim a{color:var(--muted)}
@@ -1286,7 +1286,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       if (cd && OWNS(n.key) && sinceOf(n.key).length) tok(1, "me", "Its calculation is out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since it was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}), true);
       // the way through to the object's own screen: a small boxed arrow inside the shape, under its name — the outline is kept for what
       // the object's state is (the date above, pull and push at the shoulders); this is somewhere to go, not a state
-      if (!big && D.screens && D.screens[n.key]){ const t = el("a", {class: "drill", href: D.screens[n.key], transform: "translate(" + n.x + " " + (n.y + DRILL_Y) + ")"});
+      if (!big && D.screens && D.screens[n.key]){ const t = el("a", {class: "toscreen", href: D.screens[n.key], transform: "translate(" + n.x + " " + (n.y + DRILL_Y) + ")"});
         t.appendChild(el("rect", {x: -6.5, y: -6.5, width: 13, height: 13, rx: 2.5})); t.appendChild(el("path", {d: "M-2.6,2.6L2.6,-2.6M-1.2,-2.6H2.6V1.2"}));
         t.appendChild(el("title", {}, "Open " + o.label + " — its own screen.")); t.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); }); g.appendChild(t); }
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
