@@ -107,8 +107,9 @@ P_TYPES = FLOW + figures.SAVE_BAR + """{{ flow('types') }}<div class="make"><div
 
 P_ENT = FLOW + figures.SAVE_BAR + """{{ flow('entitlements') }}<h2 title="One role type owns each planning fact; every other role type reads it">Entitlements{% if one %} of {{ one.type_name }}{% endif %}<span class="count">{{ facts|length }} planning facts</span></h2>
 <form class="ctx" method="get" action="{{ url_for('plan.planning_entitlements') }}"><input type="hidden" name="process" value="{{ process }}"><span class="cap">Filter</span><div class="ctxrow">
-<label>Role type<select name="type" onchange="this.form.submit()"><option value="">All role types</option>{% for t in every_type %}<option value="{{ t.type_code }}" {{ 'selected' if one and one.type_code == t.type_code }}>{{ t.type_name }}</option>{% endfor %}</select></label></div></form>
-<form method="post" action="{{ url_for('plan.planning_entitlements_set') }}"><input type="hidden" name="process" value="{{ process }}">{% if one %}<input type="hidden" name="type" value="{{ one.type_code }}">{% endif %}
+<label>Role type<select name="type" onchange="this.form.submit()"><option value="">All role types</option>{% for t in every_type %}<option value="{{ t.type_code }}" {{ 'selected' if one and one.type_code == t.type_code }}>{{ t.type_name }}</option>{% endfor %}</select></label>
+<label>Business process<select name="area" onchange="this.form.submit()"><option value="">All business processes</option>{% for a in areas %}<option value="{{ a }}" {{ 'selected' if a == area }}>{{ a }}</option>{% endfor %}</select></label></div></form>
+<form method="post" action="{{ url_for('plan.planning_entitlements_set') }}"><input type="hidden" name="process" value="{{ process }}">{% if one %}<input type="hidden" name="type" value="{{ one.type_code }}">{% endif %}{% if area %}<input type="hidden" name="area" value="{{ area }}">{% endif %}
 {% if one %}<div class="ownwrap"><table class="own one"><thead><tr><th>Planning fact</th><th>Owned by now</th><th><div class="cap">{{ one.domain_name }}</div>{{ one.type_name }}<div class="small muted">{{ 'Multiple' if one.cardinality == 'multiple' else 'Single' }} · {{ one.n_roles }} role{{ '' if one.n_roles == 1 else 's' }}{% if one.dims %}, by {{ one.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th></tr></thead><tbody>
 {% for f in facts %}{% set o = cells.get((f.fact, one.type_code)) == 'prepare' %}<tr class="{{ 'mine' if o }}"><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td><td class="small{{ ' muted' if not f.prepared_by }}">{{ f.prepared_by or 'nobody' }}</td>
 <td class="{{ 'prepare' if o }}">{% if o %}<span class="ownmark">Owner</span>{% if may %}<select class="give" name="o|{{ f.fact }}" data-fact="{{ f.fact_name }}" data-from="{{ one.type_name }}"><option value="{{ one.type_code }}" selected>Give to…</option>{% for t in every_type if t.type_code != one.type_code %}<option value="{{ t.type_code }}">Give to {{ t.type_name }}</option>{% endfor %}</select>{% endif %}
@@ -556,8 +557,14 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                 types = [one]
                 fol = [r for r in fol if r["type_name"] == one["type_name"]]
                 facts = sorted(facts, key=lambda f: prep.get(f["fact"]) != one["type_code"])
+            # a second filter, the part of the chain (ambiguity #322): the parts the planning graph's foot names, in its order
+            from . import graph as _graph
+            areas = [p["label"] for p in _graph.PROCESSES]
+            area = request.args.get("area") if request.args.get("area") in areas else ""
+            if area:
+                facts = [f for f in facts if f.get("business_process") == area]
             return show(P_ENT, "Entitlements", "planning_roles", facts=facts, types=types, every_type=s["types"], one=one,
-                        cells=s["cells"], follows=fol)
+                        cells=s["cells"], follows=fol, areas=areas, area=area)
         except Busy as e:
             return busy("Entitlements", e)
 
@@ -595,7 +602,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         at = now()
         return done("planning.entitlements.set", who, f"{len(moved)} facts", checks,
                     lambda: ENTITLEMENTS.place([{"fact": fa, "type_code": tc, "level": v, "set_by": who, "set_on": at} for (fa, tc), v in sorted(changed.items())], who),
-                    f"{len(moved)} fact{'s' if len(moved) != 1 else ''} moved — {says}", url_for("plan.planning_entitlements", type=f.get("type") or None, facts=f.get("facts") or None, process=current_process()))
+                    f"{len(moved)} fact{'s' if len(moved) != 1 else ''} moved — {says}", url_for("plan.planning_entitlements", type=f.get("type") or None, facts=f.get("facts") or None, area=f.get("area") or None, process=current_process()))
 
     # ── 3 · roles ────────────────────────────────────────────────────────────────────────────────────────────────────
     def next_no() -> str:

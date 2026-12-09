@@ -273,6 +273,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "purchasing_quantities": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "review", "PROCUREMENT_MANAGER": "review", "PLANT_MANAGER": "read"},
     "material_transfers": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read"},
     "transfer_freight": {"LOGISTICS_PLANNER": "prepare", "CENTRAL_MATERIALS_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "supply_allocation": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PLANT_MANAGER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "bills_of_materials": {"PLANT_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "bills_in_use": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PLANT_MANAGER": "review", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "material_write_offs": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "COMMERCIAL_FINANCE": "read"},

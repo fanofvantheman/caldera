@@ -22,7 +22,7 @@ from markupsafe import Markup, escape
 
 from . import bills, purchasing_plan as W
 
-QFACT, TFACT = "purchasing_quantities", "material_transfers"
+QFACT, TFACT, AFACT = "purchasing_quantities", "material_transfers", "supply_allocation"
 STATE = {"agreed": "agreed", "anticipated": "anticipated", "market": "indicative", "own": "this plan only"}
 GRADE_SAYS = {"on_hand": "on hand", "confirmed": "confirmed delivery", "firm": "firm right", "indicative": "indicative", "speculative": "speculative"}
 BANDS = ((3, "Up to 3 periods old"), (6, "3 to 6 periods"), (12, "6 to 12 periods"), (None, "Over 12 periods"))
@@ -738,7 +738,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 was = sum(v for (k_, _, pr_), v in have.items() if k_ == "share" and pr_ == period)
                 if x > max(there, was) + 1e-6:
                     bad.append(f"{per(period)}: shares of {x:,.0f} where there is {there:,.0f}")
-        checks = [{"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
+        checks = [reads.entering(who, AFACT, plant),
+                  {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
                   {"check": "the allocation of supply", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} figure{'s' if len(cells) != 1 else ''} — held in this plan, not read by the IBP plan yet" if cells else "nothing differs")}]
         kept = receipts.judge(checks)
         if kept:

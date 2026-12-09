@@ -25,6 +25,7 @@ WITH r AS (SELECT * FROM (VALUES
   ('inventory_valuation',       'uses', 'material_transfers'),
   ('transfer_freight',          'uses', 'material_transfers'),
   ('raw_material_requirements', 'uses', 'bills_in_use'),
-  ('bills_in_use',              'uses', 'bills_of_materials')
+  ('bills_in_use',              'uses', 'bills_of_materials'),
+  ('supply_allocation',         'uses', 'raw_material_requirements')
 ) AS t (fact, relation, other_fact))
 SELECT r.*, r.fact IN (SELECT fact FROM dims.ref_fact) AND r.other_fact IN (SELECT fact FROM dims.ref_fact) AS facts_known FROM r
