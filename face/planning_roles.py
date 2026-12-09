@@ -291,11 +291,8 @@ def apply_later(who: str) -> None:
 def _commands() -> list[list[str]]:
     """The four registers loaded whole and every model after them evaluated — always all four, so a run that stopped
     part-way is made good by the next, whatever it had already loaded."""
-    from ingest.pipeline import READ_BY
-    regs = [x.table for x in (TYPES, ENTITLEMENTS, ROLES, ASSIGNMENTS)]
-    models = list(dict.fromkeys(m for r in regs for m in READ_BY[r]))
-    return [["uv", "run", "python", "-m", "ingest.pipeline", "--only", *regs],
-            ["uv", "run", "sqlmesh", "plan", "prod", *[x for m in models for x in ("--restate-model", f"{m}+")], "--auto-apply", "--no-prompts"]]
+    from ingest import scope
+    return scope.only([x.table for x in (TYPES, ENTITLEMENTS, ROLES, ASSIGNMENTS)])
 
 
 def _run_once() -> tuple[bool, str]:

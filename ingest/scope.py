@@ -93,6 +93,12 @@ def commands(root: Path, holds: dict[str, set[str]] | None = None) -> list[list[
     regs = waiting(root, holds)
     if not regs:
         return [EVALUATE]
+    return only(regs)
+
+
+def only(regs: list[str]) -> list[list[str]]:
+    """The named registers loaded whole and the models that read them evaluated, with everything after them — the scoped
+    run, also for a page that always takes the same registers whatever is waiting (the planning roles)."""
     models = list(dict.fromkeys(m for r in regs for m in READ_BY[r]))
     return [LOAD + ["--only", *regs], EVALUATE[:4] + [x for m in models for x in ("--restate-model", f"{m}+")] + EVALUATE[4:]]
 
