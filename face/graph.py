@@ -1311,7 +1311,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       const filled = prs.reduce((t, r) => t + r[1].q.filter(x => x > 0).length, 0), tv = prs.reduce((t, r) => t + r[1].value, 0), left = prs.reduce((t, r) => t + r[1].close.filter((c, i) => c < (r[0].moves.cover[i] || 0) - 1e-6).length, 0);
       box.insertAdjacentHTML("beforeend", part("Actions") + "<div class='acts'>" + acts.map(a => "<button type='button' data-act='" + esc(a.key) + "' class='" + (P && P.action.key === a.key ? "on" : "") + "'>" + esc(a.label) + "</button>").join("") + "</div>" + part("Outcomes") +
         (P ? "<p class='line'><b>" + filled + "</b> gaps filled, <b>" + num(tv, "$") + "</b> <span>on " + ms.length + " of " + M.length + " materials</span></p>" + (left ? "<p class='line'><b>" + left + "</b> left open <span>inside the time fence</span></p>" : "") +
-          "<p class='line'><span>shown, not placed · <a href='#' data-unpropose>remove</a></span></p>" : "<p class='line'><span>nothing proposed yet</span></p>")); }
+          "<p class='line'><span>shown, not placed · " + (D.presenting ? "<a href='#' data-place>place in " + esc(D.presenting) + "</a> · " : "") + "<a href='#' data-unpropose>remove</a></span></p>" : "<p class='line'><span>nothing proposed yet</span></p>")); }
     box.insertAdjacentHTML("beforeend", (S.big === "balance" && M.some(x => x.plants) ? healthPart() : "") + movePart(S.big) + (OBJ[S.big] ? procPart(S.big) : "") + content(S.big));
     // no scroll bar in the shape: where there is more below, the foot fades out under a small mark
     box.insertAdjacentHTML("beforeend", "<div class='more'>⌄</div>");
@@ -1386,6 +1386,12 @@ document.addEventListener("click", e => {
   const tg = e.target.closest("[data-toggle]");
   if (P && P.set && tg){ P.set[tg.dataset.toggle] = !P.set[tg.dataset.toggle]; if (S.focus && !P.set[S.focus]) S.focus = null; draw(); return; }
   if (e.target.closest("[data-reopen]")){ e.preventDefault(); G = {action: P.action}; S.sel = null; draw(); return; }
+  // place: the proposal written as planned purchases in the person's material plan, where they prepare them; then taken off
+  if (e.target.closest("[data-place]")){ e.preventDefault(); if (!P) return; const sent = packP(); clearTimeout(PT); PT = 0;
+    fetch("graph/place", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({p: sent, periods: D.periods})}).then(r => r.json()).then(j => {
+      if (j.busy) return; if (!j.kept){ location.reload(); return; }
+      P = null; G = null; LASTP = "null"; (act({act: "move", kind: "proposal", p: null}) || Promise.resolve()).then(() => location.reload(), () => location.reload()); });
+    return; }
   if (e.target.closest("[data-unpropose]")){ e.preventDefault(); P = null; G = null; draw(); return; }
 });
 document.addEventListener("click", e => { if (e.target.closest("[data-close]")){ S.sel = null; draw(); return; }
@@ -2072,6 +2078,66 @@ def _derive(sc: dict, mv: dict, pers: list[str]) -> dict:
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
+    def _presenting(version: str | None, who: str) -> dict | None:
+        """The person's material plan that presents on the graph (ambiguity #319): their newest holding consumption copied
+        from the IBP plan the graph is open on."""
+        from . import purchasing_plan as W
+        return next((p for p in W.plans(who) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())), None) if version else None
+
+    @bp.post("/graph/place")
+    def graph_place():
+        """A proposal written as planned purchases (ambiguity #320): into the person's material plan presenting, plant by
+        plant where they prepare purchasing quantities, on the open market source, from the proposal's first period on up to
+        cover. The same fact through the same save as the Material balance screen's; the receipt says what was kept."""
+        from chassis import receipts
+        from flask import jsonify, request
+        from . import purchasing_plan as W
+        body = request.get_json(silent=True) or {}
+        pr, pers = body.get("p") or {}, [str(x) for x in (body.get("periods") or [])]
+        who = who_fn()
+        try:
+            version = ctx_fn().get("version") or reads.default_version()
+            p = _presenting(version, who)
+            fence = int(pr.get("fence") or 0)
+            scope, only = pr.get("scope"), pr.get("set")
+            cells, left, barred = {}, 0, {}
+            rows = {}
+            for r in (W.balance(p) if p else []):
+                if scope and r["input_code"] != scope or (not scope and only and not only.get(r["input_code"])):
+                    continue
+                rows.setdefault((r["input_code"], r["plant_code"]), {})[r["period"]] = r
+            have = {(t["input_code"], t["plant_code"], t.get("source_code") or "", t["period"]): (_f(t.get("quantity")) or 0.0) for t in (W.typed(p["id"]) if p else [])}
+            for (mat, plant), by in rows.items():
+                may = reads.entering(who, "purchasing_quantities", plant)
+                order, carry = sorted(by), 0.0
+                for i, per in enumerate(pers):
+                    r = by.get(per)
+                    if r is None or i < fence:
+                        continue
+                    add = max(0.0, (_f(r.get("cover_target")) or 0.0) - ((_f(r.get("closing_quantity")) or 0.0) + carry))
+                    if add <= 1e-9:
+                        continue
+                    if not may["ok"]:
+                        barred[plant] = may["says"]; left += 1; continue
+                    src = next((x for x in r.get("sources") or [] if x.get("state") == "market" and not x.get("closed") and order.index(per) >= int(_f(x.get("lead_periods")) or 0)), None)
+                    if src is None:
+                        left += 1; continue
+                    carry += add
+                    k = (mat, plant, src["contract_code"], per)
+                    cells[k] = have.get(k, 0.0) + add
+            checks = [{"check": "a material plan of yours presenting", "ok": bool(p), "says": p["name"] if p else "you keep no material plan that reads this plan"},
+                      {"check": "who prepares it", "ok": not barred or bool(cells), "says": "; ".join(sorted(set(barred.values()))) if barred else "purchasing quantities at every plant proposed for"},
+                      {"check": "a purchase to place", "ok": bool(cells), "says": f"{len(cells)} purchase{'s' if len(cells) != 1 else ''} on the open market" + (f", {left} period{'s' if left != 1 else ''} left open" if left else "") if cells else "nothing the proposal adds can be bought on the open market in the periods it covers"}]
+            kept = receipts.judge(checks)
+            if kept:
+                W.set_purchases(p["id"], cells, {k: "proposed on the graph" for k in cells}, who)
+            session.last = receipts.write("graph.place", who, f"{len(cells)} cells", checks, kept)
+            say = (f"{len(cells)} purchase{'s' if len(cells) != 1 else ''} placed in {p['name']} on the open market" + (f"; {left} period{'s' if left != 1 else ''} left open" if left else "")) if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"])
+            session.say(say, kept)
+            return jsonify({"kept": bool(kept), "say": say})
+        except Busy:
+            return jsonify({"busy": True})
+
     @bp.post("/graph/mine")
     def graph_mine():
         """Keep the person's own state of the plan they are in."""
