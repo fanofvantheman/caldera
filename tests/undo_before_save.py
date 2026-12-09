@@ -108,7 +108,7 @@ def main() -> None:
         c.post("/finance/undo", data=page)
         assert same(cells_of(grid(), keys), saved) and not copy().typed and not copy().touched.get("volume")
         html = c.get("/revenue?" + "&".join(f"{k}={v}" for k, v in page.items())).data.decode()
-        assert "finance/redo" not in html and "Redo" not in html and "finance/undo" not in html and "typed and not saved" not in html
+        assert "finance/redo" not in html and "Redo" not in html and "finance/undo" not in html      # (the save bar's own script carries the words "typed and not saved" on every page)
         assert 'id="fin-one"' in html, "the form a mark posts through is on the page before anything is typed — a row repainted finds it"
         r = c.post("/finance/undo", data=page, follow_redirects=True)
         assert "nothing typed to undo" in r.data.decode()

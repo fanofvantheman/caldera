@@ -7,8 +7,8 @@
    centre for the business plan only.
 3. The kind of plan on the assignment: the sales director holds the schedule's months at Sales for the business plan, not
    the latest view — asked with no kind, held; on the latest view's schedule, a month is refused and says why.
-4. Composing: refused for a person without the right, for a shipped role's name, for a right the plan does not have and
-   for no right; a role that would enter demand and the supply constraint is told so, not refused; composed, it is in the
+4. Composing: refused for a person without the right, for a shipped role's name and for a right the plan does not have
+   (a role with no right is allowed since DEC-20261124-06: it can own planning facts); a role that would enter demand and the supply constraint is told so, not refused; composed, it is in the
    register as the client's own after the run, with its rights, and grants nothing until assigned.
 Everything it writes is removed afterwards and the run taken again.
 """
@@ -84,9 +84,8 @@ def main() -> None:
         session.become(HOLDER)
         assert not compose(role_name="Demand planner", verb=["read.plan"])["placed"]
         assert not compose(role_name="Test role", verb=["read.plan", "layer.0.enter"])["placed"]
-        assert not compose(role_name="Test role")["placed"]
         assert set(R.LANDING.files()) == landing_before
-        print("refused         without the right, under a shipped role's name, with a right the plan does not have, and with no right")
+        print("refused         without the right, under a shipped role's name, and with a right the plan does not have (a role with no right is allowed: it can own planning facts)")
         r = compose(role_name="Test role mixed", description="test", verb=["layer.2.enter", "delta.supply.enter", "read.plan"])
         assert r["placed"] and any(x.get("flag") and "back door" in x["says"] for x in r["checks"]), r
         ran = True

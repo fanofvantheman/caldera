@@ -57,7 +57,7 @@ def main() -> None:
                 where p.version_id = ? and b.component_material = ? and p.plant_code = ? group by 1""", LV, k0["input_code"], k0["plant_code"])
     got = {r["period"]: r["quantity"] for r in q("select * from plan.material_requirement where version_id = ? and input_code = ? and plant_code = ?", LV, k0["input_code"], k0["plant_code"])}
     assert want and all(close(got.get(r["period"]), r["w"]) for r in want if r["period"] in got) and got
-    assert {r["input_code"] for r in q("select distinct input_code from plan.material_requirement")} == {k["input_code"] for k in keys}
+    assert {r["input_code"] for r in q("select distinct input_code from plan.material_requirement")} <= {k["input_code"] for k in keys}      # a key material only an alternate bill takes has no requirement until that bill is in use
     print(f"requirement     {k0['input_code']} at {k0['plant_code']}: cases to make × the bill × usage in every period; only the {len({k['input_code'] for k in keys})} key materials")
 
     # 2 · the stock walks, and is the shared function's

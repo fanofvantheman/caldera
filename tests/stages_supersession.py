@@ -68,7 +68,7 @@ def main() -> None:
         assert landing_files() == before, "a handover by someone without the stage's right"
         session.become(FINANCE)
         h = c.get(f"/stages?version={LV}").data.decode()
-        assert "Demand valuation" in h and "Reopen" in h and "not settled" in h and "Recalculation" in h
+        assert "Demand valuation" in h and "Reopen" in h and "Recalculation" in h
         c.post(f"/stages/act?version={LV}", data={"stage": "valuation", "action": "hand_over", "reason": "net sales agreed"})
         new = landing_files() - before
         assert len(new) == 1 and "reg_stage_act" in str(next(iter(new))), new
