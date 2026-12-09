@@ -1,5 +1,6 @@
 """My plans (DEC-20261121-01 points 1–3, 6–12): the material planner's purchasing plans — what are my plans, construct a
-new one, push one into an IBP plan — on one screen. What a plan reads and the sending of it are here; the plan itself,
+new one, push one into an IBP plan — on one screen. What a plan depends on (its copies, received and changed since —
+ambiguity #309, `purchasing_plan.changed_since`) and the sending of it are here; the plan itself,
 its material balance, opens from it (face/purchases.py). No IBP plan is chosen above the page: one appears only as where a
 copy was taken from and where a snapshot is sent.
 
@@ -16,7 +17,7 @@ from .words import said
 
 PLAN_FACTS = ("purchasing_quantities", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
 
-PAGE = """<h1>My plans<small>the purchasing plans you keep · what each reads · the snapshots you have sent to an IBP plan</small></h1>
+PAGE = """<h1>My plans<small>the material plans you keep · what each depends on · the snapshots you have sent to an IBP plan</small></h1>
 <div class="cards">
 <div class="card stat"><span>Plans</span><b>{{ rows|length }}</b><div class="small muted">yours</div></div>
 <div class="card stat"><span>Changed since sent</span><b>{{ n_changed }}</b><div class="small muted">receipts, in {{ n_changed_plans }} plan{{ '' if n_changed_plans == 1 else 's' }}</div></div>
@@ -24,38 +25,31 @@ PAGE = """<h1>My plans<small>the purchasing plans you keep · what each reads ·
 </div>
 
 <h2>Plans<span class="count">yours</span>{% if may %}<span class="right"><a class="button primary" href="#new">New plan</a></span>{% endif %}</h2>
-{% if rows %}<table class="plans"><thead><tr><th>Plan</th><th>Actuals to</th><th>Consumption copied from</th><th>Received</th><th class="n">Typed</th><th class="n">Changed</th><th>Sent to</th><th></th></tr></thead><tbody>
+{% if rows %}<table class="plans"><thead><tr><th>Plan</th><th>Actuals to</th><th>Consumption copied from</th><th>Dependencies</th><th class="n">Typed</th><th class="n">Changed</th><th>Sent to</th><th></th></tr></thead><tbody>
 {% for r in rows %}<tr class="{{ 'chosen' if chosen and r.p.id == chosen.id }}"><td><b><a href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}">{{ r.p.name }}</a></b><div class="small muted">made {{ when(r.p.made_at) }}{% if r.p.made_from %}, from “{{ r.p.made_from }}”{% else %}, nothing copied{% endif %}</div></td>
 <td>{{ per(r.p.actuals_to) }}<div class="small muted">through {{ per(r.p.through) }}</div></td>
 <td>{% if r.sources|length == 1 %}{{ r.sources[0]|planfull }}<div class="small muted">copy of {{ when(r.taken[0]) }}</div>{% else %}{{ r.p.plants|length }} plants, {{ r.sources|length }} source{{ '' if r.sources|length == 1 else 's' }}<div class="small muted">{% for pl, c in r.reads.consumption.items() %}{{ plants.get(pl, pl) }}: {% if c %}{{ c.source|planfull }}, copy of {{ when(c.taken_at) }}{% else %}<b>not yet received</b>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
-<td>{{ r.received }} of {{ r.inputs }}{% for pl in r.missing %}<div class="small"><b>○ {{ plants.get(pl, pl) }}</b></div>{% endfor %}</td>
+<td>{{ r.received }} of {{ r.inputs }} received{% for pl in r.missing %}<div class="small"><b>○ {{ plants.get(pl, pl) }}</b></div>{% endfor %}{% if r.n_moved %}<div class="small"><span class="moved">↓ {{ r.n_moved }} changed since</span></div>{% endif %}</td>
 <td class="n">{{ r.typed }}</td><td class="n">{% if r.changed %}<b>{{ r.changed }}</b>{% else %}0{% endif %}</td>
 <td>{% if r.sent %}{{ r.sent.version|planfull }}<div class="small muted">{{ when(r.sent.at) }} · {% if r.standing_here %}{{ r.sent.receipts|length }} receipt{{ '' if r.sent.receipts|length == 1 else 's' }}{% if r.closed %} · closed with it — no longer replaced{% endif %}{% else %}since replaced by {{ r.replaced_by }}{% endif %}</div>{% else %}<span class="muted">never sent</span>{% endif %}</td>
 <td class="acts"><a class="button act" href="{{ url_for('plan.material_purchases', purchasing=r.p.id) }}">Open</a> {% if may %}<a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}#send">Send</a> <a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=chosen.id if chosen else None, start=r.p.id) }}#new">Copy</a>{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="lede">You keep no purchasing plan yet. Make one below; it opens on its material balance.</p>{% endif %}
-<p class="hint">Typed is the receipts typed in the plan; changed is how many are new or different since its last snapshot. A plan is always yours. Sending puts a snapshot of it into the IBP plan — the receipts you typed, as they stand at that moment — and the plan stays here to go on working. The IBP plan works out the rest again. A receipt is a quantity and a price together; one without the other is not taken.</p>
+</tbody></table>{% else %}<p class="lede">You keep no material plan yet. Make one below; it opens on its material balance.</p>{% endif %}
+<p class="hint">Dependencies is how many of what the plan depends on it holds a copy of, and how many of those have changed at their source since the copy was taken. Typed is the receipts typed in the plan; changed is how many are new or different since its last snapshot. A plan is always yours. Sending puts a snapshot of it into the IBP plan — the receipts you typed, as they stand at that moment — and the plan stays here to go on working. The IBP plan works out the rest again. A receipt is a quantity and a price together; one without the other is not taken.</p>
 
 {% if chosen %}<h2 id="chosen">{{ chosen.name }}<span class="count">the plan chosen above · <a href="{{ url_for('plan.material_purchases', purchasing=chosen.id) }}">open its material balance</a></span></h2>
-<div class="card status"><h3>Received <span class="small muted" style="font-weight:400">— {{ cur.received }} of {{ cur.inputs }}</span></h3>
-<table><tbody>
-{% for pl, c in cur.reads.consumption.items() %}<tr><td class="{{ 'ok' if c else 'no' }}">{{ '●' if c else '○' }}</td><td>{% if c %}Consumption, {{ plants.get(pl, pl) }}{% else %}<b>Consumption, {{ plants.get(pl, pl) }}</b>{% endif %}</td><td class="small">{% if c %}{{ when(c.taken_at) }} · {{ c.source|planfull }}{% else %}<b>not received</b>{% endif %}</td></tr>{% endfor %}
-<tr><td class="{{ 'ok' if cur.reads.structures else 'no' }}">{{ '●' if cur.reads.structures else '○' }}</td><td>Materials, plants, calendar</td><td class="small">{{ when(cur.reads.structures.taken_at) if cur.reads.structures else 'not received' }}</td></tr>
-<tr><td class="{{ 'ok' if cur.reads.structures else 'no' }}">{{ '●' if cur.reads.structures else '○' }}</td><td>Opening stock</td><td class="small">close of {{ per(chosen.actuals_to) }}</td></tr>
-<tr><td class="{{ 'ok' if cur.reads.structures else 'no' }}">{{ '●' if cur.reads.structures else '○' }}</td><td>Contracted receipts</td><td class="small">close of {{ per(chosen.actuals_to) }}</td></tr>
+<div class="card" id="dependencies"><h3>Dependencies <span class="small muted" style="font-weight:400">— {{ cur.received }} of {{ cur.inputs }} received{% if cur.n_moved %} · {{ cur.n_moved }} changed since{% endif %} · copies, not connections</span></h3>
+<table class="dep"><thead><tr><th>Dependency</th><th>Taken from</th><th>How</th><th>Received</th><th>Copy taken</th><th>Changed since</th><th></th></tr></thead><tbody>
+{% macro moved_mark(c, why) %}{% if not c %}<span class="muted">—</span>{% elif why %}<span class="moved">↓ changed</span><div class="small muted">{{ why }}</div>{% else %}<span class="latest">the latest</span>{% endif %}{% endmacro %}
+{% macro got_mark(c) %}{% if c %}<span class="ok">● received</span>{% else %}<b>○ not received</b>{% endif %}{% endmacro %}
+{% for pl, c in cur.reads.consumption.items() %}<tr><td>{% if c %}Consumption{% else %}<b>Consumption</b>{% endif %}<div class="small muted">{{ plants.get(pl, pl) }}</div></td><td>{% if c %}{{ c.source|planfull }}<div class="small muted">IBP plan{% if c.shared_by %} · shared by {{ c.shared_by }}{% endif %}</div>{% else %}—{% endif %}</td><td>{{ c.how if c else '' }}</td><td>{{ got_mark(c) }}</td><td>{% if c %}{{ when(c.taken_at) }}{% else %}<b>none yet</b>{% endif %}</td><td>{{ moved_mark(c, cur.moved.consumption.get(pl)) }}</td><td class="acts">{% if may %}<a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=chosen.id, change=pl) }}#change">Change</a>{% endif %}</td></tr>{% endfor %}
+<tr><td>Materials, plants, calendar</td><td>The structures as loaded<div class="small muted">the key materials, their plants and how each is bought</div></td><td>master data</td><td>{{ got_mark(cur.reads.structures) }}</td><td>{{ when(cur.reads.structures.taken_at) if cur.reads.structures else '' }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.structures) }}</td><td></td></tr>
+<tr><td>Opening stock</td><td>Actuals<div class="small muted">volume and value on hand</div></td><td>the record</td><td>{{ got_mark(cur.reads.structures) }}</td><td>close of {{ per(chosen.actuals_to) }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.opening) }}</td><td></td></tr>
+<tr><td>Contracted receipts</td><td>Actuals<div class="small muted">on order or under contract</div></td><td>the record</td><td>{{ got_mark(cur.reads.structures) }}</td><td>close of {{ per(chosen.actuals_to) }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.contracted) }}</td><td></td></tr>
 </tbody></table>
-<p class="hint">● received · ○ not received.{% if cur.missing %} {{ pn(cur.missing, ', ') }} waits on its consumption; the rest can be worked now.{% endif %}</p></div>
-
-<div class="two">
-<div class="card"><h3>What it reads <span class="small muted" style="font-weight:400">— copies, not connections</span></h3>
-<table><thead><tr><th>Input</th><th>Taken from</th><th>How</th><th>Copy taken</th><th></th></tr></thead><tbody>
-{% for pl, c in cur.reads.consumption.items() %}<tr><td>Consumption<div class="small muted">{{ plants.get(pl, pl) }}</div></td><td>{% if c %}{{ c.source|planfull }}<div class="small muted">IBP plan</div>{% else %}—{% endif %}</td><td>{{ c.how if c else '' }}</td><td>{% if c %}{{ when(c.taken_at) }}{% else %}<b>○ none yet</b>{% endif %}</td><td class="acts">{% if may %}<a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=chosen.id, change=pl) }}#change">Change</a>{% endif %}</td></tr>{% endfor %}
-<tr><td>Materials, plants, calendar</td><td>The structures as loaded<div class="small muted">the key materials, their plants and how each is bought</div></td><td>master data</td><td>{{ when(cur.reads.structures.taken_at) if cur.reads.structures else '' }}</td><td></td></tr>
-<tr><td>Opening stock</td><td>Actuals<div class="small muted">volume and value on hand</div></td><td>the record</td><td>close of {{ per(chosen.actuals_to) }}</td><td></td></tr>
-<tr><td>Contracted receipts</td><td>Actuals<div class="small muted">on order or under contract</div></td><td>the record</td><td>close of {{ per(chosen.actuals_to) }}</td><td></td></tr>
-</tbody></table>
-{% if may %}<form class="row" style="margin-top:.9rem" method="post" action="{{ url_for('plan.purchasing_refresh') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Refresh from the sources</button><span class="hint">takes a new copy from each IBP plan it reads, and of the structures</span></form>{% endif %}
+{% if may %}<form class="row" style="margin-top:.9rem" method="post" action="{{ url_for('plan.purchasing_refresh') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Refresh from the sources</button><span class="hint">takes a new copy from each IBP plan it depends on, and of the structures</span></form>{% endif %}
+<p class="hint">● received · ○ not received.{% if cur.missing %} {{ pn(cur.missing, ', ') }} waits on its consumption; the rest can be worked now.{% endif %} <b>Changed since</b> says the source has changed since this plan took its copy; the plan goes on using its copy until you refresh, and a copy shared by request is changed only by asking again.</p>
 <p class="hint"><b>Endorsed</b> — taken from an IBP plan's version 0, the Plan: what stands in it has been submitted and accepted, and that is the endorsement, so no one is asked. <b>By request</b> — a copy its owner chose to share when you asked. <b>The record</b> — closed periods, read at the close the plan was made at.</p>
-<p class="hint">One purchasing plan can buy for several plants, and each plant’s consumption has its own source. This plan holds a copy of each thing it reads; a source changing changes nothing here until you refresh.</p>
+<p class="hint">One material plan can buy for several plants, and each plant’s consumption has its own source. This plan holds a copy of each of its dependencies; a source changing changes nothing here until you refresh.</p>
 {% if change and may %}<h3 id="change" style="margin-top:1.2rem">Change — Consumption, {{ plants.get(change, change) }}</h3>
 <form method="post" action="{{ url_for('plan.purchasing_take') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="plant" value="{{ change }}"><table><tbody>
 <tr><td>From an IBP plan<div class="small muted">endorsed · take it now</div></td><td>{% if same_close %}<select name="source">{% for v in same_close %}<option value="{{ v.version_id }}">{{ v.version_id|planfull }} · Plan{{ ' · closed' if v.status != 'open' }}</option>{% endfor %}</select>{% else %}<span class="muted">no IBP plan has actuals to {{ per(chosen.actuals_to) }}</span>{% endif %}</td><td class="acts">{% if same_close %}<button class="act">Take</button>{% endif %}</td></tr>
@@ -71,7 +65,7 @@ PAGE = """<h1>My plans<small>the purchasing plans you keep · what each reads ·
 </tbody></table>{% endif %}
 </div>
 
-<div class="card" id="send"><h3>Send a snapshot to the IBP plan</h3>
+<div class="card" id="send" style="margin-top:1.4rem"><h3>Send a snapshot to the IBP plan</h3>
 <form class="row" method="get" action="{{ url_for('plan.purchasing_plans') }}#send"><input type="hidden" name="purchasing" value="{{ chosen.id }}"><label>into the plan and version <select name="into" onchange="this.form.submit()">{% for g in groups %}<optgroup label="{{ g.plan|planfull }}">{% for v in g.versions %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == into }} {{ 'disabled' if v.status != 'open' }}>version {{ v.n }} · {{ v.label }}{{ ' · locked' if v.status != 'open' else (' · supply signed off' if locks.get(v.version_id) else '') }}</option>{% endfor %}</optgroup>{% endfor %}</select></label></form>
 {% if preview %}<table><thead><tr><th>Material</th><th>Plant</th><th>Period</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th></tr></thead><tbody>
 {% for t in preview[:6] %}<tr><td>{% if t.since != 'as last sent' %}<b>{{ names.get(t.input_code, t.input_code) }}</b>{% else %}{{ names.get(t.input_code, t.input_code) }}{% endif %}</td><td>{{ plants.get(t.plant_code, t.plant_code) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ '{:,.0f}'.format(t.quantity) }}</td><td class="n">{{ '{:,.2f}'.format(t.price) }}</td><td class="small">{{ t.reason ~ " · " if t.reason }}{% if t.since != 'as last sent' %}<b>{{ t.since }}</b>{% else %}{{ t.since }}{% endif %}</td></tr>{% endfor %}
@@ -82,7 +76,6 @@ PAGE = """<h1>My plans<small>the purchasing plans you keep · what each reads ·
 {% if gone %}<p class="warn small"><b>Fewer plants:</b> the copy standing there has receipts at {{ pn(gone, ', ') }}, and this one none — sending leaves nothing standing for {{ 'it' if gone|length == 1 else 'them' }}.</p>{% endif %}
 {% if may %}<form class="row" method="post" action="{{ url_for('plan.purchasing_send') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small" style="flex:1">note <input name="note" style="width:100%" placeholder="what changed and why — optional, read with the copy"></label><button class="primary" {{ 'disabled' if not into_open or into_lock }}>Send the snapshot</button>{% if not into_open %}<span class="hint">{{ into|planfull if into else 'no IBP plan' }} is locked: what stands in it is no longer replaced</span>{% elif into_lock %}<span class="hint">{{ into_lock }}</span>{% endif %}</form>
 <form class="row" method="post" enctype="multipart/form-data" action="{{ url_for('plan.purchasing_sheet') }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small">or send receipts from a spreadsheet, saved as CSV — {{ sheet_columns|join(', ') }} <input type="file" name="sheet" accept=".csv"></label><label class="small">note <input name="note" placeholder="optional"></label><button class="act" {{ 'disabled' if not into_open or into_lock }}>Send the spreadsheet</button></form>{% endif %}
-</div>
 </div>{% endif %}
 
 {% if asked_of_me %}<h2 id="asked">Asked of you<span class="count">a copy asked for by a planner · share one, or decline</span></h2>
@@ -119,12 +112,11 @@ PAGE = """<h1>My plans<small>the purchasing plans you keep · what each reads ·
 <div class="actions"><button class="primary">Make the plan</button><span class="hint">opens on its material balance</span></div>
 </form></div>{% endif %}
 <style>tr.chosen td{background:var(--soft)} tr.chosen td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.4rem;align-items:start}
-@media (max-width:1100px){.two{grid-template-columns:1fr}}
 .card h3{margin-top:0} h2 .right{float:right}
 a.button{display:inline-block;font-size:.74rem;font-weight:500;padding:.18rem .65rem;border:1px solid var(--rule);border-radius:999px;background:var(--panel);color:var(--ink);text-transform:uppercase;letter-spacing:.07em;text-decoration:none}
 a.button:hover{background:var(--soft);border-color:var(--faint)} a.button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);text-transform:none;letter-spacing:0;font-size:.86rem;padding:.42rem 1rem}
-.card.status{max-width:560px;padding:.9rem 1.1rem} .card.status td{padding:.3rem .6rem}
+table.dep{width:100%} table.dep td{vertical-align:top} table.dep .ok{white-space:nowrap} table.dep td:nth-child(4),table.dep td:nth-child(5){white-space:nowrap}
+.moved{display:inline-block;border:1px solid var(--ink);border-radius:999px;padding:0 .55rem;font-size:.8rem;font-weight:700;white-space:nowrap} .latest{color:var(--muted);font-size:.85rem}
 table.plans td:first-child{min-width:13rem} table.plans td:nth-child(7){min-width:10rem} table.plans td:nth-child(4){white-space:nowrap}</style>"""
 
 
@@ -154,15 +146,19 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         stage_of = {r["version_id"]: r["state"] for r in q("select version_id, state from plan.stage_state where stage = ?", W.stage_code())}
         pubs = W.published_all()
 
+        memo: dict = {}                                       # the sources' rows now, read once for every plan on the page
+
         def line(p: dict) -> dict:
             rd = W.reads_of(p)
+            moved = W.changed_since(p, memo)
             cons = rd["consumption"]
             got = [c for c in cons.values() if c]
             s = W.sent(p["id"])
             there = standing.get(s["version"]) if s else None
             return {"p": p, "reads": rd, "sources": sorted({c["source"] for c in got}), "taken": sorted({c["taken_at"] for c in got}),
                     "received": len(got) + (3 if rd["structures"] else 0), "inputs": len(cons) + 3, "missing": [pl for pl, c in cons.items() if not c],
-                    "typed": len(W.typed(p["id"])), "changed": len(W.changed(p["id"])), "sent": s,
+                    "typed": len(W.typed(p["id"])), "changed": len(W.changed(p["id"])), "sent": s, "moved": moved,
+                    "n_moved": sum(1 for x in moved["consumption"].values() if x) + sum(1 for k in ("structures", "opening", "contracted") if moved[k]),
                     "standing_here": bool(there and there.get("plan") == p["id"]),
                     "replaced_by": (there or {}).get("source") or "another", "closed": bool(s) and (state.get(s["version"]) or {}).get("status") != "open"}
         rows = [line(p) for p in mine]

@@ -375,7 +375,89 @@ def refresh(pid: str, who: str) -> list[dict]:
     return out
 
 
-# ── receipts typed in a plan ─────────────────────────────────────────────────────────────────────────────────────────────
+# ── changed since: has a dependency's source moved on from the copy the plan holds (ambiguity #309) ─────────────────────
+
+# the tables of the structures copy that hold the two read from actuals at the close; the rest of it is master data
+AT_CLOSE = {"opening": ("dims.ref_stock_layer",), "contracted": ("dims.ref_open_order",)}
+SAID = {"dims.ref_key_material": "the key materials", "dims.dim_input_material": "materials", "dims.dim_period": "the calendar",
+        "dims.ref_bill": "bills", "dims.ref_bom": "bills", "dims.ref_route": "routes", "dims.ref_making_bill": "bills",
+        "dims.supply_contract": "sources of supply", "dims.supply_contract_line": "sources of supply", "dims.supply_source_match": "sources of supply",
+        "dims.contract_element": "fields", "dims.ref_variety": "varieties", "dims.ref_label": "names", "plan.supply_estimate": "expected supply",
+        "dims.ref_open_order": "open orders", "dims.ref_stock_layer": "the age of stock on hand",
+        "plan.input_price_in_force": "prices", "plan.assumption_in_force": "rates in force"}
+
+
+def _as_written(rows: list[dict], cols: list[str] | None) -> set[tuple]:
+    """Rows as a copy's file holds them — text, an empty for nothing — so a copy and the source now compare as equals."""
+    cols = cols or (list(rows[0]) if rows else [])
+    return {tuple("" if r.get(k) is None else str(r.get(k)) for k in cols) for r in rows}
+
+
+def _differs(path: pathlib.Path, rows: list[dict], cols: list[str] | None) -> tuple[bool, set, set]:
+    """Whether a copied table differs in content from the rows its source gives now; and the rows of each side alone."""
+    with_file = path.exists()
+    held = _read_csv(path) if with_file else []
+    cols = cols or (list(held[0]) if held else (list(rows[0]) if rows else []))
+    a, b = _as_written(held, cols), _as_written(rows, cols)
+    return (not with_file and bool(rows)) or a != b, a - b, b - a
+
+
+def changed_since(p: dict, memo: dict | None = None) -> dict:
+    """The one test of whether a plan's dependencies have changed since it took its copies (ambiguity #309): what each
+    source would give now, by the reading the copy was taken with, against the copy held — content, not time. Returns
+    {"consumption": {plant: reason | None}, "structures": …, "opening": …, "contracted": …}: None where it is the latest (or
+    nothing is held), else a one-line reason saying what changed. `memo` keeps the source's rows across plans in one page."""
+    memo = {} if memo is None else memo
+    base = _plans_dir() / p["id"] / "copies"
+
+    def now(sql: str, *params) -> list[dict]:
+        if (sql, params) not in memo:
+            memo[(sql, params)] = q(sql, *params)
+        return memo[(sql, params)]
+
+    def holds(t: str) -> bool:
+        if ("holds", t) not in memo:
+            memo[("holds", t)] = not (t in NEEDS and not _holds(NEEDS[t]))
+        return memo[("holds", t)]
+
+    out: dict = {"consumption": {}, "structures": None, "opening": None, "contracted": None}
+    for pl, c in reads_of(p)["consumption"].items():
+        if not c or not c.get("source"):
+            out["consumption"][pl] = None
+            continue
+        said = []
+        for t, (sql, by_plant) in CONSUMPTION.items():
+            if not holds(t):
+                continue                                   # not taken, or (the rates) read as the indices alone: not compared
+            diff, gone, new = _differs(base / c["copy"] / f"{t}.csv", now(sql, c["source"], pl) if by_plant else now(sql, c["source"]), COLUMNS[t])
+            if not diff:
+                continue
+            if t == "plan.material_requirement":
+                n = len({r[1] for r in gone | new})
+                said.append(f"consumption of {n} material{'' if n == 1 else 's'}")
+            elif t == "plan.production_requirement":
+                n = len({r[1] for r in gone | new})
+                said.append(f"production of {n} product{'' if n == 1 else 's'}")
+            else:
+                said.append(SAID.get(t, "figures"))
+        if said:
+            tail = " — a later copy is asked for again" if c.get("how") == "by request" else ""
+            out["consumption"][pl] = "changed: " + ", ".join(dict.fromkeys(said)) + tail
+    st = reads_of(p)["structures"]
+    if st:
+        by_row: dict[str, list[str]] = {"structures": [], "opening": [], "contracted": []}
+        for t, sql in STRUCTURES.items():
+            if not holds(t):
+                continue
+            if _differs(base / st["copy"] / f"{t}.csv", now(sql), None)[0]:
+                row = next((k for k, ts in AT_CLOSE.items() if t in ts), "structures")
+                by_row[row].append(SAID.get(t, "master data"))
+        for row, said in by_row.items():
+            out[row] = ("changed: " + ", ".join(dict.fromkeys(said))) if said else None
+    return out
+
+
+# ── receipts typed in a plan─────────────────────────────────────────────────────────────────────────────────────────────
 
 def typed(pid: str) -> list[dict]:
     return [{**r, "quantity": _num(r["quantity"]), "price": _num(r["price"])} for r in _read_csv(_plans_dir() / pid / "receipts.csv")]
