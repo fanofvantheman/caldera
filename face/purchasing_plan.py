@@ -464,6 +464,17 @@ def typed(pid: str) -> list[dict]:
 
 
 def _save_receipts(pid: str, rows: list[dict]) -> None:
+    """Every save of a plan's rows passes here, and here a row on an agreed source is held to what the contract leaves
+    open (ambiguity #310): a quantity, and no price — the price is the contract's. A row naming no source, or the open
+    market, may be a price alone: a quote."""
+    agreed = {c for c, r in register_sources().items() if r.get("state") == "agreed"}
+    for r in rows:
+        if (r.get("source_code") or "") in agreed:
+            where = f"{r['input_code']} at {r['plant_code']} from {r['source_code']} in {r['period']}"
+            if _num(r.get("quantity")) is None:
+                raise ValueError(f"{where}: a purchase against an agreed contract is a quantity")
+            if _num(r.get("price")) is not None:
+                raise ValueError(f"{where}: the price is the contract's, not the plan's")
     (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
     _write_csv(_plans_dir() / pid / "receipts.csv", sorted(rows, key=lambda r: (r["input_code"], r["plant_code"], r.get("source_code") or "", r["period"])), RECEIPT_COLUMNS)
 
