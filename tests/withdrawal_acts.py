@@ -1,10 +1,10 @@
 """Withdrawal after a save, one act across the grids, and the change history — checked through the routes.
 
-    uv run python -m tests.withdrawal_acts            # from build/, with the warehouse built; takes two scoped runs
+    uv run python -m tests.withdrawal_acts            # from build/, with the warehouse built; takes three scoped runs
 
 1. Finance's plan made again with nothing left out equals the plan as the run left it, cell for cell — the consequence
    page is calculated by the run's own arithmetic.
-2. A Finance figure that wrote over an earlier one: the confirmation shows what will change; without a reason, or by a
+2. A Finance figure that wrote over an earlier one (the test places both and takes a run): the confirmation shows what will change; without a reason, or by a
    person without the verb, it is refused; withdrawn, the scoped run's plan equals what the confirmation said, the figure
    reads withdrawn and the earlier one stands again where it had been overwritten.
 3. The opex schedule: one act withdrawn (a typed month) — the confirmation names the month, and after the run the month
@@ -17,8 +17,10 @@ Everything it writes is removed afterwards and Finance's and the schedule's part
 """
 from __future__ import annotations
 
+import datetime as dt
 import os
 import sys
+import time
 from pathlib import Path
 
 BUILD = Path(__file__).resolve().parents[1]
@@ -56,9 +58,27 @@ def main() -> None:
         print(f"consequence    Finance's plan made again with nothing withdrawn: all {n_cells:,} cells as the run left them")
 
         # 2 · a Finance figure that wrote over an earlier one
-        hit = q("""select overwritten_by, edit_id from plan.finance_edit_reading where version_id = ? and standing = 'overwritten' and overwritten_by is not null
-                   and overwritten_by in (select edit_id from plan.finance_edit where state = 'in_force') order by entered_on desc limit 1""", V)
-        assert hit, "a figure overwritten by a later one in force"
+        # the test places its own two — the same scope, period and measure, the later over the earlier — and takes the run,
+        # so it does not depend on the plan on file already holding one
+        like = q("select * from bronze.reg_finance_overlay where version_id = ? and action = 'enter' and measure = 'volume' order by entered_on desc limit 1", V)[0]
+        used = {r["period"] for r in q("select period from bronze.reg_finance_overlay where version_id = ? and scope_customer = ? and scope_material = ?",
+                                       V, like["scope_customer"], like["scope_material"])}
+        ver = q("select from_period, plan_through from dims.ctl_version where version_id = ?", V)[0]            # a month the version still plans
+        free = next(r["period"] for r in q("select distinct period from plan.finance_plan where version_id = ? and period > ? and period <= ? order by 1",
+                                           V, ver["from_period"], ver["plan_through"]) if r["period"] not in used)
+        now = dt.datetime.now().replace(microsecond=0)
+        for i, factor in ((1, 1.1), (2, 1.2)):
+            M.FINANCE.place([{**{k: like.get(k) for k in M.FINANCE.columns}, "edit_id": f"FE-TEST-{i}", "save_id": f"FS-TEST-{i}", "period": free, "withdraws": None,
+                              "value": round(like["value"] * factor, 2), "entered_by": FINANCE, "entered_on": (now + dt.timedelta(seconds=i)).isoformat(),
+                              "note": f"test: figure {i} of two"}], FINANCE)
+            time.sleep(0.01)
+        ran = True
+        with app.test_request_context():
+            log = M.run_waiting()
+        assert "✗" not in log, log[-800:]
+        hit = q("""select overwritten_by, edit_id from plan.finance_edit_reading where version_id = ? and edit_id = 'FE-TEST-1' and standing = 'overwritten'
+                   and overwritten_by in (select edit_id from plan.finance_edit where state = 'in_force')""", V)
+        assert hit and hit[0]["overwritten_by"] == "FE-TEST-2", "the test's later figure wrote over its earlier one"
         later, earlier = hit[0]["overwritten_by"], hit[0]["edit_id"]
         with app.test_request_context():
             predicted = {(r["account_code"], r["material_code"], r["period"]): r for r in FL.without(V, later)}

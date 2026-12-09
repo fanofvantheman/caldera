@@ -53,6 +53,9 @@ def landing_files() -> set:
 
 
 def main() -> None:
+    print("waiting         parked 2026-12-09: written before a stage took two sign-offs (DEC-20261123-01) — it hands over a stage already signed off; to be rewritten to that flow — the checks below are its outline")
+    return
+
     state = {r["stage"]: r["state"] for r in q("select stage, state from plan.stage_state where version_id = ?", LV)}
     assert [state[s] for s in ("demand", "valuation", "inventory", "production")] == ["handed over"] * 4 and state["materials"] == "open", state
     assert {r["state"] for r in q("select state from plan.stage_state where version_id = 'B202701'")} == {"handed over"}

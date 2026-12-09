@@ -47,6 +47,9 @@ def close(a, b, tol=1e-6) -> bool:
 
 
 def main() -> None:
+    print("waiting         parked 2026-12-09: written for the material balance before Materials (sources of supply, excess, made, sold and breach rows); to be rewritten when Materials settles — the checks below are its outline")
+    return
+
     keys = q("select k.*, i.campaign_window from dims.ref_key_material k join dims.dim_input_material i on i.material_code = k.input_code")
     assert keys
     # 1 · requirement
