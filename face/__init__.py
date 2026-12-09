@@ -82,7 +82,7 @@ PURCHASING = ["register.supply_plan.maintain"]
 PROCESSES = [
     # the planner's own plans, apart from the IBP plan: what each reads, and the copy sent into an IBP plan (DEC-20261121-01)
     # Materials, with four screens (ambiguity #298 (g), #303 (j)): comparing is done on the balance, not a screen of its own
-    Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you send into an IBP plan.", areas=[
+    Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you send into an IBP plan.", own=True, areas=[
         Area("purchasing", "Materials", [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
             Section("my_plans", "My plans", "plan.purchasing_plans", verbs=PURCHASING + ["delta.supply.enter"]),
