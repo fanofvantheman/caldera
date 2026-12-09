@@ -238,7 +238,7 @@ dependencies = [
     { name = "flask" },
 ]
 wheels = [
-    { filename = "chassis-0.21.0-py3-none-any.whl", hash = "sha256:41b2766e9655e33aeff9c0155cb2e5c7511c11e616a2c45599f683dbe0c35c6e" },
+    { filename = "chassis-0.21.0-py3-none-any.whl", hash = "sha256:0072dde68a82807fd30c95fbe0ba09a3ed661cbdcef9f43756c58ceff0c0f6f4" },
 ]
 
 [package.metadata]
