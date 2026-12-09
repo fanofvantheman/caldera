@@ -55,7 +55,7 @@ def main() -> None:
         for a, b in zip(rs, rs[1:]):
             assert close(a["closing"], b["opening"])
         for r in rs:
-            assert close(r["closing"], r["opening"] + r["receipt"] - r["demand"], 1e-9)
+            assert close(r["closing"], r["opening"] + r["receipt"] + r["in_transit"] - r["demand"], 1e-9)   # goods in transit at the opening arrive in the first period
     dc_dem = {(r["node_code"], r["period"]): r["d"] for r in q("""select n.node_code, d.period, sum(d.cases) d from plan.unconstrained_demand d
                   join dims.ref_serving_node n using (ship_to_code) where d.version_id = ? group by all""", LV)}
     flow_dem = {}
@@ -81,7 +81,10 @@ def main() -> None:
     req = q("select * from plan.production_requirement where version_id = ?", LV)
     assert req and all(r["quantity"] >= 0 for r in req)
     src = {(r["material_code"], r["plant_code"], r["period"]): r["c"] for r in q("select material_code, plant_code, period, sum(cases) c from plan.production_source where version_id = ? group by all", LV)}
-    assert all(close(src.get((r["material_code"], r["plant_code"], r["period"]), 0.0), r["shipped_to_dcs"], 1e-9) for r in req)
+    direct = {(r["material_code"], r["plant_code"], r["period"]): r["c"] for r in q("""select d.material_code, r.plant_code, d.period, sum(d.cases) c from plan.unconstrained_demand d
+                  join dims.ref_serving_node n using (ship_to_code) join dims.ref_route r on r.material_code = d.material_code and r.is_primary
+                  where d.version_id = ? and n.direct group by all""", LV)}          # a customer served straight from the plant passes no DC
+    assert all(close(src.get(k := (r["material_code"], r["plant_code"], r["period"]), 0.0) + direct.get(k, 0.0), r["shipped_to_dcs"], 1e-9) for r in req)
     mr = q("""select m.input_code, m.plant_code, m.period, m.quantity, sum(p.quantity * b.quantity_per_case * m.usage_pct / 100) want
               from plan.material_requirement m join plan.production_requirement p on p.version_id = m.version_id and p.plant_code = m.plant_code and p.period = m.period
               join dims.ref_bom b on b.parent_material = p.material_code and b.plant_code = p.plant_code and b.component_material = m.input_code and b.bill_code in (select h.bill_code from dims.ref_bill h where h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.is_standard)
