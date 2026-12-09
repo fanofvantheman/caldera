@@ -230,7 +230,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl input::-webkit-inner-spin-button{display:none}
 
 .pg .n.far .sub,.pg .n.far .spark,.pg .n.far .zero,.pg .n.far .mark{display:none}.pg .n.ghost{cursor:pointer}.pg-canvas.drag,.pg-canvas.drag *{cursor:grabbing!important}
-.pg a.toscreen{cursor:pointer}.pg a.toscreen rect{fill:var(--panel);stroke:var(--ink);stroke-width:.9}.pg a.toscreen path{fill:none;stroke:var(--ink);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}.pg a.toscreen:hover rect{fill:var(--ink)}.pg a.toscreen:hover path{stroke:var(--panel)}
+.pg a.toscreen{cursor:pointer;display:inline-block;vertical-align:-.15em;margin-left:.3em}.pg a.toscreen svg{width:1.05em;height:1.05em;display:block}.pg a.toscreen rect{fill:var(--panel);stroke:var(--ink);stroke-width:.9}.pg a.toscreen path{fill:none;stroke:var(--ink);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}.pg a.toscreen:hover rect{fill:var(--ink)}.pg a.toscreen:hover path{stroke:var(--panel)}
 .pg .sync{cursor:help}.pg .sync circle{fill:var(--panel);stroke:rgba(var(--ink-rgb),.7);stroke-width:.9;filter:none}.pg .sync path{fill:none;stroke:var(--ink);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
 .pg .sync.me circle,.pg .sync.push circle{fill:var(--ink);stroke:var(--ink)}.pg .sync.me path,.pg .sync.push path{stroke:var(--panel)}.pg .sync.me .d{fill:var(--panel);stroke:none}.pg .sync.pull,.pg .sync.push{cursor:pointer}.pg .sync.push.idle circle{fill:var(--panel);stroke:rgba(var(--ink-rgb),.3)}.pg .sync.push.idle path{stroke:rgba(var(--ink-rgb),.38)}.pg .sync:hover circle{stroke-width:2}
 .pg-in .ops{margin:4px 0 2px}.pg-in a[data-c],.pg-in a[data-mv],.pg-in a[data-take]{color:var(--ink);cursor:pointer;text-decoration:underline;text-underline-offset:2px}.pg-in .off{color:var(--faint)}.pg-in .sim{margin-top:5px;color:var(--muted);font-size:8px}.pg-in .sim a{color:var(--muted)}
@@ -1052,7 +1052,7 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return;
   draw(); });
 // a click opens a node — after a beat, so that a double click, which brings the node forward, never opens it first
 // (opened at once, the dialog could land under the pointer and take the second click)
-let clickT = null; const DRILL_Y = 24;
+let clickT = null;
 function pick(key){ return e => { e.stopPropagation(); clearTimeout(clickT); G = null;
   if (e.detail > 1 && at(key)){ S.big = S.big === key ? null : key; S.sel = null; draw(); return; }
   if (key === S.big) return;
@@ -1284,11 +1284,6 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       else if (st.mod) tok(1, "me", o.derived ? "Calculated here from content you have changed — it follows what it is worked from, and is never pulled or promoted." : "Changed here, and not yours to promote — it stays in your plan as a trial until its owner changes the main plan.", fwd);
       // an object holding facts of its own and a calculation: the marks above are the facts'; the calculation's stands lower
       if (cd && OWNS(n.key) && sinceOf(n.key).length) tok(1, "me", "Its calculation is out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since it was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}), true);
-      // the way through to the object's own screen: a small boxed arrow inside the shape, under its name — the outline is kept for what
-      // the object's state is (the date above, pull and push at the shoulders); this is somewhere to go, not a state
-      if (!big && D.screens && D.screens[n.key]){ const t = el("a", {class: "toscreen", href: D.screens[n.key], transform: "translate(" + n.x + " " + (n.y + DRILL_Y) + ")"});
-        t.appendChild(el("rect", {x: -6.5, y: -6.5, width: 13, height: 13, rx: 2.5})); t.appendChild(el("path", {d: "M-2.6,2.6L2.6,-2.6M-1.2,-2.6H2.6V1.2"}));
-        t.appendChild(el("title", {}, "Open " + o.label + " — its own screen.")); t.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); }); g.appendChild(t); }
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
     svg.appendChild(g); });
   // the foot of the canvas names the parts of the plan that lie to each side, in the order they stand; a click goes there.
@@ -1304,6 +1299,8 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
     const box = document.createElement("div"); box.className = "pg-in"; const keep = S.focus; S.focus = null; fill(box, S.big); S.focus = keep;
     box.querySelectorAll("tr[data-focus]").forEach(r => { if (r.dataset.focus === S.focus) r.classList.add("on"); });
     const acts = D.actions.filter(a => a.on.indexOf(S.big) >= 0), h3 = box.querySelector("h3"), part = t => "<p class='part'>" + t + "</p>";
+    // the way through to the object's own screen: a small boxed arrow after its name, on the opened object only
+    if (h3 && D.screens && D.screens[S.big]) h3.insertAdjacentHTML("beforeend", " <a class='toscreen' href='" + esc(D.screens[S.big]) + "' title='Open its own screen'><svg viewBox='-8 -8 16 16'><rect x='-6.5' y='-6.5' width='13' height='13' rx='2.5'/><path d='M-2.6,2.6L2.6,-2.6M-1.2,-2.6H2.6V1.2'/></svg></a>");
     if (META[S.big] && h3){ const f = figure(S.big, mem()); let c = "<p class='fig'>" + esc(f.fig) + " <span>" + esc(f.rs ? f.sub : f.sub.split(" · ")[0]) + "</span></p>" + (f.rs ? sparkHTML(f.rs) : "");
       if (n.kind === "balance"){ const short = M.map(x => x.moves.closing.filter((v, i) => (v || 0) < (x.moves.cover[i] || 0) - 1e-6).length), gaps = short.reduce((t, x) => t + x, 0);
         c += "<p class='line'><b>" + gaps + "</b> gaps <span>periods closing below cover, on " + short.filter(x => x).length + " of " + M.length + " materials</span></p>"; }
