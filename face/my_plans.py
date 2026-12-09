@@ -40,13 +40,14 @@ PAGE = """<h1>My plans<small>the material plans you keep · what each depends on
 <div class="card" id="dependencies"><h3>Dependencies <span class="small muted" style="font-weight:400">— {{ cur.received }} of {{ cur.inputs }} received{% if cur.n_moved %} · {{ cur.n_moved }} changed since{% endif %} · copies, not connections</span></h3>
 <table class="dep"><thead><tr><th>Dependency</th><th>Taken from</th><th>How</th><th>Received</th><th>Copy taken</th><th>Changed since</th><th></th></tr></thead><tbody>
 {% macro moved_mark(c, why) %}{% if not c %}<span class="muted">—</span>{% elif why %}<span class="moved">↓ changed</span><div class="small muted">{{ why }}</div>{% else %}<span class="latest">the latest</span>{% endif %}{% endmacro %}
+{% macro again(what, pl='') %}{% if may %}<form method="post" action="{{ url_for('plan.purchasing_refresh_one') }}" style="display:inline"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="plant" value="{{ pl }}"><button class="act">Refresh</button></form>{% endif %}{% endmacro %}
 {% macro got_mark(c) %}{% if c %}<span class="ok">● received</span>{% else %}<b>○ not received</b>{% endif %}{% endmacro %}
-{% for pl, c in cur.reads.consumption.items() %}<tr><td>{% if c %}Consumption{% else %}<b>Consumption</b>{% endif %}<div class="small muted">{{ plants.get(pl, pl) }}</div></td><td>{% if c %}{{ c.source|planfull }}<div class="small muted">IBP plan{% if c.shared_by %} · shared by {{ c.shared_by }}{% endif %}</div>{% else %}—{% endif %}</td><td>{{ c.how if c else '' }}</td><td>{{ got_mark(c) }}</td><td>{% if c %}{{ when(c.taken_at) }}{% else %}<b>none yet</b>{% endif %}</td><td>{{ moved_mark(c, cur.moved.consumption.get(pl)) }}</td><td class="acts">{% if may %}<a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=chosen.id, change=pl) }}#change">Change</a>{% endif %}</td></tr>{% endfor %}
-<tr><td>Materials, plants, calendar</td><td>The structures as loaded<div class="small muted">the key materials, their plants and how each is bought</div></td><td>master data</td><td>{{ got_mark(cur.reads.structures) }}</td><td>{{ when(cur.reads.structures.taken_at) if cur.reads.structures else '' }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.structures) }}</td><td></td></tr>
-<tr><td>Opening stock</td><td>Actuals<div class="small muted">volume and value on hand</div></td><td>the record</td><td>{{ got_mark(cur.reads.structures) }}</td><td>close of {{ per(chosen.actuals_to) }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.opening) }}</td><td></td></tr>
-<tr><td>Contracted receipts</td><td>Actuals<div class="small muted">on order or under contract</div></td><td>the record</td><td>{{ got_mark(cur.reads.structures) }}</td><td>close of {{ per(chosen.actuals_to) }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.contracted) }}</td><td></td></tr>
+{% for pl, c in cur.reads.consumption.items() %}<tr><td>{% if c %}Consumption{% else %}<b>Consumption</b>{% endif %}<div class="small muted">{{ plants.get(pl, pl) }}</div></td><td>{% if c %}{{ c.source|planfull }}<div class="small muted">IBP plan{% if c.shared_by %} · shared by {{ c.shared_by }}{% endif %}</div>{% else %}—{% endif %}</td><td>{{ c.how if c else '' }}</td><td>{{ got_mark(c) }}</td><td>{% if c %}{{ when(c.taken_at) }}{% else %}<b>none yet</b>{% endif %}</td><td>{{ moved_mark(c, cur.moved.consumption.get(pl)) }}</td><td class="acts">{% if c and c.how != 'by request' %}{{ again('consumption', pl) }} {% endif %}{% if may %}<a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=chosen.id, change=pl) }}#change">Change</a>{% endif %}</td></tr>{% endfor %}
+<tr><td>Materials, plants, calendar</td><td>The structures as loaded<div class="small muted">the key materials, their plants and how each is bought</div></td><td>master data</td><td>{{ got_mark(cur.reads.structures) }}</td><td>{{ when((cur.reads.structures.parts or {}).get('structures') or cur.reads.structures.taken_at) if cur.reads.structures else '' }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.structures) }}</td><td class="acts">{% if cur.reads.structures %}{{ again('structures') }}{% endif %}</td></tr>
+<tr><td>Opening stock</td><td>Actuals<div class="small muted">volume and value on hand</div></td><td>the record</td><td>{{ got_mark(cur.reads.structures) }}</td><td>close of {{ per(chosen.actuals_to) }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.opening) }}</td><td class="acts">{% if cur.reads.structures %}{{ again('opening') }}{% endif %}</td></tr>
+<tr><td>Contracted receipts</td><td>Actuals<div class="small muted">on order or under contract</div></td><td>the record</td><td>{{ got_mark(cur.reads.structures) }}</td><td>close of {{ per(chosen.actuals_to) }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.contracted) }}</td><td class="acts">{% if cur.reads.structures %}{{ again('contracted') }}{% endif %}</td></tr>
 </tbody></table>
-{% if may %}<form class="row" style="margin-top:.9rem" method="post" action="{{ url_for('plan.purchasing_refresh') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Refresh from the sources</button><span class="hint">takes a new copy from each IBP plan it depends on, and of the structures</span></form>{% endif %}
+{% if may %}<form class="row" style="margin-top:.9rem" method="post" action="{{ url_for('plan.purchasing_refresh') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Refresh from the sources</button><span class="hint">takes a new copy of every dependency at once; <b>Refresh</b> on a row takes that one alone, and <b>Change</b> takes a plant’s consumption from somewhere else</span></form>{% endif %}
 <p class="hint">● received · ○ not received.{% if cur.missing %} {{ pn(cur.missing, ', ') }} waits on its consumption; the rest can be worked now.{% endif %} <b>Changed since</b> says the source has changed since this plan took its copy; the plan goes on using its copy until you refresh, and a copy shared by request is changed only by asking again.</p>
 <p class="hint"><b>Endorsed</b> — taken from an IBP plan's version 0, the Plan: what stands in it has been submitted and accepted, and that is the endorsement, so no one is asked. <b>By request</b> — a copy its owner chose to share when you asked. <b>The record</b> — closed periods, read at the close the plan was made at.</p>
 <p class="hint">One material plan can buy for several plants, and each plant’s consumption has its own source. This plan holds a copy of each of its dependencies; a source changing changes nothing here until you refresh.</p>
@@ -302,6 +303,19 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         except ValueError as e:
             session.say(f"refused: {e}", False)
         return redirect(url_for("plan.purchasing_plans") + "#chosen")
+
+    @bp.post("/purchasing/refresh_one")
+    def purchasing_refresh_one():
+        """One dependency taken again: a plant's consumption, or one part of the structures (ambiguity #311)."""
+        who = who_fn(); p = _mine(who); f = request.form
+        try:
+            if _refused(who) or not p:
+                raise ValueError(_refused(who) or "no plan of yours is chosen")
+            said = W.refresh_one(p["id"], f.get("what") or "", who, f.get("plant") or None)
+            session.say(f"{p['name']}: a new copy of {said}", True)
+        except ValueError as e:
+            session.say(f"refused: {e}", False)
+        return redirect(url_for("plan.purchasing_plans") + "#dependencies")
 
     def _sent(who: str, into: str, checks: list, placed: bool, copy: dict, what: str):
         checks = [reads.entering(who, PLAN_FACTS)] + checks

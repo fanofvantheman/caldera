@@ -61,6 +61,7 @@ import csv
 import datetime as dt
 import io
 import json
+import shutil
 import pathlib
 import re
 
@@ -307,12 +308,31 @@ def _new_copy(p: dict, what: str, who: str, **meta) -> tuple[dict, pathlib.Path]
     return c, d
 
 
-def take_structures(p: dict, who: str) -> dict:
+# the tables of the structures copy that hold the two read from actuals at the close; the rest of it is master data
+AT_CLOSE = {"opening": ("dims.ref_stock_layer",), "contracted": ("dims.ref_open_order",)}
+PARTS = {"structures": "materials, plants and calendar", "opening": "opening stock", "contracted": "contracted receipts"}
+
+
+def _part_of(table: str) -> str:
+    return next((k for k, ts in AT_CLOSE.items() if table in ts), "structures")
+
+
+def take_structures(p: dict, who: str, part: str | None = None) -> dict:
+    """A new copy of the structures. `part` — "structures" (the master data), "opening" or "contracted" — takes that part's
+    tables again and carries the rest as the plan held them (ambiguity #311 (b)); the copy says when each part was taken."""
+    held = copy_meta(p, p["reads"]["structures"]) if part else None
+    was = _plans_dir() / p["id"] / "copies" / held["copy"] if held else None
     c, d = _new_copy(p, "structures", who, how="master data")
+    parts = dict((held or {}).get("parts") or {k: (held or {}).get("taken_at") for k in PARTS})
     for t, sql in STRUCTURES.items():
+        if was is not None and _part_of(t) != part:
+            if (was / f"{t}.csv").exists():
+                shutil.copyfile(was / f"{t}.csv", d / f"{t}.csv")
+            continue
         if t in NEEDS and not _holds(NEEDS[t]):
             continue
         _write_csv(d / f"{t}.csv", q(sql))
+    c["parts"] = {k: (c["taken_at"] if was is None or k == part else parts.get(k)) for k in PARTS}
     (d / "copy.json").write_text(json.dumps(c, indent=1))
     p["reads"]["structures"] = c["copy"]
     return c
@@ -375,10 +395,33 @@ def refresh(pid: str, who: str) -> list[dict]:
     return out
 
 
+def refresh_one(pid: str, what: str, who: str, plant: str | None = None) -> str:
+    """One dependency taken again (ambiguity #311): a plant's consumption from the IBP plan it came from, or one part of
+    the structures copy. A copy shared by request is changed only by asking again. Says what was taken."""
+    p = plan(pid)
+    if not p or p["owner"] != who:
+        raise ValueError("not a plan of yours")
+    if what == "consumption":
+        c = reads_of(p)["consumption"].get(plant or "")
+        if not c or not c.get("source"):
+            raise ValueError("no copy of that consumption to take again — choose where it comes from")
+        if c.get("how") == "by request":
+            raise ValueError("a copy shared by request is changed only by asking again")
+        take_consumption(p, plant, c["source"], who)
+        said = "consumption"
+    elif what in PARTS:
+        if not p["reads"]["structures"]:
+            raise ValueError("the plan holds no copy of the structures yet")
+        take_structures(p, who, part=what)
+        said = PARTS[what]
+    else:
+        raise ValueError("not a dependency of the plan")
+    _save_plan(p)
+    return said
+
+
 # ── changed since: has a dependency's source moved on from the copy the plan holds (ambiguity #309) ─────────────────────
 
-# the tables of the structures copy that hold the two read from actuals at the close; the rest of it is master data
-AT_CLOSE = {"opening": ("dims.ref_stock_layer",), "contracted": ("dims.ref_open_order",)}
 SAID = {"dims.ref_key_material": "the key materials", "dims.dim_input_material": "materials", "dims.dim_period": "the calendar",
         "dims.ref_bill": "bills", "dims.ref_bom": "bills", "dims.ref_route": "routes", "dims.ref_making_bill": "bills",
         "dims.supply_contract": "sources of supply", "dims.supply_contract_line": "sources of supply", "dims.supply_source_match": "sources of supply",
