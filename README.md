@@ -41,9 +41,26 @@ alone; everything is loaded and restated only when the generated inputs are newe
 `uv run python -m ingest.scope` says what the next run takes in, `--run` runs it, `--everything` runs the whole.
 `uv run python -m tests.run_scope` checks the map against the models and the derivation (no run).
 
-Rerunning locally after the inputs change: a model whose logic is unchanged is not re-evaluated inside its interval,
-so either restate (`uv run sqlmesh plan prod --restate-model "*" --auto-apply --no-prompts`) or start clean
-(`rm -f data/*.duckdb && rm -rf data/.dlt`, then load and plan) — the runner always starts clean.
+Rerunning locally: a model whose logic is unchanged is not re-evaluated inside its interval, so a plain plan after a
+reload leaves it reading what was loaded before. Which way to rerun depends on what changed:
+
+- **Only the inputs changed** (the models are as the warehouse has them): load, then restate —
+  `uv run sqlmesh plan prod --restate-model "*" --auto-apply --no-prompts`.
+- **Models were added or changed**: start clean. The restate refuses a model the warehouse does not hold yet, and a
+  plain plan evaluates the new models against unchanged ones still holding the earlier load, which their checks refuse.
+
+  ```bash
+  uv run python -m generate
+  rm -f data/*.duckdb && rm -rf data/.dlt
+  uv run python -m ingest.pipeline
+  uv run sqlmesh plan prod --auto-apply --no-prompts
+  ```
+
+  This removes the warehouse and the loader's state only. Everything in them is made again from `data/generated` and
+  `data/landing`; what people typed (`data/landing`, `data/workspaces`, `data/facts`, `data/shared`, `data/receipts`)
+  is not touched. The face fails while the warehouse is absent.
+
+When unsure, start clean — the runner always does.
 
 ## Layout
 
