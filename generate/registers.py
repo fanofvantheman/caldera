@@ -98,6 +98,7 @@ ROLE_DEFINITIONS = [
     ("RECONCILIATION_OWNER", "Reconciliation owner",      "Enters allocation and timing deltas and records the decision as the named latest view."),
     ("EXECUTIVE",            "Executive",                 "Accepts the decision that resets the reference; approves the business plan and capital."),
     ("HEAD_OF_DEMAND",       "Head of demand planning",   "Leads the demand plan: every unit's demand rolls to them; they alone submit the plan."),
+    ("IBP_MANAGER",          "IBP manager",               "Runs the integrated business planning process: sets up its role types, entitlements, roles and who holds them."),
     ("PLAN_READER",          "Plan reader",               "Reads the plan and its readings at a scope and nothing else."),
     ("AUDITOR",              "Auditor",                   "Reads everything, changes nothing."),
 ]
@@ -122,6 +123,7 @@ ROLE_ACTIONS = {
                              "review.revenue.close", "review.labour.close", "review.opex.close", "review.capital.close", "register.cost_centre_map.maintain", "schedule.line.enter", "register.timing_policy.maintain", "register.customs.maintain", "register.hedge_book.maintain", "register.calendar.maintain", "version.name", "version.freeze", "version.declare_reference", "scenario.create", "standard.derive", "standard.declare", "cycle.open", "cycle.close", "register.roles.maintain", "run.plan", "read.plan", "read.reading", "read.drill", "read.health", "read.proof", "read.pay"],
     "RECONCILIATION_OWNER": ["delta.allocation.enter", "delta.timing.enter", "shaping.enter", "register.customer_priority.maintain", "scenario.promote", "decision.record", "review.reconciliation.close", "review.demand.close", "read.plan", "read.reading", "read.drill", "read.health"],
     "EXECUTIVE":            ["decision.accept", "review.mbr.close", "read.plan", "read.reading", "read.drill", "read.proof"],
+    "IBP_MANAGER":          ["register.ibp_roles.maintain", "read.plan", "read.reading", "read.drill", "read.health", "read.proof"],
     "PLAN_READER":          ["read.plan", "read.reading"],
     "AUDITOR":              ["read.plan", "read.reading", "read.drill", "read.health", "read.proof"],
 }
@@ -159,6 +161,7 @@ ROLE_ASSIGNMENTS = [
     ("finance.manager@caldera", "RECONCILIATION_OWNER", "organisation", "CAL"),
     ("finance.manager@caldera", "PEOPLE",               "organisation", "CAL"),
     ("gm@caldera",              "EXECUTIVE",            "organisation", "CAL"),
+    ("ibp.manager@caldera",     "IBP_MANAGER",          "organisation", "CAL"),
     ("board.pack@caldera",      "PLAN_READER",          "organisation", "CAL"),
     ("auditor@caldera",         "AUDITOR",              "organisation", "CAL"),
     # a role the client composed for itself, held for one kind of plan: the sales director types the Sales cost centre's

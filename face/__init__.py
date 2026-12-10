@@ -278,7 +278,7 @@ PROCESSES = [
                 Tab("roles_roles", "Roles", "plan.roles_list", verbs=["register.roles.maintain", "read.proof"]),
                 Tab("roles_compose", "Compose a role", "plan.role_compose", verbs=["register.roles.maintain"])]),
             # the four steps are the screens' own cards, so the section lists no tabs (ambiguity #143)
-            Section("planning_roles", "Planning roles", "plan.planning_types", verbs=["register.roles.maintain", "read.proof", "read.plan"], uses=("process",)),
+            Section("planning_roles", "Planning roles", "plan.planning_types", verbs=["register.roles.maintain", "register.ibp_roles.maintain", "read.proof", "read.plan"], uses=("process",)),
         ]),
         Area("structures", "Structures", [
             Section("structures", "Structures as loaded", "plan.structures", verbs=["read.plan", "read.health", "structure.material.maintain",

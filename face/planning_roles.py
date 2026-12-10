@@ -201,6 +201,18 @@ def processes() -> list[dict]:
     return q("select process, process_name from dims.ref_process order by ord")
 
 
+def roles_right(process: str) -> str:
+    """The right that sets up a planning process's roles (ambiguity #323): named by the process; the one right there was
+    before, from a warehouse not yet rebuilt with it."""
+    try:
+        r = q("select roles_right from dims.ref_process where process = ?", process)
+    except Busy:
+        raise
+    except Exception:
+        r = []
+    return (r[0]["roles_right"] if r else None) or VERB
+
+
 def domains() -> list[dict]:
     return q("select process, domain, domain_name, ord from dims.ref_domain order by process, ord")
 
@@ -407,14 +419,15 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
 
     def show(tpl: str, title: str, active: str, **kw):
         who = who_fn(); ps = processes(); pr = current_process()
-        return page(tpl, title=title, active=active, width="none", steps=STEPS, may=roles.may(who, VERB), holders=holders(VERB), last=session.last,
+        return page(tpl, title=title, active=active, width="none", steps=STEPS, may=roles.may(who, roles_right(pr)), holders=holders(roles_right(pr)), last=session.last,
                     receipt_acts=("planning.",), dims=DIMS, levels=LEVELS, domains=domains(), processes=ps, process=pr, process_name=next((p["process_name"] for p in ps if p["process"] == pr), pr),
                     applying=APPLY, **kw)
 
     def who_may(who: str) -> dict:
-        may = roles.may(who, VERB)
+        verb = roles_right(current_process())            # the right of the process the screens are open on
+        may = roles.may(who, verb)
         return {"check": "who may set up planning roles", "ok": may,
-                "says": f"{who} holds {said(VERB)}" if may else f"{who} does not hold {said(VERB)} — set up by {', '.join(holders(VERB)) or 'nobody yet'}"}
+                "says": f"{who} holds {said(verb)}" if may else f"{who} does not hold {said(verb)} — set up by {', '.join(holders(verb)) or 'nobody yet'}"}
 
     def done(act: str, who: str, subject: str, checks: list, place, ok_says: str, back: str):
         """Placed and back at once; the run follows in the background (DEC-20261124-10)."""
