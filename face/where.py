@@ -23,8 +23,9 @@ HOW = """HOW THE FACE IS PUT TOGETHER
   declares its routes; the calls are at the foot of face/__main__.py. A new page is a module and one line there.
 - A page's template is a string in its own module (PAGE, …), drawn through `page(body, **ctx)`. There is no
   templates folder. The shell, the menu, the session and the stylesheet are the chassis's (99_core_clones/).
-- The menu is PROCESSES in face/__init__.py: process > area > entry > tab, each naming an endpoint and the rights
-  that show it. The context block's choices (version, year, customer, …) are CONTEXT in the same file.
+- The menu is PROCESSES in face/__init__.py: process > area > entry > tab, each naming an endpoint and the facts it
+  works on (`facts(...)`: listed to whoever prepares or reviews one) or, working on none, the rights that show it.
+  The context block's choices (version, year, customer, …) are CONTEXT in the same file.
 - A page reads the warehouse only through face/reads.py, read only: what it shows is what the last run said.
 - An act writes a file to the landing through the chassis's writer and leaves a receipt; the run takes it in.
   The landing tables' columns are the …_COLUMNS lists in face/__init__.py. No page writes the warehouse.

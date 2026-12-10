@@ -78,18 +78,28 @@ CONTEXT_ALL = ("version", "fy", "customer", "material")          # the context k
 COST_SIDE = ("version", "fy", "entity", "cc")                    # a cost-side screen: one cost centre at a time (DEC-20261115-02)
 
 # ---- the processes in play: a register, not a menu ----
-PURCHASING = ["register.supply_plan.maintain"]
+# An entry names the facts it works on, once (ambiguity #331, #340): the menu lists it to whoever prepares or reviews one of
+# them, read from the entitlements. An entry that works on no declared fact keeps its list of rights.
+FACT = "fact:"
+
+
+def facts(*names: str) -> list[str]:
+    """The facts an entry works on, as the marks the shell lists an entry on beside the rights a person holds."""
+    return [FACT + n for n in names]
+
+
+SETUP = facts("ibp_roles_setup", "financial_roles_setup") + ["register.roles.maintain"]      # #324: the set-up entries, and the one fixed right beside them
 PROCESSES = [
     # the planner's own plans, apart from the IBP plan: what each reads, and the copy sent into an IBP plan (DEC-20261121-01)
     # Materials, with four screens (ambiguity #298 (g), #303 (j)): comparing is done on the balance, not a screen of its own
     Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you send into an IBP plan.", own=True, areas=[
         Area("purchasing", "Materials", [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
-            Section("my_plans", "My plans", "plan.purchasing_plans", verbs=PURCHASING + ["delta.supply.enter"]),
-            Section("purchases", "Material balance", "plan.material_purchases", verbs=PURCHASING, uses=("purchasing",)),
-            Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=PURCHASING, uses=("purchasing",)),
+            Section("my_plans", "My plans", "plan.purchasing_plans", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply")),
+            Section("purchases", "Material balance", "plan.material_purchases", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation"), uses=("purchasing",)),
+            Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=facts("supply_contracts", "purchase_prices"), uses=("purchasing",)),
             # read only: how suppliers' orders and growers' estimates have held up (ambiguity #301, #305)
-            Section("suppliers", "Supplier performance", "plan.supplier_performance", verbs=PURCHASING + ["register.supplier_price_list.maintain"]),
+            Section("suppliers", "Supplier performance", "plan.supplier_performance", verbs=facts("supply_contracts", "expected_supply")),
         ]),
     ]),
     Process("ibp", "Integrated business planning", says="Demand through supply to the one set of numbers the business runs on.", areas=[
@@ -116,19 +126,18 @@ PROCESSES = [
         ]),
         Area("supply", "Supply", [
             # the key raw materials in each case's cost, on the Plan (DEC-20261120-05); the purchasing plans are a process of their own
-            Section("exposure", "Material exposure", "plan.material_exposure", uses=("version", "location"),
-                    verbs=["register.supply_plan.maintain", "register.supplier_price_list.maintain", "delta.supply.enter", "read.plan", "read.proof", *FIN_READ]),
+            Section("exposure", "Material exposure", "plan.material_exposure", uses=("version", "location"), verbs=facts("raw_material_requirements", "purchase_prices")),
             # the production requirement by plant, with the stocking points it comes from; production typed over it (DEC-20261117-02)
-            Section("supply", "Supply plan", "plan.supply_plan", uses=("version", "location", "material"), verbs=["delta.supply.enter", "register.supply_plan.maintain", "policy.production.accept", "read.plan", "read.proof"]),
+            Section("supply", "Supply plan", "plan.supply_plan", uses=("version", "location", "material"), verbs=facts("production_quantities")),
             Section("capacity", "Capacity", RUNG, {"slug": "capacity"}, verbs=["register.capacity.machine.maintain", "register.capacity.labour.maintain", "register.capacity.storage.maintain", "register.capacity.logistics.maintain", "schedule.line.enter", "headcount.enter"]),
             # replenishment at each stocking point to an order-up-to target (DEC-20261117-02)
-            Section("inventory", "Inventory", "plan.inventory", uses=("version", "location", "material"), verbs=["register.service_level.maintain", "register.sourcing.maintain", "delta.supply.enter", "read.plan", "read.proof"]),
+            Section("inventory", "Inventory", "plan.inventory", uses=("version", "location", "material"), verbs=facts("inventory_targets")),
             # pallet positions against capacity by class, and the stress test as a reading (DEC-20261117-03)
-            Section("storage", "Storage", "plan.storage", uses=("version",), verbs=["register.capacity.storage.maintain", "delta.supply.enter", "register.supply_plan.maintain", "read.plan", "read.proof"]),
+            Section("storage", "Storage", "plan.storage", uses=("version",), verbs=facts("storage_capacity")),
             # transfers between plants, logistics' side: the freight on each, and the lanes against what is planned on them (ambiguity #288)
-            Section("transfers", "Transfers", "plan.transfers", verbs=["register.capacity.logistics.maintain", "register.supply_plan.maintain", "read.plan", "read.proof"]),
+            Section("transfers", "Transfers", "plan.transfers", verbs=facts("transfer_freight", "material_transfers")),
             # the alternate bills of materials in use in the Plan, with the hours and the store they take (ambiguity #289, #293)
-            Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=["policy.production.accept", "register.supply_plan.maintain", "delta.supply.enter", "read.plan", "read.proof"]),
+            Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use", "bills_of_materials")),
         ]),
         Area("innovation", "Innovation", [
             Section("launches", "Launches", "plan.launches", verbs=["layer.7.enter", "structure.material.maintain", "read.drill"], uses=("version",), tabs=[
@@ -273,12 +282,13 @@ PROCESSES = [
         # read-only: what the plan was given, from whom and when, and what is not yet fit to plan — maintained elsewhere
         # set-up: the rights the plan has, the roles made of them, and composing one of the client's own (DEC-20261114-04)
         Area("roles", "Roles", [
-            Section("roles", "Roles", "plan.roles", verbs=["register.roles.maintain", "read.proof"], tabs=[
-                Tab("roles_rights", "Rights", "plan.roles", verbs=["register.roles.maintain", "read.proof"]),
-                Tab("roles_roles", "Roles", "plan.roles_list", verbs=["register.roles.maintain", "read.proof"]),
-                Tab("roles_compose", "Compose a role", "plan.role_compose", verbs=["register.roles.maintain"])]),
+            # set-up is not part of the chain: these ask the set-up entries at the menu and at the address alike (ambiguity #331 (e), #340 (e))
+            Section("roles", "Roles", "plan.roles", verbs=SETUP, tabs=[
+                Tab("roles_rights", "Rights", "plan.roles", verbs=SETUP),
+                Tab("roles_roles", "Roles", "plan.roles_list", verbs=SETUP),
+                Tab("roles_compose", "Compose a role", "plan.role_compose", verbs=SETUP)]),
             # the four steps are the screens' own cards, so the section lists no tabs (ambiguity #143)
-            Section("planning_roles", "Planning roles", "plan.planning_types", verbs=["register.roles.maintain", "read.proof", "read.plan"], uses=("process",)),
+            Section("planning_roles", "Planning roles", "plan.planning_types", verbs=SETUP, uses=("process",)),
         ]),
         Area("structures", "Structures", [
             Section("structures", "Structures as loaded", "plan.structures", verbs=["read.plan", "read.health", "structure.material.maintain",
@@ -286,6 +296,47 @@ PROCESSES = [
         ]),
     ]),
 ]
+
+
+
+def _entries():
+    for p in PROCESSES:
+        for a in p.areas:
+            for s in a.sections:
+                yield f"{p.label} › {a.label} › {s.label}", s
+                for t in s.tabs:
+                    yield f"{p.label} › {a.label} › {s.label} › {t.label}", t
+
+
+def undeclared() -> list[str]:
+    """Each entry naming a fact the register of facts does not declare, said: the register of processes may name only
+    the facts the entitlements can be given on (ambiguity #340 (c))."""
+    declared = {r["fact"] for r in steady_q("select fact from dims.ref_fact")}
+    return [f"{where} names {v[len(FACT):]}" for where, e in _entries() for v in e.verbs if v.startswith(FACT) and v[len(FACT):] not in declared]
+
+
+def held_of(who: str | None) -> set[str]:
+    """What the shell lists a person's entries on: the rights they hold, and each fact they prepare or review (ambiguity
+    #331 (a), #340 (a)). Refused — no page opens — while an entry names a fact the register does not declare."""
+    bad = undeclared()
+    if bad:
+        raise RuntimeError("the register of processes names facts the register of facts does not declare: " + "; ".join(bad))
+    if not who:
+        return set()
+    return set(roles.actions_held(who)) | {FACT + r["fact"] for r in steady_q(
+        "select distinct fact from dims.planning_authority where person = ? and level in ('prepare', 'review')", who)}
+
+
+def setup_refused(endpoint: str | None, who: str | None) -> list[str] | None:
+    """For a page whose entry names a set-up fact (the administrative kind): what the person would need, where the menu
+    leaves them out — the page is refused at its address on the menu's own test (ambiguity #331 (e), #340 (d)). None: open."""
+    admin = {FACT + r["fact"] for r in steady_q("select fact from dims.ref_fact where kind = 'administrative'")}
+    marks = [e.verbs for _, e in _entries() if e.endpoint == endpoint and not getattr(e, "args", None) and any(v in admin for v in e.verbs)]
+    if not marks:
+        return None
+    held = held_of(who)
+    return None if any(v in held for m in marks for v in m) else marks[0]
+
 
 # a specimen of a client's colours: the face takes them on its named objects only (wordmark, bar, selection, edges, chart
 # series) and keeps every state mark, verdict and total in the scheme's own tones; without --skin the face is unskinned

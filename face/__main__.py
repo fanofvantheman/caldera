@@ -20,7 +20,7 @@ from chassis.run import Runner, attention, health
 from chassis import warehouse as _warehouse
 from chassis.warehouse import Busy, q
 
-from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, roles, session
+from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, held_of, roles, session, setup_refused
 from . import reads
 from . import my_plans
 from . import planning_roles
@@ -121,7 +121,7 @@ def _page(body: str, **ctx) -> str:
     except Busy:
         principals = []
     who = _who() if principals else None
-    held = roles.actions_held(who) if who else set()
+    held = held_of(who)                             # the rights held and the facts prepared or reviewed: what the menu lists entries on (#340)
     acts = ctx.pop("receipt_acts", None)            # a page showing a receipt names the acts it belongs to
     if acts is not None and ctx.get("last") and (ctx["last"].get("by") != who or not any(ctx["last"].get("act", "").startswith(x) for x in acts)):
         ctx["last"] = None
@@ -161,6 +161,25 @@ plan.add_app_template_filter(lambda x: "" if x is None else ("high" if x > 0.02 
 # a page's own controls; the version, year, customer and material are the context, chosen once in the navigation and kept
 # by every form here (DEC-20261113-07)
 TOOLBAR = """{% if extra %}<form class="toolbar" method="get">{{ context_fields() }}{{ extra|safe }}</form>{% endif %}"""
+
+
+SETUP_REFUSED = """<h1>{{ title }}</h1><p class="lede">This page sets up planning roles. It opens for whoever sets up a planning process's roles, and for the holders of the right to maintain the roles; you are neither.</p>
+<p class="hint">Who sets up each process's roles is itself set on Admin → Planning roles, by whoever holds that today.</p>"""
+
+
+@plan.before_request
+def _setup_guard():
+    """Set-up is not part of the chain: a page that sets up roles is refused at its address to whoever the menu leaves
+    out (ambiguity #331 (e), #340 (d)). Every other page opens by its address for reading."""
+    if request.method != "GET":
+        return None
+    try:
+        need = setup_refused(request.endpoint, _who())
+    except Busy:
+        return None
+    if need is None:
+        return None
+    return _page(SETUP_REFUSED, title="Set-up of planning roles"), 403
 
 
 def _busy(title: str, e: Busy) -> str:
@@ -368,7 +387,7 @@ def _head(who: str, held: set[str]) -> str:
 @plan.get("/")
 def home():
     try:
-        who = _who(); held = roles.actions_held(who)
+        who = _who(); held = held_of(who)
         if "demand.plan.submit" in held:
             return _head(who, held)
         reach = [{"label": p.label, "says": p.says,
