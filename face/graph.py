@@ -256,7 +256,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-key{display:flex;gap:1.2rem;font-size:.75rem;color:var(--muted);padding:.5rem .9rem;border-top:1px solid var(--rule)}
 .pg-key svg{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-right:.3rem}
 </style>
-{% if not d %}<p class="lede">{% if noplan %}You keep no plan of your own that reads {{ plan_code }}, so there is nothing of yours to show. Start one under <a href="{{ url_for('plan.purchasing_plans') }}">My plans</a>.{% else %}No key raw material stands on this plan yet.{% endif %}</p>{% else %}
+{% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
   <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small>My plan</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
@@ -1306,7 +1306,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       if (n.kind === "balance"){ const short = M.map(x => x.moves.closing.filter((v, i) => (v || 0) < (x.moves.cover[i] || 0) - 1e-6).length), gaps = short.reduce((t, x) => t + x, 0);
         c += "<p class='line'><b>" + gaps + "</b> gaps <span>periods closing below cover, on " + short.filter(x => x).length + " of " + M.length + " materials</span></p>"; }
       h3.insertAdjacentHTML("afterend", (acts.length ? part("Context") : "") + c); }
-    if (h3 && S.big === "balance" && D.presenting) h3.insertAdjacentHTML("afterend", "<p class='line'><span>your material plan " + esc(D.presenting) + "</span></p>");
+    if (h3 && S.big === "balance") h3.insertAdjacentHTML("afterend", "<p class='line'><span>" + (D.presenting ? "your material plan " + esc(D.presenting) : "the IBP plan " + esc(D.ibp || "") + " · you keep no material plan reading it") + "</span></p>");
     if (acts.length){ const ms = P ? M.filter(inP) : [], prs = ms.map(x => [x, propose(x, P.fence, P.uplift)]);
       const filled = prs.reduce((t, r) => t + r[1].q.filter(x => x > 0).length, 0), tv = prs.reduce((t, r) => t + r[1].value, 0), left = prs.reduce((t, r) => t + r[1].close.filter((c, i) => c < (r[0].moves.cover[i] || 0) - 1e-6).length, 0);
       box.insertAdjacentHTML("beforeend", part("Actions") + "<div class='acts'>" + acts.map(a => "<button type='button' data-act='" + esc(a.key) + "' class='" + (P && P.action.key === a.key ? "on" : "") + "'>" + esc(a.label) + "</button>").join("") + "</div>" + part("Outcomes") +
@@ -2310,7 +2310,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             v = reads.version(version) if version else None
             plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             # the person's own plan presents (ambiguity #319): their newest material plan holding consumption copied from the IBP
-            # plan the graph is open on gives the material figures; with none, nothing presents (ambiguity #325)
+            # plan the graph is open on gives the material figures; with none, what stands in the IBP plan does, and is named (ambiguity #326)
             from . import purchasing_plan as W
             mplan = next((p for p in W.plans(who_fn()) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())), None) if version else None
             bal = {}
@@ -2320,8 +2320,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 nm = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(mplan, "dims.dim_input_material")}
                 pairs = sorted(({"input_code": i, "plant_code": pl, "label": nm.get(i, i)} for i, pl in bal), key=lambda p: (p["label"], p["plant_code"]))
             else:
-                return page(PAGE, title="Planning graph", active="graph", width="none", d=None, noplan=True, me=who_fn(),
-                            plan_code=(v or {}).get("plan_code") or version or "no plan")
+                mplan = None
+                pairs = q("""select distinct s.input_code, s.plant_code, coalesce(m.material_name, s.input_code) AS label
+                         from plan.material_stock s left join dims.dim_input_material m on m.material_code = s.input_code
+                         where s.version_id = ? order by 3, 2""", version) if version else []
             # every key raw material at its plant is sent; which one is followed is chosen in the graph, not above it
             members, by_material = [], {}
             for p in pairs:                               # one stock position a material across the network (plants not told apart)
@@ -2529,8 +2531,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             from flask import url_for
             if not d:
                 return page(PAGE, title="Planning graph", active="graph", width="none", d=None, me=who_fn(), plan_code=(v or {}).get("plan_code") or version or "no plan")
-            d["presenting"] = mplan["name"]
-            d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: code for code, name in plants.items() if code in mplan["plants"]}}}
+            d["presenting"] = mplan["name"] if mplan else None
+            d["ibp"] = (v or {}).get("plan_code") or version
+            # everyone has the way through (ambiguity #318): with no such plan it opens the screen as the person, naming no plan
+            d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: code for code, name in plants.items() if code in mplan["plants"]}}
+                            if mplan else {"url": url_for("plan.material_purchases") + "?", "plants": {}}}
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:
