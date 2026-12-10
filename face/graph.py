@@ -191,7 +191,8 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl>span{display:block;margin-bottom:.1rem;font-size:1.1rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .pg-ctl>b{display:inline-block;font-family:var(--serif);font-size:4.8rem;letter-spacing:-.02em;white-space:nowrap;font-weight:500;color:var(--ink);outline:0;min-width:1ch}
 /* while an object is open the context is a short list in the corner — the values, small — and the drill has the width */
-.pg-canvas.drill .pg-mark>small{font-size:.8rem;margin-bottom:.5rem}.pg-canvas.drill .pg-ctl{margin-bottom:.3rem}.pg-canvas.drill .pg-ctl>span{display:none}
+.pg-mark>small>i{display:block;margin-top:.35rem;font-size:.8rem;font-style:normal;font-weight:400;letter-spacing:.04em;text-transform:none}
+.pg-canvas.drill .pg-mark>small{font-size:.8rem;margin-bottom:.5rem}.pg-canvas.drill .pg-mark>small>i{font-size:.72rem;margin-top:.15rem}.pg-canvas.drill .pg-ctl{margin-bottom:.3rem}.pg-canvas.drill .pg-ctl>span{display:none}
 .pg-canvas.drill .pg-ctl>b{font-size:1.45rem;opacity:.38}.pg-canvas.drill .pg-mark>small{opacity:.4}.pg-canvas.drill .pg-ctl.near>b{opacity:.8}.pg-canvas.drill .pg-ctl .alts{margin:.3rem 0 .8rem;gap:.3rem}.pg-canvas.drill .pg-ctl .alts a{font-size:1.2rem}
 .pg-ctl>b[contenteditable=true]{cursor:text;text-decoration:none;border-bottom:1px solid var(--ink)}
 .pg-ctl .alts{animation:pg-alts .24s ease-out both;display:flex;flex-direction:column;align-items:flex-start;gap:.55rem;margin:.7rem 0 2.2rem;line-height:1.1}
@@ -258,7 +259,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
-  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small>My plan</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
+  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small>{{ "My plan" if d.presenting else "IBP plan" }}<i>{{ d.presenting or d.ibp or "" }}</i></small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
@@ -1306,7 +1307,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       if (n.kind === "balance"){ const short = M.map(x => x.moves.closing.filter((v, i) => (v || 0) < (x.moves.cover[i] || 0) - 1e-6).length), gaps = short.reduce((t, x) => t + x, 0);
         c += "<p class='line'><b>" + gaps + "</b> gaps <span>periods closing below cover, on " + short.filter(x => x).length + " of " + M.length + " materials</span></p>"; }
       h3.insertAdjacentHTML("afterend", (acts.length ? part("Context") : "") + c); }
-    if (h3 && S.big === "balance") h3.insertAdjacentHTML("afterend", "<p class='line'><span>" + (D.presenting ? "your material plan " + esc(D.presenting) : "the IBP plan " + esc(D.ibp || "") + " · you keep no material plan reading it") + "</span></p>");
+    
     if (acts.length){ const ms = P ? M.filter(inP) : [], prs = ms.map(x => [x, propose(x, P.fence, P.uplift)]);
       const filled = prs.reduce((t, r) => t + r[1].q.filter(x => x > 0).length, 0), tv = prs.reduce((t, r) => t + r[1].value, 0), left = prs.reduce((t, r) => t + r[1].close.filter((c, i) => c < (r[0].moves.cover[i] || 0) - 1e-6).length, 0);
       box.insertAdjacentHTML("beforeend", part("Actions") + "<div class='acts'>" + acts.map(a => "<button type='button' data-act='" + esc(a.key) + "' class='" + (P && P.action.key === a.key ? "on" : "") + "'>" + esc(a.label) + "</button>").join("") + "</div>" + part("Outcomes") +
