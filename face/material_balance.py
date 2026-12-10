@@ -35,6 +35,15 @@ def bands() -> list[tuple[float | None, str]]:
     except Exception:            # noqa: BLE001 — a warehouse before the bands
         return [(None, "Days of life left")]
 
+BAL_STYLE = """<style>
+table.bal tr.sum td{font-weight:600;border-top:1px solid var(--ink)}td.short,b.shortmark{font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
+.soft-mark{border-bottom:1px dashed var(--ink)}
+tr.sub td{font-size:.72rem;color:var(--muted);background:rgba(0,0,0,.025)}tr.sub td:first-child{padding-left:1.4rem;font-style:italic}
+td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line,#ccc) 5px 6px)}tr.reg td{background:var(--soft);font-weight:600}
+.barrow{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap;margin-top:.9rem}.barrow input,.barrow select{font:inherit;padding:.2rem .4rem}
+.cbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:.3rem 0 .4rem;font-size:.72rem}.cbar .lab{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.62rem;margin-right:3px}.cbar a,.cbar b{font-weight:400;padding:1px 7px;border:1px solid var(--rule,#ccc);border-radius:999px;color:var(--muted);cursor:pointer;text-decoration:none}.cbar .on{color:var(--ink);border-color:var(--ink)}.cbar .seg{margin-left:6px;display:inline-flex}.cbar .seg a{border-radius:0}.cbar .seg a:first-child{border-radius:999px 0 0 999px}.cbar .seg a:last-child{border-radius:0 999px 999px 0;margin-left:-1px}
+</style>"""
+
 PAGE = """<h1 title="{% filter striptags %}The balance of one key material at one plant in {{ p.name }}, period by period. Each row has one source: the opening is the stock on hand at the close of {{ per(p.actuals_to) }}, then the period before's closing; receipts in transit, scheduled receipts (orders placed with the supplier) and the open orders' dates are the ERP's; expected intake is a crop's; planned purchases are yours — a quantity against the source it comes from, in the period it arrives, priced by the source; usage is the production plan through the bill in use. Click a row to see and change what is behind it.{% endfilter %}">Material balance<small>{{ p.name }} · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a></small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}">
 <label class="field small">Material <select name="material" onchange="this.form.submit()">{% for code, name in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ name }}</option>{% endfor %}</select></label>
@@ -57,14 +66,7 @@ PAGE = """<h1 title="{% filter striptags %}The balance of one key material at on
 {% endif %}
 {% if last_receipt %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last_receipt.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-""" + LIST_STYLE + """<style>
-table.bal tr.sum td{font-weight:600;border-top:1px solid var(--ink)}td.short,b.shortmark{font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
-.soft-mark{border-bottom:1px dashed var(--ink)}
-tr.sub td{font-size:.72rem;color:var(--muted);background:rgba(0,0,0,.025)}tr.sub td:first-child{padding-left:1.4rem;font-style:italic}
-td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line,#ccc) 5px 6px)}tr.reg td{background:var(--soft);font-weight:600}
-.barrow{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap;margin-top:.9rem}.barrow input,.barrow select{font:inherit;padding:.2rem .4rem}
-.cbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:.3rem 0 .4rem;font-size:.72rem}.cbar .lab{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.62rem;margin-right:3px}.cbar a,.cbar b{font-weight:400;padding:1px 7px;border:1px solid var(--rule,#ccc);border-radius:999px;color:var(--muted);cursor:pointer;text-decoration:none}.cbar .on{color:var(--ink);border-color:var(--ink)}.cbar .seg{margin-left:6px;display:inline-flex}.cbar .seg a{border-radius:0}.cbar .seg a:first-child{border-radius:999px 0 0 999px}.cbar .seg a:last-child{border-radius:0 999px 999px 0;margin-left:-1px}
-</style>
+""" + LIST_STYLE + BAL_STYLE + """
 <script>(function(){ var s = null; try { s = JSON.parse(localStorage.getItem("pg-cmp") || "null"); } catch (e) { s = null; }
 s = s && s.show ? s : {show: {since: true, target: true, prior_plan: false, prior_year: false}, pct: false};
 function draw(){ document.querySelectorAll("td.cv[data-amt]").forEach(function(td){ td.textContent = s.pct && td.dataset.pct ? td.dataset.pct : td.dataset.amt; });
@@ -72,8 +74,22 @@ function draw(){ document.querySelectorAll("td.cv[data-amt]").forEach(function(t
 document.addEventListener("click", function(e){ var b = e.target.closest && e.target.closest("[data-cpct]"); if (!b) return; e.preventDefault(); s.pct = b.dataset.cpct === "1";
   try { localStorage.setItem("pg-cmp", JSON.stringify(s)); } catch (x) {} draw(); }); draw(); })();</script>"""
 
-NONE = """<h1>Material balance<small>a purchasing plan's balance</small></h1>
-<p class="lede">You have no purchasing plan yet. Make one on <a href="{{ url_for('plan.purchasing_plans') }}">My plans</a>; it opens here.</p>"""
+# what stands in an IBP plan, read only (ambiguity #339): for someone who keeps no material plan, and for anyone the graph
+# sends with the IBP plan presenting. The same rows as a plan's own, from the plan's last run; nothing behind a row, nothing typed
+IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stands in the IBP plan {{ name }} at its last run. Read only: a balance of your own, with what is behind each row and where purchases are typed, is kept in a material plan of yours.">Material balance<small>the IBP plan {{ name }} · at its last run · read only</small></h1>
+<form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}"><input type="hidden" name="ibp" value="{{ version }}">
+<label class="field small">Material <select name="material" onchange="this.form.submit()">{% for code, nm in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ nm }}</option>{% endfor %}</select></label>
+<label class="field small">Plant <select name="plant" onchange="this.form.submit()">{% for code in plant_codes %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
+<noscript><button class="act">Show</button></noscript><span class="small muted">{{ head }}</span></form>
+<p class="small muted">{{ whose }} · <a href="{{ url_for('plan.purchasing_plans') }}">My plans</a></p>
+{% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan.</p>
+{% else %}
+<div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in table %}<tr class="{{ ' sum' if r.sum }}"><td><span class="caret"></span>{{ r.name }}<span class="from">{{ r.src }}</span></td>
+{% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}</tbody></table></div>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }}</p>
+{% endif %}""" + LIST_STYLE + BAL_STYLE
 
 
 def per(x: str | None) -> str:
@@ -461,11 +477,37 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         finally:
             con.close()
 
+    def ibp_view(version: str | None, who: str) -> str:
+        """What stands in an IBP plan, read only (ambiguity #339): its balance at the last run, material and plant two filters."""
+        version = version or reads.default_version()
+        name = reads.plan_codes().get(version, (version, version))[1] if version else "none"
+        stock = q("select * from plan.material_stock where version_id = ? order by period", version) if version else []
+        info = {r["material_code"]: r for r in q("select * from dims.dim_input_material")}
+        names = {k: r.get("material_name") or k for k, r in info.items()}
+        mats = sorted({(r["input_code"], names.get(r["input_code"], r["input_code"])) for r in stock}, key=lambda x: x[1])
+        plant_codes = sorted({r["plant_code"] for r in stock})
+        mat = request.args.get("material") or (mats[0][0] if mats else "")
+        plant = request.args.get("plant") or next((r["plant_code"] for r in stock if r["input_code"] == mat), plant_codes[0] if plant_codes else "")
+        plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
+        rows = [r for r in stock if r["input_code"] == mat and r["plant_code"] == plant]
+        life = (info.get(mat) or {}).get("life_days")
+        life = int(_f(life)) if life not in (None, "") else None
+        fresh = life == 0
+        k = next(iter(q("select * from dims.ref_key_material where input_code = ? and plant_code = ?", mat, plant)), {})
+        cover = _f(k.get("cover_periods"))
+        unit = (info.get(mat) or {}).get("base_uom") or ""
+        head = " · ".join(x for x in [unit, "fresh, used in the period it arrives" if fresh else (f"cover {cover:g} period{'s' if cover != 1 else ''}" if cover else ""),
+                                      f"{life} days of life when new" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
+        whose = "You are looking at the IBP plan, not a material plan of yours" if W.plans(who) else "You keep no material plan reading it"
+        return page(IBP_PAGE, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
+                    mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table_of(rows, fresh, life) if rows else [],
+                    head=head, whose=whose, fresh=fresh, per=per, q0=q0)
+
     def view():
         c = ctx_fn(); who = who_fn()
         p = W.plan(c.get("purchasing"))
-        if not p or p["owner"] != who:
-            return page(NONE, title="Material balance", active="purchases")
+        if request.args.get("ibp") or not p or p["owner"] != who:      # what stands in the IBP plan, read only (#339)
+            return ibp_view(request.args.get("ibp") or c.get("version"), who)
         names = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(p, "dims.dim_input_material")}
         info = {r["material_code"]: r for r in W.structures(p, "dims.dim_input_material")}
         keys = {(k["input_code"], k["plant_code"]): k for k in W.structures(p, "dims.ref_key_material")}
