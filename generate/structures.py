@@ -375,6 +375,7 @@ INPUT_MATERIALS = [
     ("TOMATO",     "Tomatoes, processing",                  "ingredient", "t",   "Feb-Apr", "", "AU", "Y", "Y"),
     ("SUGAR",      "Sugar, bulk",                           "ingredient", "t",   "",        "SUGAR_IDX", "AU", "Y", ""),
     ("BEANS_DRY",  "Navy beans, dried",                     "ingredient", "t",   "",        "", "AU", "Y", ""),
+    ("PEAR_JUICE_CONC", "Pear juice concentrate",            "ingredient", "t",   "",        "", "AU", "Y", ""),
     ("PASTA_DRY",  "Pasta, dried",                          "ingredient", "t",   "",        "", "AU", "", ""),
     ("STRAW_FROZ", "Strawberries, frozen",                  "ingredient", "t",   "",        "", "IMPORT", "", ""),
     ("BERRY_FROZ", "Raspberries and mixed berries, frozen", "ingredient", "t",   "",        "", "IMPORT", "", ""),
@@ -411,11 +412,11 @@ INPUT_MATERIALS = [
 
 # Every material's useful life once received, in periods (ambiguity #307, #308 (a)): a number, 0 — used in the period it
 # arrives, nothing carried over — or "unlimited". None may be left out: the supply check refuses a world that does.
-USEFUL_LIFE = {
+USEFUL_LIFE = {   # days of life when received (ambiguity #336 (a), (f)): 0, used in the period it arrives; "unlimited", never passes it
     "PEACH": 0, "PEAR": 0, "APRICOT": 0, "TOMATO": 0,
-    "SUGAR": "unlimited", "BEANS_DRY": 24, "PASTA_DRY": 24, "STRAW_FROZ": 18, "BERRY_FROZ": 18, "CITRUS": 12, "TROP_PULP": 12, "FRUIT_PULP": 12,
-    "SAUSAGE": 12, "PEACH_FROZ": 18, "PEACH_PUREE_FROZ": 18, "PEAR_FROZ": 18, "SEASONING": 24, "OLIVE_OIL": 24,
-    "CUP_120": 36, "CUP_170": 36, "PORTION_U": 36, "POUCH_2KG_U": 36, "LABEL": 36, "CARTON": 36,
+    "SUGAR": "unlimited", "PEAR_JUICE_CONC": 360, "BEANS_DRY": 730, "PASTA_DRY": 730, "STRAW_FROZ": 540, "BERRY_FROZ": 540, "CITRUS": 365, "TROP_PULP": 365, "FRUIT_PULP": 365,
+    "SAUSAGE": 365, "PEACH_FROZ": 540, "PEACH_PUREE_FROZ": 540, "PEAR_FROZ": 540, "SEASONING": 730, "OLIVE_OIL": 730,
+    "CUP_120": 1095, "CUP_170": 1095, "PORTION_U": 1095, "POUCH_2KG_U": 1095, "LABEL": 1095, "CARTON": 1095,
 }
 UNLIMITED = ("TINPLATE", "CAN_130_E", "CAN_220_E", "CAN_400_E", "CAN_410_E", "CAN_800_E", "CAN_825_E", "CAN_3KG_E", "MP_SLEEVE", "JAR_250_U", "JAR_500_U",
              "BTL_700_U", "TUBE_140_U", "ENERGY")
@@ -467,6 +468,8 @@ def _components(m: Material) -> list[tuple[str, float, str, float | None]]:
         sugar = 0.0 if pc.startswith("LITE") or pc == "CUP_NAS" else 0.08 if "syrup" in m.material_name or pc.startswith("CUP_JELLY") else 0.02
         if sugar:
             comps.append(("SUGAR", t(sugar), "t"))
+        if "in juice" in m.material_name:                          # the packing juice, made up from concentrate
+            comps.append(("PEAR_JUICE_CONC", t(0.04), "t"))
     elif cat == "TOMATOES":
         comps.append(("TOMATO", t(1.0, 6.0) if pc == "TOM_PASTE" else t(1.0, 2.5) if pc == "TOM_PUREE" else t(0.95, 1.15), "t"))
         if pc in ("TOM_BASIL", "TOM_ONION", "TOM_CHILLI", "TOM_ITALIAN", "TOM_OLIVE"):
@@ -698,6 +701,7 @@ INPUT_STORAGE = [  # input, class, units a position, the unit
     ("PEACH",      "ambient", 1.00,    "t fresh — held after intake as bright stock, about a tonne of fruit a position"),
     ("PEAR",       "ambient", 1.00,    "t fresh — held after intake as bright stock, about a tonne of fruit a position"),
     ("SUGAR",      "ambient", 1.00,    "t — bulk bags"),
+    ("PEAR_JUICE_CONC", "ambient", 1.00, "t — drums"),
     ("BEANS_DRY",  "ambient", 1.00,    "t — bulk bags"),
     ("CAN_410_E",  "ambient", 9000.0,  "cans and ends"),
     ("CUP_120",    "ambient", 24000.0, "cups with lidding"),

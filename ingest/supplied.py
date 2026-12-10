@@ -152,6 +152,9 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
         seen[r["attribute"]].add(r.get("held_by"))
     say("every attribute of a source is declared the ERP's or planning's, once", "required",
         sorted(a for a in attrs if len(seen.get(a, set())) != 1 or not seen[a] <= {"erp", "planning"}), f"{len(attrs)} attributes declared")
+    std = {r.get("setting") for r in R("ref_supplier_standard") if (r.get("value") or "") != ""}
+    say("the business declares in full's tolerance and the level a supplier is expected to reach", "required",
+        sorted({"in_full_tolerance_pct", "expected_level_pct"} - std), "both declared")
     codes_src = {c["contract_code"] for c in contracts}
     orders = R("ref_open_order")
     say("every open order names a key material at a plant and a source on file", "expected",

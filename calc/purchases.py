@@ -54,7 +54,8 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
          opening_quantity: float, opening_cost: float, window: Iterable[str] = (), typed: dict[str, dict] | None = None,
          contracted: dict[str, dict] | None = None, moved: dict[str, dict] | None = None, transit: dict[str, float] | None = None,
          intake: dict[str, dict] | None = None, planned: dict[str, dict] | None = None, life: int | None = None,
-         layers: list[tuple[int, float]] | None = None, made: dict[str, dict] | None = None, sold: dict[str, float] | None = None) -> list[dict]:
+         layers: list[tuple[int, float]] | None = None, made: dict[str, dict] | None = None, sold: dict[str, float] | None = None,
+         days: dict[str, int] | None = None) -> list[dict]:
     """One key material at one plant on one version: a row per period, in order. `requirement` and `price` (the price in
     force) by period. The receipts, most certain first (the movement schedule, ambiguity #303):
       `transit` by period — the stock in transit when the plan opened that arrives then, valued at `opening_cost`
@@ -65,18 +66,21 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
       `typed` by period — {"quantity", "price"}: a receipt with no source (a plan made before sources), bought on the open
                 market at its price or the price in force
     `moved` by period — {"out": x, "in": y, "in_value": z} — the transfers to and from other plants. `life` — how many
-    periods the material keeps once received — 0, used in the period it arrives; None, unlimited (#307, #308 (a)); `made` by
+    days the material keeps once received — 0, used in the period it arrives; None, unlimited (#307, #308 (a), #336 (a)); `made` by
     period — {"quantity", "value"}: receipts from own production, an intermediate made by the allocation of supply at its
     standard cost; `sold` by period — a quantity sold, leaving at the cost basis before life is counted; `layers` — the
-    opening's age, [(age in periods at the close, share)]:
-    each period's receipts are a layer, usage and transfers out take the oldest first, and what passes its life before
-    usage reaches it is the excess perishable stock, which leaves the balance at the period's cost basis."""
+    opening's days of life left at the close, [(days left, share)]; `days` — each period's length in days:
+    each period's receipts are a layer arriving at the period's start with the material's full life, usage and transfers
+    out take the layer with the least life left first, every layer loses the period's days at its end, and what is left of a
+    layer at or below nil days is the excess perishable stock, which leaves the balance at the period's cost basis (#336)."""
     typed, contracted, moved, transit = typed or {}, contracted or {}, moved or {}, transit or {}
     intake, planned, made, sold = intake or {}, planned or {}, made or {}, sold or {}
     window = set(window)
     req = {p: float(requirement.get(p) or 0.0) for p in periods}
     rows, oq, ov = [], float(opening_quantity or 0.0), float(opening_quantity or 0.0) * float(opening_cost or 0.0)
-    lay = [[-int(a), oq * float(sh)] for a, sh in (layers or [(0, 1.0)])] if oq > 1e-9 else []
+    full = float("inf") if life is None else float(life)               # days of life a receipt arrives with
+    days = days or {}
+    lay = [[float(a), oq * float(sh)] for a, sh in layers] if layers and oq > 1e-9 else ([[full, oq]] if oq > 1e-9 else [])
     pool = dict.fromkeys(GRADES, 0.0)
     pool["on_hand"] = max(oq, 0.0)
     for i, p in enumerate(periods):
@@ -113,26 +117,28 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
         sq_out = float(sold.get(p) or 0.0)
         sv_out = sq_out * basis if basis is not None else 0.0
         pre = oq + xq - uq + cq + q + tq + mq - sq_out
-        # age layers: what arrives is one layer, what leaves takes the oldest first; what has passed its life is excess
+        # days of life left: what arrives is one layer at full life, what leaves takes the least life left first (#336 (c), (d))
         inflow, out = xq + cq + q + tin + mq, uq + tout + sq_out
         if inflow > 1e-9:
-            lay.append([i, inflow])
+            lay.append([full, inflow])
+        lay.sort(key=lambda l: l[0])
         for l in lay:
             take = min(l[1], out); l[1] -= take; out -= take
         lay = [l for l in lay if l[1] > 1e-9]
         held, want = sum(l[1] for l in lay), max(pre, 0.0)
-        for l in lay:                                                   # a shortfall carried is made good from the oldest
+        for l in lay:                                                   # a shortfall carried is made good from the least life left
             if held <= want + 1e-9:
                 break
             take = min(l[1], held - want); l[1] -= take; held -= take
         lay = [l for l in lay if l[1] > 1e-9]
         if held < want - 1e-9:
-            lay.append([i, want - held])
+            lay.append([full, want - held])
         xs = 0.0
-        if life is not None:                                            # past its life: older than the periods it keeps (0: the one it arrived in)
-            gone = [l for l in lay if i - l[0] + 1 > life]
-            xs = sum(l[1] for l in gone)
-            lay = [l for l in lay if i - l[0] + 1 <= life]
+        for l in lay:                                                   # the period's days pass: a layer at or below nil ran out of life in it
+            l[0] -= float(days.get(p) or 30)
+        if life is not None:
+            xs = sum(l[1] for l in lay if l[0] <= 1e-9)
+            lay = [l for l in lay if l[0] > 1e-9]
         xsv = xs * basis if basis is not None else 0.0
         clq, clv = pre - xs, ov + xv - uv + cv + av + tv - xsv + mvv - sv_out
         # the grades: receipts join their grade, what leaves takes the most certain first, so the closing rests on the least
@@ -226,6 +232,11 @@ def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = 
     return settle(run, moves) if moves and all(m.get("unit_value") is None for m in moves) else run(moves)
 
 
+def _day(x):
+    import datetime as _dt
+    return x if isinstance(x, _dt.date) else _dt.date.fromisoformat(str(x)[:10])
+
+
 def _maybe(fetch, sql: str) -> list[dict]:
     """A table the calculation reads where it is held — a purchasing plan's copy older than sources, or a warehouse before
     its rebuild, does not hold it, and the balance is worked without it."""
@@ -281,9 +292,11 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     for o in _maybe(fetch, f"select * from {T('dims.ref_open_order')} where stands and delivered_on is null and period is not null"):
         orders.setdefault((o["input_code"], o["plant_code"]), []).append(o)
     layered: dict[tuple, list] = {}
-    for r in _maybe(fetch, f"select input_code, plant_code, age_periods, share from {T('dims.ref_stock_layer')}"):
-        layered.setdefault((r["input_code"], r["plant_code"]), []).append((int(r["age_periods"] or 0), float(r["share"] or 0.0)))
-    life = {r["material_code"]: r["shelf_life_periods"] for r in _maybe(fetch, f"select material_code, shelf_life_periods from {T('dims.dim_input_material')}")}
+    for r in _maybe(fetch, f"select input_code, plant_code, days_left, share from {T('dims.ref_stock_layer')}"):
+        layered.setdefault((r["input_code"], r["plant_code"]), []).append((int(r["days_left"] or 0), float(r["share"] or 0.0)))
+    life = {r["material_code"]: r["life_days"] for r in _maybe(fetch, f"select material_code, life_days from {T('dims.dim_input_material')}")}
+    span = {r["period"]: (_day(r["period_end"]) - _day(r["period_start"])).days + 1
+            for r in _maybe(fetch, f"select period, period_start, period_end from {T('dims.dim_period')}")}
     # the allocation of supply in a planner's own plan (ambiguity #302, #307, #308 (d)): making an intermediate, a sale
     making = {r["bill_code"]: r for r in _maybe(fetch, f"select * from {T('dims.ref_making_bill')}")}
     alloc = allocations or []
@@ -525,7 +538,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             rows = plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
                         window, {p: a for p, a in loose.items() if not (season and p not in season)}, con, mv, {lands: xq} if xq else None,
                         intake=intake, planned=planned, life=int(lf) if lf not in (None, "") else None, layers=layered.get((k["input_code"], k["plant_code"])),
-                        made=made, sold=sold)
+                        made=made, sold=sold, days=span)
             for r in rows:
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
                             "fiscal_year": fy[r["period"]], "source": k["source"] if k["source"] != "contract" or in_term(r["period"]) else "spot",

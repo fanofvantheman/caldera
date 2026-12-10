@@ -316,6 +316,8 @@ SUPPLY_CONTRACTS = [  # code, name, supplier, material, kind, from, through, min
      "fixed price to December; spot after it"),
     ("CANS-A", "Can supply agreement", "Southern Can Company", "CAN_410_E", "continuous", "2026P01", "2028P06", 36000000.0, 54000000.0, 5000000.0, "", "", 0.048, "",
      "fixed for the year; both plants call off against it"),
+    ("JUICE-A", "Pear juice concentrate supply agreement", "Pacific Juice Ingredients", "PEAR_JUICE_CONC", "continuous", "2026P01", "2027P12", 600.0, 900.0, 120.0, "", "", 2100.0, "",
+     "bought in bulk, at least 20 t an order; arrives with about a year of life"),
     # crops (ambiguity #299, #304): a grower's contract — the crop, its yield a hectare at contract — over its fields (CONTRACT_ELEMENTS)
     ("TOMATO-ROSSI", "Tomato grower contract, Rossi", "Rossi Farms", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "", "", "", "the whole crop is taken, settled at intake"),
     ("TOMATO-BIANCHI", "Tomato grower contract, Bianchi", "Bianchi and Sons", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "", "", "", "the whole crop is taken, settled at intake"),
@@ -327,7 +329,7 @@ SUPPLY_CONTRACTS = [  # code, name, supplier, material, kind, from, through, min
     ("PEAR-LOWE", "Pear grower contract, Lowe", "Lowe Orchards", "PEAR", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken; its fields deliver to both plants"),
 ]
 SUPPLY_CONTRACT_LINES = [  # contract, plant, the plant's call-off a period (continuous), hectares contracted for delivery to it (seasonal)
-    ("SUGAR-A", "ECH", 80.0, ""), ("SUGAR-A", "LOX", 30.0, ""), ("BEANS-A", "ECH", 110.0, ""), ("CANS-A", "ECH", 2200000.0, ""), ("CANS-A", "LOX", 1100000.0, ""),
+    ("SUGAR-A", "ECH", 80.0, ""), ("SUGAR-A", "LOX", 30.0, ""), ("BEANS-A", "ECH", 110.0, ""), ("CANS-A", "ECH", 2200000.0, ""), ("CANS-A", "LOX", 1100000.0, ""), ("JUICE-A", "ECH", 30.0, ""), ("JUICE-A", "LOX", 40.0, ""),
     # a crop's line a plant carries the hectares its fields deliver there (their sum), read where a contract holds no fields
     ("TOMATO-ROSSI", "ECH", "", 80.0), ("TOMATO-BIANCHI", "ECH", "", 70.0), ("PEACH-KEMP", "LOX", "", 120.0), ("PEACH-ALESSI", "LOX", "", 90.0),
     ("PEACH-DOYLE", "LOX", "", 90.0), ("PEACH-MURRAY", "ECH", "", 40.0), ("PEACH-PETRIE", "ECH", "", 30.0), ("PEAR-LOWE", "ECH", "", 60.0), ("PEAR-LOWE", "LOX", "", 17.0),
@@ -348,6 +350,8 @@ KEY_MATERIAL_BUYING = [
     ("SUGAR",      "ECH", "contract", 1.0, 1.5, 1.01, "",    "", "", "annual supply contract tied to the sugar index"),
     ("SUGAR",      "LOX", "contract", 1.0, 1.5, 1.01, "",    "", "", "annual supply contract tied to the sugar index"),
     ("BEANS_DRY",  "ECH", "contract", 2.0, 2.5, 1.04, "",    "", "", "fixed-price contract to December; spot after it"),
+    ("PEAR_JUICE_CONC", "ECH", "contract", 2.0, 4.0, 1.00, "", "", "", "the packing juice, bought in bulk on a long lead time"),
+    ("PEAR_JUICE_CONC", "LOX", "contract", 2.0, 6.0, 1.00, "", "", "", "the packing juice, bought in bulk on a long lead time; last season's bulk buy still on hand"),
     ("CAN_410_E",  "ECH", "contract", 1.0, 1.0, 1.00, "",    "", "", "can supply agreement, fixed for the year"),
     ("CAN_410_E",  "LOX", "contract", 1.0, 1.0, 1.00, "",    "", "", "can supply agreement, fixed for the year"),
     ("CUP_120",    "LOX", "spot",     1.5, 1.0, 1.05, "",    0.5, 1, "imported cups bought spot, with the resin index; a shipment on the water"),
@@ -404,7 +408,7 @@ def labels() -> list[dict]:
 
 
 # a source's lead time (ambiguity #298 (c), #303 (d)): whole periods from the act to the arrival — specimen figures
-SOURCE_LEAD = {"SUGAR-A": 1, "BEANS-A": 1, "CANS-A": 2}
+SOURCE_LEAD = {"SUGAR-A": 1, "BEANS-A": 1, "CANS-A": 2, "JUICE-A": 3}
 MARKET_LEAD = 1                     # the open market's, for every material
 # A continuous contract's terms beyond its band (ambiguity #300, #306): the optional volume's notice (periods), the last fiscal
 # period of the cycle it may be called for, its price and its condition in words; a charge a unit for ending a cycle under the
@@ -440,6 +444,15 @@ ATTRIBUTE_HOLDER = {
     "planning": ("lead_periods", "option_notice_periods", "option_last_period", "option_price", "option_condition", "shortfall_charge", "over_max_price",
                  "carry_shortfall", "carry_unused", "note"),
 }
+
+
+# What the business holds its suppliers to (ambiguity #330 (c), (e), #335 (a)): in full within a tolerance (none: exact), and the
+# level a measure is expected to reach — specimen figures
+SUPPLIER_STANDARD = [("in_full_tolerance_pct", 0.0), ("expected_level_pct", 90.0)]
+
+
+def supplier_standard() -> list[dict]:
+    return [{"setting": k, "value": v} for k, v in SUPPLIER_STANDARD]
 
 
 def attribute_holders() -> list[dict]:
@@ -522,6 +535,7 @@ PAST_PATTERN = {
     "SUGAR-A": lambda k: ((), 0, 1.0),
     "CANS-A": lambda k: ((7,) if k % 3 == 0 else (), 10 if k % 4 == 0 else (7 if k % 3 == 0 else 0), 1.0),
     "BEANS-A": lambda k: ((5,) if k == 6 else (), 5 if k == 6 else 0, 0.85 if k % 2 == 0 else 1.0),
+    "JUICE-A": lambda k: ((), 0, 1.0),
 }
 PAST_PERIODS = 16
 
@@ -577,16 +591,24 @@ def last_season() -> tuple[list[dict], list[dict]]:
 
 # The opening's age (ambiguity #303 (g)): the ERP's batches as layers — each a share of the opening and its age in periods
 # at the close; the opening itself stays the stand-in it is. A material with none is one layer received at the close.
-STOCK_LAYERS = [  # input, plant, age in periods at the close, share of the opening
-    ("PEACH_FROZ", "LOX", 9, 0.35), ("PEACH_FROZ", "LOX", 7, 0.65),
-    ("PEAR_FROZ", "LOX", 8, 1.0),
-    ("SUGAR", "ECH", 1, 0.6), ("SUGAR", "ECH", 0, 0.4),
-    ("CUP_120", "LOX", 3, 0.5), ("CUP_120", "LOX", 1, 0.5),
+STOCK_LAYERS = [  # input, plant, days of life left at the close, share of the opening (ambiguity #336 (b))
+    ("PEACH_FROZ", "LOX", 270, 0.35), ("PEACH_FROZ", "LOX", 330, 0.65),
+    ("PEAR_FROZ", "LOX", 300, 1.0),
+    ("PEAR_JUICE_CONC", "LOX", 60, 0.4), ("PEAR_JUICE_CONC", "LOX", 250, 0.6),    # last season's bulk buy, part of it near the end of its life
+    ("PEAR_JUICE_CONC", "ECH", 220, 1.0),
+    ("CUP_120", "LOX", 1005, 0.5), ("CUP_120", "LOX", 1065, 0.5),
 ]
+# The bands stock is read in by days of life left (ambiguity #336 (e)): each band's upper bound in days (none: the last) and its
+# words. Claude's proposal, not ruled.
+LIFE_BANDS = [(30, "Under 30 days left"), (90, "30 to 90 days left"), (180, "90 to 180 days left"), (None, "Over 180 days left")]
 
 
 def stock_layers() -> list[dict]:
-    return [{"input_code": i, "plant_code": p, "age_periods": a, "share": s} for i, p, a, s in STOCK_LAYERS]
+    return [{"input_code": i, "plant_code": p, "days_left": a, "share": s} for i, p, a, s in STOCK_LAYERS]
+
+
+def life_bands() -> list[dict]:
+    return [{"ord": i, "upper_days": "" if u is None else u, "label": l} for i, (u, l) in enumerate(LIFE_BANDS, start=1)]
 
 
 def roles() -> tuple[list[dict], list[dict], list[dict]]:

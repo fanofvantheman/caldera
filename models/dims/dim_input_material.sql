@@ -2,14 +2,14 @@
    that decide how their price behaves, and the key material indicator: a purchase is prepared for a key material every
    month, so its stock is planned and valued (dims.ref_key_material); every other input is valued at its price in force — and the
    perishable indicator beside it: taken in fresh, it does not keep — and its useful life once received (ambiguity #303 (g),
-   #307, #308 (a)): a number of periods (shelf_life_periods), 0 — used in the period it arrives — or unlimited. Every
-   material declares one; it gives each of its age layers a use-by. */
+   #307, #308 (a), #336 (a)): a number of days (life_days), 0 — used in the period it arrives — or unlimited. Every
+   material declares one; a receipt arrives with it, and each layer of stock counts its days of life left down from it. */
 MODEL (name dims.dim_input_material, kind FULL, grain (material_code));
 SELECT material_code::TEXT AS material_code, material_name::TEXT AS material_name, material_type::TEXT AS material_type,
        base_uom::TEXT AS base_uom, NULLIF(campaign_window::TEXT, '') AS campaign_window, NULLIF(commodity_link::TEXT, '') AS commodity_link,
        origin::TEXT AS origin, origin = 'IMPORT' AS is_imported, COALESCE(key_material::TEXT, '') = 'Y' AS is_key_material,
        COALESCE(perishable::TEXT, '') = 'Y' AS is_perishable,
        NULLIF(useful_life::TEXT, '') AS useful_life,
-       TRY_CAST(NULLIF(useful_life::TEXT, '') AS DOUBLE)::INT AS shelf_life_periods,            -- NULL where it is unlimited
+       TRY_CAST(NULLIF(useful_life::TEXT, '') AS DOUBLE)::INT AS life_days,                     -- NULL where it is unlimited
        LOWER(COALESCE(useful_life::TEXT, '')) = 'unlimited' AS life_unlimited
 FROM bronze.dim_input_material

@@ -26,7 +26,14 @@ from .figures import LIST_STYLE
 QFACT, TFACT, AFACT = "purchasing_quantities", "material_transfers", "supply_allocation"
 STATE = {"agreed": "agreed", "anticipated": "anticipated", "market": "indicative", "own": "this plan only"}
 GRADE_SAYS = {"on_hand": "on hand", "confirmed": "confirmed delivery", "firm": "firm right", "indicative": "indicative", "speculative": "speculative"}
-BANDS = ((3, "Up to 3 periods old"), (6, "3 to 6 periods"), (12, "6 to 12 periods"), (None, "Over 12 periods"))
+
+
+def bands() -> list[tuple[float | None, str]]:
+    """The bands stock is read in by days of life left — the world's rows, read here only (ambiguity #336 (e))."""
+    try:
+        return [(r["upper_days"], r["label"]) for r in q("select upper_days, label from dims.ref_life_band order by ord")] or [(None, "Days of life left")]
+    except Exception:            # noqa: BLE001 — a warehouse before the bands
+        return [(None, "Days of life left")]
 
 PAGE = """<h1 title="{% filter striptags %}The balance of one key material at one plant in {{ p.name }}, period by period. Each row has one source: the opening is the stock on hand at the close of {{ per(p.actuals_to) }}, then the period before's closing; receipts in transit, scheduled receipts (orders placed with the supplier) and the open orders' dates are the ERP's; expected intake is a crop's; planned purchases are yours — a quantity against the source it comes from, in the period it arrives, priced by the source; usage is the production plan through the bill in use. Click a row to see and change what is behind it.{% endfilter %}">Material balance<small>{{ p.name }} · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a></small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}">
@@ -127,7 +134,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False) -> list[dict]:
         g = lambda k, sign=1: [sign * _f(r.get(k)) for r in rows]
-        t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": None if fresh else "age"},
+        t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": None if fresh else "life"},
              {"key": "transit_quantity", "name": "Receipts in transit", "src": "ERP", "v": g("transit_quantity")},
              {"key": "scheduled_quantity", "name": "Scheduled receipts", "src": "ERP", "v": g("scheduled_quantity"), "pick": "orders"}]
         if any(_f(r.get("intake_quantity")) for r in rows):
@@ -305,19 +312,27 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     + (f'<table class="bal">{_thead(["Product", "Bill in use"], periods)}<tbody>{body}<tr class="sum"><td colspan="2">Total — the row above</td>{_cells([_f(r.get("consumption_quantity")) for r in rows])}</tr></tbody></table>'
                        if body else "<p class='muted'>The split by product needs this plan's copies to hold production and the bills; take a new copy on My plans.</p>")
                     + bills.panel(p, who, plant))
-        if row == "age":
-            bands = [[0.0] * len(rows) for _ in BANDS]
+        if row == "life":                                # stock by days of life left (#336)
+            bs = bands()
+            by = [[0.0] * len(rows) for _ in bs]
             for i, r in enumerate(rows):
-                for born, qty in r.get("layers") or []:
-                    age = i - born + 1
-                    k = next(j for j, (hi, _) in enumerate(BANDS) if hi is None or age <= hi)
-                    bands[k][i] += qty
-            body = "".join(f"<tr><td>{lab}</td>{_cells(bands[j])}</tr>" for j, (_, lab) in enumerate(BANDS))
-            return (f'<h2>Behind: stock by age<span class="count">{("keeps " + str(life) + " period" + ("s" if str(life) != "1" else "")) if life is not None else "keeps without end"}</span></h2>'
-                    '<p class="hint">The opening as the ERP\'s batches give it, by age; each receipt in the plan adds a layer, and usage takes the oldest first. No lot is followed.</p>'
-                    f'<table class="bal">{_thead(["Age at the end of the period"], periods)}<tbody>{body}'
-                    f'<tr><td>Past its life before it is used</td>{_cells([_f(r.get("excess_quantity")) for r in rows])}</tr>'
-                    f'<tr class="sum"><td>Stock at the end of the period</td>{_cells([sum(b[i] for b in bands) for i in range(len(rows))])}</tr></tbody></table>')
+                for left, qty in r.get("layers") or []:
+                    k = next((j for j, (hi, _) in enumerate(bs) if hi is None or left < float(hi)), len(bs) - 1)
+                    by[k][i] += qty
+            opening = W.structures(p, "dims.ref_stock_layer")
+            first = [x for x in opening if x.get("input_code") == mat and x.get("plant_code") == plant]
+            o0 = _f(rows[0].get("opening_quantity")) if rows else 0.0
+            said = " · ".join(f"{q0(o0 * _f(x.get('share')))} {unit} with {int(_f(x.get('days_left')))} days left" for x in first) if first else \
+                (f"{q0(o0)} {unit} at full life" if life is not None else f"{q0(o0)} {unit}, which keeps without end")
+            body = "".join(f"<tr><td>{escape(lab)}</td>{_cells(by[j])}</tr>" for j, (_, lab) in enumerate(bs))
+            ran = "".join((f'<td class="n short">{q0(_f(r.get("excess_quantity")))}</td>' if _f(r.get("excess_quantity")) else '<td class="n">–</td>') for r in rows)
+            link = url_for("plan.material_purchases", material=mat, plant=plant, row="excess")
+            return (f'<h2>Behind: stock by days of life left<span class="count">{(str(life) + " days of life when new") if life is not None else "keeps without end"}</span></h2>'
+                    f'<p class="hint">Opening stock as read from the ERP: {escape(said)}. Each receipt in the plan adds a layer at full life; usage takes the stock with the least life left first. No lot is followed.</p>'
+                    f'<table class="bal">{_thead(["Days of life left at the end of the period"], periods)}<tbody>'
+                    + (f'<tr><td>Ran out of life in the period</td>{ran}</tr>' if life is not None else '') + body
+                    + f'<tr class="sum"><td>Stock at the end of the period</td>{_cells([sum(b[i] for b in by) for i in range(len(rows))])}</tr></tbody></table>'
+                    + (f'<p class="small"><a href="{escape(link)}">What is done with stock that runs out of life: the excess perishable stock row</a></p>' if life is not None else ''))
         if row in ("excess", "short", "made", "sales"):
             return allocation_panel(row, p, rows, mat, plant, who, unit, names, periods, hidden)
         # nothing chosen: what needs attention
@@ -468,7 +483,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         fresh = life == 0
         cover = _f(k.get("cover_periods"))
         head = " · ".join(x for x in [unit, "fresh, used in the period it arrives" if fresh else (f"cover {cover:g} period{'s' if cover != 1 else ''}" if cover else ""),
-                                      f"in season {season_says(rows)}" if rows and rows[0].get("season") else "", f"keeps {life} periods" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
+                                      f"in season {season_says(rows)}" if rows and rows[0].get("season") else "", f"{life} days of life when new" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
         row = request.args.get("row") or ""
         against = request.args.get("against") or ""
         againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the IBP plan this plan reads")]

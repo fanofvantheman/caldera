@@ -42,12 +42,14 @@ REFERENCE = {
     "ref_key_material_buying": ("cover_periods", "opening_periods", "opening_cost_factor", "opening_quantity", "transit_periods", "transit_arrives"),
     "ref_input_storage": ("units_per_pallet",),
     "ref_open_order": ("quantity", "delivered_quantity"),            # the ERP's open orders, each due date as seen (ambiguity #303 (e))
-    "ref_stock_layer": ("age_periods", "share"),                     # the opening's age, as layers (ambiguity #303 (g))
+    "ref_stock_layer": ("days_left", "share"),                       # the opening's days of life left, as layers (ambiguity #303 (g), #336 (b))
+    "ref_life_band": ("ord", "upper_days"),                          # the bands of days of life left (ambiguity #336 (e))
     "ref_variety": (),                                               # each crop's varieties and their windows (ambiguity #299 (c))
     "ref_label": (),                                                 # the world's words for the build's (ambiguity #304 (b))
     "ref_crop_intake": ("delivered_quantity",),
     "ref_making_bill": ("yield_pct", "conversion_cost"),             # the bills that make an intermediate (ambiguity #308 (b))
-    "ref_attribute_holder": (),                                      # which of a source's attributes the ERP holds (ambiguity #334 (a))
+    "ref_attribute_holder": (),
+    "ref_supplier_standard": ("value",),                             # in full's tolerance and the level expected (ambiguity #335 (a))                                      # which of a source's attributes the ERP holds (ambiguity #334 (a))
     "ref_currency": (),                                              # the rate each currency is read through (ambiguity #306 (e))                      # last season's intake delivered by field (ambiguity #305 (b))
     "ref_storage_capacity": ("pallets", "rate_per_pallet_week", "working_limit"),
     "dim_account": ("payment_terms_days", "settlement_discount_pct"),

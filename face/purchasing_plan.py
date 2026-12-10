@@ -118,7 +118,7 @@ NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_require
 STRUCTURES = {
     "dims.ref_key_material": "select * from dims.ref_key_material order by input_code, plant_code",
     "dims.dim_input_material": "select * from dims.dim_input_material order by material_code",
-    "dims.dim_period": "select period, fiscal_year, fiscal_period from dims.dim_period order by period",
+    "dims.dim_period": "select period, fiscal_year, fiscal_period, period_start, period_end from dims.dim_period order by period",
     "dims.ref_bill": "select plant_code, parent_material, bill_code, bill_name, is_standard, approved, approved_by, approved_on, added_hours_per_k "
                      "from dims.ref_bill order by plant_code, parent_material, bill_code",
     "dims.ref_bom": "select bill_code, plant_code, parent_material, component_material, quantity_per_case, uom, yield_pct from dims.ref_bom "
@@ -129,7 +129,7 @@ STRUCTURES = {
     "dims.supply_contract_line": "select * from dims.supply_contract_line order by contract_code, plant_code",
     "dims.provisional_succession": "select * from dims.provisional_succession order by kind, provisional_id, successor_id",
     "dims.ref_open_order": "select * from dims.ref_open_order order by order_no, line_no, seen_on",
-    "dims.ref_stock_layer": "select * from dims.ref_stock_layer order by input_code, plant_code, age_periods",
+    "dims.ref_stock_layer": "select * from dims.ref_stock_layer order by input_code, plant_code, days_left",
     # a crop's fields, their varieties, the world's words and every estimate recorded on them (ambiguity #299, #304)
     "dims.contract_element": "select * from dims.contract_element order by contract_code, element_code",
     "dims.ref_variety": "select * from dims.ref_variety order by variety",
