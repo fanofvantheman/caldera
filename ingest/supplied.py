@@ -143,6 +143,15 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
         [c["contract_code"] for c in typed_on if (c.get("lead_periods") or "") == ""], f"{len(typed_on)} sources planned against")
     say("every key material held has an open-market source", "expected",
         sorted({i for i, _ in held} - {c["input_code"] for c in contracts if c.get("kind") == "market"}), "one each; with none, the balance gives one at the price in force")
+    # which of a source's attributes the ERP holds and which planning keeps (ambiguity #329 (a), #334 (a)): every one declared, once
+    holder = [r for r in R("ref_attribute_holder") if r.get("kind") == "source"]
+    keep = {"contract_code", "status", "set_by", "set_on", "state", "matched_to", "arrives_on", "scope", "yield_assumption", "source_file", "file_row_number", "_file"}
+    attrs = ({k for c in contracts for k in c} - keep) | {"plants"}
+    seen = defaultdict(set)
+    for r in holder:
+        seen[r["attribute"]].add(r.get("held_by"))
+    say("every attribute of a source is declared the ERP's or planning's, once", "required",
+        sorted(a for a in attrs if len(seen.get(a, set())) != 1 or not seen[a] <= {"erp", "planning"}), f"{len(attrs)} attributes declared")
     codes_src = {c["contract_code"] for c in contracts}
     orders = R("ref_open_order")
     say("every open order names a key material at a plant and a source on file", "expected",

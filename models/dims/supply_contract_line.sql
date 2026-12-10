@@ -7,8 +7,9 @@ WITH latest AS (
   SELECT * FROM bronze.reg_supply_contract_line
   QUALIFY ROW_NUMBER() OVER (PARTITION BY contract_code, plant_code ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1
 ),
-contract AS (
+contract AS (                                  -- a contract the ERP has not yet sent (arrives_on after today) is not held (ambiguity #334 (j))
   SELECT contract_code, status FROM bronze.reg_supply_contract
+  WHERE NULLIF(arrives_on::TEXT, '') IS NULL OR TRY_CAST(arrives_on AS DATE) <= current_date
   QUALIFY ROW_NUMBER() OVER (PARTITION BY contract_code ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1
 )
 SELECT l.contract_code::TEXT AS contract_code, l.plant_code::TEXT AS plant_code, l.call_off_quantity::DOUBLE AS call_off_quantity, l.area::DOUBLE AS area,

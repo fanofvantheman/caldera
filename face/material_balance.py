@@ -21,6 +21,7 @@ from flask import redirect, request, url_for
 from markupsafe import Markup, escape
 
 from . import bills, purchasing_plan as W
+from .figures import LIST_STYLE
 
 QFACT, TFACT, AFACT = "purchasing_quantities", "material_transfers", "supply_allocation"
 STATE = {"agreed": "agreed", "anticipated": "anticipated", "market": "indicative", "own": "this plan only"}
@@ -49,21 +50,12 @@ PAGE = """<h1 title="{% filter striptags %}The balance of one key material at on
 {% endif %}
 {% if last_receipt %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last_receipt.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-<style>
-.pickers{display:flex;gap:1.2rem;align-items:end;flex-wrap:wrap;margin:0 0 1rem}.pickers select{font:inherit;padding:.25rem .5rem}
-table.bal{width:100%}table.bal td.n,table.bal th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-table.bal tr.chosen td{background:var(--soft)}table.bal tr.chosen td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
+""" + LIST_STYLE + """<style>
 table.bal tr.sum td{font-weight:600;border-top:1px solid var(--ink)}td.short,b.shortmark{font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
-.soft-mark{border-bottom:1px dashed var(--ink)}.from{font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-left:.5rem}
-.caret{display:inline-block;width:1rem;color:var(--muted)}a.rowpick{color:inherit;text-decoration:none}a.rowpick:hover{text-decoration:underline}
+.soft-mark{border-bottom:1px dashed var(--ink)}
 tr.sub td{font-size:.72rem;color:var(--muted);background:rgba(0,0,0,.025)}tr.sub td:first-child{padding-left:1.4rem;font-style:italic}
-.behind{border:1px solid var(--ink);border-radius:var(--radius-s,.4rem);padding:1rem 1.2rem 1.1rem;margin-top:1.1rem;background:var(--panel)}
-.behind h2{margin:0 0 .2rem}.behind .hint{margin:.1rem 0 .8rem}.behind td input.cell{width:5.2rem;text-align:right}.behind td.attr{white-space:nowrap}
-.pill{display:inline-block;border:1px solid var(--line,#bbb);border-radius:999px;padding:0 .5rem;font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-.pill.firm{border-color:var(--ink);font-weight:600}.pill.dash{border-style:dashed;border-color:var(--ink)}
 td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line,#ccc) 5px 6px)}tr.reg td{background:var(--soft);font-weight:600}
 .barrow{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap;margin-top:.9rem}.barrow input,.barrow select{font:inherit;padding:.2rem .4rem}
-ul.todo{margin:.3rem 0 0;padding-left:1.1rem}ul.todo li{margin:.25rem 0}
 .cbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:.3rem 0 .4rem;font-size:.72rem}.cbar .lab{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.62rem;margin-right:3px}.cbar a,.cbar b{font-weight:400;padding:1px 7px;border:1px solid var(--rule,#ccc);border-radius:999px;color:var(--muted);cursor:pointer;text-decoration:none}.cbar .on{color:var(--ink);border-color:var(--ink)}.cbar .seg{margin-left:6px;display:inline-flex}.cbar .seg a{border-radius:0}.cbar .seg a:first-child{border-radius:999px 0 0 999px}.cbar .seg a:last-child{border-radius:0 999px 999px 0;margin-left:-1px}
 </style>
 <script>(function(){ var s = null; try { s = JSON.parse(localStorage.getItem("pg-cmp") || "null"); } catch (e) { s = null; }

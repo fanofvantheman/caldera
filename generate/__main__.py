@@ -14,7 +14,7 @@ from . import calendar as cal
 from .structures import (USEFUL_LIFE, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
-from .registers import key_material_buying, supply_contracts, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
+from .registers import key_material_buying, supply_contracts, attribute_holders, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
 from .plan import business_plan_entries, latest_view_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
 from .emit import emit_all, dataclass_rows, header_only
 from . import sender
@@ -130,6 +130,7 @@ def main() -> None:
     tables["ref_stock_layer"] = stock_layers()                           # the opening's age, as layers (ambiguity #303 (g))
     tables["ref_variety"] = varieties()                                  # each crop's varieties and the window each comes in (ambiguity #299 (c))
     tables["ref_label"] = labels()                                       # the world's words for the build's (ambiguity #304 (b))
+    tables["ref_attribute_holder"] = attribute_holders()                 # which of a source's attributes the ERP holds, which planning keeps (ambiguity #334 (a))
     tables["ref_currency"] = currencies()                                # the rate each currency a price is quoted in is read through (ambiguity #306 (e))
     tables["ref_crop_intake"] = last_season()[1]                         # last season's intake delivered by field (ambiguity #305 (b))
     tables.update(costs.reference(periods))           # the entities, their ledgers' cost centres, the mapping, the chart

@@ -226,14 +226,17 @@ def domains() -> list[dict]:
 
 
 # ── the four registers as they stand: the generated set-up and every act placed since, the latest row per key ─────────
-def _latest(landing: LogLanding, key: tuple[str, ...]) -> list[dict]:
-    """What the register's model reads, read here from the files themselves, ordered as the model orders them."""
+def _latest(landing: LogLanding, key: tuple[str, ...], keep=None) -> list[dict]:
+    """What the register's model reads, read here from the files themselves, ordered as the model orders them; `keep`, where
+    given, the rows the model reads at all (a row not yet arrived, or only one kind of act)."""
     rows = []
     master = CONFIG.root / "data" / "generated" / landing.group / f"{landing.table}.csv"
     if master.exists():
         with master.open(newline="", encoding="utf-8") as f:
             rows += [{**r, "source_file": master.name, "file_row_number": i} for i, r in enumerate(csv.DictReader(f), start=2)]
     rows += landing.rows()
+    if keep:
+        rows = [r for r in rows if keep(r)]
     best: dict = {}
     for r in rows:
         k = tuple(r.get(c) or "" for c in key)

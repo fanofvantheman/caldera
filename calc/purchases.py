@@ -275,7 +275,8 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     cal = fetch(f"select period, fiscal_year, fiscal_period from {T('dims.dim_period')} order by period")
     typed = acts if acts is not None else fetch(f"select * from {T('plan.purchase_act')}")
     srcs = sources_of(fetch, T, own)
-    match = {r["contract_code"]: r["matched_to"] for r in _maybe(fetch, f"select contract_code, matched_to from {T('dims.supply_source_match')}")}
+    from calc import provisional as PV                 # a source succeeded by the ERP's reads as its successors (ambiguity #329 (b), #334 (c))
+    succ = PV.succession(fetch, T)
     orders: dict[tuple, list[dict]] = {}
     for o in _maybe(fetch, f"select * from {T('dims.ref_open_order')} where stands and delivered_on is null and period is not null"):
         orders.setdefault((o["input_code"], o["plant_code"]), []).append(o)
@@ -334,7 +335,17 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             oc = float(price.get((v["version_id"], k["input_code"], periods[0])) or 0.0) * float(k["opening_cost_factor"] or 1.0)
             mine = [a for a in typed if a["version_id"] == v["version_id"] and a["input_code"] == k["input_code"] and a["plant_code"] == k["plant_code"]]
             loose = {a["period"]: a for a in mine if not a.get("source_code")}          # from before sources: the open market
-            named = {(match.get(a["source_code"], a["source_code"]), a["period"]): a for a in mine if a.get("source_code")}
+            named: dict[tuple, dict] = {}                # each quantity on the source it resolves to, divided among successors by share
+            for a in mine:
+                if not a.get("source_code"):
+                    continue
+                for to, share in PV.resolve(succ, "source", a["source_code"]):
+                    k_ = (to, a["period"])
+                    qa = float(a["quantity"] or 0.0) * share if a.get("quantity") not in (None, "") else None
+                    if k_ in named and named[k_].get("quantity") not in (None, "") and qa is not None:
+                        named[k_] = {**named[k_], "quantity": float(named[k_]["quantity"]) + qa}
+                    else:
+                        named[k_] = {**a, "source_code": to, "quantity": qa}
             # the scheduled receipts: the ERP's open orders, at their source's price (#303 (e))
             here = [o for o in orders.get((k["input_code"], k["plant_code"]), []) if o["period"] in fp]
             at = [s_ for s_ in srcs if s_["input_code"] == k["input_code"] and s_["plant_code"] == k["plant_code"]]

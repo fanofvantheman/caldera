@@ -47,6 +47,7 @@ REFERENCE = {
     "ref_label": (),                                                 # the world's words for the build's (ambiguity #304 (b))
     "ref_crop_intake": ("delivered_quantity",),
     "ref_making_bill": ("yield_pct", "conversion_cost"),             # the bills that make an intermediate (ambiguity #308 (b))
+    "ref_attribute_holder": (),                                      # which of a source's attributes the ERP holds (ambiguity #334 (a))
     "ref_currency": (),                                              # the rate each currency is read through (ambiguity #306 (e))                      # last season's intake delivered by field (ambiguity #305 (b))
     "ref_storage_capacity": ("pallets", "rate_per_pallet_week", "working_limit"),
     "dim_account": ("payment_terms_days", "settlement_discount_pct"),
@@ -135,6 +136,7 @@ PLAN = {
     "reg_supply_contract": ("minimum_quantity", "maximum_quantity", "period_limit", "yield_per_hectare", "price", "lead_periods",
                             "option_notice_periods", "option_last_period", "option_price", "shortfall_charge", "over_max_price"),
     "reg_supply_contract_line": ("call_off_quantity", "area"),
+    "reg_provisional": ("share",),                                   # provisional records and their successors (ambiguity #334 (c))
     "reg_bill_in_use": (),
     "reg_contract_element": ("area",),
     "reg_supply_estimate": ("quantity", "shift_periods"),
@@ -178,7 +180,8 @@ READ_BY = {
     "reg_stage_setting": ("plan.stage_setting",),
     "reg_recalc_setting": ("plan.recalc_setting",),
     "reg_supersession": ("plan.supersession_link",),
-    "reg_supply_contract": ("dims.supply_contract", "dims.supply_contract_line", "dims.supply_source_match"),
+    "reg_supply_contract": ("dims.supply_contract", "dims.supply_contract_line"),
+    "reg_provisional": ("dims.provisional_succession",),
     "reg_supply_contract_line": ("dims.supply_contract_line",),
     "reg_bill_in_use": ("plan.bill_in_use_act",),
     "reg_contract_element": ("dims.contract_element",),

@@ -111,7 +111,7 @@ CONSUMPTION = {
 # the tables a copy takes only where the warehouse holds them — before its first run with the bills, a copy is as it was
 NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_requirement": "ref_bill",
          "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill",
-         "dims.supply_contract": "supply_source_match", "dims.supply_contract_line": "supply_source_match", "dims.supply_source_match": "supply_source_match",
+         "dims.supply_contract": "provisional_succession", "dims.supply_contract_line": "provisional_succession", "dims.provisional_succession": "provisional_succession",
          "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer",
          "dims.contract_element": "contract_element", "dims.ref_variety": "ref_variety", "dims.ref_label": "ref_label", "plan.supply_estimate": "supply_estimate", "dims.ref_making_bill": "ref_making_bill"}
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from
@@ -127,7 +127,7 @@ STRUCTURES = {
     # the sources of supply, their delivery places and matches, the ERP's open orders and the opening's age (ambiguity #298, #303)
     "dims.supply_contract": "select * from dims.supply_contract order by contract_code",
     "dims.supply_contract_line": "select * from dims.supply_contract_line order by contract_code, plant_code",
-    "dims.supply_source_match": "select * from dims.supply_source_match order by contract_code",
+    "dims.provisional_succession": "select * from dims.provisional_succession order by kind, provisional_id, successor_id",
     "dims.ref_open_order": "select * from dims.ref_open_order order by order_no, line_no, seen_on",
     "dims.ref_stock_layer": "select * from dims.ref_stock_layer order by input_code, plant_code, age_periods",
     # a crop's fields, their varieties, the world's words and every estimate recorded on them (ambiguity #299, #304)
@@ -192,6 +192,12 @@ def plans(who: str | None) -> list[dict]:
     d = _plans_dir()
     out = [json.loads((x / "plan.json").read_text()) for x in d.iterdir() if (x / "plan.json").exists()] if d.is_dir() else []
     return sorted([p for p in out if p["owner"] == who], key=lambda p: p["made_at"], reverse=True)
+
+
+def all_plans() -> list[dict]:
+    """Every materials plan, whoever keeps it — what a source's keeper reads of the plans resting on a source (ambiguity #334 (h), (i))."""
+    d = _plans_dir()
+    return [json.loads((x / "plan.json").read_text()) for x in sorted(d.iterdir()) if (x / "plan.json").exists()] if d.is_dir() else []
 
 
 def plan(pid: str | None) -> dict | None:
@@ -424,7 +430,7 @@ def refresh_one(pid: str, what: str, who: str, plant: str | None = None) -> str:
 
 SAID = {"dims.ref_key_material": "the key materials", "dims.dim_input_material": "materials", "dims.dim_period": "the calendar",
         "dims.ref_bill": "bills", "dims.ref_bom": "bills", "dims.ref_route": "routes", "dims.ref_making_bill": "bills",
-        "dims.supply_contract": "sources of supply", "dims.supply_contract_line": "sources of supply", "dims.supply_source_match": "sources of supply",
+        "dims.supply_contract": "sources of supply", "dims.supply_contract_line": "sources of supply", "dims.provisional_succession": "sources of supply",
         "dims.contract_element": "fields", "dims.ref_variety": "varieties", "dims.ref_label": "names", "plan.supply_estimate": "expected supply",
         "dims.ref_open_order": "open orders", "dims.ref_stock_layer": "the age of stock on hand",
         "plan.input_price_in_force": "prices", "plan.assumption_in_force": "rates in force"}
@@ -495,8 +501,47 @@ def changed_since(p: dict, memo: dict | None = None) -> dict:
             if _differs(base / st["copy"] / f"{t}.csv", now(sql), None)[0]:
                 row = next((k for k, ts in AT_CLOSE.items() if t in ts), "structures")
                 by_row[row].append(SAID.get(t, "master data"))
+        rep = _replaced(p, base / st["copy"], now) if holds("dims.provisional_succession") else []
+        if rep:
+            by_row["structures"] = [x for x in by_row["structures"] if x != SAID["dims.supply_contract"]] + rep
         for row, said in by_row.items():
             out[row] = ("changed: " + ", ".join(dict.fromkeys(said))) if said else None
+    return out
+
+
+FIGURE_SAID = {"price": "price", "minimum_quantity": "at least", "maximum_quantity": "at most", "period_limit": "at most a period", "term_from": "from",
+               "term_through": "through", "price_index": "index", "currency": "currency", "supplier": "supplier", "contract_name": "name"}
+
+
+def _replaced(p: dict, copy: pathlib.Path, now) -> list[str]:
+    """A figure the ERP replaced (ambiguity #329 (f), #334 (g)): each anticipated source the plan's purchases name, held in its
+    copy, that the register now succeeds — its successor and each ERP figure that differs, from what to what."""
+    from calc import provisional as PV
+    held = _read_csv(copy / "dims.provisional_succession.csv")
+    was = {(r["kind"], r["provisional_id"], r["successor_id"]) for r in held}
+    table = PV.succession(lambda sql: now(sql))
+    named = {r.get("source_code") for r in typed(p["id"]) if r.get("source_code")}
+    old = {r["contract_code"]: r for r in _read_csv(copy / "dims.supply_contract.csv")}
+    cur = {r["contract_code"]: r for r in now("select * from dims.supply_contract")}
+    erp = [r["attribute"] for r in now("select attribute from dims.ref_attribute_holder where kind = 'source' and held_by = 'erp'") if r["attribute"] in FIGURE_SAID]
+
+    def show(x) -> str:
+        if x in (None, ""):
+            return "none"
+        try:
+            return f"{float(x):,.2f}".rstrip("0").rstrip(".")
+        except (TypeError, ValueError):
+            return str(x)
+    out = []
+    for (kind, pid), succs in table.items():
+        if kind != "source" or pid not in named or all(("source", pid, s_) in was for s_, _ in succs):
+            continue
+        a = old.get(pid, {})
+        for s_, share in succs:
+            b = cur.get(s_, {})
+            diffs = [f"{FIGURE_SAID[k]} {show(a.get(k))} → {show(b.get(k))}" for k in erp if show(a.get(k)) != show(b.get(k)) and k not in ("contract_name", "supplier")]
+            out.append(f"{a.get('contract_name') or pid} is now the ERP's {b.get('contract_name') or s_}" + (f" ({share:.0%})" if share < 0.9999 else "")
+                       + (": " + ", ".join(diffs) if diffs else ""))
     return out
 
 

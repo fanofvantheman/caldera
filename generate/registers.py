@@ -424,6 +424,32 @@ SOURCE_CURRENCY = {"MKT-CUP_120": ("USD", 0.043)}
 CURRENCIES = [("USD", "FX_AUDUSD", "foreign_per_home")]
 # the open market as a source (ambiguity #298 (a)): one a key material, no supplier, its price empty (read as the price in force)
 MARKET = "MKT-"                     # its code is this and the material's
+# A source procurement expects and the ERP's contract that arrives for it (ambiguity #329, #334 (j), (l)): the anticipated source
+# is kept by procurement; the ERP's contract is held by the register from the day it arrives. Specimen figures.
+ANTICIPATED = [  # code, name, supplier, material, from, through, maximum, a period's limit, price, lead periods, plant, call-off a period, note
+    ("PEACH-RFP-X", "Packer's peach, proposed", "Riverland Fruit Packers", "PEACH", "2027P07", "2027P09", 900.0, 300.0, 680.0, 1, "LOX", 0.0,
+     "a packer's offer of fresh peach in season, under discussion"),
+]
+ERP_ARRIVING = [  # code, name, supplier, material, from, through, minimum, maximum, a period's limit, price, lead periods, plant, call-off a period, arrives on
+    ("PEACH-RFP", "Packer's peach supply agreement", "Riverland Fruit Packers", "PEACH", "2027P07", "2027P09", 0.0, 750.0, 250.0, 675.0, 1, "LOX", 0.0, "2026-12-01"),
+]
+# Which of a source's attributes the ERP holds and which planning keeps (ambiguity #329 (a), #334 (a)): this business's ERP
+ATTRIBUTE_HOLDER = {
+    "erp": ("contract_name", "supplier", "input_code", "kind", "plants", "term_from", "term_through", "price", "price_index", "currency", "minimum_quantity",
+            "maximum_quantity", "period_limit", "region", "yield_per_hectare"),
+    "planning": ("lead_periods", "option_notice_periods", "option_last_period", "option_price", "option_condition", "shortfall_charge", "over_max_price",
+                 "carry_shortfall", "carry_unused", "note"),
+}
+
+
+def attribute_holders() -> list[dict]:
+    return [{"kind": "source", "attribute": a, "held_by": h} for h, attrs in ATTRIBUTE_HOLDER.items() for a in attrs]
+
+
+def provisional_records() -> list[dict]:
+    """The register of provisional records and their successors (ambiguity #329 (b), #334 (c)): the world's anticipated sources, made."""
+    return [{"kind": "source", "provisional_id": a[0], "successor_id": "", "share": "", "state": "made", "plan_id": "", "reason": a[12],
+             "set_by": "procurement@caldera", "set_on": "2026-11-20T09:00:00"} for a in ANTICIPATED]
 
 
 def supply_contracts() -> dict[str, list[dict]]:
@@ -442,11 +468,22 @@ def supply_contracts() -> dict[str, list[dict]]:
                "price": SOURCE_CURRENCY.get(MARKET + i, ("", ""))[1], "price_index": "", "currency": SOURCE_CURRENCY.get(MARKET + i, ("", ""))[0],
                "note": "what can be found, at an indicative price", "region": "", "state": "market", "lead_periods": MARKET_LEAD, "matched_to": "", "status": "live",
                **no_terms, **by} for i in held]
-    return {"reg_supply_contract": [{**dict(zip(cols, c)), "region": CONTRACT_REGION.get(c[0], ""), "state": "agreed", "lead_periods": SOURCE_LEAD.get(c[0], ""),
-                                     "currency": "", "matched_to": "", "status": "live", **no_terms, **SOURCE_TERMS.get(c[0], {}), **by} for c in SUPPLY_CONTRACTS] + market,
+    blank = {k: "" for k in cols}
+    expected = [{**blank, "contract_code": a[0], "contract_name": a[1], "supplier": a[2], "input_code": a[3], "kind": "continuous", "term_from": a[4], "term_through": a[5],
+                 "maximum_quantity": a[6], "period_limit": a[7], "price": a[8], "note": a[12], "region": "", "state": "anticipated", "lead_periods": a[9], "currency": "",
+                 "matched_to": "", "status": "live", **no_terms, "set_by": "procurement@caldera", "set_on": "2026-11-20T09:00:00"} for a in ANTICIPATED]
+    arriving = [{**blank, "contract_code": e[0], "contract_name": e[1], "supplier": e[2], "input_code": e[3], "kind": "continuous", "term_from": e[4], "term_through": e[5],
+                 "minimum_quantity": e[6], "maximum_quantity": e[7], "period_limit": e[8], "price": e[9], "region": "", "state": "agreed", "lead_periods": e[10],
+                 "currency": "", "matched_to": "", "status": "live", **no_terms, "arrives_on": e[13], "set_by": "ERP", "set_on": e[13] + "T06:00:00"} for e in ERP_ARRIVING]
+    rows = [{**dict(zip(cols, c)), "region": CONTRACT_REGION.get(c[0], ""), "state": "agreed", "lead_periods": SOURCE_LEAD.get(c[0], ""),
+             "currency": "", "matched_to": "", "status": "live", **no_terms, **SOURCE_TERMS.get(c[0], {}), **by} for c in SUPPLY_CONTRACTS] + market + expected + arriving
+    return {"reg_supply_contract": [{"arrives_on": "", "scope": "", **r} for r in rows],
             "reg_supply_contract_line": [{"contract_code": c, "plant_code": p, "call_off_quantity": q, "area": a, "status": "live", **by} for c, p, q, a in SUPPLY_CONTRACT_LINES]
                                         + [{"contract_code": MARKET + i, "plant_code": pl, "call_off_quantity": "", "area": "", "status": "live", **by}
-                                           for i, pls in held.items() for pl in pls]}
+                                           for i, pls in held.items() for pl in pls]
+                                        + [{"contract_code": c, "plant_code": pl, "call_off_quantity": q, "area": "", "status": "live", **by}
+                                           for c, pl, q in [(a[0], a[10], a[11]) for a in ANTICIPATED] + [(e[0], e[11], e[12]) for e in ERP_ARRIVING]],
+            "reg_provisional": provisional_records()}
 
 
 # The ERP's open orders (ambiguity #298, #303 (e)), a specimen standing in for Caldera's: each agreed continuous contract
