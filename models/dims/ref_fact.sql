@@ -28,6 +28,9 @@ WITH t AS (SELECT * FROM (VALUES
   ('bills_in_use',             'Bills of materials in use',       'material × plant × period',    'calculated', NULL, 19, 'ibp', 'Materials'),
   ('expected_supply',          'Supply expected against contract', 'contract element × day',      'standing',   NULL, 20, 'ibp', 'Materials'),
   ('bills_of_materials',       'Bills of materials',              'material × plant × bill',      'standing',   NULL, 21, 'ibp', 'Supply'),
-  ('supply_allocation',        'Allocation of supply to production', 'material × plant × period × product', 'calculated', NULL, 22, 'ibp', 'Materials')
+  ('supply_allocation',        'Allocation of supply to production', 'material × plant × period × product', 'calculated', NULL, 22, 'ibp', 'Materials'),
+  -- administrative (ambiguity #324): not facts of the plan — who sets up a planning process's roles, owned and assigned as a fact is
+  ('ibp_roles_setup',          'Set-up of IBP planning roles',        'planning process',            'administrative', NULL, 90, 'ibp', NULL),
+  ('financial_roles_setup',    'Set-up of financial planning roles',  'planning process',            'administrative', NULL, 91, 'financial', NULL)
 ) AS t (fact, fact_name, grain, kind, right_verb, ord, process, business_process))
 SELECT t.*, t.process IN (SELECT process FROM dims.ref_process) AS process_known FROM t

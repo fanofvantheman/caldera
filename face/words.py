@@ -3,7 +3,6 @@ never its code. The codes stay the keys of the role register; this is how they a
 from __future__ import annotations
 
 SAID = {
-    "register.ibp_roles.maintain": "the right to set up integrated business planning's roles",
     "overlay.finance.enter": "the right to type Finance's figures",
     "schedule.line.enter": "the right to type a cost centre's months on the opex schedule",
     "register.cost_input.maintain": "the right to set a schedule line's driver and rate",

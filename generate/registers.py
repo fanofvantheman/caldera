@@ -98,7 +98,7 @@ ROLE_DEFINITIONS = [
     ("RECONCILIATION_OWNER", "Reconciliation owner",      "Enters allocation and timing deltas and records the decision as the named latest view."),
     ("EXECUTIVE",            "Executive",                 "Accepts the decision that resets the reference; approves the business plan and capital."),
     ("HEAD_OF_DEMAND",       "Head of demand planning",   "Leads the demand plan: every unit's demand rolls to them; they alone submit the plan."),
-    ("IBP_MANAGER",          "IBP manager",               "Runs the integrated business planning process: sets up its role types, entitlements, roles and who holds them."),
+    ("ADMINISTRATOR",        "Administrator",             "Installs the plan and can always set up roles, whoever else may: the one fixed way in."),
     ("PLAN_READER",          "Plan reader",               "Reads the plan and its readings at a scope and nothing else."),
     ("AUDITOR",              "Auditor",                   "Reads everything, changes nothing."),
 ]
@@ -120,10 +120,10 @@ ROLE_ACTIONS = {
     "QUALITY":              ["register.yield.maintain", "register.shelf_life.maintain", "read.plan", "read.reading", "read.drill"],
     "PEOPLE":               ["structure.position.maintain", "register.agreement.maintain", "register.unproductive_hours.maintain", "read.plan", "read.reading", "read.pay"],
     "COMMERCIAL_FINANCE":   ["register.assumptions.maintain", "register.cost_input.maintain", "capex.project.enter",
-                             "review.revenue.close", "review.labour.close", "review.opex.close", "review.capital.close", "register.cost_centre_map.maintain", "schedule.line.enter", "register.timing_policy.maintain", "register.customs.maintain", "register.hedge_book.maintain", "register.calendar.maintain", "version.name", "version.freeze", "version.declare_reference", "scenario.create", "standard.derive", "standard.declare", "cycle.open", "cycle.close", "register.roles.maintain", "run.plan", "read.plan", "read.reading", "read.drill", "read.health", "read.proof", "read.pay"],
+                             "review.revenue.close", "review.labour.close", "review.opex.close", "review.capital.close", "register.cost_centre_map.maintain", "schedule.line.enter", "register.timing_policy.maintain", "register.customs.maintain", "register.hedge_book.maintain", "register.calendar.maintain", "version.name", "version.freeze", "version.declare_reference", "scenario.create", "standard.derive", "standard.declare", "cycle.open", "cycle.close", "run.plan", "read.plan", "read.reading", "read.drill", "read.health", "read.proof", "read.pay"],
     "RECONCILIATION_OWNER": ["delta.allocation.enter", "delta.timing.enter", "shaping.enter", "register.customer_priority.maintain", "scenario.promote", "decision.record", "review.reconciliation.close", "review.demand.close", "read.plan", "read.reading", "read.drill", "read.health"],
     "EXECUTIVE":            ["decision.accept", "review.mbr.close", "read.plan", "read.reading", "read.drill", "read.proof"],
-    "IBP_MANAGER":          ["register.ibp_roles.maintain", "read.plan", "read.reading", "read.drill", "read.health", "read.proof"],
+    "ADMINISTRATOR":        ["register.roles.maintain", "read.plan", "read.reading", "read.proof"],
     "PLAN_READER":          ["read.plan", "read.reading"],
     "AUDITOR":              ["read.plan", "read.reading", "read.drill", "read.health", "read.proof"],
 }
@@ -161,7 +161,8 @@ ROLE_ASSIGNMENTS = [
     ("finance.manager@caldera", "RECONCILIATION_OWNER", "organisation", "CAL"),
     ("finance.manager@caldera", "PEOPLE",               "organisation", "CAL"),
     ("gm@caldera",              "EXECUTIVE",            "organisation", "CAL"),
-    ("ibp.manager@caldera",     "IBP_MANAGER",          "organisation", "CAL"),
+    ("ibp.manager@caldera",     "PLAN_READER",          "organisation", "CAL"),     # sets up IBP's planning roles through the role assigned below (ambiguity #324)
+    ("admin@caldera",           "ADMINISTRATOR",        "organisation", "CAL"),
     ("board.pack@caldera",      "PLAN_READER",          "organisation", "CAL"),
     ("auditor@caldera",         "AUDITOR",              "organisation", "CAL"),
     # a role the client composed for itself, held for one kind of plan: the sales director types the Sales cost centre's
@@ -233,6 +234,7 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
     ("PURCHASING_MANAGER", "Materials planner", "Plans what is bought for a plant.", "multiple", "plant", "", ""),
     ("PLANT_MANAGER", "Plant manager", "Plans what a plant makes and who makes it.", "multiple", "plant", "", ""),
     ("COMMERCIAL_FINANCE", "Commercial finance", "Values the plan.", "single", "", "", ""),
+    ("IBP_MANAGER", "IBP manager", "Runs the integrated business planning process and sets up its roles.", "single", "", "", ""),
     ("LOGISTICS_PLANNER", "Logistics planner", "Moves what is sent between sites and keeps what it costs.", "single", "", "", ""),
     ("GROWER_SERVICES", "Grower services", "Keeps what each grower's ground is expected to deliver.", "single", "", "", ""),
     ("PEOPLE", "People and culture", "Keeps what labour costs.", "single", "", "", ""),
@@ -255,7 +257,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1020", "PURCHASING_MANAGER", "Materials planner, Echuca", "ECH", "", ""), ("1021", "PURCHASING_MANAGER", "Materials planner, Loxton", "LOX", "", ""),
     ("1030", "PLANT_MANAGER", "Plant manager, Echuca", "ECH", "", ""), ("1031", "PLANT_MANAGER", "Plant manager, Loxton", "LOX", "", ""),
     ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1045", "LOGISTICS_PLANNER", "Logistics planner", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
-    ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""),
+    ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""), ("1070", "IBP_MANAGER", "IBP manager", "", "", ""),
 ]
 PLANNING_ASSIGNMENTS = [
     ("head.demand@caldera", "1000"), ("planner.carters@caldera", "1001"), ("planner.horeca@caldera", "1002"), ("planner.independents@caldera", "1003"),
@@ -266,7 +268,7 @@ PLANNING_ASSIGNMENTS = [
     ("procurement@caldera", "1016"),        # grower services: held by the procurement manager's person (ambiguity #299 (i); CH, 2026-12-08)     # logistics: the person who holds the network's lanes, until CH says who (ambiguity #288, #292)
     ("materials.planner@caldera", "1018"), ("materials.planner@caldera", "1020"), ("materials.loxton@caldera", "1021"),
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
-    ("finance.manager@caldera", "1060"),
+    ("finance.manager@caldera", "1060"), ("ibp.manager@caldera", "1070"),
 ]
 PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fact and type of one process
     "demand_forecast": {"DEMAND_PLANNER": "prepare", "HEAD_OF_DEMAND": "review", "COMMERCIAL_FINANCE": "read"},
@@ -276,6 +278,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "purchasing_quantities": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "review", "PROCUREMENT_MANAGER": "review", "PLANT_MANAGER": "read"},
     "material_transfers": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read"},
     "transfer_freight": {"LOGISTICS_PLANNER": "prepare", "CENTRAL_MATERIALS_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "ibp_roles_setup": {"IBP_MANAGER": "prepare"}, "financial_roles_setup": {"FINANCIAL_PLANNER": "prepare"},      # who sets up each process's roles (ambiguity #324)
     "supply_allocation": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PLANT_MANAGER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "bills_of_materials": {"PLANT_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "bills_in_use": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PLANT_MANAGER": "review", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},

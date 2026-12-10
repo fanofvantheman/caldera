@@ -111,17 +111,17 @@ P_ENT = FLOW + figures.SAVE_BAR + """{{ flow('entitlements') }}<h2 title="One ro
 <label>Business process<select name="area" onchange="this.form.submit()"><option value="">All business processes</option>{% for a in areas %}<option value="{{ a }}" {{ 'selected' if a == area }}>{{ a }}</option>{% endfor %}</select></label></div></form>
 <form method="post" action="{{ url_for('plan.planning_entitlements_set') }}"><input type="hidden" name="process" value="{{ process }}">{% if one %}<input type="hidden" name="type" value="{{ one.type_code }}">{% endif %}{% if area %}<input type="hidden" name="area" value="{{ area }}">{% endif %}
 {% if one %}<div class="ownwrap"><table class="own one"><thead><tr><th>Planning fact</th><th>Owned by now</th><th><div class="cap">{{ one.domain_name }}</div>{{ one.type_name }}<div class="small muted">{{ 'Multiple' if one.cardinality == 'multiple' else 'Single' }} · {{ one.n_roles }} role{{ '' if one.n_roles == 1 else 's' }}{% if one.dims %}, by {{ one.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th></tr></thead><tbody>
-{% for f in facts %}{% set o = cells.get((f.fact, one.type_code)) == 'prepare' %}<tr class="{{ 'mine' if o }}"><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td><td class="small{{ ' muted' if not f.prepared_by }}">{{ f.prepared_by or 'nobody' }}</td>
+{% for f in facts %}{% set o = cells.get((f.fact, one.type_code)) == 'prepare' %}{% if f.kind == 'administrative' and (loop.first or loop.previtem.kind != 'administrative') %}<tr class="grp"><td colspan="99">Set-up</td></tr>{% endif %}<tr class="{{ 'mine' if o }}"><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td><td class="small{{ ' muted' if not f.prepared_by }}">{{ f.prepared_by or 'nobody' }}</td>
 <td class="{{ 'prepare' if o }}">{% if o %}<span class="ownmark">Owner</span>{% if may %}<select class="give" name="o|{{ f.fact }}" data-fact="{{ f.fact_name }}" data-from="{{ one.type_name }}"><option value="{{ one.type_code }}" selected>Give to…</option>{% for t in every_type if t.type_code != one.type_code %}<option value="{{ t.type_code }}">Give to {{ t.type_name }}</option>{% endfor %}</select>{% endif %}
 {% elif may %}<label class="take"><input type="checkbox" name="o|{{ f.fact }}" value="{{ one.type_code }}" data-fact="{{ f.fact_name }}" data-from="{{ f.prepared_by or 'nobody' }}" data-to="{{ one.type_name }}"><span>Take from {{ f.prepared_by or 'nobody' }}</span></label>{% else %}<span class="muted">reads it</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 {% else %}<div class="ownwrap"><table class="own"><thead><tr><th>Planning fact</th>{% for t in types %}<th><div class="cap">{{ t.domain_name }}</div><a href="{{ url_for('plan.planning_entitlements', process=process, type=t.type_code) }}" title="Open {{ t.type_name }}'s entitlements">{{ t.type_name }}</a><div class="small muted">{{ 'Multiple' if t.cardinality == 'multiple' else 'Single' }} · {{ t.n_roles }} role{{ '' if t.n_roles == 1 else 's' }}{% if t.dims %}, by {{ t.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th>{% endfor %}</tr></thead><tbody>
-{% for f in facts %}<tr><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td>
+{% for f in facts %}{% if f.kind == 'administrative' and (loop.first or loop.previtem.kind != 'administrative') %}<tr class="grp"><td colspan="99">Set-up</td></tr>{% endif %}<tr><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td>
 {% for t in types %}{% set o = cells.get((f.fact, t.type_code)) == 'prepare' %}<td class="{{ 'prepare' if o }}">{% if may %}<label class="owner"><input type="radio" name="o|{{ f.fact }}" value="{{ t.type_code }}" {{ 'checked' if o }} data-fact="{{ f.fact_name }}" data-to="{{ t.type_name }}"><span>Owner</span></label>{% else %}{{ 'Owner' if o else '—' }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>{% endif %}
 {% if may %}{% call save_bar(discard='reset', note='saved by ' ~ who) %}<ul class="moves" hidden></ul>{% endcall %}{% endif %}</form>
 {{ receipt(last) }}
-<style>table.own th .cap{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:400}table.own th a{color:inherit}table.own td{text-align:center}table.own td:first-child,table.own td.small{text-align:left}label.owner{display:flex;gap:.35rem;align-items:center;justify-content:center;cursor:pointer;min-height:1.6rem}label.owner input{opacity:0;margin:0}table.own td:hover label.owner input,label.owner input:focus-visible{opacity:1}label.owner span{visibility:hidden;font-weight:700;font-size:.85rem}label.owner input:checked+span{visibility:visible}
+<style>table.own tr.grp td{text-align:left;font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:1.1rem;border-bottom:1px solid var(--ink)}table.own th .cap{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:400}table.own th a{color:inherit}table.own td{text-align:center}table.own td:first-child,table.own td.small{text-align:left}label.owner{display:flex;gap:.35rem;align-items:center;justify-content:center;cursor:pointer;min-height:1.6rem}label.owner input{opacity:0;margin:0}table.own td:hover label.owner input,label.owner input:focus-visible{opacity:1}label.owner span{visibility:hidden;font-weight:700;font-size:.85rem}label.owner input:checked+span{visibility:visible}
 table.own.one td:last-child{text-align:left;min-width:16rem}table.own.one .ownmark{font-weight:700;font-size:.85rem;margin-right:.6rem}table.own.one select.give{font:inherit;font-size:.85rem;border:1px solid var(--line,#ccc);border-radius:.3rem;background:var(--panel);color:inherit;padding:.1rem .3rem}
 label.take{display:inline-flex;gap:.4rem;align-items:center;cursor:pointer;font-size:.85rem;border:1px solid var(--line,#ccc);border-radius:999px;padding:.12rem .7rem}label.take:hover{border-color:var(--ink)}label.take input{margin:0}label.take:has(input:checked){border-color:var(--ink);background:var(--ink);color:var(--paper,#fff)}
 .savebar .moves{flex-basis:100%;order:-1;margin:0;padding:0 0 0 1.1rem;font-size:.85rem}</style>
@@ -201,16 +201,24 @@ def processes() -> list[dict]:
     return q("select process, process_name from dims.ref_process order by ord")
 
 
-def roles_right(process: str) -> str:
-    """The right that sets up a planning process's roles (ambiguity #323): named by the process; the one right there was
-    before, from a warehouse not yet rebuilt with it."""
+def setup_fact(process: str) -> str | None:
+    """The entry whose owner sets up a planning process's roles (ambiguity #324): named by the process; none from a
+    warehouse not yet rebuilt with it."""
     try:
-        r = q("select roles_right from dims.ref_process where process = ?", process)
+        r = q("select setup_fact from dims.ref_process where process = ?", process)
     except Busy:
         raise
     except Exception:
         r = []
-    return (r[0]["roles_right"] if r else None) or VERB
+    return r[0]["setup_fact"] if r else None
+
+
+def sets_up(process: str) -> list[str]:
+    """Who sets up a planning process's roles: the people assigned a role of the type that owns its set-up entry, and
+    whoever holds the right to maintain the roles — the one fixed way in."""
+    fact = setup_fact(process)
+    own = [r["person"] for r in q("select distinct person from dims.planning_authority where fact = ? and level = 'prepare' order by 1", fact)] if fact else []
+    return list(dict.fromkeys(own + holders(VERB)))
 
 
 def domains() -> list[dict]:
@@ -419,15 +427,15 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
 
     def show(tpl: str, title: str, active: str, **kw):
         who = who_fn(); ps = processes(); pr = current_process()
-        return page(tpl, title=title, active=active, width="none", steps=STEPS, may=roles.may(who, roles_right(pr)), holders=holders(roles_right(pr)), last=session.last,
+        return page(tpl, title=title, active=active, width="none", steps=STEPS, may=who in sets_up(pr), holders=sets_up(pr), last=session.last,
                     receipt_acts=("planning.",), dims=DIMS, levels=LEVELS, domains=domains(), processes=ps, process=pr, process_name=next((p["process_name"] for p in ps if p["process"] == pr), pr),
                     applying=APPLY, **kw)
 
     def who_may(who: str) -> dict:
-        verb = roles_right(current_process())            # the right of the process the screens are open on
-        may = roles.may(who, verb)
+        pr = current_process(); people = sets_up(pr); may = who in people      # of the process the screens are open on
+        name = next((p["process_name"] for p in processes() if p["process"] == pr), pr).lower()
         return {"check": "who may set up planning roles", "ok": may,
-                "says": f"{who} holds {said(verb)}" if may else f"{who} does not hold {said(verb)} — set up by {', '.join(holders(verb)) or 'nobody yet'}"}
+                "says": f"{who} sets up the roles of {name}" if may else f"{who} does not set up the roles of {name} — set up by {', '.join(people) or 'nobody yet'}"}
 
     def done(act: str, who: str, subject: str, checks: list, place, ok_says: str, back: str):
         """Placed and back at once; the run follows in the background (DEC-20261124-10)."""
@@ -560,7 +568,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             tname = {t["type_code"]: t["type_name"] for t in s["types"]}
             prep = {fa: tc for (fa, tc), lv in s["cells"].items() if lv == "prepare"}
             for f in s["facts"]:
-                f["kind_says"] = "calculated" if f["kind"] == "calculated" else "standing"
+                f["kind_says"] = "calculated" if f["kind"] == "calculated" else "whoever owns it sets up these screens" if f["kind"] == "administrative" else "standing"
                 f["prepared_by"] = tname.get(prep.get(f["fact"]))
             # ownership alone is shown and set (ambiguity #137): the matrix opens; opened on one type, the page is that
             # type's entry — every fact, the ones it owns first, the act written out in its cell (ambiguity #264)
@@ -569,7 +577,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             if one:
                 types = [one]
                 fol = [r for r in fol if r["type_name"] == one["type_name"]]
-                facts = sorted(facts, key=lambda f: prep.get(f["fact"]) != one["type_code"])
+                facts = sorted(facts, key=lambda f: (f["kind"] == "administrative", prep.get(f["fact"]) != one["type_code"]))
             # a second filter, the part of the chain (ambiguity #322): the parts the planning graph's foot names, in its order
             from . import graph as _graph
             areas = [p["label"] for p in _graph.PROCESSES]
