@@ -191,6 +191,11 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-ctl>span{display:block;margin-bottom:.1rem;font-size:1.1rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .pg-ctl>b{display:inline-block;font-family:var(--serif);font-size:4.8rem;letter-spacing:-.02em;white-space:nowrap;font-weight:500;color:var(--ink);outline:0;min-width:1ch}
 /* while an object is open the context is a short list in the corner — the values, small — and the drill has the width */
+.pg-mark>small{pointer-events:auto;cursor:pointer;width:fit-content}.pg-mark>small:hover,.pg-mark>small.open{opacity:.92}
+.pg-mark>small .pres{display:none}.pg-mark>small.open .pres{display:block;margin-top:.7rem}
+.pg-mark>small .pres a{display:block;margin-bottom:.6rem;font-size:1.05rem;color:var(--muted);text-decoration:none}.pg-mark>small .pres a:hover{color:var(--ink)}
+.pg-mark>small .pres a>i{display:block;margin-top:.2rem;font-size:.8rem;font-style:normal;font-weight:400;letter-spacing:.04em;text-transform:none}
+.pg-canvas.drill .pg-mark>small .pres a{font-size:.8rem}
 .pg-mark>small>i{display:block;margin-top:.35rem;font-size:.8rem;font-style:normal;font-weight:400;letter-spacing:.04em;text-transform:none}
 .pg-canvas.drill .pg-mark>small{font-size:.8rem;margin-bottom:.5rem}.pg-canvas.drill .pg-mark>small>i{font-size:.72rem;margin-top:.15rem}.pg-canvas.drill .pg-ctl{margin-bottom:.3rem}.pg-canvas.drill .pg-ctl>span{display:none}
 .pg-canvas.drill .pg-ctl>b{font-size:1.45rem;opacity:.38}.pg-canvas.drill .pg-mark>small{opacity:.4}.pg-canvas.drill .pg-ctl.near>b{opacity:.8}.pg-canvas.drill .pg-ctl .alts{margin:.3rem 0 .8rem;gap:.3rem}.pg-canvas.drill .pg-ctl .alts a{font-size:1.2rem}
@@ -259,7 +264,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
-  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small>{{ "My plan" if d.presenting else "IBP plan" }}<i>{{ d.presenting or d.ibp or "" }}</i></small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
+  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the IBP plan, or a plan of your own that reads it">{{ "My plan" if d.presenting else "IBP plan" }}<i>{{ d.presenting or d.ibp or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
@@ -396,6 +401,7 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
   // the column lies behind the drawing: what is pointed at through an empty part of the drawing is the control beneath
   const under = e => e.target === svg ? document.elementsFromPoint(e.clientX, e.clientY).find(x => x !== mk && mk.contains(x)) || null : (mk.contains(e.target) && e.target !== mk ? e.target : null);
   const click = t => { menu.hidden = true; if (editing()) return; if (t.closest("#pg-tolbox")){ tolIn.focus(); return; }
+    if (t.closest("#pg-pres")){ const a = t.closest("a[href]"); if (a) location.href = a.href; else t.closest("#pg-pres").classList.toggle("open"); return; }      // what the graph presents (ambiguity #328)
     if (t.closest("#pg-recalc")){ act({act: "recalc", item: "all"}); return; }
     if (t.matches("[data-refname],[data-vname]")){ t.focus(); return; }
     const a = t.closest("[data-fold],[data-pick],[data-ver],[data-vren],[data-vdrop],[data-go],[data-against],[data-mark],[data-fork],[data-name]"), c = t.closest("[data-ctl]");
@@ -1389,7 +1395,7 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-reopen]")){ e.preventDefault(); G = {action: P.action}; S.sel = null; draw(); return; }
   // place: the proposal written as planned purchases in the person's material plan, where they prepare them; then taken off
   if (e.target.closest("[data-place]")){ e.preventDefault(); if (!P) return; const sent = packP(); clearTimeout(PT); PT = 0;
-    fetch("graph/place", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({p: sent, periods: D.periods})}).then(r => r.json()).then(j => {
+    fetch("graph/place", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({p: sent, periods: D.periods, presents: D.presents})}).then(r => r.json()).then(j => {
       if (j.busy) return; if (!j.kept){ location.reload(); return; }
       P = null; G = null; LASTP = "null"; (act({act: "move", kind: "proposal", p: null}) || Promise.resolve()).then(() => location.reload(), () => location.reload()); });
     return; }
@@ -2079,11 +2085,19 @@ def _derive(sc: dict, mv: dict, pers: list[str]) -> dict:
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
-    def _presenting(version: str | None, who: str) -> dict | None:
-        """The person's material plan that presents on the graph (ambiguity #319): their newest holding consumption copied
-        from the IBP plan the graph is open on."""
+    def _own_plans(version: str | None, who: str) -> list[dict]:
+        """The person's material plans the graph can present: those holding consumption copied from the IBP plan it is open
+        on, newest first."""
         from . import purchasing_plan as W
-        return next((p for p in W.plans(who) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())), None) if version else None
+        return [p for p in W.plans(who) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())] if version else []
+
+    def _presenting(version: str | None, who: str, pick: str | None = None) -> dict | None:
+        """The person's material plan that presents on the graph (ambiguity #319, #328): the one they chose, else their
+        newest; none where they chose the IBP plan or keep no such plan."""
+        own = _own_plans(version, who)
+        if pick == "ibp":
+            return None
+        return next((p for p in own if p["id"] == pick), own[0] if own else None)
 
     @bp.post("/graph/place")
     def graph_place():
@@ -2098,7 +2112,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         who = who_fn()
         try:
             version = ctx_fn().get("version") or reads.default_version()
-            p = _presenting(version, who)
+            p = _presenting(version, who, str(body.get("presents") or "") or None)
             fence = int(pr.get("fence") or 0)
             scope, only = pr.get("scope"), pr.get("set")
             cells, left, barred = {}, 0, {}
@@ -2313,7 +2327,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             # the person's own plan presents (ambiguity #319): their newest material plan holding consumption copied from the IBP
             # plan the graph is open on gives the material figures; with none, what stands in the IBP plan does, and is named (ambiguity #326)
             from . import purchasing_plan as W
-            mplan = next((p for p in W.plans(who_fn()) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())), None) if version else None
+            from flask import request
+            mplan = _presenting(version, who_fn(), request.args.get("presents"))
             bal = {}
             for r in (W.balance(mplan) if mplan else []):
                 bal.setdefault((r["input_code"], r["plant_code"]), []).append(r)
@@ -2534,6 +2549,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 return page(PAGE, title="Planning graph", active="graph", width="none", d=None, me=who_fn(), plan_code=(v or {}).get("plan_code") or version or "no plan")
             d["presenting"] = mplan["name"] if mplan else None
             d["ibp"] = (v or {}).get("plan_code") or version
+            # what the graph can present, for the switch in the corner heading (ambiguity #328); the choice is in the address
+            d["presents"] = "ibp" if not mplan else mplan["id"]
+            d["choices"] = [{"key": "ibp", "kind": "IBP plan", "name": d["ibp"]}] + [{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in _own_plans(version, who_fn())]
             # everyone has the way through (ambiguity #318): with no such plan it opens the screen as the person, naming no plan
             d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: code for code, name in plants.items() if code in mplan["plants"]}}
                             if mplan else {"url": url_for("plan.material_purchases") + "?", "plants": {}}}
