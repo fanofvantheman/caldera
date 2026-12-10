@@ -400,8 +400,9 @@ def home():
 
 
 # ---- the demand plan ----
+# the grid edited in place leads; the commentary is the heading's tooltip (ambiguity #266, #342)
 DEMAND = TOOLBAR + """
-<h1>Demand plan<small>{{ version|plan }} · unconstrained · cases by standard material · {{ where }} · {{ d.n_actual }} actual periods, then the plan for {{ d.n_plan }} · totals by fiscal year with comparatives</small></h1>
+<h1 title="{{ version|plan }} · unconstrained · cases by standard material · {{ where }} · {{ d.n_actual }} actual periods, then the plan for {{ d.n_plan }} · totals by fiscal year with comparatives">Demand plan</h1>
 {% if editable %}<p class="hint">Cells are open: click one, type the total you want, Enter, give a reason. What is placed is an entry on layer {{ layer }} for the difference; the cell shows the run's number until the next run takes it in.</p>
 {% elif can_enter %}<p class="hint">Choose an account as the customer in the context to open the cells for input.</p>{% endif %}
 <div class="wide"><table class="plan tree" {% if editable %}data-cells-post="{{ url_for('plan.cell') }}" data-cells-reasons="reasons"{% endif %}><thead>
@@ -544,7 +545,8 @@ def withdraw():
 
 
 # ---- new entry ----
-NEW = """<h1>New entry<small>a contribution to a layer on an open version — placed as a file, read on the next run</small></h1>
+# the page is its act; the commentary is the heading's tooltip (ambiguity #266, #342)
+NEW = """<h1 title="a contribution to a layer on an open version — placed as a file, read on the next run">New entry</h1>
 {% if not layers %}<p class="lede">{{ who }} holds no enter verb on any layer.</p>{% else %}
 <form class="entry" method="post" action="{{ url_for('plan.entry_new') }}">
 <label>version<select name="version_id">{% for v in versions %}<option value="{{ v.version_id }}">{{ v.version_id }} · {{ v.horizon_start }} – {{ v.horizon_end }}</option>{% endfor %}</select></label>

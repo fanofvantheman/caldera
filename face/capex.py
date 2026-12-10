@@ -28,13 +28,30 @@ LANDING = LogLanding("plan", "reg_capex", COLUMNS)
 KIND_SAYS = {"asset": "on the register", "project": "project", "sustaining": "sustaining rate", "lease": "lease"}
 PLANT_OF = {"CC_E_": "ECH", "CC_L_": "LOX"}
 
-PAGE = """<h1>Projects and depreciation<small>{{ version|plan }} · FY{{ fy }} · the assets as loaded, the projects, the sustaining rates and the leases — cash out, depreciation and book value</small></h1>
-<div class="cards"><div class="card stat"><b>{{ tot.spend|aud }}</b><span>capital spend in FY{{ fy }}'s plan periods · the cash step's capex</span></div>
+# the page opens on what the person does here — a new item, in the leading card, its receipt beneath — and what stands is the
+# check on it, quieter, beneath (ambiguity #266, #342). The commentary is the heading's tooltip
+PAGE = """<h1 title="{{ version|plan }} · FY{{ fy }} · the assets as loaded, the projects, the sustaining rates and the leases — cash out, depreciation and book value. Every charge here lands on the opex schedule — depreciation on 6750, lease charges on 6700 — at its cost centre, as a line the schedule does not type. At a factory cost centre it is fixed factory overhead, and goes to cost of goods with the standard; elsewhere it is a period cost. Nothing here is approved: an item is in the plan from the run after it is entered.">Projects and depreciation</h1>
+{% if may_enter %}<form method="post" action="{{ url_for('plan.capex_enter') }}" class="card lead form-row" id="new"><h2 style="flex-basis:100%">New item</h2>
+<label>kind<select name="kind"><option value="project">project</option><option value="sustaining">sustaining rate</option><option value="lease">lease</option></select></label>
+<label class="grow">name<input name="item_name" required></label>
+<label>project kind<select name="project_kind"><option value="growth">growth</option><option value="sustaining">sustaining</option></select></label>
+<label>class<select name="asset_class">{% for c in classes %}<option value="{{ c.asset_class }}">{{ c.class_name }}</option>{% endfor %}</select></label>
+<label>cost centre<select name="cc">{% for c in centres %}<option value="{{ c.entity_code }}|{{ c.code }}">{{ c.name }} · {{ c.entity_code }}</option>{% endfor %}</select></label>
+<label>spend<input name="spend" inputmode="decimal" size="10"></label><label>spend from<select name="spend_from"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
+<label>spend to<select name="spend_to"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
+<label>in service<select name="in_service_period"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
+<label>life (years)<input name="life_years" size="4" placeholder="the class's"></label><label>lifetime cases<input name="lifetime_units" size="10" placeholder="units of production"></label>
+<label>rate a year<input name="rate" size="5" placeholder="0.03"></label><label>charge a period<input name="lease_charge" size="8"></label>
+<label>lease to<select name="lease_to_period"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
+<label class="grow">the tier it steps<input name="tier" placeholder="optional"></label><label class="grow">note<input name="note"></label>
+<div class="actions"><button class="primary">Enter</button><span class="hint">in the plan after the run; no approval</span></div></form>{% else %}<p class="hint">Items are entered by the holders of {{ verb_said }} at the cost centre: {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}
+{% if last and last.act and last.act.startswith('capex') %}<h2 style="margin-top:1.2rem">Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
+{% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✕' }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<div class="stands quiet" style="margin-top:1.2rem"><div class="cards"><div class="card stat"><b>{{ tot.spend|aud }}</b><span>capital spend in FY{{ fy }}'s plan periods · the cash step's capex</span></div>
 <div class="card stat"><b>{{ tot.dep|aud }}</b><span>depreciation · {{ tot.dep_factory|aud }} of it at factory cost centres — fixed factory overhead, cost of goods</span></div>
 <div class="card stat"><b>{{ tot.lease|aud }}</b><span>lease charges · {{ tot.lease_factory|aud }} at factory cost centres</span></div>
 <div class="card stat"><b>{{ tot.close|aud }}</b><span>book value at the end of {{ last_p }}</span></div></div>
 {% if not plan_p %}<p class="hint">{{ version|plan }} plans no period in FY{{ fy }}.</p>{% endif %}
-<p class="hint">Every charge here lands on the <a href="{{ url_for('plan.schedule') }}">opex schedule</a> — depreciation on 6750, lease charges on 6700 — at its cost centre, as a line the schedule does not type. At a factory cost centre it is fixed factory overhead, and goes to cost of goods with the standard; elsewhere it is a period cost. Nothing here is approved: an item is in the plan from the run after it is entered.</p>
 <h2>Book value by class<span class="count">FY{{ fy }}'s plan periods, {{ plan_p[0] if plan_p else '' }}–{{ last_p }}</span></h2>
 <table><thead><tr><th>Class</th><th>Method</th><th class="n">Opening</th><th class="n">Additions</th><th class="n">Depreciation</th><th class="n">Closing</th></tr></thead><tbody>
 {% for c in by_class %}<tr><td>{{ c.class_name }}</td><td class="small">{{ c.method_says }}</td><td class="n">{{ c.opening|aud }}</td><td class="n">{{ c.additions|aud }}</td><td class="n">{{ c.depreciation|aud }}</td><td class="n">{{ c.closing|aud }}</td></tr>{% endfor %}
@@ -56,23 +73,7 @@ PAGE = """<h1>Projects and depreciation<small>{{ version|plan }} · FY{{ fy }} �
 <table><thead><tr><th>Class</th><th>Method</th><th class="n">Life</th><th class="n">Residual</th></tr></thead><tbody>
 {% for c in classes %}<tr><td>{{ c.class_name }}</td><td class="small">{{ c.method_says }}</td><td class="n">{{ '%g'|format(c.life_years) }} years</td><td class="n">{{ c.residual_pct|pct1 }}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">Straight-line: (cost − residual) ÷ (life × 12) a period, from the period it goes into service, never below residual. Units of production: (cost − residual) × the period's cases made at the plant ÷ the cases over its life — Caldera plans no production by line yet, so the plant's cases are the units. A tier named on an item is the capacity it steps; capacity is not yet planned, so the step is recorded, not read.</p>
-{% if may_enter %}<h2 id="new">New item<span class="count">in the plan after the run; no approval</span></h2>
-<form method="post" action="{{ url_for('plan.capex_enter') }}" class="form-row">
-<label>kind<select name="kind"><option value="project">project</option><option value="sustaining">sustaining rate</option><option value="lease">lease</option></select></label>
-<label class="grow">name<input name="item_name" required></label>
-<label>project kind<select name="project_kind"><option value="growth">growth</option><option value="sustaining">sustaining</option></select></label>
-<label>class<select name="asset_class">{% for c in classes %}<option value="{{ c.asset_class }}">{{ c.class_name }}</option>{% endfor %}</select></label>
-<label>cost centre<select name="cc">{% for c in centres %}<option value="{{ c.entity_code }}|{{ c.code }}">{{ c.name }} · {{ c.entity_code }}</option>{% endfor %}</select></label>
-<label>spend<input name="spend" inputmode="decimal" size="10"></label><label>spend from<select name="spend_from"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
-<label>spend to<select name="spend_to"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
-<label>in service<select name="in_service_period"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
-<label>life (years)<input name="life_years" size="4" placeholder="the class's"></label><label>lifetime cases<input name="lifetime_units" size="10" placeholder="units of production"></label>
-<label>rate a year<input name="rate" size="5" placeholder="0.03"></label><label>charge a period<input name="lease_charge" size="8"></label>
-<label>lease to<select name="lease_to_period"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
-<label class="grow">the tier it steps<input name="tier" placeholder="optional"></label><label class="grow">note<input name="note"></label>
-<button class="primary">Enter</button></form>{% else %}<p class="hint">Items are entered by the holders of {{ verb_said }} at the cost centre: {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}
-{% if last and last.act and last.act.startswith('capex') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
-{% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✕' }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}"""
+</div>"""
 
 WITHDRAW = """{% macro withdraw(i) %}{% if i.may %}<form method="post" action="{{ url_for('plan.capex_withdraw') }}" class="inline"><input type="hidden" name="item_id" value="{{ i.item_id }}"><input name="reason" placeholder="reason" size="10" required><button class="act small">withdraw</button></form>{% endif %}{% endmacro %}"""
 

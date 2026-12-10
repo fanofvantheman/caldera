@@ -188,7 +188,9 @@ MACROS = """{% macro money(x) %}{{ '' if x is none else '{:,.0f}'.format(x) }}{%
 {% for col in s.cols %}{% if col.kind == 'total' %}<td class="n tot"><b>{{ money(g.fy) }}</b></td>{% else %}<td class="n {{ 'closed' if col.kind == 'actual' }}"><b>{{ money(g.by.get(col.period)) }}</b></td>{% endif %}{% endfor %}</tr>{% endmacro %}
 {% macro sch_total(s) %}<tr id="sch-t" class="total"><td class="sticky">Total shown</td><td></td><td></td>{% for col in s.cols %}{% if col.kind == 'total' %}<td class="n tot">{{ money(s.tot_fy) }}</td>{% else %}<td class="n {{ 'closed' if col.kind == 'actual' }}">{{ money(s.tot.get(col.period)) }}</td>{% endif %}{% endfor %}</tr>{% endmacro %}"""
 
-PAGE = figures.SAVE_BAR + MACROS + """<h1>Opex schedule<small>FY{{ fy }} · {{ version|plan }} · {{ s.where }} · every line a driver and a rate; every month driver × rate, adjusted or locked where someone has said so</small></h1>
+# the page opens on its table edited in place, the save bar beneath it and the receipt under that (ambiguity #266, #342); the
+# commentary is the heading's tooltip
+PAGE = figures.SAVE_BAR + MACROS + """<h1 title="FY{{ fy }} · {{ version|plan }} · {{ s.where }} · every line a driver and a rate; every month driver × rate, adjusted or locked where someone has said so.">Opex schedule</h1>
 <p class="hint">{{ entity_note }}</p>
 {% if not s.leaf %}<p class="hint"><b>{{ s.cc_name }}</b> is {{ s.n_beneath }} cost centres: each line here is the sum of its account across them, read only. Lines are typed at a cost centre — choose one in the context{% if s.beneath %}: {% for b in s.beneath %}<a href="{{ url_for('plan.schedule', cc=b.code) }}">{{ b.name }}</a>{{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p>{% endif %}
 {% if s.withheld %}<p class="hint">The labour lines of {{ s.withheld|length }} cost centres planned by name are individual pay, read by {{ s.pay_holders|join(', ') or 'nobody yet' }}: they are left out here and out of every total shown.</p>{% endif %}
@@ -210,7 +212,7 @@ PAGE = figures.SAVE_BAR + MACROS + """<h1>Opex schedule<small>FY{{ fy }} · {{ v
 <button class="act" formaction="{{ url_for('plan.schedule_recalculate') }}">Recalculate</button>{% if s.undo %}<button class="act" formaction="{{ url_for('plan.schedule_undo') }}" title="takes out {{ s.undo }}">Undo</button>{% endif %}{% if s.redo %}<button class="act" formaction="{{ url_for('plan.schedule_redo') }}" title="puts back {{ s.redo }}">Redo</button>{% endif %}{% endcall %}</form>
 {% elif s.open %}<p class="hint">Months are typed by the cost centre's budget holder ({{ s.month_holders|join(', ') }}); drivers and rates by {{ s.method_holders|join(', ') }}.</p>{% endif %}
 </div>
-{% if last and last.act and last.act.startswith('schedule') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
+{% if last and last.act and last.act.startswith('schedule') %}<h2 style="margin-top:1.2rem">Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <style>.schwrap{overflow-x:auto;margin-bottom:.6rem}table.sch{font-size:.8rem;width:max-content;min-width:100%}table.sch td.n{vertical-align:top;white-space:nowrap}
 table.sch .sticky{position:sticky;left:0;background:var(--panel);z-index:1;min-width:16rem}table.sch tr.grp td{background:var(--soft);border-top:1px solid var(--rule)}table.sch tr.grp td.sticky{background:var(--soft)}
