@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from calc import held
 from chassis import receipts
 from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
@@ -347,8 +348,10 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         if not placed:
             session.say(f"{kind} refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
             return redirect(url_for("plan.versions"))
-        if run_plan(who, "versions"):
-            session.say(f"{vid} {'closed — no entry or change is taken on it; it stays readable' if kind == 'close' else 'reopened'}", True)
+        if kind == "reopen":                # its figures are let go before the run, so the run works the plan again (calc/held.py; ambiguity #348)
+            held.release(vid, who, reason)
+        if run_plan(who, "versions"):       # the run that finds a plan closed holds its figures as it leaves them
+            session.say(f"{vid} {'closed — no entry or change is taken on it; its figures are held as they stand and it stays readable' if kind == 'close' else 'reopened — its figures are worked again'}", True)
             return redirect(url_for("plan.versions"))
         return redirect(url_for("plan.run"))
 

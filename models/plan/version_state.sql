@@ -1,7 +1,7 @@
 /* A version is open or closed — the two states a person sees (DEC-20261113-05). Read from the acts: the latest close or
    reopen decides; a version with no act is as it was named (open, or closed when named frozen, closed or retired — the
    data's frozen and closed are one state). Closed means no entry and no change of any register on it; it stays readable,
-   and every calculation keeps reading it. The actuals are closed by the period, not by an act. Whether the version is the
+   and every calculation keeps reading it — its figures as held when it was found closed, not worked again (calc/held.py). The actuals are closed by the period, not by an act. Whether the version is the
    declared reference of another is carried here, because such a version is not reopened.
    Which version is the latest view in force is carried here too: it moves only by promotion (a `promote` act — the
    version comes back whole, nothing merged); naming a version from a base never moves it. */

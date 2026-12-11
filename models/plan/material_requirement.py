@@ -15,6 +15,7 @@ import pandas as pd
 from sqlmesh import ExecutionContext, model
 
 from calc.bills import REQUIREMENT_COLUMNS, bills_read_sql, requirement_sql
+from calc.held import held
 from facts.used import record
 from facts.store import key_of
 
@@ -37,6 +38,8 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     for r in context.fetchdf(bills_read_sql(context.resolve_table)).itertuples(index=False):
         read.setdefault(r.version_id, {}).setdefault(key_of("bills_of_materials", r.plant_code, r.material_code, r.bill_code), []).append(
             [r.component_material, float(r.quantity_per_case), r.uom if isinstance(r.uom, str) else ""])
+    closed = held()                                    # a plan whose figures are held is not worked: what was worked for it here is put aside
     for plan, bills in read.items():
-        record(plan, "raw_material_requirements", bills)
+        if plan not in closed:
+            record(plan, "raw_material_requirements", bills)
     yield df[list(REQUIREMENT_COLUMNS)]

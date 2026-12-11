@@ -14,6 +14,13 @@ default_gateway: local
 model_defaults:
   dialect: duckdb
   start: 2023-07-01
+  # after every model has worked: a closed plan's held figures in place of what was worked for it (calc/held.py)
+  post_statements:
+    - "@held_figures()"
+
+# after a run: every plan found closed and not yet held is held as the run left it
+after_all:
+  - "@hold_closed_plans()"
 
 variables:
   # The fiscal year the plan is written for; history runs up to the latest closed period before it.
