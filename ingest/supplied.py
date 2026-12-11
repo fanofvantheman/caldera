@@ -51,6 +51,14 @@ def _facts() -> list[str]:
     return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / "ref_fact.sql").read_text(), flags=re.M)
 
 
+def _declared(model: str) -> list[str]:
+    """The first column of a build-declared list of rows (models/dims/<model>.sql): the build's own list, not the business's."""
+    return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / f"{model}.sql").read_text(), flags=re.M)
+
+
+CUT_ATTRIBUTES = ("customer_class", "product_class", "margin_per_unit")      # what the default cut can read (face/gaps.py)
+
+
 def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]:
     """Every statement checked: [{what, level, ok, says}]."""
     R = lambda name, sub="reference": _rows(root, landing, sub, name)
@@ -155,6 +163,30 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     std = {r.get("setting") for r in R("ref_supplier_standard") if (r.get("value") or "") != ""}
     say("the business declares in full's tolerance and the level a supplier is expected to reach", "required",
         sorted({"in_full_tolerance_pct", "expected_level_pct"} - std), "both declared")
+    # ── a gap: the classes the cut runs through, its order, the limits by measure, the cover (ambiguity #343 (b)-(e)) ──────
+    classes = ("A", "B", "C", "D")
+    ccls = {r["account_code"]: r.get("customer_class") for r in R("ref_customer_class")}
+    say("every customer has a class, A to D", "required",
+        sorted(a["account_code"] for a in R("dim_account") if ccls.get(a["account_code"]) not in classes), f"{len(ccls)} customers classed")
+    pcls = {r["material_code"]: r.get("product_class") for r in R("ref_product_class")}
+    say("every product has a class, A to D", "required",
+        sorted(m["material_code"] for m in R("dim_material") if pcls.get(m["material_code"]) not in classes), f"{len(pcls)} products classed")
+    cut = R("ref_cut_order")
+    say("the order of the cut names attributes the cut reads, each once", "required",
+        [c.get("attribute") or "" for c in cut if c.get("attribute") not in CUT_ATTRIBUTES] + (["nothing declared"] if not cut else [])
+        + sorted({c["attribute"] for c in cut if sum(1 for x in cut if x.get("attribute") == c.get("attribute")) > 1}), f"{len(cut)} steps")
+    lim = {r["measure"]: r for r in R("ref_delegation_limit")}
+    def _n(x):
+        try:
+            return float(x)
+        except (TypeError, ValueError):
+            return None
+    say("every measure a gap is judged in has its limits, the function's above the planner's", "required",
+        [m for m in _declared("ref_gap_measure") if m not in lim or _n(lim[m].get("local_up_to")) is None or _n(lim[m].get("function_up_to")) is None
+         or _n(lim[m]["function_up_to"]) < _n(lim[m]["local_up_to"])], f"{len(lim)} measures with limits")
+    cov = {(r["input_code"], r["plant_code"]) for r in R("ref_cover_held") if _n(r.get("periods_of_use")) is not None}
+    say("every key material held declares the cover above which it is held above cover", "expected",
+        sorted(f"{i} at {pl}" for i, pl in {(r["input_code"], r["plant_code"]) for r in buy} - cov), f"{len(cov)} declared")
     codes_src = {c["contract_code"] for c in contracts}
     orders = R("ref_open_order")
     say("every open order names a key material at a plant and a source on file", "expected",

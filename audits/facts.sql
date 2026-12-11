@@ -42,3 +42,7 @@ SELECT type_code, process FROM @this_model WHERE NOT process_known;
 AUDIT (name planning_type_domain_known);
 /* blocking: a role type of a domain its planning process does not list */
 SELECT type_code, process, domain FROM @this_model WHERE NOT domain_known;
+
+AUDIT (name response_fact_known);
+/* blocking: a response to a gap entering a fact the register does not declare (ambiguity #343 (m)) */
+SELECT response, fact FROM @this_model WHERE NOT fact_known;

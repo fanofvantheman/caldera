@@ -14,7 +14,7 @@ from . import calendar as cal
 from .structures import (USEFUL_LIFE, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
-from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
+from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
 from .plan import business_plan_entries, latest_view_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
 from .emit import emit_all, dataclass_rows, header_only
 from . import sender
@@ -131,6 +131,11 @@ def main() -> None:
     tables["ref_life_band"] = life_bands()                               # the bands stock is read in by days of life left (ambiguity #336 (e))
     tables["ref_variety"] = varieties()                                  # each crop's varieties and the window each comes in (ambiguity #299 (c))
     tables["ref_label"] = labels()                                       # the world's words for the build's (ambiguity #304 (b))
+    # what a gap is cut and judged by (ambiguity #343 (d), (e), (o)): the classes, the order of the cut, the limits, the cover
+    tables["ref_customer_class"] = customer_classes(ACCOUNTS)
+    tables["ref_cut_order"] = cut_order()
+    tables["ref_delegation_limit"] = delegation_limits()
+    tables["ref_cover_held"] = cover_held()
     tables["ref_supplier_standard"] = supplier_standard()              # in full's tolerance and the level expected (ambiguity #335 (a))
     tables["ref_attribute_holder"] = attribute_holders()                 # which of a source's attributes the ERP holds, which planning keeps (ambiguity #334 (a))
     tables["ref_currency"] = currencies()                                # the rate each currency a price is quoted in is read through (ambiguity #306 (e))
@@ -152,6 +157,7 @@ def main() -> None:
     history["cost_actual"] += costs.capex_actuals(shipments, tables["ref_route"], periods, LATEST_CLOSED, plan["reg_capex"])   # draws nothing
     history["cost_actual"] += costs.material_actuals(shipments, tables["ref_route"], standard_lines(tables), INPUT_MATERIALS, periods, LATEST_CLOSED, args.seed)   # a stream of its own
     tables.update(loads.structure_loads(tables))        # the load before, and one member the client has not finished; draws nothing
+    tables["ref_product_class"] = product_classes(tables["dim_material"])      # every product the load holds, classed (ambiguity #343 (d))
     manifest = emit_all(Path(args.out), tables, history, plan, args.seed, outbox={**waiting, **fcst_waiting})
     # registers with nothing in them yet: the sourcing rules declared over the primary route, production typed over the
     # requirement (DEC-20261117-02 points 3, 8) — their headers alone

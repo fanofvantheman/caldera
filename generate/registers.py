@@ -294,6 +294,10 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "labour_productivity": {"PLANT_MANAGER": "prepare", "PEOPLE": "read"},
     "manufacturing_overhead": {"FINANCIAL_PLANNER": "prepare"},
     "inventory_valuation": {"FINANCIAL_PLANNER": "prepare"},
+    # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
+    "customer_class": {"HEAD_OF_DEMAND": "prepare", "COMMERCIAL_FINANCE": "review", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
+    "product_class": {"HEAD_OF_DEMAND": "prepare", "COMMERCIAL_FINANCE": "review", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
+    "delegation_limits": {"IBP_MANAGER": "prepare", "COMMERCIAL_FINANCE": "read"},
 }
 
 
@@ -449,6 +453,46 @@ ATTRIBUTE_HOLDER = {
 # What the business holds its suppliers to (ambiguity #330 (c), (e), #335 (a)): in full within a tolerance (none: exact), and the
 # level a measure is expected to reach — specimen figures
 SUPPLIER_STANDARD = [("in_full_tolerance_pct", 0.0), ("expected_level_pct", 90.0)]
+
+
+# What a gap is judged and cut by (ambiguity #343 (b)-(e), (o)): the world's rows, placeholders until CH says, said so in
+# the storyline. Customer class and product class A to D, a standing fact each; the order the default cut runs through;
+# for each measure, up to how much a planner settles alone and up to how much the function's review does; the cover above
+# which stock is held above cover, in periods of use.
+CUSTOMER_CLASS = {"WES": "A", "CAR": "A", "MER": "B", "CRS": "B", "BRD": "C", "ALS": "C", "EXPJ": "D"}
+CUT_ORDER = [("customer_class", "D to A"), ("product_class", "D to A"), ("margin_per_unit", "least first")]
+DELEGATION_LIMITS = [  # measure, local up to, function review up to — dollars over the horizon
+    ("operating_profit", 50_000, 250_000), ("gross_profit", 50_000, 250_000), ("opex", 25_000, 100_000),
+    ("working_capital", 250_000, 1_000_000), ("depreciation", 25_000, 100_000)]
+COVER_HELD = {"PEACH_FROZ": 6.0, "PEACH_PUREE_FROZ": 6.0, "PEAR_FROZ": 6.0}     # periods of use; any other key material: its cover planned + 2
+
+
+def customer_classes(accounts: list[tuple]) -> list[dict]:
+    return [{"account_code": a[0], "customer_class": CUSTOMER_CLASS.get(a[0], "C")} for a in accounts]
+
+
+def product_classes(materials: list[dict]) -> list[dict]:
+    """A class on every product, one launching or not finished included: the tenth by volume A, the next fifth B, then C; a
+    product delisting, and the last tenth, D."""
+    ranked = sorted(materials, key=lambda m: -float(m.get("base_cases_per_week") or 0))
+    n = len(ranked)
+    def cls(i, m):
+        if m.get("lifecycle_status") == "delisting" or i >= n * 0.9:
+            return "D"
+        return "A" if i < n * 0.1 else "B" if i < n * 0.3 else "C"
+    return [{"material_code": m["material_code"], "product_class": cls(i, m)} for i, m in enumerate(ranked)]
+
+
+def cut_order() -> list[dict]:
+    return [{"ord": i, "attribute": a, "direction": d} for i, (a, d) in enumerate(CUT_ORDER, start=1)]
+
+
+def delegation_limits() -> list[dict]:
+    return [{"measure": m, "local_up_to": a, "function_up_to": b} for m, a, b in DELEGATION_LIMITS]
+
+
+def cover_held() -> list[dict]:
+    return [{"input_code": r[0], "plant_code": r[1], "periods_of_use": COVER_HELD.get(r[0], float(r[3] or 0) + 2.0)} for r in KEY_MATERIAL_BUYING]
 
 
 def supplier_standard() -> list[dict]:

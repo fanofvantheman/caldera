@@ -1,0 +1,17 @@
+/* The responses to a gap (ambiguity #343 (m)): each an act the build already has that moves the gap's balance, declared once —
+   its name, the fact it enters, the kinds of gap it answers, the measure what it commits falls in and where that is read
+   (`freight` — the freight kept on a transfer; `figure` — already in the gap's own figure). Offered in `ord`: the alternate
+   bill first. Planned: a row of its fact standing in the plan presenting for the gap's material and plant in the horizon
+   (face/gaps.py, which refuses a response it cannot read). */
+MODEL (name dims.ref_response, kind FULL, grain (response), audits (response_fact_known));
+WITH t AS (SELECT * FROM (VALUES
+  ('alternate_bill', 'Put an alternate bill in use',          'bills_in_use',          'short',             'gross_profit',    'figure',  1),
+  ('buy',            'Buy from a source or the open market',  'purchasing_quantities', 'short',             'working_capital', 'figure',  2),
+  ('transfer_in',    'Transfer from another plant',           'material_transfers',    'short',             'opex',            'freight', 3),
+  ('shares',         'Enter the shares of the shortage',      'supply_allocation',     'short',             'gross_profit',    'figure',  4),
+  ('make',           'Make an intermediate',                  'supply_allocation',     'excess',            'working_capital', 'figure',  5),
+  ('pack',           'Pack more',                             'supply_allocation',     'excess',            'working_capital', 'figure',  6),
+  ('sell',           'Sell',                                  'supply_allocation',     'excess,above_cover','gross_profit',    'figure',  7),
+  ('transfer_out',   'Transfer to another plant',             'material_transfers',    'above_cover',       'opex',            'freight', 8)
+) AS t (response, response_name, fact, answers, measure, cost_read, ord))
+SELECT t.*, t.fact IN (SELECT fact FROM dims.ref_fact) AS fact_known FROM t

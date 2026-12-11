@@ -49,6 +49,9 @@ REFERENCE = {
     "ref_crop_intake": ("delivered_quantity",),
     "ref_making_bill": ("yield_pct", "conversion_cost"),             # the bills that make an intermediate (ambiguity #308 (b))
     "ref_attribute_holder": (),
+    "ref_customer_class": (), "ref_product_class": (), "ref_cut_order": ("ord",),           # the classes and the order of the cut (ambiguity #343 (c), (d))
+    "ref_delegation_limit": ("local_up_to", "function_up_to"),                             # how far each level settles a gap, by measure (ambiguity #343 (e))
+    "ref_cover_held": ("periods_of_use",),                                                 # the cover above which stock is held above cover (ambiguity #343 (a))
     "ref_supplier_standard": ("value",),                             # in full's tolerance and the level expected (ambiguity #335 (a))                                      # which of a source's attributes the ERP holds (ambiguity #334 (a))
     "ref_currency": (),                                              # the rate each currency is read through (ambiguity #306 (e))                      # last season's intake delivered by field (ambiguity #305 (b))
     "ref_storage_capacity": ("pallets", "rate_per_pallet_week", "working_limit"),

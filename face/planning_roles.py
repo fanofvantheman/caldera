@@ -571,7 +571,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             tname = {t["type_code"]: t["type_name"] for t in s["types"]}
             prep = {fa: tc for (fa, tc), lv in s["cells"].items() if lv == "prepare"}
             for f in s["facts"]:
-                f["kind_says"] = "calculated" if f["kind"] == "calculated" else "whoever owns it sets up these screens" if f["kind"] == "administrative" else "standing"
+                f["kind_says"] = "calculated" if f["kind"] == "calculated" else "set up by whoever owns it" if f["kind"] == "administrative" else "standing"
                 f["prepared_by"] = tname.get(prep.get(f["fact"]))
             # ownership alone is shown and set (ambiguity #137): the matrix opens; opened on one type, the page is that
             # type's entry — every fact, the ones it owns first, the act written out in its cell (ambiguity #264)
