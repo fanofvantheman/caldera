@@ -103,8 +103,8 @@ DIST_RES = [("Receiving", "hours", lambda i, o, c: i * 0.10), ("Picking and pack
 # what each location can do in a week, in the order of DIST_RES
 DIST_CAP = {"ADL": (30, 160, 24, 60, 228, 10), "BNE": (30, 170, 24, 60, 266, 14), "MEL": (60, 360, 50, 120, 494, 26), "SYD": (60, 340, 50, 120, 494, 24),
             "ECH": (120, 680, 100, 240, 950, 50), "LOX": (60, 420, 50, 120, 570, 26)}
-ACTIONS = [{"key": "balance_plan", "label": "Balance the plan", "on": ["*", "balance"], "fence": 2, "uplift": 0, "cpi": True, "plain": True},
-           {"key": "propose_purchases", "label": "Propose purchases", "on": ["balance"], "fence": 2, "uplift": 5}]
+# "Balance the plan" for every material at once went with the gaps (ambiguity #343 (m)): buying is offered from a gap, for that gap
+ACTIONS = [{"key": "propose_purchases", "label": "Propose purchases", "on": ["balance"], "fence": 2, "uplift": 5}]
 SOURCE_SAYS = {"contract": "bought on contract", "spot": "bought spot", "campaign": "taken in over the campaign"}
 
 PAGE = """<style>
@@ -261,10 +261,18 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-side table.pick td:first-child{white-space:normal}.pg-side table.pick tbody tr{cursor:pointer}.pg-side table.pick tbody tr:hover td{background:var(--hover)}
 .pg-key{display:flex;gap:1.2rem;font-size:.75rem;color:var(--muted);padding:.5rem .9rem;border-top:1px solid var(--rule)}
 .pg-key svg{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-right:.3rem}
+.pg .badge .fig{font-size:22px}.pg .badge .pickw{text-decoration:underline;text-decoration-color:rgba(var(--ink-rgb),.35);cursor:pointer}.pg .badge .pickw:hover{fill:var(--ink)}
+.pg .badge .pq{fill:var(--rule)}.pg .badge .pq.ink{fill:var(--ink)}.pg .badge .pbase{stroke:var(--rule);stroke-width:.6}.pg .badge .pfy{stroke:var(--muted);stroke-width:.6;stroke-dasharray:1.5 1.5}
+.pg .badge .lvl{font-size:10px;font-weight:500;fill:var(--ink)}.pg .badge .on{font-size:7px}.pg .badge .rsp{text-decoration:underline;cursor:pointer}.pg .badge .rsp:hover{fill:var(--ink)}.pg .carry{font-size:8px;font-style:italic}
+.pg .n.gl .badge .fig,.pg .n.g0 .badge .fig{font-weight:400;fill:var(--muted)}.pg .n.gl .badge .lvl{font-weight:400;fill:var(--muted)}
+.pg .n.g1 .shape:not(.lay){stroke:var(--ink);stroke-width:2.4}.pg .n.g2 .shape:not(.lay){stroke:var(--ink);stroke-width:4.5}.pg .n.g2 .badge .fig{font-weight:700}.pg .n.g2 .badge .lvl{font-weight:700}
+.pg-gaps[hidden]{display:none}.pg-gaps{position:absolute;right:calc(var(--inl,0px) + 1.4rem);top:calc(var(--int,0px) + 2.6rem);z-index:5;width:17rem;max-height:calc(100% - 6rem);overflow-y:auto;background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius-s);padding:.5rem .6rem;font-size:.8rem}
+.pg-gaps .mh{font-size:.62rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 .3rem}.pg-gaps .ob{margin:.2rem 0;font-weight:600}.pg-gaps .ob span{font-weight:400;color:var(--muted);font-size:.7rem}
+.pg-gaps a{display:block;padding:.18rem .3rem;line-height:1.25;border-radius:6px;color:var(--ink);text-decoration:none}.pg-gaps a:hover,.pg-gaps a.on{background:var(--hover)}.pg-gaps a small{display:block;color:var(--muted);font-size:.7rem}
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
-  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the IBP plan, or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div><div class="pg-ctl pg-tol" id="pg-tolbox" hidden><span>Tolerance</span><b><input id="pg-tol" type="number" min="0" step="1" value="5"> %</b></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
+  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-gaps" id="pg-gaps" hidden></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the IBP plan, or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
@@ -276,7 +284,7 @@ const LOOK = !!D.look;                         // the IBP plan presenting: looke
 if (LOOK) D.actions = [];
 const M = D.members, META = M[0].series;
 const NS = "http://www.w3.org/2000/svg";
-const svg = document.getElementById("pg-svg"), side = document.getElementById("pg-side"), crumb = document.getElementById("pg-crumb"), tolIn = document.getElementById("pg-tol");
+const svg = document.getElementById("pg-svg"), side = document.getElementById("pg-side"), crumb = document.getElementById("pg-crumb");
 let S = {view: "plan", basis: "phys", expr: "value", temporal: "total", sel: null, focus: null, pan: 500, zoom: 1};
 try { Object.assign(S, JSON.parse(localStorage.getItem("pg-lens") || "null") || {}); } catch (e) {}
 if (S.sel && !META[S.sel] && !M[0].assumptions[S.sel]) S.sel = null;
@@ -402,7 +410,7 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
 (function(){ const mk = document.getElementById("pg-mark"), cv = document.getElementById("pg-canvas"), editing = () => false;
   // the column lies behind the drawing: what is pointed at through an empty part of the drawing is the control beneath
   const under = e => e.target === svg ? document.elementsFromPoint(e.clientX, e.clientY).find(x => x !== mk && mk.contains(x)) || null : (mk.contains(e.target) && e.target !== mk ? e.target : null);
-  const click = t => { menu.hidden = true; if (editing()) return; if (t.closest("#pg-tolbox")){ tolIn.focus(); return; }
+  const click = t => { menu.hidden = true; if (editing()) return; 
     if (t.closest("#pg-pres")){ const a = t.closest("a[href]"); if (a) location.href = a.href; else t.closest("#pg-pres").classList.toggle("open"); return; }      // what the graph presents (ambiguity #328)
     if (t.closest("#pg-recalc")){ act({act: "recalc", item: "all"}); return; }
     if (t.matches("[data-refname],[data-vname]")){ t.focus(); return; }
@@ -476,7 +484,7 @@ const msave = () => { try { localStorage.setItem(MKEY, JSON.stringify(MAIN)); } 
 if ((MAIN.seed || 0) < 3){ MAIN.seed = 3;
   // the material balance, ours in this example: newer purchases in the main plan, and — the plan balanced, shown on Base — changed here
   if ((MAIN.rev.balance || 1) < 2 && !MAIN.receipts){ MAIN.rev.balance = 2; MAIN.by.balance = "another planner, material purchasing"; MAIN.receipts = {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; }
-  if (!V.p.base) V.p.base = {action: "balance_plan", scope: null, fence: 2, uplift: 0, cpi: true, set: null}; ["g_demand", "bom", "production", "g_market", "g_payment"].forEach(k => { MAIN.rev[k] = Math.max(MAIN.rev[k] || 1, 2); MAIN.by[k] = MAIN.by[k] || "another planner, " + OBJ[k].owner; });
+  if (!V.p.base) V.p.base = {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; ["g_demand", "bom", "production", "g_market", "g_payment"].forEach(k => { MAIN.rev[k] = Math.max(MAIN.rev[k] || 1, 2); MAIN.by[k] = MAIN.by[k] || "another planner, " + OBJ[k].owner; });
   V.c = V.c || {}; const b = V.c.base = V.c.base || {pulled: {}, mod: {}, base: null}; b.mod.material_assumptions = true; b.mod.production = true; b.mod.g_policy = true; b.mod.g_supplier = true; b.mod.g_payment = true;
   try { localStorage.setItem(MKEY, JSON.stringify(MAIN)); localStorage.setItem(VKEY, JSON.stringify(V)); } catch (e) {} vhome(); }
 // (what was first kept against purchase receipts is the material balance's)
@@ -541,7 +549,7 @@ let ASK = null, PR = null;                     // a pull or reset waiting to be 
 function doPull(k){ if (OWNS(k)){ act({act: "pull", item: k}); return; } vc().pulled[k] = rev(k); delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ vc().base = MAIN.receipts; P = unpackP(MAIN.receipts); G = null; } }
 function doReset(k){ if (OWNS(k)){ act({act: "revert", item: k}); return; } delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ P = unpackP(vc().base); G = null; } }
 function publish(k){ MAIN.rev[k] = rev(k) + 1; MAIN.by[k] = k === "opening" ? OBJ[k].owner : "another planner, " + (OBJ[k].owner || "elsewhere"); if (k === "opening") MAIN.open = latest(MAIN.open.ok);
-  if (k === "balance") MAIN.receipts = MAIN.receipts ? null : {action: "balance_plan", scope: null, fence: 2, uplift: 0, cpi: true, set: null}; }
+  if (k === "balance") MAIN.receipts = MAIN.receipts ? null : {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; }
 // promotion: prevented without the right; a newer revision of the same object settled first; a difference upstream warned of
 function promote(k){ const st = cstate(k); if (!can(k) || !st.mod) return;
   if (MAIN.proc[k] && MAIN.proc[k].locked){ PR = {k: k, kind: "locked"}; return; }
@@ -749,40 +757,7 @@ function curr(lab){ if (lab){ const e = osrc(lab); return e ? {as: dm(e.asat), r
   return {as: ok.length ? dm(old("asat")) : "–", ref: ok.length ? dtm(old("ref")) : "–", miss: es.length - ok.length}; }
 const CTIP = {as: "As at — the date the stock position is of: what was on hand at the close of that day. On the total it is the oldest across the sources, so the total is never shown as more current than its oldest part; a source that has not loaded is said.",
   ref: "Refreshed — when the position was last brought in. On the total it is the oldest across the sources, which may not be the source the as-at date comes from. A recent refresh does not make the position current: it can bring in a position that is itself days old."};
-// ---- business health: of the material balances, how many are within tolerance. Assessed where each is held — a material at
-// a plant — over the plan's periods: outside if in any period its closing balance falls below its planned cover by more than
-// the tolerance, counted once. (Cover is the only inventory policy declared, and it is a floor: nothing says how much is too much,
-// so a balance over its cover is not counted against it.) `lay` — one plant, or every one. By number, or by the value held at the last period.
-function health(lay, o){ o = o || {}; const t = tol(), items = [], last = D.periods.length - 1, per = {n: 0, nout: 0, val: 0, valout: 0};
-  M.forEach(m => (m.plants || []).forEach(p => { if (lay && p.label !== lay) return; const b = p.balance && p.balance.phys; if (!b) return;
-    const pr = inP(m) ? propose(p, P.fence, P.uplift) : null, fin = p.balance.fin; let out = 0;
-    // a period at a time as well: how many periods are assessed and how many fall short, and the value held in each
-    D.periods.forEach((_, i) => { const r = b.req[i], pl = b.plan[i] == null ? null : b.plan[i] + (pr ? pr.cum[i] : 0); if (r == null || pl == null || (o.near && i >= nearN())) return;
-      const v = Math.abs(((fin && fin.plan[i]) || 0) + (pr ? pr.cumval[i] : 0)); per.n++; per.val += v; if (pl < (o.zero ? -1e-9 : r - t * Math.abs(r) - 1e-9)){ out++; per.nout++; per.valout += v; } });
-    items.push({m: m, plant: p.label, out: out, val: Math.abs(((fin && fin.plan[last]) || 0) + (pr ? pr.cumval[last] : 0))}); }));
-  const bad = items.filter(x => x.out), sum = xs => xs.reduce((a, x) => a + x.val, 0);
-  return {n: items.length, nout: bad.length, val: sum(items), valout: sum(bad), bad: bad.sort((a, b) => b.val - a.val), per: per}; }
-// ---- lost sales: where a material at a plant closes below zero, the part of the period's consumption it could not supply is a
-// share of the draw; every product at the plant whose bill uses it is short of that share of its production in the period. A
-// product short of two materials is lost once, at the larger share. In cases, and at the plan's net sales a case.
-const nearN = () => Math.min(D.periods.length, P && P.fence != null ? P.fence : 2);
-function lost(lay){ const f = {}; let cases = 0, sales = 0;
-  M.forEach(m => (m.plants || []).forEach(p => { if (lay && p.label !== lay) return; const b = p.balance && p.balance.phys; if (!b || !p.parents) return;
-    const pr = inP(m) ? propose(p, P.fence, P.uplift) : null;
-    D.periods.forEach((_, i) => { if (b.plan[i] == null) return; const pl = b.plan[i] + (pr ? pr.cum[i] : 0), cons = p.moves.consumption[i] || 0; if (pl >= -1e-9 || cons <= 0) return;
-      const fr = Math.min(cons, -pl) / cons; p.parents.forEach(k => { const id = p.label + "|" + k + "|" + i; if (!(f[id] > fr)) f[id] = fr; }); }); }));
-  for (const id in f){ const a = id.split("|"), e = (D.products[a[0]] || {})[a[1]]; if (!e) continue; cases += f[id] * e.c[+a[2]]; sales += f[id] * e.s[+a[2]]; }
-  return {cases: cases, sales: sales}; }
-// ---- against policy over time: each period, what is held above planned cover and what is short of it — never netted. By value
-// (the distance at that period's cost) on Financial; on Physical, where quantities of different materials do not add, by number of balances.
-function band(lay, kind, fin){ const up = D.periods.map(() => 0), dn = D.periods.map(() => 0); kind = kind || "exc"; if (fin === undefined) fin = S.basis === "fin";
-  M.forEach(m => (m.plants || []).forEach(p => { if (lay && p.label !== lay) return; const b = p.balance && p.balance.phys; if (!b) return;
-    const pr = inP(m) ? propose(p, P.fence, P.uplift) : null;
-    D.periods.forEach((_, i) => { const r = b.req[i]; if (b.plan[i] == null) return; const pl = b.plan[i] + (pr ? pr.cum[i] : 0), c = p.moves.cost[i] || 0;
-      if (kind === "value"){ up[i] += Math.max(0, pl) * c; return; }
-      if (kind === "short"){ if (pl < -1e-9) dn[i] += fin ? -pl * c : 1; return; }
-      if (r == null) return; const d = pl - r; if (Math.abs(d) < 1e-9) return; const v = fin ? Math.abs(d) * c : 1; if (d > 0) up[i] += v; else dn[i] += v; }); }));
-  return {up: up, dn: dn, max: Math.max(1e-9, ...up, ...dn)}; }
+// ---- the health pie and its measures went with the gaps (ambiguity #343 (j)): the balance's face is the badge below
 // the bars of it, inside a box w wide and h either side of the zero line at (x, y)
 const bars = (b, x, y, w, h) => { const n = b.up.length, s = w / n, bw = s * .62; let o = "";
   b.up.forEach((u, i) => { const d = b.dn[i], bx = (x - w / 2 + i * s + (s - bw) / 2).toFixed(2);
@@ -792,84 +767,105 @@ const bars = (b, x, y, w, h) => { const n = b.up.length, s = w / n, bw = s * .62
   if (fn > 0) o = "<rect class='near' x='" + (x - w / 2) + "' y='" + (y - h - 1) + "' width='" + (fn * s).toFixed(2) + "' height='" + (2 * h + 2) + "'/>" + o + "<line class='fence' x1='" + fx.toFixed(2) + "' x2='" + fx.toFixed(2) + "' y1='" + (y - h - 2) + "' y2='" + (y + h + 2) + "'/>";
   return o + "<line class='zero' x1='" + (x - w / 2 - 2) + "' x2='" + (x + w / 2 + 2) + "' y1='" + y + "' y2='" + y + "'/>"; };
 const short = (x, u) => { const a = Math.abs(x), t = a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : a >= 1e3 ? [1e3, "k"] : [1, ""], v = a / t[0]; return (u || "") + (v >= 100 || !t[1] ? Math.round(v) : v.toFixed(1)) + t[1]; };
-const share = x => S.basis === "fin" ? (x.val ? 1 - x.valout / x.val : 1) : (x.n ? 1 - x.nout / x.n : 1), hshare = h => share(h);
-const hby = () => S.basis === "fin" ? " Counted by the value held, so a large balance weighs more than a small one." : " Counted by number, each one weighing the same.";
-const fby = () => " The dashed line is the time fence: before it nothing more can be bought, so a shortage there is a constraint; after it, it can still be acted on.";
-const vby = () => S.basis === "fin" ? " Shown by value." : " Shown as a number of balances.";
-// ---- measures: what an object can say, each defined once here and calculated one way. A measure has a kind — a share, a figure,
-// a series — and a position on the object takes only its kind. The person chooses which is shown where; nobody defines one.
-const MEAS = {
-  mat_tol: {kind: "share", name: "Materials in tolerance", lines: ["materials", "in tolerance"], says: "how widespread a shortfall against policy is", get: l => share(health(l)),
-    tip: () => "Materials in tolerance — the share of material balances, a material at a plant, whose projected stock stays within tolerance of its planned cover in every period of the horizon. One short period puts a balance outside." + hby()},
-  per_tol: {kind: "share", name: "Periods in tolerance", lines: ["periods", "in tolerance"], says: "how much of the horizon it touches", get: l => share(health(l).per),
-    tip: () => "Periods in tolerance — of every period of every material at every plant, the share in which projected stock stays within tolerance of its planned cover. It shows how much of the horizon a problem touches." + hby()},
-  near_tol: {kind: "share", name: "Near-term periods in tolerance", lines: ["near term", "in tolerance"], says: "the periods inside the time fence only", get: l => share(health(l, {near: 1}).per),
-    tip: () => "Near-term periods in tolerance — the same share taken only over the periods inside the time fence, where nothing more can be bought and a shortfall has to be lived with." + hby()},
-  mat_stock: {kind: "share", name: "Materials without a stock-out", lines: ["materials", "no stock-out"], says: "never below zero, whatever the policy", get: l => share(health(l, {zero: 1})),
-    tip: () => "Materials without a stock-out — the share of material balances that never fall below zero over the horizon. Below policy is a warning; below zero is when something cannot be made." + hby()},
-  per_stock: {kind: "share", name: "Periods without a stock-out", lines: ["periods", "no stock-out"], says: "how much of the horizon has stock to make with", get: l => share(health(l, {zero: 1}).per),
-    tip: () => "Periods without a stock-out — of every period of every material at every plant, the share in which there is stock to make with." + hby()},
-  lost_cases: {kind: "figure", name: "Cases lost", word: "cases lost", says: "what cannot be made where a material runs out", get: l => short(lost(l).cases),
-    tip: () => "Cases lost — what cannot be made, and so cannot be sold, because a material runs out. Where a balance falls below zero, the products that use the material are short in proportion; a product short of several is counted once."},
-  revenue: {kind: "figure", name: "Revenue at risk", word: "revenue at risk", says: "the same loss at the plan's net sales", get: l => short(lost(l).sales, "$"),
-    tip: () => "Revenue at risk — the net sales of what cannot be made because a material runs out, at the plan's own prices."},
-  excess: {kind: "figure", name: "Excess working capital", word: "excess capital", says: "value held above planned cover", get: l => { const b = band(l, "exc", true); return short(b.up.reduce((a, x) => a + x, 0) / Math.max(1, b.up.length), "$"); },
-    tip: () => "Excess working capital — the value of material held above its planned cover, on average over the plan's periods: money in stock that policy does not ask for."},
-  value: {kind: "figure", name: "Inventory value", word: "inventory value", says: "the value of material held at the end of the plan", get: l => short(band(l, "value").up[D.periods.length - 1], "$"),
-    tip: () => "Inventory value — the value of the material held at the end of the plan."},
-  s_exc: {kind: "series", name: "Above and below policy", says: "over cover up, short of it down, each period", get: l => band(l, "exc"),
-    tip: () => "Against policy over time — each period, what is held above planned cover (up) and what is short of it (down). The two are never netted: a surplus in one material does not cover a shortage in another." + fby() + vby()},
-  s_short: {kind: "series", name: "Projected stock-outs", says: "what is below zero, each period", get: l => band(l, "short"),
-    tip: () => "Projected stock-outs — each period, the material that is below zero: what there is not enough of to make the plan." + fby() + vby()},
-  s_value: {kind: "series", name: "Inventory value", says: "the value held, each period", get: l => band(l, "value"),
-    tip: () => "Inventory value over time — the value of the material held at the end of each period." + fby()}};
-const SLOTS = {left: {kind: "share", def: "mat_tol"}, right: {kind: "share", def: "per_tol"}, head: {kind: "figure", def: "lost_cases"}, series: {kind: "series", def: "s_exc"}};
-// a person's own choice of what each position shows: theirs alone, kept in the browser, the same across plans, versions and layers
-let PICK = {}; try { PICK = JSON.parse(localStorage.getItem("pg-measures") || "{}") || {}; } catch (e){ PICK = {}; }
-const shown = slot => { const k = PICK[slot]; return MEAS[k] && MEAS[k].kind === SLOTS[slot].kind ? k : SLOTS[slot].def; };
-function pickMenu(slot){ return e => { e.preventDefault(); e.stopPropagation(); const cur = shown(slot), changed = Object.keys(SLOTS).some(k => shown(k) !== SLOTS[k].def);
-  menu.innerHTML = "<p class='mh'>Show here</p>" + Object.keys(MEAS).filter(k => MEAS[k].kind === SLOTS[slot].kind).map(k => "<button type='button' data-meas='" + slot + ":" + k + "'" + (k === cur ? " class='cur'" : "") + ">" +
-    esc(MEAS[k].name) + "<small>" + esc(MEAS[k].says) + "</small></button>").join("") + (changed ? "<button type='button' class='rs' data-meas='reset'>Restore defaults</button>" : "");
-  menu.style.left = e.pageX + "px"; menu.style.top = e.pageY + "px"; menu.hidden = false; }; }
-document.addEventListener("click", e => { const b = e.target.closest("[data-lmeas]"); if (!b) return; const a = b.dataset.lmeas.split(":"); if (a[1] === "dist") delete LPICK[a[0]]; else LPICK[a[0]] = a[1];
-  try { localStorage.setItem("pg-lmeas", JSON.stringify(LPICK)); } catch (x){} draw(); });
-document.addEventListener("click", e => { const b = e.target.closest("[data-meas]"); if (!b) return;
-  if (b.dataset.meas === "reset") PICK = {}; else { const a = b.dataset.meas.split(":"); if (a[1] === SLOTS[a[0]].def) delete PICK[a[0]]; else PICK[a[0]] = a[1]; }
-  try { localStorage.setItem("pg-measures", JSON.stringify(PICK)); } catch (x){} draw(); });
-// two charts side by side under the object's name: the balances sound throughout, and the periods in balance
-function pie(g, n){ const lay = S.layer.balance || null; one(g, n, "left", n.x - 44, lay); one(g, n, "right", n.x + 44, lay);
-  // between them, the headline: a figure
-  const hm = MEAS[shown("head")], c = el("g", {class: "pie lost"}); c.appendChild(el("title", {}, hm.tip())); c.addEventListener("contextmenu", pickMenu("head"));
-  c.appendChild(el("rect", {x: n.x - 28, y: n.y - 22, width: 56, height: 28, fill: "transparent"}));
-  c.appendChild(el("text", {class: "pct", x: n.x, y: n.y - 9, "text-anchor": "middle"}, hm.get(lay)));
-  c.appendChild(el("text", {class: "pctl", x: n.x, y: n.y - 1, "text-anchor": "middle"}, hm.word)); g.appendChild(c);
-  // under them, the series, zero through the middle
-  const sm = MEAS[shown("series")], t = el("g", {class: "band"}); t.innerHTML = "<title>" + esc(sm.tip()) + "</title><rect x='" + (n.x - 46) + "' y='" + (n.y + 31) + "' width='92' height='18' fill='transparent'/>" + bars(sm.get(lay), n.x, n.y + 40, 86, 8);
-  t.addEventListener("contextmenu", pickMenu("series")); g.appendChild(t); }
-function one(g, n, slot, cx, lay){ const ms = MEAS[shown(slot)], w = ms.get(lay), cy = n.y - 12, r = 13, c = el("g", {class: "pie"}); c.appendChild(el("title", {}, ms.tip())); c.addEventListener("contextmenu", pickMenu(slot));
-  c.appendChild(el("circle", {class: "in", cx: cx, cy: cy, r: r}));
-  if (w < .9995){ const a = 2 * Math.PI * (1 - w), o = w <= .0005 ? el("circle", {class: "out", cx: cx, cy: cy, r: r})
-      : el("path", {class: "out", d: "M" + cx + "," + cy + "L" + cx + "," + (cy - r) + "A" + r + "," + r + " 0 " + (a > Math.PI ? 1 : 0) + " 1 " + (cx + r * Math.sin(a)).toFixed(2) + "," + (cy - r * Math.cos(a)).toFixed(2) + "Z"});
-    o.appendChild(el("title", {}, "The part outside. Click to bring the balance forward and see what is outside."));
-    o.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); G = null; S.big = n.key; S.sel = null; draw(); }); c.appendChild(o); }
-  c.appendChild(el("text", {class: "pct", x: cx, y: cy + r + 12, "text-anchor": "middle"}, Math.round(w * 100) + "%")); c.appendChild(el("text", {class: "pctl", x: cx, y: cy + r + 18.5, "text-anchor": "middle"}, ms.lines[0])); c.appendChild(el("text", {class: "pctl", x: cx, y: cy + r + 24.5, "text-anchor": "middle"}, ms.lines[1]));
-  g.appendChild(c); }
-// brought forward: what is outside, largest value first — each a way in to that material
-function healthPart(){ const h = health(S.layer.balance || null); const w = hshare(h), a = 2 * Math.PI * (1 - w), r = 10;
-  const chart = "<svg class='hp' viewBox='-11 -11 22 22'><circle r='" + r + "' fill='#4d8a66'/>" + (w >= .9995 ? "" : w <= .0005 ? "<circle r='" + r + "' fill='#b5483f'/>" :
-    "<path fill='#b5483f' d='M0,0L0," + -r + "A" + r + "," + r + " 0 " + (a > Math.PI ? 1 : 0) + " 1 " + (r * Math.sin(a)).toFixed(2) + "," + (-r * Math.cos(a)).toFixed(2) + "Z'/>") + "</svg>";
-  const w2 = share(h.per), a2 = 2 * Math.PI * (1 - w2), chart2 = "<svg class='hp' viewBox='-11 -11 22 22'><circle r='" + r + "' fill='#4d8a66'/>" + (w2 >= .9995 ? "" : w2 <= .0005 ? "<circle r='" + r + "' fill='#b5483f'/>" :
-    "<path fill='#b5483f' d='M0,0L0," + -r + "A" + r + "," + r + " 0 " + (a2 > Math.PI ? 1 : 0) + " 1 " + (r * Math.sin(a2)).toFixed(2) + "," + (-r * Math.cos(a2)).toFixed(2) + "Z'/>") + "</svg>";
-  let s2 = "<p class='part'>Health</p><p class='line hl'>" + chart + "<b>" + Math.round(w * 100) + "%</b> <span>" + (S.basis === "fin" ? "of the value held is in balances sound throughout" : "of material balances sound throughout") + "</span></p><p class='line hl'>" + chart2 + "<b>" + Math.round(w2 * 100) + "%</b> <span>of periods in balance" + (S.basis === "fin" ? ", by the value held in each" : " · " + (h.per.n - h.per.nout) + " of " + h.per.n) + "</span></p><p class='line'><b>" + (h.n - h.nout) + " of " + h.n + "</b> <span>material balances within tolerance · " + Math.round((h.val ? 1 - h.valout / h.val : 1) * 100) + "% of the value held</span></p>";
-  const l = lost(S.layer.balance || null);
-  s2 += "<p class='line'><b>" + num(l.sales, "$") + "</b> <span>lost sales · " + num(l.cases) + " cases that cannot be made where a material runs out</span></p>";
-  s2 += "<p class='line'><span>Against policy, period by period: above planned cover (up) and short of it (down), " + (S.basis === "fin" ? "by value" : "by number of balances") + "</span></p><svg class='bandbig' viewBox='0 0 300 70'><g class='band'>" + bars(band(S.layer.balance || null), 150, 32, 290, 28) + "</g><text x='" + (5 + Math.min(D.periods.length, P && P.fence != null ? P.fence : 2) * 290 / D.periods.length + 3) + "' y='7'>time fence</text><text x='5' y='68'>" + esc(D.periods[0]) + "</text><text x='295' y='68' text-anchor='end'>" + esc(D.periods[D.periods.length - 1]) + "</text></svg>";
-  if (h.bad.length) s2 += "<table class='pick'><tbody>" + h.bad.slice(0, 12).map(x => "<tr data-focus='" + esc(x.m.key) + "'><td>" + esc(x.m.label) + " · " + esc(x.plant.replace(/ plant$/, "")) + "</td><td>" + x.out + " periods</td><td>" + num(x.val, "$") + "</td></tr>").join("") + "</tbody></table>" +
-    (h.bad.length > 12 ? "<p class='line'><span>and " + (h.bad.length - 12) + " more</span></p>" : "");
-  return s2; }
 // choosing a member of a stack is choosing it for the business: every object whose stack is by the same dimension and has that
 // member brings it forward too (Total, on all of them). The scope is the dimension the stacks declare, not a rule between two objects.
 let CTX = {};
+// ---- the gaps (ambiguity #343, #344): what is still at stake on the Material balance, net of what is planned, and whose
+// decision it is. Worked on the server (`face/gaps.py`), one figure a period in each measure; here only read and summed.
+// One measure and one window are in front, held in the address; a gap followed marks the chain.
+const GZ = D.gaps || {gaps: [], measures: [], windows: {}, levels: [], fy_end: []};
+let GM = GZ.measure || "gross_profit", GW = GZ.window || "year", GF = null, RSP = null;
+const WINS = [["month", "next month"], ["half", "next half"], ["year", "financial year"], ["total", "total"]];
+const KINDW = {short: "shortage", excess: "excess", above_cover: "stock above cover"};
+const gmeas = k => GZ.measures.find(m => m.measure === k) || {name: k, stock: false};
+const gover = (xs, idx, stock) => { const v = idx.map(i => xs[i] || 0); return !v.length ? 0 : stock ? v.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0) : v.reduce((a, b) => a + b, 0); };
+const gfig = (g, m, w) => gover(g.by[m] || [], GZ.windows[w || GW] || [], gmeas(m).stock);
+const gname = g => g.label + " · " + g.plant_name + " " + KINDW[g.kind];
+// the gaps in view on the Material balance: the material followed and the plant stepped to, or every one
+function gapsIn(lab){ return GZ.gaps.filter(g => (!S.focus || g.material === S.focus) && (!lab || g.plant_name === lab)); }
+function gmoney(x){ const a = Math.abs(x), s = x < -0.5 ? "−" : x > 0.5 ? "+" : "";
+  return s + "$" + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 0 : 1) + "M" : a >= 1e3 ? Math.round(a / 1e3) + "k" : Math.round(a)); }
+// the link at the foot: the responses planned and open, counted across the gaps in view
+function gresp(gs){ const p = gs.reduce((t, g) => t + g.responses.filter(r => r.planned).length, 0), o = gs.reduce((t, g) => t + g.responses.filter(r => !r.planned).length, 0);
+  return p && o ? p + " planned · " + o + " open" : p ? p + " planned response" + (p > 1 ? "s" : "") : o + " response" + (o > 1 ? "s" : "") + " open"; }
+// the address keeps the measure and the window in front (ambiguity #343 (i)), as it keeps what presents
+function gaddr(){ try { const u = new URL(location.href); u.searchParams.set("measure", GM); u.searchParams.set("window", GW); history.replaceState(null, "", u); } catch (e) {} }
+function gpick(kind){ return e => { e.preventDefault(); e.stopPropagation(); clearTimeout(clickT);
+  const same = GZ.windows.half && GZ.windows.year && GZ.windows.half.join() === GZ.windows.year.join();
+  menu.innerHTML = kind === "m" ? "<p class='mh'>Measure</p>" + GZ.measures.map(m => "<button type='button' data-gm='" + m.measure + "'" + (m.measure === GM ? " class='cur'" : "") + ">" + esc(m.name) + "</button>").join("")
+    : "<p class='mh'>Window</p>" + WINS.map(w => "<button type='button' data-gw='" + w[0] + "'" + (w[0] === GW ? " class='cur'" : "") + ">" + esc(w[1]) + (same && (w[0] === "half" || w[0] === "year") ? "<small>the same periods as the " + (w[0] === "half" ? "financial year" : "next half") + "</small>" : "") + "</button>").join("");
+  menu.style.left = e.pageX + "px"; menu.style.top = e.pageY + "px"; menu.hidden = false; }; }
+// the badge (ambiguity #343 (h), (j)): the figure in front over the window, the measure and the window in words, a mark a rolling
+// quarter, whose decision it is, and the responses. Emphasis — the outline and the figure heavier at each level — on the person's own gaps only
+function badge(g, n, lab){ const gs = gapsIn(lab), x = n.x, y = n.y;
+  g.appendChild(el("text", {class: "name", x: x, y: y - 46, "text-anchor": "middle"}, n.label));
+  if (!gs.length){ g.appendChild(el("text", {class: "sub", x: x, y: y + 2, "text-anchor": "middle"}, "holds")); return; }
+  const own = gs.filter(q => q.mine), lv = Math.max(...gs.map(q => q.level)), olv = own.length ? Math.max(...own.map(q => q.level)) : -1;
+  g.classList.add(olv < 0 ? "gl" : "g" + olv);
+  const v = gs.reduce((t, q) => t + gfig(q, GM), 0), b = el("g", {class: "badge"});
+  b.appendChild(el("title", {}, gs.length === 1 ? gname(gs[0]) + " — " + gs[0].says + ". What is still at stake, as the plan stands; the local reading: settled here, with nothing else in the plan moved." :
+    gs.length + " gaps here, each counted once. What is still at stake, as the plan stands; the local reading: each settled here, with nothing else in the plan moved."));
+  b.appendChild(el("text", {class: "fig", x: x, y: y - 20, "text-anchor": "middle"}, gmoney(v)));
+  const mw = el("text", {class: "sub mw", x: x, y: y - 6, "text-anchor": "middle"}), t1 = el("tspan", {class: "pickw"}, gmeas(GM).name), t2 = el("tspan", {class: "pickw"}, (WINS.find(w => w[0] === GW) || WINS[2])[1]);
+  t1.addEventListener("click", gpick("m")); t2.addEventListener("click", gpick("w")); mw.appendChild(t1); mw.appendChild(el("tspan", {}, " · ")); mw.appendChild(t2); b.appendChild(mw);
+  // the profile: a mark a run of three periods from the first, the financial year's ends ruled, the window in ink
+  const st = gmeas(GM).stock, np = (GZ.periods || []).length, nq = Math.ceil(np / 3), qv = [], win = new Set(GZ.windows[GW] || []);
+  for (let i = 0; i < nq; i++){ const idx = [i * 3, i * 3 + 1, i * 3 + 2].filter(k => k < np); qv.push({v: gs.reduce((t, q) => t + gover(q.by[GM] || [], idx, st), 0), ink: idx.some(k => win.has(k))}); }
+  const mx = Math.max(1, ...qv.map(q => Math.abs(q.v))), W = 80, bw = W / Math.max(1, nq), x0 = x - W / 2, base = y + 12;
+  qv.forEach((q, i) => { const h = Math.max(q.v ? 1 : .6, Math.abs(q.v) / mx * 12); b.appendChild(el("rect", {class: "pq" + (q.ink ? " ink" : ""), x: x0 + i * bw + .6, y: base - h, width: Math.max(1, bw - 1.2), height: h})); });
+  b.appendChild(el("line", {class: "pbase", x1: x0, x2: x0 + W, y1: base + .5, y2: base + .5}));
+  (GZ.fy_end || []).forEach(p => { const xx = x0 + p / 3 * bw; b.appendChild(el("line", {class: "pfy", x1: xx, x2: xx, y1: base - 13, y2: base + 2})); });
+  // whose decision: nothing said for a local one; the function's or the business's review, and the measure behind it if not the one in front
+  const top = gs.find(q => q.level === lv);
+  if (lv > 0){ b.appendChild(el("text", {class: "lvl", x: x, y: y + 27, "text-anchor": "middle"}, GZ.levels[lv]));
+    if (top.behind && top.behind !== GM) b.appendChild(el("text", {class: "sub on", x: x, y: y + 34, "text-anchor": "middle"}, "on " + gmeas(top.behind).name)); }
+  const ln = el("text", {class: "sub rsp", x: x, y: y + 45, "text-anchor": "middle"}, gresp(gs));
+  ln.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); RSP = {lab: lab}; S.sel = null; G = null; draw(); });
+  b.appendChild(ln); g.appendChild(b); }
+// the responses, opened from the link: gap by gap, each response planned or open, with the way to the screen that plans it (#343 (m))
+function respPart(){ const gs = gapsIn(RSP.lab).sort((a, b) => Math.abs(gfig(b, GM)) - Math.abs(gfig(a, GM)) || b.level - a.level), sc = D.screens && D.screens.balance;
+  let h = "<button class='pg-x' type='button' data-rclose title='close'>×</button><h3>Responses</h3><p class='what'>" + (D.look ? "As they stand in the IBP plan. " : "") +
+    "Planned: a row standing in the plan presenting for the gap's material and plant. Each is planned on the material's own screen.</p>";
+  gs.forEach(g => { const to = sc ? sc.url + "&material=" + encodeURIComponent(g.material) + "&plant=" + encodeURIComponent(g.plant) : null;
+    h += "<p class='part'>" + esc(gname(g)) + "</p><p class='line'><b>" + gmoney(gfig(g, GM)) + "</b> <span>" + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) +
+      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) + (g.behind && g.behind !== GM ? ", on " + esc(gmeas(g.behind).name) : "") : "") + "</span></p><table><tbody>" +
+      g.responses.map(r => "<tr><td>" + esc(r.name) + "</td><td>" + (r.planned ? "<b>planned</b>" : "open") + "</td><td>" +
+        (to ? "<a href='" + esc(to) + "'>" + (r.planned ? "see it" : "plan it") + "</a>" : "") +
+        (r.response === "buy" && !r.planned && !LOOK && D.actions.length ? " · <a href='#' data-gbuy='" + esc(g.material) + "'>propose</a>" : "") + "</td></tr>").join("") + "</tbody></table>"; });
+  return h + "<p class='what'>What an open response would do before it is planned is not worked yet.</p>"; }
+// opened, the Material balance lists the gaps in view, each with its figure in front and whose decision it is
+function gapsPart(){ const gs = gapsIn(S.layer.balance || null);
+  return "<p class='part'>Gaps · " + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + " · local</p>" + (gs.length ? gs.map(g => "<p class='line'><b>" + gmoney(gfig(g, GM)) + "</b> <span>" + esc(gname(g)) +
+    (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + "</span></p>").join("") + "<p class='line'><span><a href='#' data-gresp>" + esc(gresp(gs)) + "</a></span></p>" : "<p class='line'><span>holds</span></p>"); }
+// what the graph opens on (ambiguity #343 (k)): the person's own gaps, object by object — here the Material balance alone — each
+// object's largest first, no numbers, each with its level and its responses. No list across the plan; none for who prepares nothing
+function gapList(){ const box = document.getElementById("pg-gaps"); if (!box) return;
+  const mine = GZ.prepares ? GZ.gaps.filter(g => g.mine) : [];
+  if (!mine.length || S.big){ box.hidden = true; return; }
+  mine.sort((a, b) => Math.abs(gfig(b, GM)) - Math.abs(gfig(a, GM)) || b.level - a.level);
+  box.hidden = false;
+  box.innerHTML = "<p class='mh'>Your gaps · " + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + "</p><p class='ob'>Material balance <span>local</span></p>" +
+    mine.map(g => { const i = GZ.gaps.indexOf(g); return "<a href='#' data-gap='" + i + "' class='" + (GF === i ? "on" : "") + "'>" + esc(g.label + " · " + g.plant_name) + "<small>" + esc(g.says) +
+      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + " · " + esc(gresp([g])) + "</small></a>"; }).join(""); }
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-gm],[data-gw]"); if (a){ e.preventDefault(); if (a.dataset.gm) GM = a.dataset.gm; else GW = a.dataset.gw; menu.hidden = true; gaddr(); draw(); return; }
+  const f = e.target.closest("[data-gap]"); if (f){ e.preventDefault(); const i = +f.dataset.gap, g = GZ.gaps[i]; GF = GF === i ? null : i;
+    if (GF !== null){ S.focus = g.material; setLayer("balance", g.plant_name); } draw(); return; }
+  if (e.target.closest("[data-gresp]")){ e.preventDefault(); RSP = {lab: S.layer.balance || null}; draw(); return; }
+  if (e.target.closest("[data-rclose]")){ e.preventDefault(); RSP = null; draw(); return; }
+  const b = e.target.closest("[data-gbuy]"); if (b){ e.preventDefault(); const ac = D.actions.find(x => x.key === "propose_purchases"); if (!ac) return;
+    S.focus = b.dataset.gbuy; RSP = null; G = {action: ac}; P = {action: ac, scope: S.focus, fence: ac.fence, uplift: ac.uplift, cpi: !!ac.cpi}; draw(); }
+});
+// the chain, marked for the gap followed (ambiguity #343 (l)): the objects after it towards demand carry it, naming it; an object
+// before it holding newer content or changed here is named as behind it. Which change caused a gap is not worked out
+function chainMark(g, n){ if (GF === null || n.key === "balance") return; const gp = GZ.gaps[GF]; if (!gp) return;
+  const carriers = new Set(), seen = ["balance"];
+  while (seen.length){ const k = seen.pop(); D.links.forEach(l => { if (l.to === k && !carriers.has(l.from) && (at(l.from) || {}).kind !== "assumption"){ carriers.add(l.from); seen.push(l.from); } }); }
+  const feeds = new Set(D.links.filter(l => (l.to === "balance") || (l.on === "requirements")).map(l => l.from));
+  let say = null;
+  if (carriers.has(n.key)) say = "carries the " + gp.label.toLowerCase() + " " + KINDW[gp.kind];
+  else if (feeds.has(n.key) && OBJ[n.key]){ const st = cstate(n.key); if (st.up || st.mod) say = "behind the " + gp.label.toLowerCase() + " " + KINDW[gp.kind]; }
+  if (say) g.appendChild(el("text", {class: "sub carry", x: n.x, y: n.y + (n.kind === "assumption" ? 27 : -52), "text-anchor": "middle"}, say)); }
 function setLayer(key, lab){ const dim = STACK[key].dim; CTX = {};
   for (const k in STACK){ if (STACK[k].dim !== dim || (lab && STACK[k].members.indexOf(lab) < 0)) continue; if ((S.layer[k] || null) !== (lab || null) && k !== key) CTX[k] = 1; if (lab) S.layer[k] = lab; else delete S.layer[k]; }
   setTimeout(() => { CTX = {}; }, 60); }
@@ -887,7 +883,7 @@ function ser(m, key, basis){
 const mem = () => M.find(m => m.key === S.focus) || null;
 const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-const tol = () => Math.max(0, parseFloat(tolIn.value) || 0) / 100;
+const tol = () => 0;                          // no tolerance typed on the graph (ambiguity #343 (j)): below the cover planned is outside
 function num(x, unit){
   if (x == null || isNaN(x)) return "–";
   if (Math.abs(x) < 0.005) x = 0;
@@ -924,14 +920,14 @@ function figure(key, m){
     return {fig: M.filter(x => ser(x, key, "phys")).length + " materials", sub: "quantities do not add · open one, or read in money", out: 0, rs: null};
   if (!m && S.basis === "phys"){
     const n = M.filter(x => { const rs = rowsOf(ser(x, key, "phys")); return rs && rs.some(r => r.out); }).length;
-    return {fig: n + " of " + M.filter(x => ser(x, key, "phys")).length, sub: "materials outside " + tolIn.value + "% · open one for its quantity", out: n, rs: null};
+    return {fig: n + " of " + M.filter(x => ser(x, key, "phys")).length, sub: "materials below cover · open one for its quantity", out: n, rs: null};
   }
   const rs = rowsOf(basisOf(key, m));
   if (!rs && m && S.layer[key] && S.basis === "phys") return {fig: "–", sub: "not made at " + S.layer[key], out: 0, rs: null};
   if (!rs) return {fig: "not valued", sub: "no money figure is held here", out: 0, rs: null};
   const o = over(key, rs), unit = S.basis === "fin" ? "$" : m.series[key].unit, u = S.basis === "fin" ? "" : " " + unit;
   const when = META[key].stock ? "at the last period" : "over " + rs.length + " periods";
-  if (T() === "periods") return {fig: o.out + " of " + rs.length, sub: "periods outside " + tolIn.value + "%", out: o.out, rs: rs};
+  if (T() === "periods") return {fig: o.out + " of " + rs.length, sub: "periods below cover", out: o.out, rs: rs};
   if (E() === "pct"){
     if (S.view === "req") return {fig: num(o.req, unit) + u, sub: "requirements, the base · " + when, out: o.out, rs: rs};
     return {fig: pct(o.req ? (S.view === "plan" ? o.plan : o.v) / Math.abs(o.req) : null), sub: (S.view === "plan" ? "plan" : "variance") + " over requirements · " + when, out: o.out, rs: rs};
@@ -972,7 +968,7 @@ function stack(g, n, m){ const L = fanLeft(n), sg = L ? -1 : 1; if (L) g.classLi
     c.appendChild(el("title", {}, "One of the parts this object is made up of. Click to bring it forward.")); g.appendChild(c);
     // its name is written on the layer itself, curved along its upper right just inside the edge — hidden behind the layer in
     // front while in line, read in the band that shows when fanned. (A shape that is not round: the name beside it, as before.)
-    let t; const says = n.key === "balance" ? Math.round(hshare(health(lab)) * 100) + "%" : f.fig;
+    let t; const says = n.key === "balance" && D.gaps ? (gapsIn(lab).length ? gmoney(gapsIn(lab).reduce((t, q) => t + gfig(q, GM), 0)) : "holds") : f.fig;
     if (n.kind !== "assumption"){ const id = "arc-" + n.key + "-" + slot, r = R - 12.5;
       // round: along the arc from its top to its right. Six-sided: along its upper right side, just inside it.
       g.appendChild(el("path", {id: id, fill: "none", stroke: "none", d: n.kind === "flow" ? (L ? "M" + (n.x - r) + "," + n.y + "A" + r + "," + r + " 0 0 1 " + n.x + "," + (n.y - r) : "M" + n.x + "," + (n.y - r) + "A" + r + "," + r + " 0 0 1 " + (n.x + r) + "," + n.y)
@@ -1171,7 +1167,6 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
   crumb.innerHTML = (m ? "<b>" + esc(m.label) + "</b> · <a href='#' data-focus=''>every material</a>" : "") + (m && P && !G ? " · " : "") +
     (P && !G ? "<a href='#' data-reopen>" + (P.action.plain ? "the plan balanced" : "proposed purchases") + "</a> shown · <a href='#' data-unpropose>remove</a>" : "");
   schedule();
-  document.getElementById("pg-tolbox").hidden = T() !== "periods";
   document.getElementById("pg-canvas").classList.toggle("drill", !!S.big);      // before the column is measured: opened, it is small
   { const r = svg.getBoundingClientRect(); VH = r.width ? Math.max(500, 1340 * r.height / r.width) : 500; svg.setAttribute("viewBox", "-170 " + (250 - VH / 2).toFixed(1) + " 1340 " + VH.toFixed(1)); }      // the drawing as tall as the window allows: the graph keeps its place and size, an opened object grows with the height
   COL = colbox();
@@ -1259,14 +1254,13 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
     } else {
       const f = figure(n.key, m); if (f.out) g.classList.add("out");
       g.appendChild(n.kind === "flow" ? el("circle", {class: "shape", cx: n.x, cy: n.y, r: R}) : el("polygon", {class: "shape", points: hex(n.x, n.y, R + 8)}));
-      const hl = n.key === "balance" && M.some(x => x.plants) ? health(S.layer.balance || null) : null;
-      g.appendChild(el("text", {class: "name", x: n.x, y: n.y - 34, "text-anchor": "middle"}, n.label));
-      if (hl) pie(g, n, hl);                        // the balance says its health and nothing else: the chart under its name
-      else { if (f.out) g.appendChild(el("circle", {class: "mark", cx: n.x, cy: n.y - 50, r: 3}));
+      if (n.key === "balance" && D.gaps) badge(g, n, S.layer.balance || null);      // the balance says what is at stake and whose decision it is (#343 (j))
+      else { g.appendChild(el("text", {class: "name", x: n.x, y: n.y - 34, "text-anchor": "middle"}, n.label)); if (f.out) g.appendChild(el("circle", {class: "mark", cx: n.x, cy: n.y - 50, r: 3}));
       g.appendChild(el("text", {class: "fig" + (f.fig.length > 9 ? " long" : ""), x: n.x, y: n.y - 2, "text-anchor": "middle"}, f.fig));
       g.appendChild(el("text", {class: "sub", x: n.x, y: n.y + 15, "text-anchor": "middle"}, f.rs ? f.sub : f.sub.split(" · ")[0]));
       if (f.rs) spark(g, f.rs, n.x - 42, n.y + 26, 84, 20); }
     }
+    chainMark(g, n);
     if (CTX[n.key]) g.classList.add("ctx");
     if (STACK[n.key]){ const fg = g.querySelector(".shape:not(.lay)"), cur = S.layer[n.key] || null; mv(fg, "y" + n.key + (cur || "*"), [0, 0], LAY);
       const all = [null].concat(STACK[n.key].members), at0 = all.indexOf(cur), name = cur || "Total", cap = big ? 999 : n.kind === "assumption" ? 78 : n.kind === "flow" ? 40 : 42, half = Math.min(cap, Math.max(...all.map(x => (x || "Total").length)) * 2.5 + 10);   // set by the longest name, so the arrows never move — and never past the shape: a name too long for the room is drawn narrower
@@ -1325,19 +1319,20 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       box.insertAdjacentHTML("beforeend", part("Actions") + "<div class='acts'>" + acts.map(a => "<button type='button' data-act='" + esc(a.key) + "' class='" + (P && P.action.key === a.key ? "on" : "") + "'>" + esc(a.label) + "</button>").join("") + "</div>" + part("Outcomes") +
         (P ? "<p class='line'><b>" + filled + "</b> gaps filled, <b>" + num(tv, "$") + "</b> <span>on " + ms.length + " of " + M.length + " materials</span></p>" + (left ? "<p class='line'><b>" + left + "</b> left open <span>inside the time fence</span></p>" : "") +
           "<p class='line'><span>shown, not placed · " + (D.presenting ? "<a href='#' data-place>place in " + esc(D.presenting) + "</a> · " : "") + "<a href='#' data-unpropose>remove</a></span></p>" : "<p class='line'><span>nothing proposed yet</span></p>")); }
-    box.insertAdjacentHTML("beforeend", (S.big === "balance" && M.some(x => x.plants) ? healthPart() : "") + movePart(S.big) + (OBJ[S.big] ? procPart(S.big) : "") + content(S.big));
+    box.insertAdjacentHTML("beforeend", (S.big === "balance" && D.gaps ? gapsPart() : "") + movePart(S.big) + (OBJ[S.big] ? procPart(S.big) : "") + content(S.big));
     // no scroll bar in the shape: where there is more below, the foot fades out under a small mark
     box.insertAdjacentHTML("beforeend", "<div class='more'>⌄</div>");
     const foot = () => box.classList.toggle("end", box.scrollTop + box.clientHeight >= box.scrollHeight - box.querySelector(".more").offsetHeight - 2);
     box.addEventListener("scroll", foot); setTimeout(foot, 0);
     fo.appendChild(box); svg.appendChild(fo); }
   if (QUICK) gliding++; else glide(was);
-  panel();
+  panel(); gapList();
 }
 function panel(){
   const k = S.sel;
-  side.hidden = !k && !G && !PR; place();
+  side.hidden = !k && !G && !PR && !RSP; place();
   if (PR){ side.innerHTML = promo(); return; }
+  if (RSP){ side.innerHTML = respPart(); return; }
   if (G){ side.innerHTML = guide(); return; }
   if (!k) return;
   setTimeout(() => { const h3 = side.querySelector("h3"); if (h3 && !side.querySelector(".pg-x")) h3.insertAdjacentHTML("beforebegin", "<button class='pg-x' type='button' data-close title='close'>×</button>"); }, 0);
@@ -1390,7 +1385,7 @@ function fill(box, k){
       (p ? pct(r.req ? r.v / Math.abs(r.req) : null) : num(r.v, unit)) + "</td></tr>").join("") +
     "</tbody><tfoot><tr><td>" + (s.stock ? "Last period" : "Total") + "</td><td>" + num(o.req, unit) + "</td><td>" + num(o.plan, unit) + "</td><td>" +
       (p ? pct(o.req ? o.v / Math.abs(o.req) : null) : num(o.v, unit)) + "</td></tr></tfoot></table>" +
-    "<p class='what' style='margin-top:.5rem'>" + (S.basis === "fin" ? "in dollars" : "in " + esc(s.unit)) + " · " + o.out + " of " + rs.length + " periods outside " + esc(tolIn.value) + "% (●)</p>" +
+    "<p class='what' style='margin-top:.5rem'>" + (S.basis === "fin" ? "in dollars" : "in " + esc(s.unit)) + " · " + o.out + " of " + rs.length + " periods below cover (●)</p>" +
     "";
   box.innerHTML = h;
 }
@@ -1410,7 +1405,6 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("click", e => { if (e.target.closest("[data-close]")){ S.sel = null; draw(); return; }
   const t = e.target.closest("[data-focus]"); if (!t) return; e.preventDefault(); S.focus = t.dataset.focus || null; draw(); });
-tolIn.addEventListener("input", draw);
 // ---- moving the ribbon: a sideways scroll, shift and the wheel, a drag on an empty part of the canvas, the arrows
 (function(){ const cv = document.getElementById("pg-canvas"); let raf = 0, drag = null, dragged = false;
   const mk = document.getElementById("pg-mark");
@@ -2643,6 +2637,17 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 d["reqmark"] = f"requirements as copied on {when}; your production has moved since"
             # everyone has the way through (ambiguity #318): to the plan presenting — a material plan of the person's, beside what
             # stands in the IBP plan; otherwise what stands in the IBP plan, read only (#339)
+            # the gaps of the plan presenting (ambiguity #343, #344): one calculation; each the person's own where they prepare a
+            # fact the Material balance's responses enter, at the gap's plant (#343 (k)). Measure and window in the address (#343 (i))
+            from . import gaps as GA
+            gz = GA.of_plan(version, [r for rs in bal.values() for r in rs] if bal else None, mplan if bal else None)
+            sites = {f: reads.prepares(who_fn(), f) for f in GA.object_facts()}
+            for g in gz["gaps"]:
+                g["mine"] = any(sc and ("ALL" in sc or g["plant"] in sc) for sc in sites.values())
+            gz["prepares"] = any(sites.values())                # who prepares nothing on the graph gets no list
+            gz["measure"] = request.args.get("measure") if request.args.get("measure") in {m["measure"] for m in gz["measures"]} else "gross_profit"
+            gz["window"] = request.args.get("window") if request.args.get("window") in gz["windows"] else "year"
+            d["gaps"] = gz
             d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: c for c, name in plants.items() if c in mplan["plants"]}}
                             if mplan and bal else {"url": url_for("plan.material_purchases", ibp=version), "plants": dict((name, c) for c, name in plants.items())}}
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
