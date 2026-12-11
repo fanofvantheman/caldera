@@ -58,16 +58,6 @@ FROM ({usage_sql(T)}) x
 GROUP BY version_id, input_code, plant_code, period"""
 
 
-def bills_read_sql(T) -> str:
-    """The bills a working of the requirement drew on, as read (ambiguity #346): version × plant × product × bill, with each
-    key material's line on it — what is kept as the bills the plan's requirement was worked from."""
-    return f"""
-SELECT DISTINCT u.version_id, u.plant_code, u.material_code, u.bill_code, b.component_material, b.quantity_per_case, b.uom
-FROM (SELECT DISTINCT version_id, plant_code, material_code, bill_code FROM ({usage_sql(T)}) x) u
-JOIN {T('dims.ref_bom')} b ON b.plant_code = u.plant_code AND b.parent_material = u.material_code AND b.bill_code = u.bill_code
-JOIN {T('dims.ref_key_material')} k ON k.input_code = b.component_material AND k.plant_code = u.plant_code"""
-
-
 def effects_sql(T) -> str:
     """Each bill in use, a row a period: its cases, its line, the line's hours for them and the hours the bill adds."""
     return f"""

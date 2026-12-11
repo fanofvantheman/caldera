@@ -1,21 +1,24 @@
-"""A closed plan's figures, held (ambiguity #347): a closed plan is fact and does not move — as what a plan is read
-against for what changed, and as what a report compares with.
+"""A closed plan is fact, written by the act of closing it (ambiguity #347, #349): its figures and what they were worked
+from do not move — as what a plan is read against for what changed, and as what a report compares with. Nothing is kept
+of a plan while it is open: no version of a figure or an input is held inside a cycle.
 
-The run in which a plan is first found closed writes each of its calculated figures out, once, as files beside the
-warehouse (`data/held/<plan>/plan.<table>.parquet`, with `held.json` saying when, why and how many rows). From then on
-every calculation, after it has worked, puts the held rows of that plan in place of whatever it worked for it
+Closing a plan writes out, once, as files beside the warehouse (`data/held/<plan>/`, with `held.json` saying when, by
+whom, why and how many rows): each of its calculated figures as it stands (`plan.<table>.parquet`), and the structures
+and registers it was worked from as they stand (`dims.<table>.parquet`) — the bills among them, as last read. From then
+on every calculation, after it has worked, puts the held rows of that plan in place of whatever it worked for it
 (`overlay`, the statement after every model of the plan schema), so what is worked from a closed plan downstream reads
 the held figures too. A figure not worked when the plan closed is not worked for it later: its file is held empty.
 
-Held: every table of the plan schema that carries a plan, except what is not a figure — the registers of acts and
-entries as placed, what arrived from outside as sent, the states read from acts, and the items waiting to be resolved
-(`is_figure`). Those do not change on a closed plan because nothing is taken on it, and the acts on the plan itself —
-close, reopen — must still be read.
+A figure: every table of the plan schema that carries a plan, except the registers of acts and entries as placed, what
+arrived from outside as sent, the states read from acts, and the items waiting to be resolved (`is_figure`). Those do
+not change on a closed plan because nothing is taken on it, and the acts on the plan itself — close, reopen — must
+still be read.
 
-Reopening a plan releases what was held: set aside under `.released`, never removed. A hold that the record says
-stands and is not there stops the run — a closed plan is not quietly worked again. Kept beside the warehouse and never
-in it, as the warehouse is made again from the landing on a clean start; named from where the build is run, as the
-warehouse is (config.yaml)."""
+A plan that is closed and was never written — one that arrives closed in a new world, before there is a warehouse to
+write from — is written by the first run that finds it so (`hold_closed`). Reopening a plan releases what was held: set
+aside under `.released`, never removed. A hold that the record says stands and is not there stops the run — a closed
+plan is not quietly worked again. Kept beside the warehouse and never in it, as the warehouse is made again from the
+landing on a clean start; named from where the build is run, as the warehouse is (config.yaml)."""
 from __future__ import annotations
 
 import datetime as dt
@@ -85,7 +88,8 @@ def overlay(relation: str, this: str, columns: list[str], fetch, root: str = HEL
 
 
 def hold(version: str, fetch, execute, by: str, why: str, root: str = HELD_ROOT) -> dict:
-    """Write a plan's figures out as they stand in the warehouse, once. Refused where the plan is already held."""
+    """Write a plan's figures, and what they were worked from, out as they stand in the warehouse, once. Refused where
+    the plan is already held."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", version):
         raise ValueError(f"not a plan's id: {version!r}")
     dest = os.path.join(root, version)
@@ -95,17 +99,37 @@ def hold(version: str, fetch, execute, by: str, why: str, root: str = HELD_ROOT)
                                   "AND table_schema = 'plan' AND column_name = 'version_id' ORDER BY 1") if is_figure(r[0])]
     tmp = os.path.join(root, f".{version}.{os.getpid()}.tmp")
     os.makedirs(tmp)
-    rows = {}
+    rows, inputs = {}, {}
     for t in tables:
         path = os.path.join(tmp, f"plan.{t}.parquet").replace(os.sep, "/")
         execute(f"COPY (SELECT * FROM plan.{t} WHERE version_id = '{version}') TO '{path}' (FORMAT PARQUET)")
         rows[t] = fetch(f"SELECT COUNT(*) FROM read_parquet('{path}')")[0][0]
-    m = {"version": version, "held_at": dt.datetime.now().isoformat(timespec="seconds"), "by": by, "why": why, "rows": rows}
+    for (t,) in fetch("SELECT DISTINCT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'dims' ORDER BY 1"):
+        path = os.path.join(tmp, f"dims.{t}.parquet").replace(os.sep, "/")      # what the figures were worked from, whole, as it stands
+        execute(f"COPY (SELECT * FROM dims.{t}) TO '{path}' (FORMAT PARQUET)")
+        inputs[t] = fetch(f"SELECT COUNT(*) FROM read_parquet('{path}')")[0][0]
+    m = {"version": version, "held_at": dt.datetime.now().isoformat(timespec="seconds"), "by": by, "why": why, "rows": rows, "inputs": inputs}
     with open(os.path.join(tmp, "held.json"), "w", encoding="utf-8") as fh:
         json.dump(m, fh, indent=1)
     os.rename(tmp, dest)                                    # whole or not at all: a hold without its `held.json` is not read
     _note(root, "hold", version, by, why)
     return m
+
+
+def at_close(version: str, warehouse: str, by: str, why: str, root: str = HELD_ROOT) -> dict:
+    """The act of closing a plan: its figures and what they were worked from written out from the warehouse as it stands."""
+    import duckdb
+    con = duckdb.connect(str(warehouse), read_only=True)
+    try:
+        return hold(version, lambda sql: con.execute(sql).fetchall(), con.execute, by, why, root)
+    finally:
+        con.close()
+
+
+def held_as(version: str, relation: str, root: str = HELD_ROOT) -> str | None:
+    """The file a held plan keeps for one table — a figure (`plan.x`) or what it was worked from (`dims.x`). None if not held."""
+    path = os.path.join(root, version, relation + ".parquet")
+    return path if os.path.exists(path) and os.path.exists(os.path.join(root, version, "held.json")) else None
 
 
 def release(version: str, by: str, why: str, root: str = HELD_ROOT) -> str | None:
@@ -121,8 +145,9 @@ def release(version: str, by: str, why: str, root: str = HELD_ROOT) -> str | Non
 
 
 def hold_closed(fetch, execute, root: str = HELD_ROOT) -> list[str]:
-    """After a run: every plan found closed and not yet held is held as the run left it; a held plan found open is
-    released. Stops where the record says a plan is held and its figures are not there. Returns the plans newly held."""
+    """After a run: a plan found closed that was never written — closed before there was a warehouse to write from — is
+    written as the run left it; a held plan found open is released. Stops where the record says a plan is held and its
+    figures are not there. Returns the plans newly held. A plan closed from the page is written by that act, before its run."""
     have = held(root)
     lost = [v for v in standing(root) if v not in have]
     if lost:
@@ -133,5 +158,5 @@ def hold_closed(fetch, execute, root: str = HELD_ROOT) -> list[str]:
             release(v, "the run", "found open", root)
     new = [v for v, s in sorted(state.items()) if s == "closed" and v not in have]
     for v in new:
-        hold(v, fetch, execute, "the run", "closed: held as the run that found it closed left it", root)
+        hold(v, fetch, execute, "the run", "found closed and never written: held as the run left it", root)
     return new

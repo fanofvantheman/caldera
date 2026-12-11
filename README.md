@@ -62,12 +62,13 @@ reload leaves it reading what was loaded before. Which way to rerun depends on w
 
 When unsure, start clean — the runner always does.
 
-**A closed plan's figures are held, not worked again.** The run that finds a plan closed writes each of its calculated
-figures out once (`data/held/<plan>/`, `calc/held.py`); every run after puts them back in place of whatever it worked
-for that plan, so a closed plan reads the same whatever has since changed in the bills, the routes, the rates or the
-calculation. Reopening a plan sets its held figures aside (`data/held/.released/`) and it is worked again. A clean start
-does not touch `data/held`, nor `data/used` — what each working of the material requirements read, plan by plan
-(`facts/used.py`). If the record says a plan is held and its figures are gone, the run stops and says so.
+**A closed plan is fact, written by the act of closing it.** Closing a plan writes out, once, each of its calculated
+figures and the structures and registers they were worked from, as they stand (`data/held/<plan>/`, `calc/held.py`);
+every run after puts the figures back in place of whatever it worked for that plan, so a closed plan reads the same
+whatever has since changed in the bills, the routes, the rates or the calculation. Nothing is kept of a plan while it is
+open. Reopening a plan sets what was written aside (`data/held/.released/`) and it is worked again. A plan that arrives
+already closed in a new world is written by the first run. A clean start does not touch `data/held`. If the record says a
+plan is held and its figures are gone, the run stops and says so.
 
 ## Layout
 

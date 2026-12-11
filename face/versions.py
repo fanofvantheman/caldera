@@ -32,7 +32,7 @@ from __future__ import annotations
 import datetime as dt
 
 from calc import held
-from chassis import receipts
+from chassis import CONFIG, receipts
 from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
@@ -340,6 +340,12 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                 {"check": "a reason", "ok": bool(reason), "says": reason or "reopening a version says why"},
             ]
         placed = receipts.judge(checks)
+        if placed and kind == "close":      # the act of closing writes the fact: the plan's figures and what they were worked from, as they stand
+            try:                            # (calc/held.py; ambiguity #349) — before the act is placed, so a plan is never closed without them
+                held.at_close(vid, CONFIG.db, who, reason or "closed")
+            except Exception as e:
+                checks.append({"check": "its figures written", "ok": False, "says": f"{vid} is not closed: {e}"})
+                placed = False
         if placed:
             now = dt.datetime.now()
             LANDING.place([{"act_id": f"VA-{now.strftime('%Y%m%d-%H%M%S-%f')}", "version_id": vid, "act": kind, "reason": reason,
@@ -350,8 +356,8 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             return redirect(url_for("plan.versions"))
         if kind == "reopen":                # its figures are let go before the run, so the run works the plan again (calc/held.py; ambiguity #348)
             held.release(vid, who, reason)
-        if run_plan(who, "versions"):       # the run that finds a plan closed holds its figures as it leaves them
-            session.say(f"{vid} {'closed — no entry or change is taken on it; its figures are held as they stand and it stays readable' if kind == 'close' else 'reopened — its figures are worked again'}", True)
+        if run_plan(who, "versions"):
+            session.say(f"{vid} {'closed — no entry or change is taken on it; its figures are written as they stand and it stays readable' if kind == 'close' else 'reopened — its figures are worked again'}", True)
             return redirect(url_for("plan.versions"))
         return redirect(url_for("plan.run"))
 
@@ -431,6 +437,9 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         if placed:
             now = dt.datetime.now(); stamp = now.strftime('%Y%m%d-%H%M%S-%f'); when = now.isoformat(timespec="seconds")
             if to_lock:
+                for x in to_lock:           # locked is closed: the act writes its figures, as closing from the page does (ambiguity #349)
+                    if x not in held.held():
+                        held.at_close(x, CONFIG.db, who, f"locked when {code} was named from {base_id}: {reason}")
                 LANDING.place([{"act_id": f"VA-{stamp}-L{i:02d}", "version_id": x, "act": "close", "reason": f"locked when {code} was named from {base_id}: {reason}",
                                 "entered_by": who, "entered_on": when, "horizon_periods": ""} for i, x in enumerate(to_lock, start=1)], who)
             if stage_from:
