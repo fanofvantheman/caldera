@@ -26,6 +26,19 @@ WITH r AS (SELECT * FROM (VALUES
   ('transfer_freight',          'uses', 'material_transfers'),
   ('raw_material_requirements', 'uses', 'bills_in_use'),
   ('bills_in_use',              'uses', 'bills_of_materials'),
-  ('supply_allocation',         'uses', 'raw_material_requirements')
+  ('supply_allocation',         'uses', 'raw_material_requirements'),
+  ('lost_sales_material',       'uses', 'raw_material_requirements'),
+  ('lost_sales_material',       'uses', 'purchasing_quantities'),
+  ('lost_sales_material',       'uses', 'material_transfers'),
+  ('lost_sales_material',       'uses', 'supply_allocation'),
+  ('lost_sales_material',       'uses', 'customer_class'),
+  ('lost_sales_material',       'uses', 'product_class'),
+  ('excess_material_write_off', 'uses', 'raw_material_requirements'),
+  ('excess_material_write_off', 'uses', 'purchasing_quantities'),
+  ('excess_material_write_off', 'uses', 'material_write_offs'),
+  ('stock_above_cover',         'uses', 'raw_material_requirements'),
+  ('stock_above_cover',         'uses', 'purchasing_quantities'),
+  ('lost_sales_production',     'uses', 'production_quantities'),
+  ('lost_sales_production',     'uses', 'demand_forecast')
 ) AS t (fact, relation, other_fact))
 SELECT r.*, r.fact IN (SELECT fact FROM dims.ref_fact) AND r.other_fact IN (SELECT fact FROM dims.ref_fact) AS facts_known FROM r

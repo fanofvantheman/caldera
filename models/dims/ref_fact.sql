@@ -32,6 +32,12 @@ WITH t AS (SELECT * FROM (VALUES
   -- what the default cut of a shortage runs through (ambiguity #343 (d)): declared, A to D, standing
   ('customer_class',           'Customer class',                  'customer',                     'standing',   NULL, 23, 'ibp', 'Demand'),
   ('product_class',            'Product class',                   'product',                      'standing',   NULL, 24, 'ibp', 'Demand'),
+  -- what a gap costs, as facts of the object it is on (ambiguity #345): each answered for by the role type that prepares it;
+  -- they overlap and are never added. The first three are the kinds of gap calc/gaps.py works; the fourth is declared, not worked
+  ('lost_sales_material',      'Lost sales due to material availability', 'material × plant × product × customer × period', 'calculated', NULL, 25, 'ibp', 'Materials'),
+  ('excess_material_write_off','Excess material written off',     'material × plant × period',    'calculated', NULL, 26, 'ibp', 'Materials'),
+  ('stock_above_cover',        'Material stock held above cover', 'material × plant × period',    'calculated', NULL, 27, 'ibp', 'Materials'),
+  ('lost_sales_production',    'Lost sales due to production constraints', 'product × plant × customer × period', 'calculated', NULL, 28, 'ibp', 'Supply'),
   -- administrative (ambiguity #324): not facts of the plan — who sets up a planning process's roles, owned and assigned as a fact is
   ('ibp_roles_setup',          'Set-up of IBP planning roles',        'planning process',            'administrative', NULL, 90, 'ibp', NULL),
   ('financial_roles_setup',    'Set-up of financial planning roles',  'planning process',            'administrative', NULL, 91, 'financial', NULL),

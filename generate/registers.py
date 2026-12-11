@@ -298,6 +298,11 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "customer_class": {"HEAD_OF_DEMAND": "prepare", "COMMERCIAL_FINANCE": "review", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
     "product_class": {"HEAD_OF_DEMAND": "prepare", "COMMERCIAL_FINANCE": "review", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
     "delegation_limits": {"IBP_MANAGER": "prepare", "COMMERCIAL_FINANCE": "read"},
+    # what a gap costs, as facts of the object it is on: who prepares one answers for it (ambiguity #345)
+    "lost_sales_material": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "excess_material_write_off": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "stock_above_cover": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "lost_sales_production": {"PLANT_MANAGER": "prepare", "SUPPLY_PLANNER": "review", "COMMERCIAL_FINANCE": "read"},
 }
 
 
