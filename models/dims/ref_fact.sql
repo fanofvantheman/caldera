@@ -4,8 +4,17 @@
    right from the roles). Who prepares, reviews and reads each is not here: that is the entitlements, dims.planning_entitlement. The list is the
    example CH gave, a storage capacity beside it. Each fact belongs to one planning process (`process`, dims.ref_process —
    DEC-20261124-08): finance's three facts to financial planning, the rest to integrated business planning. Each also names
-   the part of the chain it belongs to (`business_process` — the parts the planning graph's foot names; ambiguity #322). */
-MODEL (name dims.ref_fact, kind FULL, grain (fact), audits (fact_process_known));
+   the part of the chain it belongs to (`business_process` — the parts the planning graph's foot names; ambiguity #322).
+
+   What a fact carries beyond that (ambiguity #351; the Fact library reads it) is the second list below, a row a fact:
+     fact_role  what it is: 'outcome' (someone is judged on it — a call to action), 'managed' (someone sets it in the
+                cycle — a working sheet), 'step' (worked from others on the way), 'given' (standing: maintained, not
+                planned in the cycle), 'set_up'; null: not said yet
+     says       its definition, a sentence
+     valued_in  the measure it is valued in (dims.ref_gap_measure); null: not valued, or not said yet
+     held_in    where its figures are held; null: not tied to its figures yet (a gap's are worked when the graph opens)
+     gap_kind   for an outcome, the kind of gap calc/gaps.py works it as */
+MODEL (name dims.ref_fact, kind FULL, grain (fact), audits (fact_process_known, fact_shape_known));
 WITH t AS (SELECT * FROM (VALUES
   ('demand_forecast',          'Sales demand forecast',           'material × customer × period', 'calculated', NULL, 1, 'ibp', 'Demand'),
   ('production_quantities',    'Production quantities',           'material × plant × period',    'calculated', NULL, 2, 'ibp', 'Supply'),
@@ -43,5 +52,41 @@ WITH t AS (SELECT * FROM (VALUES
   ('financial_roles_setup',    'Set-up of financial planning roles',  'planning process',            'administrative', NULL, 91, 'financial', NULL),
   -- administrative (ambiguity #343 (e)): how far a planner and the function's review may settle a gap, by measure
   ('delegation_limits',        'Delegation limits',                   'measure',                     'administrative', NULL, 92, 'ibp', NULL)
-) AS t (fact, fact_name, grain, kind, right_verb, ord, process, business_process))
-SELECT t.*, t.process IN (SELECT process FROM dims.ref_process) AS process_known FROM t
+) AS t (fact, fact_name, grain, kind, right_verb, ord, process, business_process)),
+s AS (SELECT * FROM (VALUES
+  ('demand_forecast',          'managed', NULL,              'plan.unconstrained_demand_period', NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
+  ('production_quantities',    'managed', NULL,              'plan.production_requirement',      NULL, 'The cases each plant is to make of each product in each period.'),
+  ('raw_material_requirements','step',    NULL,              'plan.material_requirement',        NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
+  ('inventory_targets',        'given',   NULL,              NULL,                               NULL, 'The stock each stocking point is to hold of each material.'),
+  ('purchasing_quantities',    'managed', NULL,              'plan.purchase_act',                NULL, 'The receipts of each key raw material planned at each plant in each period.'),
+  ('purchase_prices',          'given',   NULL,              NULL,                               NULL, 'The price paid for a key raw material at a plant in a period.'),
+  ('storage_capacity',         'given',   NULL,              'dims.ref_storage_capacity',        NULL, 'The pallet positions each site has in each class of storage.'),
+  ('shrinkage_volume',         'given',   NULL,              NULL,                               NULL, 'The stock expected to be lost in store, by material, site and period.'),
+  ('shrinkage_expense',        NULL,      NULL,              NULL,                               NULL, 'The cost of the stock lost in store, by entity and period.'),
+  ('factory_headcount',        'given',   NULL,              'dims.reg_position',                NULL, 'The positions each plant runs with, by role and period.'),
+  ('labour_rates',             'given',   NULL,              'dims.reg_agreement',               NULL, 'The hourly rate of each role under each agreement.'),
+  ('labour_productivity',      'given',   NULL,              NULL,                               NULL, 'What each line makes for the labour it runs with, by period.'),
+  ('manufacturing_overhead',   NULL,      NULL,              NULL,                               NULL, 'The overhead each plant is expected to carry in each period.'),
+  ('inventory_valuation',      NULL,      NULL,              NULL,                               NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
+  ('material_transfers',       'managed', NULL,              'plan.transfer_act',                NULL, 'Key raw material moved from one plant to another in a period.'),
+  ('material_write_offs',      'given',   NULL,              NULL,                               NULL, 'What is assumed written off of each key raw material at each plant.'),
+  ('supply_contracts',         'given',   NULL,              'dims.supply_contract',             NULL, 'What has been agreed with each supplier of a key raw material, and where it delivers.'),
+  ('transfer_freight',         'managed', 'opex',            'plan.transfer_freight',            NULL, 'What logistics charges for each transfer between plants.'),
+  ('bills_in_use',             'managed', NULL,              'plan.bill_in_use',                 NULL, 'The bill of materials each product runs on at each plant in each period: its standard, or an approved alternate.'),
+  ('expected_supply',          'given',   NULL,              'plan.supply_estimate',             NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
+  ('bills_of_materials',       'given',   NULL,              'dims.ref_bom',                     NULL, 'What a case of each product takes of each key component at each plant, by bill.'),
+  ('supply_allocation',        'managed', NULL,              NULL,                               NULL, 'Which products a material goes to at a plant in a period, where there is not enough for all.'),
+  ('customer_class',           'given',   NULL,              'dims.ref_customer_class',          NULL, 'The class of each customer, A to D: the order a shortage is cut in.'),
+  ('product_class',            'given',   NULL,              'dims.ref_product_class',           NULL, 'The class of each product, A to D: the order a shortage is cut in.'),
+  ('lost_sales_material',      'outcome', 'gross_profit',    NULL,                               'short',       'The sales lost because a key raw material is not at the plant when production needs it.'),
+  ('excess_material_write_off','outcome', 'gross_profit',    NULL,                               'excess',      'Key raw material that will pass its life unused and be written off.'),
+  ('stock_above_cover',        'outcome', 'working_capital', NULL,                               'above_cover', 'Key raw material held beyond the cover the business declares.'),
+  ('lost_sales_production',    'outcome', 'gross_profit',    NULL,                               NULL,          'The sales lost because a plant cannot make what is asked of it.'),
+  ('ibp_roles_setup',          'set_up',  NULL,              NULL,                               NULL, 'Who sets up the planning roles of integrated business planning.'),
+  ('financial_roles_setup',    'set_up',  NULL,              NULL,                               NULL, 'Who sets up the planning roles of financial planning.'),
+  ('delegation_limits',        'set_up',  NULL,              'dims.ref_delegation_limit',        NULL, 'How far a planner, and a function''s review, may settle a gap alone.')
+) AS s (fact, fact_role, valued_in, held_in, gap_kind, says))
+SELECT t.*, t.process IN (SELECT process FROM dims.ref_process) AS process_known,
+       s.fact_role, s.says, s.valued_in, s.held_in, s.gap_kind,
+       s.fact IS NOT NULL AS shaped, (s.valued_in IS NULL OR s.valued_in IN (SELECT measure FROM dims.ref_gap_measure)) AS valued_known
+FROM t LEFT JOIN s USING (fact)

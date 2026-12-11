@@ -35,6 +35,14 @@ AUDIT (name fact_process_known);
 /* blocking: a planning fact of no process, or of one the list does not have */
 SELECT fact, process FROM @this_model WHERE process IS NULL OR NOT process_known;
 
+AUDIT (name fact_shape_known);
+/* blocking: a fact the second list leaves out, one said to be something a fact cannot be, one valued in a measure the
+   list of measures does not have, or a kind of gap on a fact that is not an outcome (ambiguity #351) */
+SELECT fact FROM @this_model
+WHERE NOT shaped OR NOT valued_known OR says IS NULL
+   OR (fact_role IS NOT NULL AND fact_role NOT IN ('outcome', 'managed', 'step', 'given', 'set_up'))
+   OR (gap_kind IS NOT NULL AND fact_role <> 'outcome');
+
 AUDIT (name planning_type_process_known);
 /* blocking: a role type of a process the list does not have */
 SELECT type_code, process FROM @this_model WHERE NOT process_known;

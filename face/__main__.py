@@ -26,6 +26,7 @@ from . import my_plans
 from . import planning_roles
 from . import graph
 from . import plan_list
+from . import fact_library
 from . import exposure
 from . import dashboard
 from . import promotions
@@ -2904,6 +2905,7 @@ material_balance.register(plan, _page, _who, _ctx, _busy, session, roles)
 supplier_performance.register(plan, _page, _who, _ctx, _busy, session, roles)
 my_plans.register(plan, _page, _who, _ctx, _busy, session, roles)
 plan_list.register(plan, _page, _who, _ctx, _busy, session, roles)
+fact_library.register(plan, _page, _who, _ctx, _busy, session, roles)
 graph.register(plan, _page, _who, _ctx, _busy, session, roles)
 exposure.register(plan, _page, _who, _ctx, _busy, session, roles)
 typed_cost.register(plan, _page, _who, _ctx, _busy, session, roles)

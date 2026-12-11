@@ -279,6 +279,10 @@ PROCESSES = [
         Area("run", "Run", [
             Section("run", "Run and health", "plan.run", verbs=["run.plan", "read.health"]),
         ]),
+        # read-only: every planning fact and what it carries — what explains, defines, aggregates and manages it (ambiguity #351)
+        Area("facts", "Facts", [
+            Section("fact_library", "Fact library", "plan.fact_library", verbs=READ + SETUP),
+        ]),
         # read-only: what the plan was given, from whom and when, and what is not yet fit to plan — maintained elsewhere
         # set-up: the rights the plan has, the roles made of them, and composing one of the client's own (DEC-20261114-04)
         Area("roles", "Roles", [
