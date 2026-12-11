@@ -100,6 +100,7 @@ ROLE_DEFINITIONS = [
     ("HEAD_OF_DEMAND",       "Head of demand planning",   "Leads the demand plan: every unit's demand rolls to them; they alone submit the plan."),
     ("ADMINISTRATOR",        "Administrator",             "Installs the plan and can always set up roles, whoever else may: the one fixed way in."),
     ("PLAN_READER",          "Plan reader",               "Reads the plan and its readings at a scope and nothing else."),
+    ("PLAN_ADMINISTRATOR",   "Plan administrator",        "Closes and reopens the plans of a kind, and gives the planning process's sign-off on them (ambiguity #350)."),
     ("AUDITOR",              "Auditor",                   "Reads everything, changes nothing."),
 ]
 
@@ -120,11 +121,12 @@ ROLE_ACTIONS = {
     "QUALITY":              ["register.yield.maintain", "register.shelf_life.maintain", "read.plan", "read.reading", "read.drill"],
     "PEOPLE":               ["structure.position.maintain", "register.agreement.maintain", "register.unproductive_hours.maintain", "read.plan", "read.reading", "read.pay"],
     "COMMERCIAL_FINANCE":   ["register.assumptions.maintain", "register.cost_input.maintain", "capex.project.enter",
-                             "review.revenue.close", "review.labour.close", "review.opex.close", "review.capital.close", "register.cost_centre_map.maintain", "schedule.line.enter", "register.timing_policy.maintain", "register.customs.maintain", "register.hedge_book.maintain", "register.calendar.maintain", "version.name", "version.freeze", "version.declare_reference", "scenario.create", "standard.derive", "standard.declare", "cycle.open", "cycle.close", "run.plan", "read.plan", "read.reading", "read.drill", "read.health", "read.proof", "read.pay"],
+                             "review.revenue.close", "review.labour.close", "review.opex.close", "review.capital.close", "register.cost_centre_map.maintain", "schedule.line.enter", "register.timing_policy.maintain", "register.customs.maintain", "register.hedge_book.maintain", "register.calendar.maintain", "version.name", "version.declare_reference", "scenario.create", "standard.derive", "standard.declare", "cycle.open", "cycle.close", "run.plan", "read.plan", "read.reading", "read.drill", "read.health", "read.proof", "read.pay"],
     "RECONCILIATION_OWNER": ["delta.allocation.enter", "delta.timing.enter", "shaping.enter", "register.customer_priority.maintain", "scenario.promote", "decision.record", "review.reconciliation.close", "review.demand.close", "read.plan", "read.reading", "read.drill", "read.health"],
     "EXECUTIVE":            ["decision.accept", "review.mbr.close", "read.plan", "read.reading", "read.drill", "read.proof"],
     "ADMINISTRATOR":        ["register.roles.maintain", "read.plan", "read.reading", "read.proof"],
     "PLAN_READER":          ["read.plan", "read.reading"],
+    "PLAN_ADMINISTRATOR":   ["version.freeze", "read.plan", "read.reading"],
     "AUDITOR":              ["read.plan", "read.reading", "read.drill", "read.health", "read.proof"],
 }
 
@@ -162,6 +164,9 @@ ROLE_ASSIGNMENTS = [
     ("finance.manager@caldera", "PEOPLE",               "organisation", "CAL"),
     ("gm@caldera",              "EXECUTIVE",            "organisation", "CAL"),
     ("ibp.manager@caldera",     "PLAN_READER",          "organisation", "CAL"),     # sets up IBP's planning roles through the role assigned below (ambiguity #324)
+    # the right to close and reopen a plan is held for a kind of plan (ambiguity #350): the IBP manager's on the latest view, finance's on the business plan
+    ("ibp.manager@caldera",     "PLAN_ADMINISTRATOR",   "organisation", "CAL", "latest_view"),
+    ("finance.manager@caldera", "PLAN_ADMINISTRATOR",   "organisation", "CAL", "business_plan"),
     ("admin@caldera",           "ADMINISTRATOR",        "organisation", "CAL"),
     ("board.pack@caldera",      "PLAN_READER",          "organisation", "CAL"),
     ("auditor@caldera",         "AUDITOR",              "organisation", "CAL"),

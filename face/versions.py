@@ -128,7 +128,7 @@ def takes(base: str) -> list[dict]:
 PAGE = """<h1>Plan administration<small>{{ process_label }} · the plans of its kind{{ '' if owned_kinds|length == 1 else 's' }} ({{ owned_kinds|join(', ') or 'none yet' }}) — named, open or closed; a closed version takes no entry and stays readable</small></h1>
 {% if not owned_kinds %}<p class="lede">{{ process_label }} has no kind of plan of its own yet: it reads the versions below, which other processes administer.</p>{% endif %}
 <p class="hint">{% if may %}You close and reopen versions: each is an act with a receipt; reopening asks why. A Plan another is read against is not reopened — a changed reference is a new version.{% else %}Versions are closed and reopened by {{ holders|join(', ') or 'nobody yet' }}.{% endif %} The actuals are closed by the period, not here.</p>
-<table><thead><tr><th>Version</th><th>Kind</th><th>Cycle</th><th>Actual to</th><th>Horizon</th><th>Calculated</th><th>Read against</th><th>State</th><th>Last act</th>{% if may %}<th></th>{% endif %}</tr></thead><tbody>
+<table><thead><tr><th>Version</th><th>Kind</th><th>Cycle</th><th>Actual to</th><th>Horizon</th><th>Calculated</th><th>Read against</th><th>State</th><th>Last act</th><th></th></tr></thead><tbody>
 {% for v in versions %}<tr class="{{ 'off' if v.status == 'closed' or not v.owned }}"><td><b>{{ v.version_id|planfull }}</b> <span class="small muted">{{ v.version_id }}</span>{% if v.is_latest_view %} <span class="state">the latest view</span>{% endif %}<div class="small muted">named {{ v.named_on }} · {{ v.owner }}{% if v.base_version %} · from {{ v.base_version }}{% endif %}</div>
 {% if may_promote and v.owned and v.status == 'open' and v.version_kind == 'latest_view' and not v.is_latest_view %}<form class="inline" method="post" action="{{ url_for('plan.version_promote') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="16" required placeholder="why it becomes the latest view"> <button class="act" onclick="this.textContent='Promoting…'">promote</button></form>{% endif %}</td><td class="small">{{ v.version_kind.replace('_', ' ') }}</td><td class="small">{{ v.cycle or '' }}</td>
 <td class="small">{% if v.version_kind == 'actual' %}{{ v.from_period }}{% elif v.fiscal_year and v.from_period < v.fiscal_year ~ 'P01' %}<span class="muted">none in FY{{ v.fiscal_year }}</span>{% else %}{{ v.from_period }}{% endif %}</td>
@@ -137,9 +137,9 @@ PAGE = """<h1>Plan administration<small>{{ process_label }} · the plans of its 
 <td class="small">{{ v.horizon_start }} – {{ v.horizon_end }}</td><td class="small">{{ v.reference_version or '—' }}{% if v.reference_of %}<div class="muted">the reference of {{ v.reference_of }}</div>{% endif %}</td>
 <td><span class="state">{{ v.status }}</span>{% set w = written.get(v.version_id) %}{% if w %}<div class="small muted" title="Closing a plan writes its figures, and what they were worked from, as they stand. They are not worked again: every later run reads them as written.">figures written {{ (w.held_at or '')[:16].replace('T', ' ') }}<br>{{ w.rows|length }} figures · {{ (w.inputs or {})|length }} structures</div>{% elif v.status == 'closed' and v.version_kind != 'actual' %}<div class="small muted">figures not yet written — the next run writes them</div>{% endif %}</td>
 <td class="small">{% if v.last_act %}{{ v.last_act }} by {{ v.last_act_by }}, {{ (v.last_act_on or '')[:16].replace('T', ' ') }}{% if v.last_act_reason %} — {{ v.last_act_reason }}{% endif %}{% elif v.version_kind == 'actual' %}closed by the period{% else %}as named{% endif %}</td>
-{% if may %}<td class="acts">{% if not v.owned %}<span class="small muted">{{ v.process_label }}'s — read only here</span>{% elif v.version_kind == 'actual' %}{% elif v.status == 'open' %}<form class="inline" method="post" action="{{ url_for('plan.version_close') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="18" placeholder="note (optional)"> <button class="act" onclick="this.textContent='Closing…'">close</button></form>
+<td class="acts">{% if not v.owned %}<span class="small muted">{{ v.process_label }}'s — read only here</span>{% elif v.version_kind == 'actual' %}{% elif not v.may %}<span class="small muted">closed and reopened by {{ v.closers|join(', ') or 'nobody yet' }}</span>{% elif v.status == 'open' %}<form class="inline" method="post" action="{{ url_for('plan.version_close') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="18" placeholder="note (optional)"> <button class="act" onclick="this.textContent='Closing…'">close</button></form>
 {% elif v.is_reference %}<span class="small muted">not reopened — {{ v.reference_of.split(',')|map('trim')|map('plan')|join(', ') }} {{ 'is' if ',' not in v.reference_of else 'are' }} read against it</span>
-{% else %}<form class="inline" method="post" action="{{ url_for('plan.version_reopen') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="18" required placeholder="why it reopens"> <button class="act" onclick="this.textContent='Reopening…'">reopen</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+{% else %}<form class="inline" method="post" action="{{ url_for('plan.version_reopen') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="18" required placeholder="why it reopens"> <button class="act" onclick="this.textContent='Reopening…'">reopen</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
 {% if last and last.act in ('version.close', 'version.reopen', 'version.horizon', 'version.name', 'version.promote') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✕' }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <p class="hint"><b>Actual to</b> is the last period a version treats as actual, fixed when it was named: every grid on the version shows the periods of its year up to it as actuals, marked and never typed, by anyone — a later close does not move it; a later close is a new version. <b>Horizon</b> is how far the plan runs after it, past the year end where it reaches, and it is the version's own. <b>Calculated</b> is how far the plan's models calculate on the version; a horizon never runs past it.</p>
@@ -269,7 +269,9 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             process_of = {k["version_kind"]: k.get("process") for k in kinds_}
             owned_kinds = [k["kind_label"].lower() for k in kinds_ if k.get("process") == proc]
             vs = [{**v, "owned": process_of.get(v.get("version_kind")) == proc,
-                   "process_label": PROCESS_LABEL.get(process_of.get(v.get("version_kind")), "the close")} for v in reads.versions()]
+                   "process_label": PROCESS_LABEL.get(process_of.get(v.get("version_kind")), "the close"),
+                   "may": roles.may(who, VERB, kind=v.get("version_kind")),          # the right is held for a kind of plan (ambiguity #350)
+                   "closers": reads.holders(VERB, v.get("version_kind"))} for v in reads.versions()]
             vs.sort(key=lambda v: not v["owned"])
             steps_due = q("select * from plan.ref_step where process = ? order by ord", proc)
             due_versions = [v["version_id"] for v in vs if v["owned"] and v.get("status") == "open"]
@@ -280,7 +282,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                                                    latest.get("from_period") or "", last_closed or "")]
             takes_n = {r["version_id"]: r["n"] for r in q("select version_id, count(*) n from plan.version_act where act = 'take' group by 1")}
             return page(PAGE, title="Versions", active="versions", versions=vs, written=held.held(), acts=q("select * from plan.version_act where act <> 'take' order by entered_on desc, act_id desc"),
-                        waiting=[w for w in _waiting() if w.get("act") != "take"], kinds=reads.version_kinds(), steps=reads.step_horizons(), may=roles.may(who, VERB), holders=reads.holders(VERB),
+                        waiting=[w for w in _waiting() if w.get("act") != "take"], kinds=reads.version_kinds(), steps=reads.step_horizons(), may=any(v["may"] for v in vs if v["owned"]), holders=sorted({h for v in vs if v["owned"] for h in v["closers"]}),
                         may_horizon=roles.may(who, HORIZON_VERB), may_name=roles.may(who, HORIZON_VERB), may_promote=roles.may(who, PROMOTE_VERB),
                         suggest=suggest_code(latest.get("version_id") or "", latest.get("from_period"), [v["version_id"] for v in vs]) if latest else "",
                         from_points=from_points, takes=takes_n, not_copied=NOT_COPIED, last=session.last, receipt_acts=("version.",),
@@ -324,10 +326,10 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
     def _act(kind: str):
         f = request.form; who = who_fn(); vid = f.get("version_id", ""); reason = (f.get("reason") or "").strip()
         v = reads.version(vid) or {}
-        may = roles.may(who, VERB)
+        may = roles.may(who, VERB, kind=v.get("version_kind"))          # held for the plan's kind (ambiguity #350)
         want = "open" if kind == "close" else "closed"
         checks = [
-            {"check": f"who may {kind}", "ok": may, "says": f"{who} holds {said(VERB)}" if may else f"{who} does not hold {said(VERB)} — versions are closed and reopened by {', '.join(reads.holders(VERB)) or 'nobody yet'}"},
+            {"check": f"who may {kind}", "ok": may, "says": f"{who} holds {said(VERB)}" if may else f"{who} does not hold {said(VERB)} for {(v.get('version_kind') or 'this kind of plan').replace('_', ' ')} — it is closed and reopened by {', '.join(reads.holders(VERB, v.get('version_kind'))) or 'nobody yet'}"},
             {"check": "a version of the plan", "ok": bool(v) and v.get("version_kind") != "actual",
              "says": f"{vid} · {(v.get('version_kind') or '').replace('_', ' ')}" if v and v.get("version_kind") != "actual" else (f"{vid} is the actuals — closed by the period, not by an act" if v else f"{vid or 'nothing'} is not a version")},
             {"check": f"the version is {want}", "ok": v.get("status") == want, "says": f"{vid} is {v.get('status', 'unknown')}"},
@@ -428,7 +430,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         to_lock = ([base_id] if f.get("lock_source") else []) + ([x for x, y in pv.items() if y["plan"] == plan_of and x != base_id] if f.get("lock_others") else [])
         to_lock = [x for x in dict.fromkeys(to_lock) if (reads.version(x) or {}).get("status") == "open"]
         if stage_from or f.get("lock_source") or f.get("lock_others"):
-            may_lock = roles.may(who, VERB)
+            may_lock = all(roles.may(who, VERB, kind=(reads.version(x) or {}).get("version_kind")) for x in to_lock) if to_lock else roles.may(who, VERB)
             checks.append({"check": "stages and locks", "ok": may_lock or not to_lock,
                            "says": " · ".join(x for x in [
                                ("stages as on " + base_id + ": " + ", ".join(f"{r['stage']} {'published' if r['last_action'] == 'publish' else 'signed off'}" for r in stage_from)) if stage_from else "every stage open, as on " + base_id,

@@ -317,7 +317,10 @@ def envelopes(version_id: str) -> list[dict]:
     return q("select * from plan.terms_envelope where version_id = ? order by account_code", version_id)
 
 
-def holders(action: str) -> list[str]:
+def holders(action: str, kind: str | None = None) -> list[str]:
+    """Who holds a right — for a kind of plan when one is given (held for no kind in particular counts for every kind)."""
+    if kind:
+        return [r["principal"] for r in q("select distinct principal from dims.effective_entitlements where action = ? and (version_kind is null or version_kind = ?) order by 1", action, kind)]
     return [r["principal"] for r in q("select distinct principal from dims.effective_entitlements where action = ? order by 1", action)]
 
 

@@ -101,7 +101,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return page(PAGE, title="Stages", active="stages", width="none", version=version, stages=out, is_open=v.get("status") == "open",
                         plan_state=v.get("status", "unknown"), settings=q("select * from plan.stage_setting order by ord"),
                         may_set=roles.may(who, SETTING_VERB), mode=overrides.mode(), recalc=setting, said_state=SAID, did=DID,
-                        may_ibp=roles.may(who, IBP_VERB), ibp_holders=", ".join(reads.holders(IBP_VERB)),
+                        may_ibp=roles.may(who, IBP_VERB, kind=v.get("version_kind")), ibp_holders=", ".join(reads.holders(IBP_VERB, v.get("version_kind"))),
                         any_behind=any(recalc.values()), waiting_n=sum(overrides.waiting(version).values()),
                         may_run=roles.may(who, overrides.RUN_VERB), run_holders=", ".join(reads.holders(overrides.RUN_VERB)) or "nobody yet",
                         last=session.last, receipt_acts=("stage",))
@@ -114,13 +114,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         stage, action, reason = f.get("stage") or "", f.get("action") or "", (f.get("reason") or "").strip()
         ref = (q("select * from dims.ref_stage where stage = ?", stage) or [None])[0]
         st = (q("select * from plan.stage_state where version_id = ? and stage = ?", version, stage) or [None])[0]
-        own = bool(ref) and roles.may(who, ref["verb"]); ibp = roles.may(who, IBP_VERB)
+        own = bool(ref) and roles.may(who, ref["verb"]); ibp = roles.may(who, IBP_VERB, kind=v.get("version_kind"))      # the sign-off is held for the plan's kind (ambiguity #350)
         state = (st or {}).get("state")
         # who signs: the owner locks; the IBP process publishes, and reopens what is published; either reopens a lock
         may = {"hand_over": own, "publish": ibp, "reopen": ibp or (own and state == "handed over")}.get(action, False)
         needs = {"hand_over": "open", "publish": "handed over"}.get(action)
-        by = {"hand_over": ", ".join(reads.holders(ref["verb"])) if ref else "", "publish": ", ".join(reads.holders(IBP_VERB)),
-              "reopen": ", ".join(reads.holders(IBP_VERB)) if state == "published" else ", ".join(reads.holders(ref["verb"]) + reads.holders(IBP_VERB)) if ref else ""}.get(action, "")
+        by = {"hand_over": ", ".join(reads.holders(ref["verb"])) if ref else "", "publish": ", ".join(reads.holders(IBP_VERB, v.get("version_kind"))),
+              "reopen": ", ".join(reads.holders(IBP_VERB, v.get("version_kind"))) if state == "published" else ", ".join(reads.holders(ref["verb"]) + reads.holders(IBP_VERB, v.get("version_kind"))) if ref else ""}.get(action, "")
         checks = [
             {"check": "a stage", "ok": bool(ref and st), "says": ref["stage_name"] if ref else f"{stage or 'nothing'} is not a stage"},
             {"check": "the act", "ok": action in DID and (action != "reopen" or bool(reason)),
