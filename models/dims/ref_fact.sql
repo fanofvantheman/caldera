@@ -25,7 +25,7 @@ WITH t AS (SELECT * FROM (VALUES
   ('production_quantities',    'Production quantities',           'material × plant × period',    'calculated', NULL, 7, 'ibp', 'Supply'),
   ('raw_material_requirements','Raw material requirements',       'material × plant × period',    'calculated', NULL, 14, 'ibp', 'Materials'),
   ('inventory_targets',        'Inventory target levels',         'material × node',              'standing',   NULL, 4, 'ibp', 'Distribution'),
-  ('purchasing_quantities',    'Purchasing quantities',           'material × plant × period',    'calculated', 'register.supply_plan.maintain', 15, 'ibp', 'Materials'),
+  ('purchasing_quantities',    'Purchasing quantities',           'material × plant × source × period', 'calculated', 'register.supply_plan.maintain', 15, 'ibp', 'Materials'),
   ('purchase_prices',          'Material purchase prices',        'material × plant × period',    'standing',   'register.supply_plan.maintain', 22, 'ibp', 'Materials'),
   ('storage_capacity',         'Storage capacity',                'node × storage class',         'standing',   NULL, 6, 'ibp', 'Distribution'),
   ('shrinkage_volume',         'Inventory shrinkage volume',      'material × node × period',     'standing',   NULL, 5, 'ibp', 'Distribution'),
