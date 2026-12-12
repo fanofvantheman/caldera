@@ -65,7 +65,7 @@ s AS (SELECT * FROM (VALUES
   ('production_quantities',    'managed', 'cases', 'none', NULL,              'plan.production_requirement',      NULL, 'The cases each plant is to make of each product in each period.'),
   ('raw_material_requirements','step', 'the material''s unit', '$, at the raw material average cost', NULL,              'plan.material_requirement',        NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
   ('inventory_targets',        'given', NULL, 'none',   NULL,              NULL,                               NULL, 'The stock each stocking point is to hold of each material.'),
-  ('purchasing_quantities',    'managed', 'the material''s unit', 'the price paid', NULL,              'plan.purchase_act',                NULL, 'The receipts of each key raw material planned at each plant in each period.'),
+  ('purchasing_quantities',    'managed', 'the material''s unit', '$, at the material purchase price', NULL,              'plan.purchase_act',                NULL, 'The receipts of each key raw material planned at each plant in each period.'),
   ('purchase_prices',          'given', 'none', '$ a unit of the material',   NULL,              NULL,                               NULL, 'The price paid for a key raw material at a plant in a period.'),
   ('storage_capacity',         'given', 'pallet positions', '$ a pallet a week, in overflow',   NULL,              'dims.ref_storage_capacity',        NULL, 'The pallet positions each site has in each class of storage.'),
   ('shrinkage_volume',         'given', NULL, 'none',   NULL,              NULL,                               NULL, 'The stock expected to be lost in store, by material, site and period.'),
