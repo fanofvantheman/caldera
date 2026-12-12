@@ -23,7 +23,6 @@ ROLE_NAME = {k: n for k, n, _ in ROLES}
 KIND_SAYS = {"calculated": "worked in the cycle", "standing": "set on its own, when its own event happens, and dated", "administrative": "set-up, not a fact of the plan"}
 GAP_NAME = {"short": "short", "excess": "excess", "above_cover": "held above cover"}
 SETUP_PART = "Set-up"
-MEASURED = (("physical", "Physical only"), ("financial", "Financial only"), ("both", "Both"), ("neither", "Neither"))      # ambiguity #353
 
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:12rem}table.lib td:nth-child(2){min-width:18rem}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
@@ -64,12 +63,6 @@ def _attr(label, items=None, says=None, none=None, optional=False) -> dict:
     """One attribute of a fact: what is declared (a list of things said, each perhaps a link), or nothing — said as
     not declared yet, and counted as missing unless the attribute does not apply to this fact (`optional`)."""
     return {"label": label, "items": [i for i in (items or []) if i], "says": says, "none": none, "optional": optional}
-
-
-def _measured(f: dict) -> str:
-    """Whether a fact has a physical reading, a financial one, both or neither — a blank counts as none until it is said."""
-    ph = f.get("physical") not in (None, "none"); fi = bool(f.get("valued_in")) or f.get("financial") not in (None, "none")
-    return "both" if ph and fi else "physical" if ph else "financial" if fi else "neither"
 
 
 def _money(x) -> str:
@@ -212,19 +205,17 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def fact_library():
         try:
             d = _load()
-            pick = {k: request.args.get(k) or "" for k in ("process", "part", "is", "measured")}
+            pick = {k: request.args.get(k) or "" for k in ("process", "part", "is")}
             parts = [p for p in dict.fromkeys((f.get("business_process") or SETUP_PART) for f in d["facts"])]
 
             # each a filter of its own, in the page's bar (ambiguity #352)
             filters = [{"key": "part", "label": "Part of the chain", "on": pick["part"], "options": [(x, x) for x in parts]},
                        {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())},
-                       {"key": "is", "label": "What it is", "on": pick["is"], "options": [(k, n) for k, n, _ in ROLES]},
-                       {"key": "measured", "label": "Physical or financial", "on": pick["measured"], "options": list(MEASURED)}]
+                       {"key": "is", "label": "What it is", "on": pick["is"], "options": [(k, n) for k, n, _ in ROLES]}]
             rows = []                                   # one table (ambiguity #352): the part of the chain is a column and a filter, never a heading
             for f in d["facts"]:
                 part = f.get("business_process") or SETUP_PART
-                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["is"] and f.get("fact_role") != pick["is"]) \
-                        or (pick["measured"] and _measured(f) != pick["measured"]):
+                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["is"] and f.get("fact_role") != pick["is"]):
                     continue
                 missing, asked = _missing(_groups(f, d))
                 ent = d["ent"].get(f["fact"], {})
