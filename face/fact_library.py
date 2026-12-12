@@ -205,17 +205,16 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def fact_library():
         try:
             d = _load()
-            pick = {k: request.args.get(k) or "" for k in ("process", "part", "is")}
+            pick = {k: request.args.get(k) or "" for k in ("process", "part")}
             parts = [p for p in dict.fromkeys((f.get("business_process") or SETUP_PART) for f in d["facts"])]
 
             # each a filter of its own, in the page's bar (ambiguity #352)
             filters = [{"key": "part", "label": "Part of the chain", "on": pick["part"], "options": [(x, x) for x in parts]},
-                       {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())},
-                       {"key": "is", "label": "What it is", "on": pick["is"], "options": [(k, n) for k, n, _ in ROLES]}]
+                       {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())}]
             rows = []                                   # one table (ambiguity #352): the part of the chain is a column and a filter, never a heading
             for f in d["facts"]:
                 part = f.get("business_process") or SETUP_PART
-                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["is"] and f.get("fact_role") != pick["is"]):
+                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]):
                     continue
                 missing, asked = _missing(_groups(f, d))
                 ent = d["ent"].get(f["fact"], {})
