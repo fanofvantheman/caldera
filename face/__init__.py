@@ -81,6 +81,8 @@ COST_SIDE = ("version", "fy", "entity", "cc")                    # a cost-side s
 # An entry names the facts it works on, once (ambiguity #331, #340): the menu lists it to whoever prepares one of them,
 # read from the entitlements, and to whoever holds the screen's own right — seeing it without entering on it (#357).
 # An entry that works on no declared fact keeps its list of rights.
+# A fact is open or controlled (ambiguity #364): a screen of the main plan whose facts are all open is listed to everyone,
+# to look at; a screen that shows a controlled fact is listed, and opened at its address, only on the two tests above.
 FACT = "fact:"
 
 
@@ -338,17 +340,59 @@ def undeclared() -> list[str]:
     return bad
 
 
+def controlled() -> set[str]:
+    """The facts kept to those let in (ambiguity #364); every other fact is open. None from a warehouse not yet rebuilt
+    with the register: nothing can have been set there."""
+    try:
+        return {r["fact"] for r in steady_q("select fact from dims.fact_access where access = 'controlled'")}
+    except Busy:
+        raise
+    except Exception:
+        return set()
+
+
+def _fact_screens():
+    """Each entry the menu lists by its facts: whether it is one of a person's own plans, the entry, its facts, and the
+    screen's own right."""
+    for p in PROCESSES:
+        for a in p.areas:
+            for s in a.sections:
+                for e in (s, *s.tabs):
+                    fs = [v[len(FACT):] for v in e.verbs if v.startswith(FACT)]
+                    if fs:
+                        yield bool(getattr(p, "own", False)), e, fs, [v for v in e.verbs if v.startswith(SCREEN)]
+
+
 def held_of(who: str | None) -> set[str]:
     """What the shell lists a person's entries on: the rights they hold — a screen's own among them — and each fact they
-    prepare (ambiguity #331 (a), #340 (a), #357). Refused — no page opens — while the register of processes names what
-    the plan does not have."""
+    prepare (ambiguity #331 (a), #340 (a), #357); and, for everyone, the right of each screen of the main plan whose
+    facts are all open (ambiguity #364 (d)) — never a screen of a person's own plans, nor one showing a controlled fact.
+    Refused — no page opens — while the register of processes names what the plan does not have."""
     bad = undeclared()
     if bad:
         raise RuntimeError("the register of processes names what the plan does not have: " + "; ".join(bad))
     if not who:
         return set()
+    shut = controlled()
     return set(roles.actions_held(who)) | {FACT + r["fact"] for r in steady_q(
-        "select distinct fact from dims.planning_authority where person = ? and level = 'prepare'", who)}
+        "select distinct fact from dims.planning_authority where person = ? and level = 'prepare'", who)} | {
+        v for own, _, fs, screen in _fact_screens() if not own and not shut.intersection(fs) for v in screen}
+
+
+def controlled_refused(endpoint: str | None, who: str | None) -> tuple[str, list[str]] | None:
+    """For a page whose entry shows a controlled fact: the screen and the facts that close it, where the person neither
+    prepares one of its facts nor holds the screen's own right — refused at its address on the menu's own test (ambiguity
+    #364 (c)). None: open."""
+    shut = controlled()
+    hit = [(e, [f for f in fs if f in shut]) for _, e, fs, _ in _fact_screens()
+           if shut.intersection(fs) and e.endpoint == endpoint and not getattr(e, "args", None)] if shut else []
+    if not hit:
+        return None
+    held = held_of(who)
+    if any(v in held for e, _ in hit for v in e.verbs):
+        return None
+    names = {r["fact"]: r["fact_name"] for r in steady_q("select fact, fact_name from dims.ref_fact")}
+    return hit[0][0].label, sorted({names.get(f, f) for _, fs in hit for f in fs})
 
 
 def setup_refused(endpoint: str | None, who: str | None) -> list[str] | None:

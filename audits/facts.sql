@@ -16,6 +16,10 @@ AUDIT (name planning_one_preparer);
 SELECT f.fact, COUNT(m.type_code) AS preparers FROM dims.ref_fact f LEFT JOIN @this_model m ON m.fact = f.fact AND m.level = 'prepare'
 GROUP BY f.fact HAVING COUNT(m.type_code) <> 1;
 
+AUDIT (name fact_access_known);
+/* blocking: who sees a fact said of a fact the plan does not have, or in a word other than open or controlled (ambiguity #364) */
+SELECT fact FROM @this_model WHERE NOT fact_known OR NOT access_known;
+
 AUDIT (name planning_entitlement_known);
 /* blocking: an entitlement for a fact or a role type the plan does not have */
 SELECT fact, type_code FROM @this_model WHERE NOT fact_known OR NOT type_known;

@@ -169,6 +169,8 @@ def main() -> None:
         for i, (st, by) in enumerate([("demand", "head.demand@caldera"), ("valuation", "finance.manager@caldera"),
                                       ("inventory", "supply.planner@caldera"), ("production", "supply.planner@caldera")], start=1)])
     header_only(Path(args.out) / "plan" / "reg_stage_setting.csv", ["stage", "kept", "reason", "entered_by", "entered_at"])
+    # who sees a fact (ambiguity #364): no act yet — every fact open, the default; the organisation says which are controlled
+    header_only(Path(args.out) / "plan" / "reg_fact_access.csv", ["fact", "access", "set_by", "set_on"])
     # how the models after an override or a port are recalculated (DEC-20261119-01 point 5): no act yet — manual, the default
     header_only(Path(args.out) / "plan" / "reg_recalc_setting.csv", ["act_id", "mode", "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_supersession.csv", ["act_id", "link_id", "action", "version_id", "kind", "from_material", "to_material", "share",

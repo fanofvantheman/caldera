@@ -39,6 +39,7 @@ VERB = "register.roles.maintain"
 TYPES = LogLanding("plan", "reg_role_type", ["type_code", "type_name", "purpose", "cardinality", "site_level", "customer_level", "cost_centre_level", "process", "domain", "set_by", "set_on"])
 DEFAULT_PROCESS = "ibp"
 ENTITLEMENTS = LogLanding("plan", "reg_planning_entitlement", ["fact", "type_code", "level", "set_by", "set_on"])
+ACCESS = LogLanding("plan", "reg_fact_access", ["fact", "access", "set_by", "set_on"])      # who sees a fact: open or controlled (ambiguity #364); set on the Fact library
 ROLES = LogLanding("plan", "reg_planning_role", ["role_no", "type_code", "role_name", "purpose", "site", "customer", "cost_centre", "status", "set_by", "set_on"])
 ASSIGNMENTS = LogLanding("plan", "reg_planning_assignment", ["person", "role_no", "valid_from", "valid_to", "set_by", "set_on"])
 DIMS = (("site", "Site"), ("customer", "Customer"), ("cost_centre", "Cost centre"))
@@ -257,6 +258,11 @@ def _day(v) -> dt.date | None:
         return None
 
 
+def reg_access() -> dict[str, str]:
+    """Who sees each fact as last set — open or controlled; a fact nobody has set is open (ambiguity #364)."""
+    return {r["fact"]: r["access"] for r in _latest(ACCESS, ("fact",)) if (r.get("access") or "") in ("open", "controlled")}
+
+
 def reg_types() -> list[dict]:
     """Every role type standing — one whose latest row is a deletion is not."""
     out = []
@@ -314,10 +320,10 @@ def apply_later(who: str) -> None:
 
 
 def _commands() -> list[list[str]]:
-    """The four registers loaded whole and every model after them evaluated — always all four, so a run that stopped
-    part-way is made good by the next, whatever it had already loaded."""
+    """The four registers, and who sees a fact beside them, loaded whole and every model after them evaluated — always
+    all of them, so a run that stopped part-way is made good by the next, whatever it had already loaded."""
     from ingest import scope
-    return scope.only([x.table for x in (TYPES, ENTITLEMENTS, ROLES, ASSIGNMENTS)])
+    return scope.only([x.table for x in (TYPES, ENTITLEMENTS, ROLES, ASSIGNMENTS, ACCESS)])
 
 
 def _run_once() -> tuple[bool, str]:

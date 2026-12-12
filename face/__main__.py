@@ -20,7 +20,7 @@ from chassis.run import Runner, attention, health
 from chassis import warehouse as _warehouse
 from chassis.warehouse import Busy, q
 
-from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, held_of, roles, session, setup_refused
+from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, controlled_refused, held_of, roles, session, setup_refused
 from . import reads
 from . import my_plans
 from . import planning_roles
@@ -166,21 +166,30 @@ TOOLBAR = """{% if extra %}<form class="toolbar" method="get">{{ context_fields(
 
 SETUP_REFUSED = """<h1>{{ title }}</h1><p class="lede">This page sets up planning roles. It opens for whoever sets up a planning process's roles, and for the holders of the right to maintain the roles; you are neither.</p>
 <p class="hint">Who sets up each process's roles is itself set on Admin → Planning roles, by whoever holds that today.</p>"""
+CONTROLLED_REFUSED = """<h1>{{ title }}</h1><p class="lede">This screen shows {{ 'a controlled fact' if facts|length == 1 else 'controlled facts' }} — {{ facts|join(', ') }} — so it opens only for whoever prepares one of the screen's facts, and for whoever has been given the screen to look at; you are neither.</p>
+<p class="hint">Whether a fact is open or controlled is set on Admin → Fact library, by whoever sets up the planning process's roles. Every other screen of the main plan is open to everyone, to look at.</p>"""
 
 
 @plan.before_request
 def _setup_guard():
     """Set-up is not part of the chain: a page that sets up roles is refused at its address to whoever the menu leaves
-    out (ambiguity #331 (e), #340 (d)). Every other page opens by its address for reading."""
+    out (ambiguity #331 (e), #340 (d)); so is a screen that shows a controlled fact (ambiguity #364 (c)). Every other page
+    opens by its address for reading."""
     if request.method != "GET":
         return None
     try:
         need = setup_refused(request.endpoint, _who())
     except Busy:
         return None
-    if need is None:
+    if need is not None:
+        return _page(SETUP_REFUSED, title="Set-up of planning roles"), 403
+    try:                                    # a screen that shows a controlled fact: the same test, at its address (ambiguity #364 (c))
+        shut = controlled_refused(request.endpoint, _who())
+    except Busy:
         return None
-    return _page(SETUP_REFUSED, title="Set-up of planning roles"), 403
+    if shut is None:
+        return None
+    return _page(CONTROLLED_REFUSED, title=shut[0], facts=shut[1]), 403
 
 
 def _busy(title: str, e: Busy) -> str:

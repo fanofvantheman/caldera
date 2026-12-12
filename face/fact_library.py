@@ -1,7 +1,11 @@
 """The Fact library under Admin (ambiguity #351): every planning fact the build declares, and for each what explains it,
 defines it, aggregates it and manages it — read from what is declared (dims.ref_fact and its relations, the
-entitlements (who owns each fact, and nothing else — ambiguity #363), the responses to a gap, the measures and their limits, the register of processes) and changing nothing.
+entitlements (who owns each fact, and nothing else — ambiguity #363), the responses to a gap, the measures and their limits, the register of processes).
 Whatever is not declared is said as not declared yet: the screen is also the list of what is left to do.
+
+One thing is set here (ambiguity #364): who sees a fact — open, everyone in the main plan, or controlled, kept to those let
+in — by whoever sets up the roles of the fact's planning process. A screen that shows a controlled fact is closed to all
+but whoever prepares one of its facts or holds the screen's own right (face/__init__.py). Everything else is read.
 
 A fact is an outcome (someone is judged on it: a call to action), a managed number (someone sets it in the cycle: a
 working sheet), a step worked on the way, or a given of the cycle. For an outcome the page follows the responses to its
@@ -10,11 +14,14 @@ kind of gap to the managed numbers that answer it, and says of each whether it i
 Registered on the plan's blueprint by `register(...)`, called once from `face/__main__.py`."""
 from __future__ import annotations
 
-from calc import held
-from chassis.warehouse import Busy, q
-from flask import abort, request, url_for
+import datetime as dt
 
-from . import FACT, _entries as menu_entries
+from calc import held
+from chassis import receipts
+from chassis.warehouse import Busy, q
+from flask import abort, redirect, request, url_for
+
+from . import FACT, _entries as menu_entries, planning_roles
 
 ROLES = (("outcome", "Outcome", "someone is judged on it — a call to action"), ("managed", "Managed number", "someone sets it in the cycle — a working sheet"),
          ("step", "Step", "worked from others on the way"), ("given", "Given", "standing: maintained, not planned in the cycle"),
@@ -23,16 +30,22 @@ ROLE_NAME = {k: n for k, n, _ in ROLES}
 KIND_SAYS = {"calculated": "worked in the cycle", "standing": "set on its own, when its own event happens, and dated", "administrative": "set-up, not a fact of the plan"}
 GAP_NAME = {"short": "short", "excess": "excess", "above_cover": "held above cover"}
 SETUP_PART = "Set-up"
+# who sees a fact (ambiguity #364): the two words, as said and what each means — the one place they are named
+ACCESS = (("open", "Open", "everyone sees it in the main plan, to look at"),
+          ("controlled", "Controlled", "seen only by whoever prepares a fact on a screen that shows it, or has been given that screen"))
+ACCESS_NAME = {k: n for k, n, _ in ACCESS}
 
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:12rem}table.lib td:nth-child(2){min-width:18rem}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
 .nd{color:var(--faint);font-style:italic}
-.cross{color:var(--muted)}</style>"""
+.cross{color:var(--muted)}
+.shut{font-weight:700}select.access{font:inherit;font-size:.85rem;border:1px solid var(--line,#ccc);border-radius:.3rem;background:var(--panel);color:inherit;padding:.1rem .3rem}</style>"""
 
 LIST = """<h1>Fact library<small>every planning fact · what explains it, defines it, aggregates it and manages it</small></h1>
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>outcome</b> is what someone is judged on — a call to action. A <b>managed number</b> is what someone sets in the cycle — the basis of a working sheet. A <b>step</b> is worked from others on the way; a <b>given</b> is standing — maintained, not planned in the cycle. Open a fact to see everything declared about it, and what is not declared yet.</p>
 <form class="toolbar" method="get">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
-<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th>What it is</th><th>Held by</th><th>Physical</th><th>Financial</th><th>Figures held in</th><th>Answered for by</th><th>Not declared yet</th></tr></thead><tbody>
+<form method="post" action="{{ url_for('plan.fact_library_access') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}
+<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th>What it is</th><th>Held by</th><th>Physical</th><th>Financial</th><th>Figures held in</th><th>Answered for by</th><th title="Open: everyone sees it in the main plan. Controlled: a screen that shows it opens only for whoever prepares one of the screen's facts, or has been given the screen.">Seen by</th><th>Not declared yet</th></tr></thead><tbody>
 {% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a></td><td class="small">{{ r.says }}</td>
 <td class="small">{{ r.part }}</td>
 <td>{% if r.fact_role %}{{ role_name[r.fact_role] }}{% else %}<span class="nd">not declared yet</span>{% endif %}<div class="small muted">{{ r.kind }}</div></td>
@@ -41,9 +54,11 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
 <td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">{{ 'worked when the graph opens' if r.gap_kind else 'not tied yet' }}</span>{% endif %}</td>
 <td class="small">{% for i in r.answers %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% else %}nobody yet{% endfor %}</td>
-<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="10" class="muted">No fact matches.</td></tr>{% endfor %}
+<td class="small">{% if r.access is none %}{% elif r.may %}<select name="a|{{ r.fact }}" class="access{{ ' shut' if r.access == 'controlled' }}">{% for k, n, s in access %}<option value="{{ k }}" title="{{ s }}" {{ 'selected' if r.access == k }}>{{ n }}</option>{% endfor %}</select>{% else %}<span class="{{ 'shut' if r.access == 'controlled' }}">{{ access_name[r.access] }}</span>{% endif %}{% if r.closes %}<div class="small muted">closes {{ r.closes|join(', ') }}</div>{% endif %}</td>
+<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="11" class="muted">No fact matches.</td></tr>{% endfor %}
 </tbody></table>
-<p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
+{% if may_any %}<p><button class="primary">Save who sees each fact</button> <span class="hint">saved by {{ who }} — the menu follows when the run that comes after is done</span></p>{% endif %}</form>
+<p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Who sees a fact is the one thing set on this page, by whoever sets up its planning process's roles{% if not may_any %} — {{ setters|join(', ') or 'nobody yet' }}{% endif %}: an <b>open</b> fact is seen by everyone in the main plan, to look at; a screen that shows a <b>controlled</b> fact opens only for whoever prepares one of the screen's facts, or has been given the screen.</p>""" + STYLE
 
 FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.fact_role, 'a fact') }} · {{ f.business_process or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
 <p class="lede">{{ f.says }}</p>
@@ -99,8 +114,10 @@ def _load() -> dict:
                 rows = pages.setdefault(v[len(FACT):], [])
                 if not any(x["text"] == where for x in rows):
                     rows.append(_item(where, href))
+    said = planning_roles.reg_access()        # as last saved, read from the register itself: it shows at once, the menu after the run
+    access = {f["fact"]: None if f["kind"] == "administrative" else said.get(f["fact"], "open") for f in facts}
     return {"facts": facts, "names": names, "rel": rel, "types": types, "ent": ent, "people": people, "measures": measures,
-            "limits": limits, "responses": responses, "grid": grid, "processes": processes, "pages": pages, "type_href": type_href}
+            "limits": limits, "responses": responses, "grid": grid, "processes": processes, "pages": pages, "type_href": type_href, "access": access}
 
 
 def _groups(f: dict, d: dict) -> list[tuple]:
@@ -177,8 +194,14 @@ def _groups(f: dict, d: dict) -> list[tuple]:
                     if k in gaps:
                         answers.append(link(gaps[k]["fact"], r["response_name"].lower()))
     lim = d["limits"].get(f.get("valued_in") or "")
+    seen = d["access"].get(fact)
+    leaks = [r["other_fact"] for r in d["rel"] if r["fact"] == fact and r["relation"] == "uses" and d["access"].get(r["other_fact"]) == "controlled"] if seen == "open" else []
     manage = [
         _attr("Answers for it" if not managed else "Sets it", who, none="nobody yet", says="Exactly one role type: for an outcome, the one judged on it; for a managed number, the one who sets it."),
+        _attr("Seen by", [_item(ACCESS_NAME[seen], note=next(s for k, _, s in ACCESS if k == seen))] if seen else None, optional=True, none="not a fact of the plan",
+              says=("It closes the screens that show it: " + ", ".join(p["text"] for p in d["pages"].get(fact, [])) + "." if seen == "controlled" and d["pages"].get(fact)
+                    else "No screen is marked as showing it, so nothing closes yet." if seen == "controlled"
+                    else "Worked from a controlled fact — " + ", ".join(names.get(x, x) for x in leaks) + ": its figures can be read back from this one." if leaks else None)),
         _attr("Right asked to enter it", [_item(f["right_verb"])] if f.get("right_verb") else None, optional=not managed, none="none of its own — its page asks for a right from the roles" if managed else "not entered"),
         _attr("Limits and triggers", [_item(f"a planner alone up to {_money(lim['local_up_to'])} · the function's review up to {_money(lim['function_up_to'])}",
                                             note=f"held for {measure['measure_name']} as a whole, not yet for this fact")] if lim and outcome else None,
@@ -204,26 +227,72 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def fact_library():
         try:
             d = _load()
-            pick = {k: request.args.get(k) or "" for k in ("process", "part")}
+            pick = {k: request.args.get(k) or "" for k in ("process", "part", "access")}; who = who_fn()
+            setters = {p: planning_roles.sets_up(p) for p in d["processes"]}
             parts = [p for p in dict.fromkeys((f.get("business_process") or SETUP_PART) for f in d["facts"])]
 
             # each a filter of its own, in the page's bar (ambiguity #352)
             filters = [{"key": "part", "label": "Part of the chain", "on": pick["part"], "options": [(x, x) for x in parts]},
-                       {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())}]
+                       {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())},
+                       {"key": "access", "label": "Seen by", "on": pick["access"], "options": [(k, n) for k, n, _ in ACCESS]}]
             rows = []                                   # one table (ambiguity #352): the part of the chain is a column and a filter, never a heading
             for f in d["facts"]:
                 part = f.get("business_process") or SETUP_PART
-                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]):
+                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["access"] and d["access"].get(f["fact"]) != pick["access"]):
                     continue
                 missing, asked = _missing(_groups(f, d))
                 ent = d["ent"].get(f["fact"], {})
                 rows.append({**f, "part": part, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
+                             "access": d["access"].get(f["fact"]), "may": who in setters.get(f["process"], []),
+                             "closes": [p["text"].split(" › ")[-1] for p in d["pages"].get(f["fact"], [])] if d["access"].get(f["fact"]) == "controlled" else [],
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
                              "answers": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("prepare", [])]})      # one role owns a fact: review is not shown (ambiguity #355)
             rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
-            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows, total=len(d["facts"]))
+            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows, total=len(d["facts"]),
+                        access=ACCESS, access_name=ACCESS_NAME, may_any=any(r["may"] and r["access"] for r in rows),
+                        setters=list(dict.fromkeys(x for p in setters.values() for x in p)))
         except Busy as e:
             return busy("Fact library", e)
+
+    @bp.post("/facts/access")
+    def fact_library_access():
+        """Who sees each fact, as the list was saved (ambiguity #364): only what differs from what stands is placed. Asked
+        of whoever sets up the roles of the fact's planning process — never of the fact's owner."""
+        f = request.form; who = who_fn()
+        back = url_for("plan.fact_library", **{k: f.get(k) for k in ("process", "part", "access") if f.get(k)})
+        try:
+            facts = {x["fact"]: x for x in q("select fact, fact_name, process, kind from dims.ref_fact")}
+            stands = planning_roles.reg_access()
+            changed, wrong = {}, []
+            for name, v in f.items():
+                tag, _, fact = name.partition("|")
+                if tag != "a":
+                    continue
+                if fact not in facts or facts[fact]["kind"] == "administrative" or v not in ACCESS_NAME:
+                    wrong.append(f"{fact.replace('_', ' ')}: {v or 'nothing'}")
+                elif stands.get(fact, "open") != v:
+                    changed[fact] = v
+            setters = {p: planning_roles.sets_up(p) for p in {facts[x]["process"] for x in changed}}
+        except Busy as e:
+            return busy("Fact library", e)
+        others = sorted({facts[x]["fact_name"] for x in changed if who not in setters[facts[x]["process"]]})
+        says = "; ".join(f"{facts[x]['fact_name']} — {ACCESS_NAME[v].lower()}" for x, v in sorted(changed.items()))
+        checks = [{"check": "who may say who sees a fact", "ok": not others,
+                   "says": f"{who} sets up the roles of each fact's planning process" if not others
+                   else f"{who} does not set up the roles of the planning process of {', '.join(others)}"},
+                  {"check": "a fact of the plan, open or controlled", "ok": not wrong, "says": "each is a fact of the plan, and open or controlled" if not wrong else "; ".join(wrong)},
+                  {"check": "a fact changed", "ok": bool(changed), "says": says or "no fact is seen differently from what stands"}]
+        placed = receipts.judge(checks)
+        if placed:
+            at = dt.datetime.now().isoformat(timespec="seconds")
+            planning_roles.ACCESS.place([{"fact": x, "access": v, "set_by": who, "set_on": at} for x, v in sorted(changed.items())], who)
+        receipts.write("facts.access.set", who, f"{len(changed)} facts", checks, placed)
+        if placed:
+            planning_roles.apply_later(who)             # saved and back at once; the run follows, and the menu after it (DEC-20261124-10)
+            session.say(f"saved: {says} — the menu follows when the run is done", True)
+        else:
+            session.say("not saved: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
+        return redirect(back)
 
     @bp.get("/facts/<fact>")
     def fact_library_fact(fact: str):
