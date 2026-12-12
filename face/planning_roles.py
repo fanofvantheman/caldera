@@ -127,10 +127,10 @@ table.own.one td:last-child{text-align:left;min-width:16rem}table.own.one .ownma
 label.take{display:inline-flex;gap:.4rem;align-items:center;cursor:pointer;font-size:.85rem;border:1px solid var(--line,#ccc);border-radius:999px;padding:.12rem .7rem}label.take:hover{border-color:var(--ink)}label.take input{margin:0}label.take:has(input:checked){border-color:var(--ink);background:var(--ink);color:var(--paper,#fff)}
 .savebar .moves{flex-basis:100%;order:-1;margin:0;padding:0 0 0 1.1rem;font-size:.85rem}</style>
 <h2>What follows</h2>
-<table><thead><tr><th>Role type</th><th>Owns</th><th>Through its roles</th><th>Waits on</th><th>Is waited on by</th></tr></thead><tbody>
+<table><thead><tr><th>Role type</th><th>Owns</th><th>Through its roles</th><th>Uses the facts of</th><th>Its facts are used by</th></tr></thead><tbody>
 {% for r in follows %}<tr><td><b>{{ r.type_name }}</b></td><td class="small">{{ r.prepares|join('; ') }}</td><td class="small{{ ' muted' if not r.roles }}">{{ r.roles|join(' · ') or 'no role defined yet' }}</td>
-<td class="small">{% for o, fs in r.waits_on.items() %}{{ o }} <span class="muted">({{ fs|join(', ') }})</span>{{ '; ' if not loop.last }}{% else %}<span class="muted">nobody — set on its own</span>{% endfor %}</td>
-<td class="small">{% for o, fs in r.waited_by.items() %}{{ o }} <span class="muted">({{ fs|join(', ') }})</span>{{ '; ' if not loop.last }}{% else %}<span class="muted">nobody</span>{% endfor %}</td></tr>{% else %}<tr><td colspan="5" class="muted">{{ one.type_name ~ ' owns no fact yet' if one else 'No role type owns a fact yet' }}</td></tr>{% endfor %}
+<td class="small">{% for o, fs in r.uses_of.items() %}{{ o }} <span class="muted">({{ fs|join(', ') }})</span>{{ '; ' if not loop.last }}{% else %}<span class="muted">nobody — set on its own</span>{% endfor %}</td>
+<td class="small">{% for o, fs in r.used_by.items() %}{{ o }} <span class="muted">({{ fs|join(', ') }})</span>{{ '; ' if not loop.last }}{% else %}<span class="muted">nobody</span>{% endfor %}</td></tr>{% else %}<tr><td colspan="5" class="muted">{{ one.type_name ~ ' owns no fact yet' if one else 'No role type owns a fact yet' }}</td></tr>{% endfor %}
 </tbody></table>
 <script>(function(){var f=document.querySelector('form[action$="/planning/entitlements/set"]');if(!f)return;var ins=[].slice.call(f.querySelectorAll('label.owner input,label.take input,select.give'));
 function owner(fact){var c=[].filter.call(f.querySelectorAll('label.owner input'),function(r){return r.dataset.fact===fact&&r.defaultChecked;})[0];return c?c.dataset.to:'nobody';}
@@ -560,14 +560,14 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         for t in s["types"]:
             if not t["prepares"]:
                 continue
-            tc = t["type_code"]; waits, waited = {}, {}
+            tc = t["type_code"]; takes, gives = {}, {}      # whose facts its own use, either way, and who uses its own (ambiguity #365)
             for f, o in uses:
                 if prep.get(f) == tc and prep.get(o) and prep[o] != tc:
-                    waits.setdefault(tname[prep[o]], set()).add(s["names"][o])
+                    takes.setdefault(tname[prep[o]], set()).add(s["names"][o])
                 if prep.get(o) == tc and prep.get(f) and prep[f] != tc:
-                    waited.setdefault(tname[prep[f]], set()).add(s["names"][o])
+                    gives.setdefault(tname[prep[f]], set()).add(s["names"][o])
             out.append({"type_name": t["type_name"], "prepares": t["prepares"], "roles": [f"{r['role_no']}{' at ' + r['context'] if r['context'] else ''}" for r in t["roles"]],
-                        "waits_on": {k: sorted(v) for k, v in waits.items()}, "waited_by": {k: sorted(v) for k, v in waited.items()}})
+                        "uses_of": {k: sorted(v) for k, v in takes.items()}, "used_by": {k: sorted(v) for k, v in gives.items()}})
         return implied, out
 
     @bp.get("/planning/entitlements")

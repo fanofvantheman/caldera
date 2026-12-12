@@ -29,6 +29,7 @@ ROLES = (("outcome", "Outcome", "someone is judged on it — a call to action"),
 ROLE_NAME = {k: n for k, n, _ in ROLES}
 KIND_SAYS = {"calculated": "worked in the cycle", "standing": "set on its own, when its own event happens, and dated", "administrative": "set-up, not a fact of the plan"}
 GAP_NAME = {"short": "short", "excess": "excess", "above_cover": "held above cover"}
+WAY_SAYS = {"worked_from": "worked from it", "decided_in_light_of": "decided in light of it"}      # the two ways a fact uses another (ambiguity #365)
 SETUP_PART = "Set-up"
 # who sees a fact (ambiguity #364): the two words, as said and what each means — the one place they are named
 ACCESS = (("open", "Open", "everyone sees it in the main plan, to look at"),
@@ -87,7 +88,7 @@ def _load() -> dict:
     """Everything declared about the facts, read once a page."""
     facts = q("select * from dims.ref_fact order by ord")
     names = {f["fact"]: f["fact_name"] for f in facts}
-    rel = q("select fact, relation, other_fact from dims.ref_fact_relation")
+    rel = q("select fact, relation, way, other_fact from dims.ref_fact_relation")
     type_rows = q("select type_code, type_name, process from dims.planning_role_type")
     types = {t["type_code"]: t["type_name"] for t in type_rows}
     # a role type's name opens its entitlements, in its own planning process: where who answers for a fact is set
@@ -130,15 +131,17 @@ def _groups(f: dict, d: dict) -> list[tuple]:
     outcome, managed = f.get("fact_role") == "outcome", f.get("fact_role") == "managed"
     measure = d["measures"].get(f.get("valued_in") or "")
 
-    uses = [link(r["other_fact"], ROLE_NAME.get(role_of.get(r["other_fact"]), "").lower() or None) for r in d["rel"] if r["fact"] == fact and r["relation"] == "uses"]
-    used_by = [link(r["fact"]) for r in d["rel"] if r["other_fact"] == fact and r["relation"] == "uses"]
+    used = lambda way: [link(r["other_fact"], ROLE_NAME.get(role_of.get(r["other_fact"]), "").lower() or None) for r in d["rel"] if r["fact"] == fact and r["relation"] == "uses" and r["way"] == way]
+    worked, decided = used("worked_from"), used("decided_in_light_of")      # a use says which of the two ways it is (ambiguity #365)
+    used_by = [link(r["fact"], WAY_SAYS.get(r["way"])) for r in d["rel"] if r["other_fact"] == fact and r["relation"] == "uses"]
     recon = [link(r["other_fact"]) for r in d["rel"] if r["fact"] == fact and r["relation"] == "reconciled_with"] + \
             [link(r["fact"]) for r in d["rel"] if r["other_fact"] == fact and r["relation"] == "reconciled_with"]
     explain = [
         _attr("Definition", [_item(f["says"])] if f.get("says") else None),
         _attr("Planning process", [_item(d["processes"].get(f["process"], f["process"]))]),
         _attr("Part of the chain", [_item(f["business_process"])] if f.get("business_process") else None, optional=setup, none="none — set-up is not part of the chain"),
-        _attr("Uses", uses, says="It is worked from these and waits for them." if uses else None, optional=True, none="nothing — it is worked from no other fact"),
+        _attr("Worked from", worked, says="Its figure is calculated from these, and worked again when one of them moves." if worked else None, optional=True, none="nothing — its figure is calculated from no other fact"),
+        _attr("Decided in light of", decided, says="Entered by its owner, who reads these. When one of them moves nothing is worked again: what was entered may need another look." if decided else None, optional=True, none="nothing declared"),
         _attr("Used by", used_by, optional=True, none="nothing declared"),
         _attr("Reconciled with", recon, says="Each is set on its own and compared; a difference is an alert to both owners." if recon else None, optional=True, none="nothing declared"),
     ]

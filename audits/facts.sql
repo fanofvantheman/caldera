@@ -1,13 +1,17 @@
 AUDIT (name fact_relation_known);
-/* blocking: a relation between facts the list does not have, or of a kind that is neither */
-SELECT fact, relation, other_fact FROM @this_model WHERE NOT facts_known OR relation NOT IN ('uses', 'reconciled_with') OR fact = other_fact;
+/* blocking: a relation between facts the list does not have, or of a kind that is neither; a use that does not say which
+   of the two ways it is, or a way said of what is not a use (DEC-20261213-04) */
+SELECT fact, relation, other_fact FROM @this_model
+WHERE NOT facts_known OR relation NOT IN ('uses', 'reconciled_with') OR fact = other_fact
+   OR (relation = 'uses') <> (way IS NOT NULL) OR way NOT IN ('worked_from', 'decided_in_light_of');
 
-AUDIT (name fact_uses_no_loop);
-/* blocking: two facts each using the other, directly or through others — neither could ever run first */
+AUDIT (name fact_worked_from_no_loop);
+/* blocking: two facts each worked from the other, directly or through others — neither could ever be worked first. A fact
+   decided in light of another is entered, not worked: a loop through one is the plan's own cycle, and is not refused */
 WITH RECURSIVE reach (fact, other_fact, depth) AS (
-  SELECT fact, other_fact, 1 FROM @this_model WHERE relation = 'uses'
+  SELECT fact, other_fact, 1 FROM @this_model WHERE way = 'worked_from'
   UNION
-  SELECT r.fact, m.other_fact, r.depth + 1 FROM reach r JOIN @this_model m ON m.fact = r.other_fact AND m.relation = 'uses' WHERE r.depth < 40
+  SELECT r.fact, m.other_fact, r.depth + 1 FROM reach r JOIN @this_model m ON m.fact = r.other_fact AND m.way = 'worked_from' WHERE r.depth < 40
 )
 SELECT DISTINCT fact FROM reach WHERE fact = other_fact;
 

@@ -1,51 +1,61 @@
-/* How the facts stand to one another (DEC-20261124-06 points 3–4): a fact *uses* another — it is calculated from it and
-   cannot be run without it, so it waits for it — or is *reconciled_with* another — each set on its own, compared, a
-   difference an alert to both owners and nothing waiting. Order is here and nowhere else: a role is upstream of another
-   only through the facts it owns. A loop of uses is refused. */
-MODEL (name dims.ref_fact_relation, kind FULL, grain (fact, relation, other_fact), audits (fact_relation_known, fact_uses_no_loop));
+/* How the facts stand to one another (DEC-20261124-06 points 3–4; DEC-20261213-04). A fact *uses* another in one of two
+   ways, kept apart (`way`):
+     worked_from          its figure is calculated from the other, and is worked again when the other moves
+     decided_in_light_of  it is entered by its owner, who reads the other: when the other moves nothing is worked again,
+                          and what was entered may need another look
+   Each use is placed by what the build does when the other fact moves. A fact worked from others and typed over —
+   production quantities, the bills in use — is worked from them: what is typed over a worked figure rests on what the
+   figure is worked from, and that is not said a second time (ambiguity #365).
+   Or a fact is *reconciled_with* another — each set on its own, compared, a difference an alert to both owners and nothing
+   waiting. Order is here and nowhere else: a role is upstream of another only through the facts it owns. A loop of
+   worked-from is refused — nothing could be worked first. A decision resting on a fact that is worked from it is the
+   plan's own cycle, closed by a person (dims.ref_response), and is not refused. */
+MODEL (name dims.ref_fact_relation, kind FULL, grain (fact, relation, other_fact), audits (fact_relation_known, fact_worked_from_no_loop));
 WITH r AS (SELECT * FROM (VALUES
-  ('production_quantities',     'uses', 'demand_forecast'),
-  ('production_quantities',     'uses', 'inventory_targets'),
-  ('raw_material_requirements', 'uses', 'production_quantities'),
-  ('purchasing_quantities',     'uses', 'raw_material_requirements'),
-  ('purchasing_quantities',     'uses', 'inventory_targets'),
-  ('purchasing_quantities',     'reconciled_with', 'storage_capacity'),
-  ('production_quantities',     'reconciled_with', 'storage_capacity'),
-  ('production_quantities',     'reconciled_with', 'factory_headcount'),
-  ('shrinkage_expense',         'uses', 'shrinkage_volume'),
-  ('shrinkage_expense',         'uses', 'inventory_valuation'),
-  ('manufacturing_overhead',    'uses', 'factory_headcount'),
-  ('manufacturing_overhead',    'uses', 'labour_rates'),
-  ('manufacturing_overhead',    'uses', 'labour_productivity'),
-  ('manufacturing_overhead',    'uses', 'production_quantities'),
-  ('raw_material_average_cost', 'uses', 'purchasing_quantities'),
-  ('raw_material_average_cost', 'uses', 'purchase_prices'),
-  ('raw_material_average_cost', 'uses', 'material_transfers'),
-  ('raw_material_average_cost', 'uses', 'raw_material_requirements'),
-  ('inventory_valuation',       'uses', 'raw_material_average_cost'),
-  ('inventory_valuation',       'uses', 'purchasing_quantities'),
-  ('inventory_valuation',       'uses', 'purchase_prices'),
-  ('inventory_valuation',       'uses', 'production_quantities'),
-  ('material_transfers',        'uses', 'raw_material_requirements'),
-  ('inventory_valuation',       'uses', 'material_transfers'),
-  ('transfer_freight',          'uses', 'material_transfers'),
-  ('intercompany_material_sales', 'uses', 'material_transfers'),
-  ('intercompany_material_sales', 'uses', 'raw_material_average_cost'),
-  ('raw_material_requirements', 'uses', 'bills_in_use'),
-  ('bills_in_use',              'uses', 'bills_of_materials'),
-  ('supply_allocation',         'uses', 'raw_material_requirements'),
-  ('lost_sales_material',       'uses', 'raw_material_requirements'),
-  ('lost_sales_material',       'uses', 'purchasing_quantities'),
-  ('lost_sales_material',       'uses', 'material_transfers'),
-  ('lost_sales_material',       'uses', 'supply_allocation'),
-  ('lost_sales_material',       'uses', 'customer_class'),
-  ('lost_sales_material',       'uses', 'product_class'),
-  ('excess_material_write_off', 'uses', 'raw_material_requirements'),
-  ('excess_material_write_off', 'uses', 'purchasing_quantities'),
-  ('excess_material_write_off', 'uses', 'material_write_offs'),
-  ('stock_above_cover',         'uses', 'raw_material_requirements'),
-  ('stock_above_cover',         'uses', 'purchasing_quantities'),
-  ('lost_sales_production',     'uses', 'production_quantities'),
-  ('lost_sales_production',     'uses', 'demand_forecast')
-) AS t (fact, relation, other_fact))
+  ('production_quantities',       'uses',            'worked_from',          'demand_forecast'),
+  ('production_quantities',       'uses',            'worked_from',          'inventory_targets'),
+  ('raw_material_requirements',   'uses',            'worked_from',          'production_quantities'),
+  ('purchasing_quantities',       'uses',            'decided_in_light_of',  'raw_material_requirements'),
+  ('purchasing_quantities',       'uses',            'decided_in_light_of',  'inventory_targets'),
+  ('purchasing_quantities',       'reconciled_with', NULL,                   'storage_capacity'),
+  ('production_quantities',       'reconciled_with', NULL,                   'storage_capacity'),
+  ('production_quantities',       'reconciled_with', NULL,                   'factory_headcount'),
+  ('shrinkage_expense',           'uses',            'worked_from',          'shrinkage_volume'),
+  ('shrinkage_expense',           'uses',            'worked_from',          'inventory_valuation'),
+  ('manufacturing_overhead',      'uses',            'worked_from',          'factory_headcount'),
+  ('manufacturing_overhead',      'uses',            'worked_from',          'labour_rates'),
+  ('manufacturing_overhead',      'uses',            'worked_from',          'labour_productivity'),
+  ('manufacturing_overhead',      'uses',            'worked_from',          'production_quantities'),
+  ('raw_material_average_cost',   'uses',            'worked_from',          'purchasing_quantities'),
+  ('raw_material_average_cost',   'uses',            'worked_from',          'purchase_prices'),
+  ('raw_material_average_cost',   'uses',            'worked_from',          'material_transfers'),
+  ('raw_material_average_cost',   'uses',            'worked_from',          'raw_material_requirements'),
+  ('inventory_valuation',         'uses',            'worked_from',          'raw_material_average_cost'),
+  ('inventory_valuation',         'uses',            'worked_from',          'purchasing_quantities'),
+  ('inventory_valuation',         'uses',            'worked_from',          'purchase_prices'),
+  ('inventory_valuation',         'uses',            'worked_from',          'production_quantities'),
+  ('material_transfers',          'uses',            'decided_in_light_of',  'raw_material_requirements'),
+  ('inventory_valuation',         'uses',            'worked_from',          'material_transfers'),
+  ('transfer_freight',            'uses',            'decided_in_light_of',  'material_transfers'),
+  ('intercompany_material_sales', 'uses',            'worked_from',          'material_transfers'),
+  ('intercompany_material_sales', 'uses',            'worked_from',          'raw_material_average_cost'),
+  ('raw_material_requirements',   'uses',            'worked_from',          'bills_in_use'),
+  -- a bill's content is read into the requirement itself: the bills in use say which bill, and do not move when one's content does (#365 (d))
+  ('raw_material_requirements',   'uses',            'worked_from',          'bills_of_materials'),
+  ('bills_in_use',                'uses',            'worked_from',          'bills_of_materials'),
+  ('supply_allocation',           'uses',            'decided_in_light_of',  'raw_material_requirements'),
+  ('lost_sales_material',         'uses',            'worked_from',          'raw_material_requirements'),
+  ('lost_sales_material',         'uses',            'worked_from',          'purchasing_quantities'),
+  ('lost_sales_material',         'uses',            'worked_from',          'material_transfers'),
+  ('lost_sales_material',         'uses',            'worked_from',          'supply_allocation'),
+  ('lost_sales_material',         'uses',            'worked_from',          'customer_class'),
+  ('lost_sales_material',         'uses',            'worked_from',          'product_class'),
+  ('excess_material_write_off',   'uses',            'worked_from',          'raw_material_requirements'),
+  ('excess_material_write_off',   'uses',            'worked_from',          'purchasing_quantities'),
+  ('excess_material_write_off',   'uses',            'worked_from',          'material_write_offs'),
+  ('stock_above_cover',           'uses',            'worked_from',          'raw_material_requirements'),
+  ('stock_above_cover',           'uses',            'worked_from',          'purchasing_quantities'),
+  ('lost_sales_production',       'uses',            'worked_from',          'production_quantities'),
+  ('lost_sales_production',       'uses',            'worked_from',          'demand_forecast')
+) AS t (fact, relation, way, other_fact))
 SELECT r.*, r.fact IN (SELECT fact FROM dims.ref_fact) AND r.other_fact IN (SELECT fact FROM dims.ref_fact) AS facts_known FROM r
