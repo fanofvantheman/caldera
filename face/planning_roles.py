@@ -292,9 +292,10 @@ def reg_assignments() -> list[dict]:
 
 
 def reg_cells() -> list[dict]:
-    """Every entitlement standing: a fact, a role type, its level; an empty cell is none."""
+    """Every entitlement standing: a fact, a role type, its level — prepare or read; an empty cell is none, and so is a
+    review cell, which is no longer a level on a fact (ambiguity #357)."""
     return [{"fact": r["fact"], "type_code": r["type_code"], "level": r.get("level") or ""} for r in _latest(ENTITLEMENTS, ("fact", "type_code"))
-            if (r.get("level") or "") in ("read", "review", "prepare")]
+            if (r.get("level") or "") in ("read", "prepare")]
 
 
 # ── the run that follows a save, in the background: one at a time, saves made meanwhile taken by one run after it ────

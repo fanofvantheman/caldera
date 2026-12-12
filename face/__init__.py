@@ -78,14 +78,24 @@ CONTEXT_ALL = ("version", "fy", "customer", "material")          # the context k
 COST_SIDE = ("version", "fy", "entity", "cc")                    # a cost-side screen: one cost centre at a time (DEC-20261115-02)
 
 # ---- the processes in play: a register, not a menu ----
-# An entry names the facts it works on, once (ambiguity #331, #340): the menu lists it to whoever prepares or reviews one of
-# them, read from the entitlements. An entry that works on no declared fact keeps its list of rights.
+# An entry names the facts it works on, once (ambiguity #331, #340): the menu lists it to whoever prepares one of them,
+# read from the entitlements, and to whoever holds the screen's own right — seeing it without entering on it (#357).
+# An entry that works on no declared fact keeps its list of rights.
 FACT = "fact:"
 
 
 def facts(*names: str) -> list[str]:
     """The facts an entry works on, as the marks the shell lists an entry on beside the rights a person holds."""
     return [FACT + n for n in names]
+
+
+SCREEN = "read.screen."
+
+
+def seen(screen: str) -> list[str]:
+    """The right to see a screen without entering on it (ambiguity #356, #357): a screen listed by its facts carries one, so
+    seeing it can be given to a role that owns none of them. Who enters is asked of who prepares the fact, never of this."""
+    return [SCREEN + screen]
 
 
 SETUP = facts("ibp_roles_setup", "financial_roles_setup") + ["register.roles.maintain"]      # #324: the set-up entries, and the one fixed right beside them
@@ -95,11 +105,11 @@ PROCESSES = [
     Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you send into an IBP plan.", own=True, areas=[
         Area("purchasing", "Materials", [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
-            Section("my_plans", "My plans", "plan.purchasing_plans", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply")),
-            Section("purchases", "Material balance", "plan.material_purchases", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation"), uses=("purchasing",)),
-            Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=facts("supply_contracts", "purchase_prices"), uses=("purchasing",)),
+            Section("my_plans", "My plans", "plan.purchasing_plans", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply") + seen("my_plans")),
+            Section("purchases", "Material balance", "plan.material_purchases", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation") + seen("material_balance"), uses=("purchasing",)),
+            Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=facts("supply_contracts", "purchase_prices") + seen("sources_of_supply"), uses=("purchasing",)),
             # read only: how suppliers' orders and growers' estimates have held up (ambiguity #301, #305)
-            Section("suppliers", "Supplier performance", "plan.supplier_performance", verbs=facts("supply_contracts", "expected_supply")),
+            Section("suppliers", "Supplier performance", "plan.supplier_performance", verbs=facts("supply_contracts", "expected_supply") + seen("supplier_performance")),
         ]),
     ]),
     Process("ibp", "Integrated business planning", says="Demand through supply to the one set of numbers the business runs on.", areas=[
@@ -126,18 +136,18 @@ PROCESSES = [
         ]),
         Area("supply", "Supply", [
             # the key raw materials in each case's cost, on the Plan (DEC-20261120-05); the purchasing plans are a process of their own
-            Section("exposure", "Material exposure", "plan.material_exposure", uses=("version", "location"), verbs=facts("raw_material_requirements", "purchase_prices")),
+            Section("exposure", "Material exposure", "plan.material_exposure", uses=("version", "location"), verbs=facts("raw_material_requirements", "purchase_prices") + seen("material_exposure")),
             # the production requirement by plant, with the stocking points it comes from; production typed over it (DEC-20261117-02)
-            Section("supply", "Supply plan", "plan.supply_plan", uses=("version", "location", "material"), verbs=facts("production_quantities")),
+            Section("supply", "Supply plan", "plan.supply_plan", uses=("version", "location", "material"), verbs=facts("production_quantities") + seen("supply_plan")),
             Section("capacity", "Capacity", RUNG, {"slug": "capacity"}, verbs=["register.capacity.machine.maintain", "register.capacity.labour.maintain", "register.capacity.storage.maintain", "register.capacity.logistics.maintain", "schedule.line.enter", "headcount.enter"]),
             # replenishment at each stocking point to an order-up-to target (DEC-20261117-02)
-            Section("inventory", "Inventory", "plan.inventory", uses=("version", "location", "material"), verbs=facts("inventory_targets")),
+            Section("inventory", "Inventory", "plan.inventory", uses=("version", "location", "material"), verbs=facts("inventory_targets") + seen("inventory")),
             # pallet positions against capacity by class, and the stress test as a reading (DEC-20261117-03)
-            Section("storage", "Storage", "plan.storage", uses=("version",), verbs=facts("storage_capacity")),
+            Section("storage", "Storage", "plan.storage", uses=("version",), verbs=facts("storage_capacity") + seen("storage")),
             # transfers between plants, logistics' side: the freight on each, and the lanes against what is planned on them (ambiguity #288)
-            Section("transfers", "Transfers", "plan.transfers", verbs=facts("transfer_freight", "material_transfers")),
+            Section("transfers", "Transfers", "plan.transfers", verbs=facts("transfer_freight", "material_transfers") + seen("transfers")),
             # the alternate bills of materials in use in the Plan, with the hours and the store they take (ambiguity #289, #293)
-            Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use", "bills_of_materials")),
+            Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use", "bills_of_materials") + seen("bills_in_use")),
         ]),
         Area("innovation", "Innovation", [
             Section("launches", "Launches", "plan.launches", verbs=["layer.7.enter", "structure.material.maintain", "read.drill"], uses=("version",), tabs=[
@@ -313,22 +323,32 @@ def _entries():
 
 
 def undeclared() -> list[str]:
-    """Each entry naming a fact the register of facts does not declare, said: the register of processes may name only
-    the facts the entitlements can be given on (ambiguity #340 (c))."""
+    """What the register of processes names that the plan does not have, said. An entry may name only the facts the
+    entitlements can be given on (ambiguity #340 (c)). An entry listed by its facts carries a right of its own to be seen by
+    — never facts alone — and that right is one the register of rights has (ambiguity #357): seeing a screen without
+    entering on it is given on the screen, not on a fact."""
     declared = {r["fact"] for r in steady_q("select fact from dims.ref_fact")}
-    return [f"{where} names {v[len(FACT):]}" for where, e in _entries() for v in e.verbs if v.startswith(FACT) and v[len(FACT):] not in declared]
+    rights = {r["verb"] for r in steady_q("select verb from dims.ref_verb")}
+    bad = [f"{where} names the fact {v[len(FACT):]}, which the register of facts does not declare"
+           for where, e in _entries() for v in e.verbs if v.startswith(FACT) and v[len(FACT):] not in declared]
+    bad += [f"{where} is listed by its facts alone, with no right of its own to be seen by" for where, e in _entries()
+            if e.verbs and all(v.startswith(FACT) for v in e.verbs)]
+    bad += [f"{where} names the right {v}, which the register of rights does not have"
+            for where, e in _entries() for v in e.verbs if v.startswith(SCREEN) and v not in rights]
+    return bad
 
 
 def held_of(who: str | None) -> set[str]:
-    """What the shell lists a person's entries on: the rights they hold, and each fact they prepare or review (ambiguity
-    #331 (a), #340 (a)). Refused — no page opens — while an entry names a fact the register does not declare."""
+    """What the shell lists a person's entries on: the rights they hold — a screen's own among them — and each fact they
+    prepare (ambiguity #331 (a), #340 (a), #357). Refused — no page opens — while the register of processes names what
+    the plan does not have."""
     bad = undeclared()
     if bad:
-        raise RuntimeError("the register of processes names facts the register of facts does not declare: " + "; ".join(bad))
+        raise RuntimeError("the register of processes names what the plan does not have: " + "; ".join(bad))
     if not who:
         return set()
     return set(roles.actions_held(who)) | {FACT + r["fact"] for r in steady_q(
-        "select distinct fact from dims.planning_authority where person = ? and level in ('prepare', 'review')", who)}
+        "select distinct fact from dims.planning_authority where person = ? and level = 'prepare'", who)}
 
 
 def setup_refused(endpoint: str | None, who: str | None) -> list[str] | None:

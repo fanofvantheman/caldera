@@ -29,6 +29,8 @@ def said(verb: str | None) -> str:
     if verb in SAID:
         return SAID[verb]
     bits = verb.split(".")
+    if bits[:2] == ["read", "screen"] and len(bits) == 3:         # a screen's own right: seen, never entered on (ambiguity #357)
+        return f"the right to see the {bits[2].replace('_', ' ')} screen without entering on it"
     if bits[0] == "layer" and len(bits) == 3:
         return f"the right to {bits[2]} on layer {bits[1]}"
     if bits[0] == "register" and len(bits) == 3:

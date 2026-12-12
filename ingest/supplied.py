@@ -69,7 +69,7 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
 
     # ── the organisation (DEC-20261208-01): facts, role types, roles, people ────────────────────────────────────────────
     types = {k[0]: r for k, r in _latest(R("reg_role_type", "plan"), ("type_code",), "set_on").items() if (r.get("cardinality") or "") != "deleted"}
-    ents = [r for r in _latest(R("reg_planning_entitlement", "plan"), ("fact", "type_code"), "set_on").values() if r.get("level") in ("read", "review", "prepare")]
+    ents = [r for r in _latest(R("reg_planning_entitlement", "plan"), ("fact", "type_code"), "set_on").values() if r.get("level") in ("read", "prepare")]
     prep = defaultdict(list)
     for e in ents:
         if e["level"] == "prepare":

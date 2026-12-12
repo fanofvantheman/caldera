@@ -113,11 +113,11 @@ ROLE_ACTIONS = {
     "TRADE_MARKETING":      ["layer.6.enter", "layer.6.withdraw", "layer.6.submit", "layer.6.reopen", "register.promo_calendar.maintain", "mapping.accept", "mapping.alter", "read.plan", "read.reading", "read.drill"],
     "SALES_FINANCE":        ["register.terms.maintain", "register.price_list.maintain", "overlay.finance.enter", "mapping.accept", "mapping.alter", "read.plan", "read.reading", "read.drill"],
     "PORTFOLIO_MARKETING":  ["layer.7.enter", "layer.8.enter", "layer.7.withdraw", "layer.8.withdraw", "layer.7.submit", "layer.8.submit", "layer.7.reopen", "layer.8.reopen", "structure.material.maintain", "mapping.accept", "mapping.alter", "read.plan", "read.reading", "read.drill"],
-    "SUPPLY_PLANNER":       ["delta.supply.enter", "register.capacity.machine.maintain", "register.capacity.labour.maintain", "register.capacity.storage.maintain", "register.routes.maintain", "register.downtime.maintain", "structure.material.maintain", "structure.location.maintain", "bom.version.release", "run.plan", "read.plan", "read.reading", "read.drill", "read.health"],
-    "MATERIALS_PLANNER":    ["register.supply_plan.maintain", "read.plan", "read.reading", "read.drill"],
+    "SUPPLY_PLANNER":       ["delta.supply.enter", "register.capacity.machine.maintain", "register.capacity.labour.maintain", "register.capacity.storage.maintain", "register.routes.maintain", "register.downtime.maintain", "structure.material.maintain", "structure.location.maintain", "bom.version.release", "run.plan", "read.plan", "read.reading", "read.drill", "read.health", "read.screen.material_balance", "read.screen.my_plans", "read.screen.supply_plan"],
+    "MATERIALS_PLANNER":    ["register.supply_plan.maintain", "read.plan", "read.reading", "read.drill", "read.screen.material_exposure", "read.screen.sources_of_supply", "read.screen.supplier_performance", "read.screen.supply_plan", "read.screen.bills_in_use"],
     "PROCUREMENT":          ["register.supply_plan.maintain", "register.supplier_price_list.maintain", "register.freight_contract.maintain", "read.plan", "read.reading", "read.drill"],
     "NETWORK_PLANNER":      ["register.sourcing.maintain", "register.service_level.maintain", "register.capacity.logistics.maintain", "structure.location.maintain", "read.plan", "read.reading", "read.drill"],
-    "PLANT_MANAGER":        ["policy.production.accept", "tier.step.accept", "headcount.enter", "schedule.line.enter", "capex.project.enter", "read.plan", "read.reading", "read.drill", "read.health"],
+    "PLANT_MANAGER":        ["policy.production.accept", "tier.step.accept", "headcount.enter", "schedule.line.enter", "capex.project.enter", "read.plan", "read.reading", "read.drill", "read.health", "read.screen.material_balance"],
     "QUALITY":              ["register.yield.maintain", "register.shelf_life.maintain", "read.plan", "read.reading", "read.drill"],
     "PEOPLE":               ["structure.position.maintain", "register.agreement.maintain", "register.unproductive_hours.maintain", "read.plan", "read.reading", "read.pay"],
     "COMMERCIAL_FINANCE":   ["register.assumptions.maintain", "register.cost_input.maintain", "capex.project.enter",
@@ -178,11 +178,16 @@ ROLE_ASSIGNMENTS = [
 # The rights the plan has: every verb a role may grant, closed — a role, shipped or composed, grants only these. Each
 # carries its group (where in the plan it acts) and its class of right, read off its last word by one rule.
 EXTRA_VERBS = ["mapping.propose", "capex.approve"]   # held by no person: the mapping tool's first pass; a capex gate the plan does not have yet (DEC-20261115-01)
+# The right to see a screen without entering on it (ambiguity #356, #357): one for each screen the menu lists by its facts,
+# in the register whether or not a role holds it yet, so it can be given. Who enters is asked of who prepares the fact.
+SCREENS = ["my_plans", "material_balance", "sources_of_supply", "supplier_performance", "material_exposure", "supply_plan", "inventory", "storage",
+           "transfers", "bills_in_use"]
+SCREEN_VERBS = [f"read.screen.{k}" for k in SCREENS]
 GROUPS = [("layer.", "Layers"), ("demand.", "Submissions"), ("delta.", "Constrained plan"), ("shaping.", "Constrained plan"),
           ("overlay.finance.", "Finance's plan"), ("register.", "Registers"), ("structure.", "Structures"), ("bom.", "Structures"),
           ("mapping.", "Structures"), ("version.", "Versions"), ("scenario.", "Versions"), ("headcount.", "Budget"), ("schedule.", "Budget"),
           ("capex.project.", "Budget"), ("policy.", "Policy"), ("tier.", "Policy"), ("standard.", "Standard"), ("cycle.", "Cycle"),
-          ("review.", "Cycle"), ("decision.", "Decision"), ("capex.approve", "Decision"), ("run.", "Run"), ("read.", "Read")]
+          ("review.", "Cycle"), ("decision.", "Decision"), ("capex.approve", "Decision"), ("run.", "Run"), ("read.screen.", "Screens"), ("read.", "Read")]
 CLASS_OF = {"enter": "enter", "withdraw": "enter", "propose": "enter", "maintain": "maintain", "release": "maintain", "name": "maintain",
             "create": "maintain", "derive": "run", "plan": "run", "submit": "decide", "reopen": "decide", "accept": "decide", "alter": "decide",
             "approve": "decide", "declare": "decide", "declare_reference": "decide", "freeze": "decide", "promote": "decide", "record": "decide",
@@ -199,7 +204,7 @@ def verbs() -> list[dict]:
     held = {a for al in ROLE_ACTIONS.values() for a in al} | {a for al in COMPOSED_ROLES.values() for a in al[2]}
     order = [g for _, g in GROUPS]
     out = []
-    for v in sorted(held | set(EXTRA_VERBS)):
+    for v in sorted(held | set(EXTRA_VERBS) | set(SCREEN_VERBS)):
         group = next(g for p, g in GROUPS if v.startswith(p))
         out.append({"verb": v, "verb_group": group, "right_class": verb_class(v), "ord": order.index(group)})
     return out
@@ -275,39 +280,39 @@ PLANNING_ASSIGNMENTS = [
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"), ("ibp.manager@caldera", "1070"),
 ]
-PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fact and type of one process
-    "demand_forecast": {"DEMAND_PLANNER": "prepare", "HEAD_OF_DEMAND": "review", "COMMERCIAL_FINANCE": "read"},
-    "production_quantities": {"PLANT_MANAGER": "prepare", "SUPPLY_PLANNER": "review", "PURCHASING_MANAGER": "review"},
-    "raw_material_requirements": {"SUPPLY_PLANNER": "prepare", "PLANT_MANAGER": "review", "COMMERCIAL_FINANCE": "read"},
+PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fact and type of one process; prepare or read — seeing a screen is the screen's right (#357)
+    "demand_forecast": {"DEMAND_PLANNER": "prepare", "COMMERCIAL_FINANCE": "read"},
+    "production_quantities": {"PLANT_MANAGER": "prepare"},
+    "raw_material_requirements": {"SUPPLY_PLANNER": "prepare", "COMMERCIAL_FINANCE": "read"},
     "inventory_targets": {"SUPPLY_PLANNER": "prepare", "COMMERCIAL_FINANCE": "read"},
-    "purchasing_quantities": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "review", "PROCUREMENT_MANAGER": "review", "PLANT_MANAGER": "read"},
+    "purchasing_quantities": {"PURCHASING_MANAGER": "prepare", "PLANT_MANAGER": "read"},
     "material_transfers": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read"},
     "transfer_freight": {"LOGISTICS_PLANNER": "prepare", "CENTRAL_MATERIALS_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "ibp_roles_setup": {"IBP_MANAGER": "prepare"}, "financial_roles_setup": {"FINANCIAL_PLANNER": "prepare"},      # who sets up each process's roles (ambiguity #324)
-    "supply_allocation": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PLANT_MANAGER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
-    "bills_of_materials": {"PLANT_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
-    "bills_in_use": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PLANT_MANAGER": "review", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "supply_allocation": {"CENTRAL_MATERIALS_PLANNER": "prepare", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "bills_of_materials": {"PLANT_MANAGER": "prepare", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "bills_in_use": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
     "material_write_offs": {"CENTRAL_MATERIALS_PLANNER": "prepare", "PURCHASING_MANAGER": "read", "COMMERCIAL_FINANCE": "read"},
-    "purchase_prices": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review"},
-    "expected_supply": {"GROWER_SERVICES": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "PURCHASING_MANAGER": "read", "PROCUREMENT_MANAGER": "read", "SUPPLY_PLANNER": "read"},
-    "supply_contracts": {"PROCUREMENT_MANAGER": "prepare", "PURCHASING_MANAGER": "review", "CENTRAL_MATERIALS_PLANNER": "review", "COMMERCIAL_FINANCE": "read"},
+    "purchase_prices": {"PROCUREMENT_MANAGER": "prepare"},
+    "expected_supply": {"GROWER_SERVICES": "prepare", "PURCHASING_MANAGER": "read", "PROCUREMENT_MANAGER": "read", "SUPPLY_PLANNER": "read"},
+    "supply_contracts": {"PROCUREMENT_MANAGER": "prepare", "COMMERCIAL_FINANCE": "read"},
     "storage_capacity": {"SUPPLY_PLANNER": "prepare", "COMMERCIAL_FINANCE": "read"},
     "shrinkage_volume": {"SUPPLY_PLANNER": "prepare", "PLANT_MANAGER": "read"},
     "shrinkage_expense": {"FINANCIAL_PLANNER": "prepare"},
-    "factory_headcount": {"PLANT_MANAGER": "prepare", "PEOPLE": "review"},
+    "factory_headcount": {"PLANT_MANAGER": "prepare"},
     "labour_rates": {"PEOPLE": "prepare", "PLANT_MANAGER": "read"},
     "labour_productivity": {"PLANT_MANAGER": "prepare", "PEOPLE": "read"},
     "manufacturing_overhead": {"FINANCIAL_PLANNER": "prepare"},
     "inventory_valuation": {"FINANCIAL_PLANNER": "prepare"},
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
-    "customer_class": {"HEAD_OF_DEMAND": "prepare", "COMMERCIAL_FINANCE": "review", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
-    "product_class": {"HEAD_OF_DEMAND": "prepare", "COMMERCIAL_FINANCE": "review", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
+    "customer_class": {"HEAD_OF_DEMAND": "prepare", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
+    "product_class": {"HEAD_OF_DEMAND": "prepare", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
     "delegation_limits": {"IBP_MANAGER": "prepare", "COMMERCIAL_FINANCE": "read"},
     # what a gap costs, as facts of the object it is on: who prepares one answers for it (ambiguity #345)
-    "lost_sales_material": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
-    "excess_material_write_off": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
-    "stock_above_cover": {"PURCHASING_MANAGER": "prepare", "CENTRAL_MATERIALS_PLANNER": "review", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
-    "lost_sales_production": {"PLANT_MANAGER": "prepare", "SUPPLY_PLANNER": "review", "COMMERCIAL_FINANCE": "read"},
+    "lost_sales_material": {"PURCHASING_MANAGER": "prepare", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "excess_material_write_off": {"PURCHASING_MANAGER": "prepare", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "stock_above_cover": {"PURCHASING_MANAGER": "prepare", "SUPPLY_PLANNER": "read", "COMMERCIAL_FINANCE": "read"},
+    "lost_sales_production": {"PLANT_MANAGER": "prepare", "COMMERCIAL_FINANCE": "read"},
 }
 
 
