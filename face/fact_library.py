@@ -24,7 +24,7 @@ KIND_SAYS = {"calculated": "worked in the cycle", "standing": "set on its own, w
 GAP_NAME = {"short": "short", "excess": "excess", "above_cover": "held above cover"}
 SETUP_PART = "Set-up"
 
-STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:16rem}
+STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:12rem}table.lib td:nth-child(2){min-width:18rem}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
 .nd{color:var(--faint);font-style:italic}
 .cross{color:var(--muted)}</style>"""
@@ -32,8 +32,8 @@ table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.att
 LIST = """<h1>Fact library<small>every planning fact · what explains it, defines it, aggregates it and manages it</small></h1>
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>outcome</b> is what someone is judged on — a call to action. A <b>managed number</b> is what someone sets in the cycle — the basis of a working sheet. A <b>step</b> is worked from others on the way; a <b>given</b> is standing — maintained, not planned in the cycle. Open a fact to see everything declared about it, and what is not declared yet.</p>
 <form class="toolbar" method="get">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
-<table class="lib"><thead><tr><th>Fact</th><th>Part of the chain</th><th>Planning process</th><th>What it is</th><th>Held by</th><th>Valued in</th><th>Figures held in</th><th>Answered for by</th><th>Reviewed by</th><th>Not declared yet</th></tr></thead><tbody>
-{% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a><div class="small muted">{{ r.says }}</div></td>
+<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th>Planning process</th><th>What it is</th><th>Held by</th><th>Valued in</th><th>Figures held in</th><th>Answered for by</th><th>Reviewed by</th><th>Not declared yet</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a></td><td class="small">{{ r.says }}</td>
 <td class="small">{{ r.part }}</td><td class="small">{{ r.process_name }}</td>
 <td>{% if r.fact_role %}{{ role_name[r.fact_role] }}{% else %}<span class="nd">not declared yet</span>{% endif %}<div class="small muted">{{ r.kind }}</div></td>
 <td class="small">{{ r.grain }}</td>
@@ -41,7 +41,7 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">{{ 'worked when the graph opens' if r.gap_kind else 'not tied yet' }}</span>{% endif %}</td>
 <td class="small">{{ r.answers|join(', ') or 'nobody yet' }}</td>
 <td class="small">{{ r.reviews|join(', ') }}</td>
-<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="10" class="muted">No fact matches.</td></tr>{% endfor %}
+<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="11" class="muted">No fact matches.</td></tr>{% endfor %}
 </tbody></table>
 <p class="hint">The facts and what each carries are declared in the build; who prepares, reviews and reads each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
 
