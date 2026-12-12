@@ -23,6 +23,7 @@ ROLE_NAME = {k: n for k, n, _ in ROLES}
 KIND_SAYS = {"calculated": "worked in the cycle", "standing": "set on its own, when its own event happens, and dated", "administrative": "set-up, not a fact of the plan"}
 GAP_NAME = {"short": "short", "excess": "excess", "above_cover": "held above cover"}
 SETUP_PART = "Set-up"
+MEASURED = (("physical", "Physical only"), ("financial", "Financial only"), ("both", "Both"), ("neither", "Neither"))      # ambiguity #353
 
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:12rem}table.lib td:nth-child(2){min-width:18rem}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
@@ -32,16 +33,17 @@ table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.att
 LIST = """<h1>Fact library<small>every planning fact · what explains it, defines it, aggregates it and manages it</small></h1>
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>outcome</b> is what someone is judged on — a call to action. A <b>managed number</b> is what someone sets in the cycle — the basis of a working sheet. A <b>step</b> is worked from others on the way; a <b>given</b> is standing — maintained, not planned in the cycle. Open a fact to see everything declared about it, and what is not declared yet.</p>
 <form class="toolbar" method="get">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
-<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th>Planning process</th><th>What it is</th><th>Held by</th><th>Valued in</th><th>Figures held in</th><th>Answered for by</th><th>Reviewed by</th><th>Not declared yet</th></tr></thead><tbody>
+<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th>Planning process</th><th>What it is</th><th>Held by</th><th>Physical</th><th>Financial</th><th>Figures held in</th><th>Answered for by</th><th>Reviewed by</th><th>Not declared yet</th></tr></thead><tbody>
 {% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a></td><td class="small">{{ r.says }}</td>
 <td class="small">{{ r.part }}</td><td class="small">{{ r.process_name }}</td>
 <td>{% if r.fact_role %}{{ role_name[r.fact_role] }}{% else %}<span class="nd">not declared yet</span>{% endif %}<div class="small muted">{{ r.kind }}</div></td>
 <td class="small">{{ r.grain }}</td>
-<td class="small">{{ r.valued_name or '' }}</td>
+<td class="small">{% if r.physical is none %}<span class="nd">not declared yet</span>{% elif r.physical != 'none' %}{{ r.physical }}{% endif %}</td>
+<td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
 <td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">{{ 'worked when the graph opens' if r.gap_kind else 'not tied yet' }}</span>{% endif %}</td>
 <td class="small">{{ r.answers|join(', ') or 'nobody yet' }}</td>
 <td class="small">{{ r.reviews|join(', ') }}</td>
-<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="11" class="muted">No fact matches.</td></tr>{% endfor %}
+<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="12" class="muted">No fact matches.</td></tr>{% endfor %}
 </tbody></table>
 <p class="hint">The facts and what each carries are declared in the build; who prepares, reviews and reads each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
 
@@ -62,6 +64,12 @@ def _attr(label, items=None, says=None, none=None, optional=False) -> dict:
     """One attribute of a fact: what is declared (a list of things said, each perhaps a link), or nothing — said as
     not declared yet, and counted as missing unless the attribute does not apply to this fact (`optional`)."""
     return {"label": label, "items": [i for i in (items or []) if i], "says": says, "none": none, "optional": optional}
+
+
+def _measured(f: dict) -> str:
+    """Whether a fact has a physical reading, a financial one, both or neither — a blank counts as none until it is said."""
+    ph = f.get("physical") not in (None, "none"); fi = bool(f.get("valued_in")) or f.get("financial") not in (None, "none")
+    return "both" if ph and fi else "physical" if ph else "financial" if fi else "neither"
 
 
 def _money(x) -> str:
@@ -137,8 +145,11 @@ def _groups(f: dict, d: dict) -> list[tuple]:
         _attr("How it comes to be", [_item(f["kind"], note=KIND_SAYS.get(f["kind"]))]),
         _attr("Held by", [_item(x.strip()) for x in (f.get("grain") or "").replace(";", "×").split("×") if x.strip()],
               says="Its dimensions, in words — not yet tied to the structures themselves."),
-        _attr("Valued in", [_item(measure["measure_name"], note="the rate that values it is in the calculation, not declared")] if measure else None,
-              optional=not (outcome or f.get("valued_in")), none="not valued — a quantity or a setting" if not outcome else None),
+        _attr("Physical", [_item(f["physical"])] if f.get("physical") not in (None, "none") else None, optional=f.get("physical") == "none",
+              none="none — it has no quantity" if f.get("physical") == "none" else None, says="The unit its quantity is in." if f.get("physical") not in (None, "none") else None),
+        _attr("Financial", [_item(measure["measure_name"], note="valued in it; the rate that values it is in the calculation, not declared")] if measure
+              else [_item(f["financial"])] if f.get("financial") not in (None, "none") else None, optional=f.get("financial") == "none" and not measure,
+              none="none — it has no reading in money" if f.get("financial") == "none" else None),
         _attr("Its figures are held in", where, optional=setup,
               none="worked when the graph opens — held nowhere, so not compared between plans and not written when a plan closes" if f.get("gap_kind")
               else "declared, not worked yet" if outcome else "not tied to its figures yet"),
@@ -201,17 +212,19 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def fact_library():
         try:
             d = _load()
-            pick = {k: request.args.get(k) or "" for k in ("process", "part", "is")}
+            pick = {k: request.args.get(k) or "" for k in ("process", "part", "is", "measured")}
             parts = [p for p in dict.fromkeys((f.get("business_process") or SETUP_PART) for f in d["facts"])]
 
             # each a filter of its own, in the page's bar (ambiguity #352)
             filters = [{"key": "part", "label": "Part of the chain", "on": pick["part"], "options": [(x, x) for x in parts]},
                        {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())},
-                       {"key": "is", "label": "What it is", "on": pick["is"], "options": [(k, n) for k, n, _ in ROLES]}]
+                       {"key": "is", "label": "What it is", "on": pick["is"], "options": [(k, n) for k, n, _ in ROLES]},
+                       {"key": "measured", "label": "Physical or financial", "on": pick["measured"], "options": list(MEASURED)}]
             rows = []                                   # one table (ambiguity #352): the part of the chain is a column and a filter, never a heading
             for f in d["facts"]:
                 part = f.get("business_process") or SETUP_PART
-                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["is"] and f.get("fact_role") != pick["is"]):
+                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["is"] and f.get("fact_role") != pick["is"]) \
+                        or (pick["measured"] and _measured(f) != pick["measured"]):
                     continue
                 missing, asked = _missing(_groups(f, d))
                 ent = d["ent"].get(f["fact"], {})
