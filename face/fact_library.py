@@ -32,7 +32,7 @@ table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.att
 LIST = """<h1>Fact library<small>every planning fact · what explains it, defines it, aggregates it and manages it</small></h1>
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>outcome</b> is what someone is judged on — a call to action. A <b>managed number</b> is what someone sets in the cycle — the basis of a working sheet. A <b>step</b> is worked from others on the way; a <b>given</b> is standing — maintained, not planned in the cycle. Open a fact to see everything declared about it, and what is not declared yet.</p>
 <form class="toolbar" method="get">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
-<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th>What it is</th><th>Held by</th><th>Physical</th><th>Financial</th><th>Figures held in</th><th>Answered for by</th><th>Reviewed by</th><th>Not declared yet</th></tr></thead><tbody>
+<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th>What it is</th><th>Held by</th><th>Physical</th><th>Financial</th><th>Figures held in</th><th>Answered for by</th><th>Not declared yet</th></tr></thead><tbody>
 {% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a></td><td class="small">{{ r.says }}</td>
 <td class="small">{{ r.part }}</td>
 <td>{% if r.fact_role %}{{ role_name[r.fact_role] }}{% else %}<span class="nd">not declared yet</span>{% endif %}<div class="small muted">{{ r.kind }}</div></td>
@@ -41,8 +41,7 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
 <td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">{{ 'worked when the graph opens' if r.gap_kind else 'not tied yet' }}</span>{% endif %}</td>
 <td class="small">{% for i in r.answers %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% else %}nobody yet{% endfor %}</td>
-<td class="small">{% for i in r.reviews %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</td>
-<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="11" class="muted">No fact matches.</td></tr>{% endfor %}
+<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="10" class="muted">No fact matches.</td></tr>{% endfor %}
 </tbody></table>
 <p class="hint">The facts and what each carries are declared in the build; who prepares, reviews and reads each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
 
@@ -181,7 +180,6 @@ def _groups(f: dict, d: dict) -> list[tuple]:
     lim = d["limits"].get(f.get("valued_in") or "")
     manage = [
         _attr("Answers for it" if not managed else "Sets it", who("prepare"), none="nobody yet", says="Exactly one role type: for an outcome, the one judged on it; for a managed number, the one who sets it."),
-        _attr("Reviews it", who("review"), optional=True, none="nobody"),
         _attr("Reads it", who("read"), optional=True, none="every other role type, by default"),
         _attr("Right asked to enter it", [_item(f["right_verb"])] if f.get("right_verb") else None, optional=not managed, none="none of its own — its page asks for a right from the roles" if managed else "not entered"),
         _attr("Limits and triggers", [_item(f"a planner alone up to {_money(lim['local_up_to'])} · the function's review up to {_money(lim['function_up_to'])}",
@@ -223,8 +221,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 ent = d["ent"].get(f["fact"], {})
                 rows.append({**f, "part": part, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
-                             "answers": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("prepare", [])],
-                             "reviews": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("review", [])]})
+                             "answers": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("prepare", [])]})      # one role owns a fact: review is not shown (ambiguity #355)
             rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
             return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows, total=len(d["facts"]))
         except Busy as e:
