@@ -14,7 +14,8 @@
                 planned in the cycle), 'set_up'; null: not said yet
      says       its definition, a sentence
      physical   the unit its quantity is in; 'none': it has no quantity; null: not said yet (ambiguity #353)
-     financial  what it is in money, where no measure values it; 'none': it has no reading in money; null: not said yet
+     financial  what it is in money, where no measure values it — a quantity's total value, a rate's unit (ambiguity #359);
+                'none': it has no reading in money; null: not said yet
      valued_in  the measure it is valued in (dims.ref_gap_measure); null: not valued, or not said yet
      held_in    where its figures are held; null: not tied to its figures yet (a gap's are worked when the graph opens)
      gap_kind   for an outcome, the kind of gap calc/gaps.py works it as */
@@ -28,12 +29,14 @@ WITH t AS (SELECT * FROM (VALUES
   ('purchase_prices',          'Material purchase prices',        'material × plant × period',    'standing',   'register.supply_plan.maintain', 22, 'ibp', 'Materials'),
   ('storage_capacity',         'Storage capacity',                'node × storage class',         'standing',   NULL, 6, 'ibp', 'Distribution'),
   ('shrinkage_volume',         'Inventory shrinkage volume',      'material × node × period',     'standing',   NULL, 5, 'ibp', 'Distribution'),
-  ('shrinkage_expense',        'Inventory shrinkage expense',     'entity × period',              'calculated', NULL, 28, 'financial', 'Financial'),
+  ('shrinkage_expense',        'Inventory shrinkage expense',     'entity × period',              'calculated', NULL, 29, 'financial', 'Financial'),
   ('factory_headcount',        'Factory headcount',               'plant × role × period',        'standing',   NULL, 9, 'ibp', 'Supply'),
   ('labour_rates',             'Labour rates',                    'agreement × role',             'standing',   NULL, 10, 'ibp', 'Supply'),
   ('labour_productivity',      'Labour productivity',             'line × period',                'standing',   NULL, 11, 'ibp', 'Supply'),
-  ('manufacturing_overhead',   'Manufacturing overhead forecast', 'plant × period',               'calculated', NULL, 27, 'financial', 'Financial'),
-  ('inventory_valuation',      'Inventory valuation',             'material × plant × period',    'calculated', NULL, 26, 'financial', 'Financial'),
+  ('manufacturing_overhead',   'Manufacturing overhead forecast', 'plant × period',               'calculated', NULL, 28, 'financial', 'Financial'),
+  -- the rate a material's consumption and stock are valued at: a fact of its own, worked by the material balance (ambiguity #359)
+  ('raw_material_average_cost','Raw material average cost',       'material × plant × period',    'calculated', NULL, 26, 'financial', 'Financial'),
+  ('inventory_valuation',      'Inventory valuation',             'material × plant × period',    'calculated', NULL, 27, 'financial', 'Financial'),
   ('material_transfers',       'Material transfers between plants', 'material × plant × plant × period', 'calculated', 'register.supply_plan.maintain', 16, 'ibp', 'Materials'),
   ('material_write_offs',      'Material write-off assumptions',  'material × plant',             'standing',   NULL, 25, 'ibp', 'Materials'),
   ('supply_contracts',         'Supply contracts',                'contract; contract × plant',   'standing',   NULL, 23, 'ibp', 'Materials'),
@@ -60,7 +63,7 @@ WITH t AS (SELECT * FROM (VALUES
 s AS (SELECT * FROM (VALUES
   ('demand_forecast',          'managed', 'cases', 'net sales', NULL,              'plan.unconstrained_demand_period', NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
   ('production_quantities',    'managed', 'cases', 'none', NULL,              'plan.production_requirement',      NULL, 'The cases each plant is to make of each product in each period.'),
-  ('raw_material_requirements','step', 'the material''s unit', 'none',    NULL,              'plan.material_requirement',        NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
+  ('raw_material_requirements','step', 'the material''s unit', '$, at the raw material average cost', NULL,              'plan.material_requirement',        NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
   ('inventory_targets',        'given', NULL, 'none',   NULL,              NULL,                               NULL, 'The stock each stocking point is to hold of each material.'),
   ('purchasing_quantities',    'managed', 'the material''s unit', 'the price paid', NULL,              'plan.purchase_act',                NULL, 'The receipts of each key raw material planned at each plant in each period.'),
   ('purchase_prices',          'given', 'none', '$ a unit of the material',   NULL,              NULL,                               NULL, 'The price paid for a key raw material at a plant in a period.'),
@@ -71,6 +74,7 @@ s AS (SELECT * FROM (VALUES
   ('labour_rates',             'given', 'none', '$ an hour',   NULL,              'dims.reg_agreement',               NULL, 'The hourly rate of each role under each agreement.'),
   ('labour_productivity',      'given', NULL, 'none',   NULL,              NULL,                               NULL, 'What each line makes for the labour it runs with, by period.'),
   ('manufacturing_overhead',   NULL, 'none', '$',      NULL,              NULL,                               NULL, 'The overhead each plant is expected to carry in each period.'),
+  ('raw_material_average_cost','step', 'none', '$ a unit of the material', NULL,     'plan.material_stock',              NULL, 'What a unit of each key raw material in stock has cost, at each plant in each period: the value held at the opening and of what has been received since, over their quantity.'),
   ('inventory_valuation',      NULL, 'none', '$',      NULL,              NULL,                               NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
   ('material_transfers',       'managed', 'the material''s unit', 'none', NULL,              'plan.transfer_act',                NULL, 'Key raw material moved from one plant to another in a period.'),
   ('material_write_offs',      'given', NULL, 'none',   NULL,              NULL,                               NULL, 'What is assumed written off of each key raw material at each plant.'),

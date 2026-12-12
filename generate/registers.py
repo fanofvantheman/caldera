@@ -303,6 +303,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares; fac
     "labour_rates": {"PEOPLE": "prepare", "PLANT_MANAGER": "read"},
     "labour_productivity": {"PLANT_MANAGER": "prepare", "PEOPLE": "read"},
     "manufacturing_overhead": {"FINANCIAL_PLANNER": "prepare"},
+    "raw_material_average_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #359
     "inventory_valuation": {"FINANCIAL_PLANNER": "prepare"},
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare", "SUPPLY_PLANNER": "read", "CENTRAL_MATERIALS_PLANNER": "read"},
