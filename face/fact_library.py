@@ -26,12 +26,12 @@ SETUP_PART = "Set-up"
 
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:16rem}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
-.nd{color:var(--faint);font-style:italic}.filters{margin:0 0 1rem}.filters .seg{margin:0 1rem .4rem 0}.filters .small{margin-right:.4rem}
+.nd{color:var(--faint);font-style:italic}
 .cross{color:var(--muted)}</style>"""
 
 LIST = """<h1>Fact library<small>every planning fact · what explains it, defines it, aggregates it and manages it</small></h1>
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>outcome</b> is what someone is judged on — a call to action. A <b>managed number</b> is what someone sets in the cycle — the basis of a working sheet. A <b>step</b> is worked from others on the way; a <b>given</b> is standing — maintained, not planned in the cycle. Open a fact to see everything declared about it, and what is not declared yet.</p>
-<div class="filters">{% for f in filters %}<span class="small muted">{{ f.label }}</span><span class="seg">{% for o in f.options %}{% if o.on %}<b>{{ o.label }}</b>{% else %}<a href="{{ o.href }}">{{ o.label }}</a>{% endif %}{% endfor %}</span>{% endfor %}</div>
+<form class="toolbar" method="get">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
 <table class="lib"><thead><tr><th>Fact</th><th>Part of the chain</th><th>Planning process</th><th>What it is</th><th>Held by</th><th>Valued in</th><th>Figures held in</th><th>Answered for by</th><th>Reviewed by</th><th>Not declared yet</th></tr></thead><tbody>
 {% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a><div class="small muted">{{ r.says }}</div></td>
 <td class="small">{{ r.part }}</td><td class="small">{{ r.process_name }}</td>
@@ -204,14 +204,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             pick = {k: request.args.get(k) or "" for k in ("process", "part", "is")}
             parts = [p for p in dict.fromkeys((f.get("business_process") or SETUP_PART) for f in d["facts"])]
 
-            def options(key, values):
-                def href(v):
-                    args = {k: x for k, x in {**pick, key: v}.items() if x}
-                    return url_for("plan.fact_library", **args)
-                return [{"label": "all", "href": href(""), "on": not pick[key]}] + [{"label": l, "href": href(v), "on": pick[key] == v} for v, l in values]
-            filters = [{"label": "Planning process", "options": options("process", list(d["processes"].items()))},
-                       {"label": "Part of the chain", "options": options("part", [(p, p) for p in parts])},
-                       {"label": "What it is", "options": options("is", [(k, n) for k, n, _ in ROLES])}]
+            # each a filter of its own, in the page's bar (ambiguity #352)
+            filters = [{"key": "part", "label": "Part of the chain", "on": pick["part"], "options": [(x, x) for x in parts]},
+                       {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())},
+                       {"key": "is", "label": "What it is", "on": pick["is"], "options": [(k, n) for k, n, _ in ROLES]}]
             rows = []                                   # one table (ambiguity #352): the part of the chain is a column and a filter, never a heading
             for f in d["facts"]:
                 part = f.get("business_process") or SETUP_PART
@@ -223,7 +219,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
                              "answers": [d["types"].get(t, t) for t in ent.get("prepare", [])], "reviews": [d["types"].get(t, t) for t in ent.get("review", [])]})
             rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
-            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows)
+            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows, total=len(d["facts"]))
         except Busy as e:
             return busy("Fact library", e)
 
