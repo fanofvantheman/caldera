@@ -65,6 +65,7 @@ REFERENCE = {
     "dim_cost_centre": (),
     # the cost side: the legal entities, each one's ledger cost centres, the mapping to the plan's, the chart, the drivers
     "dim_entity": (),
+    "ref_plant_entity": (),                                          # the company each plant belongs to (ambiguity #362)
     "dim_ledger_cost_centre": (),
     "reg_cost_centre_map": (),
     "dim_gl_account": (),

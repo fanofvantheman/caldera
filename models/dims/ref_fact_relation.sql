@@ -29,6 +29,8 @@ WITH r AS (SELECT * FROM (VALUES
   ('material_transfers',        'uses', 'raw_material_requirements'),
   ('inventory_valuation',       'uses', 'material_transfers'),
   ('transfer_freight',          'uses', 'material_transfers'),
+  ('intercompany_material_sales', 'uses', 'material_transfers'),
+  ('intercompany_material_sales', 'uses', 'raw_material_average_cost'),
   ('raw_material_requirements', 'uses', 'bills_in_use'),
   ('bills_in_use',              'uses', 'bills_of_materials'),
   ('supply_allocation',         'uses', 'raw_material_requirements'),

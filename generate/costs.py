@@ -179,11 +179,16 @@ def cost_actuals(shipments: list[dict], routes: list[dict], periods: list[dict],
     return rows
 
 
+# the company each plant belongs to (ambiguity #362): a transfer between plants of two companies is a sale at cost
+PLANT_ENTITY = [("ECH", "CF"), ("LOX", "RBF")]
+
+
 def reference(periods: list[dict]) -> dict[str, list[dict]]:
     start = {p["period"]: p["period_start"] for p in periods}
     return {
         "dim_entity": [{"entity_code": e[0], "entity_name": e[1], "ledger": e[2], "state": e[3], "joined_period": e[4],
                         "joined_on": str(start[e[4]]), "note": e[5]} for e in ENTITIES],
+        "ref_plant_entity": [{"plant_code": p, "entity_code": e} for p, e in PLANT_ENTITY],
         "dim_ledger_cost_centre": [{"entity_code": e, "ledger_cost_centre": cc, "ledger_name": n} for e, cc, n, _ in LEDGER_COST_CENTRES],
         # the mapping as loaded: one row per ledger cost centre mapped, from the entity's first period; LX-ENV has none
         "reg_cost_centre_map": [{"entity_code": e, "ledger_cost_centre": cc, "cost_centre_code": to, "valid_from": str(start[dict((x[0], x[4]) for x in ENTITIES)[e]]),
