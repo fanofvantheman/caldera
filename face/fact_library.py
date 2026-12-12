@@ -40,8 +40,8 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <td class="small">{% if r.physical is none %}<span class="nd">not declared yet</span>{% elif r.physical != 'none' %}{{ r.physical }}{% endif %}</td>
 <td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
 <td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">{{ 'worked when the graph opens' if r.gap_kind else 'not tied yet' }}</span>{% endif %}</td>
-<td class="small">{{ r.answers|join(', ') or 'nobody yet' }}</td>
-<td class="small">{{ r.reviews|join(', ') }}</td>
+<td class="small">{% for i in r.answers %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% else %}nobody yet{% endfor %}</td>
+<td class="small">{% for i in r.reviews %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</td>
 <td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="11" class="muted">No fact matches.</td></tr>{% endfor %}
 </tbody></table>
 <p class="hint">The facts and what each carries are declared in the build; who prepares, reviews and reads each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
@@ -74,7 +74,10 @@ def _load() -> dict:
     facts = q("select * from dims.ref_fact order by ord")
     names = {f["fact"]: f["fact_name"] for f in facts}
     rel = q("select fact, relation, other_fact from dims.ref_fact_relation")
-    types = {t["type_code"]: t["type_name"] for t in q("select type_code, type_name from dims.planning_role_type")}
+    type_rows = q("select type_code, type_name, process from dims.planning_role_type")
+    types = {t["type_code"]: t["type_name"] for t in type_rows}
+    # a role type's name opens its entitlements, in its own planning process: where who answers for a fact is set
+    type_href = {t["type_code"]: url_for("plan.planning_entitlements", process=t["process"], type=t["type_code"]) for t in type_rows}
     ent: dict[str, dict[str, list[str]]] = {}
     for e in q("select fact, type_code, level from dims.planning_entitlement order by fact, type_code"):
         ent.setdefault(e["fact"], {}).setdefault(e["level"], []).append(e["type_code"])
@@ -98,7 +101,7 @@ def _load() -> dict:
                 if not any(x["text"] == where for x in rows):
                     rows.append(_item(where, href))
     return {"facts": facts, "names": names, "rel": rel, "types": types, "ent": ent, "people": people, "measures": measures,
-            "limits": limits, "responses": responses, "grid": grid, "processes": processes, "pages": pages}
+            "limits": limits, "responses": responses, "grid": grid, "processes": processes, "pages": pages, "type_href": type_href}
 
 
 def _groups(f: dict, d: dict) -> list[tuple]:
@@ -158,8 +161,8 @@ def _groups(f: dict, d: dict) -> list[tuple]:
         _attr("Across objects", None, optional=not outcome, none="not declared yet — whether the business's figure is the sum of each object's, or counts a case once" if outcome else "not judged"),
     ]
 
-    who = lambda level: [_item(types.get(t, t), note=", ".join(d["people"].get((fact, t), [])) or ("nobody fills this role yet" if level == "prepare" else None))
-                         if level == "prepare" else _item(types.get(t, t)) for t in ent.get(level, [])]
+    who = lambda level: [_item(types.get(t, t), d["type_href"].get(t), note=", ".join(d["people"].get((fact, t), [])) or ("nobody fills this role yet" if level == "prepare" else None))
+                         if level == "prepare" else _item(types.get(t, t), d["type_href"].get(t)) for t in ent.get(level, [])]
     mine = prep_of(fact)
     answered = []
     if outcome and f.get("gap_kind"):
@@ -220,7 +223,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 ent = d["ent"].get(f["fact"], {})
                 rows.append({**f, "part": part, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
-                             "answers": [d["types"].get(t, t) for t in ent.get("prepare", [])], "reviews": [d["types"].get(t, t) for t in ent.get("review", [])]})
+                             "answers": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("prepare", [])],
+                             "reviews": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("review", [])]})
             rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
             return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows, total=len(d["facts"]))
         except Busy as e:
