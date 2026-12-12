@@ -16,3 +16,15 @@ the app as it stands, in about a second:
 
     .venv/bin/python -m face.where            # every page the menu lists → file:line; other routes; shared modules
     .venv/bin/python -m face.where reads      # one module's functions, each with its line
+
+## Rules every page follows
+
+Standing rules for the face. Each has been asked for more than once; do not wait to be asked
+again.
+
+- **A list is one table.** Never a table under each of several headings or cards. What would have
+  been the heading is a column of the one table, and a filter on it. This holds for a page of one
+  thing's attributes as much as for a list of things: the group an attribute belongs to is a
+  column. A table a heading reads as several things to maintain; one table reads as one list.
+- **Each dimension has a filter of its own.** Material, plant, product, customer and the rest each
+  get their own control, never a combined picker.

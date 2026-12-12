@@ -25,29 +25,32 @@ GAP_NAME = {"short": "short", "excess": "excess", "above_cover": "held above cov
 SETUP_PART = "Set-up"
 
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:16rem}
-table.attr{margin:.4rem 0 0}table.attr td{vertical-align:top}table.attr td:first-child{width:15rem;color:var(--muted)}
+table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
 .nd{color:var(--faint);font-style:italic}.filters{margin:0 0 1rem}.filters .seg{margin:0 1rem .4rem 0}.filters .small{margin-right:.4rem}
 .cross{color:var(--muted)}</style>"""
 
 LIST = """<h1>Fact library<small>every planning fact · what explains it, defines it, aggregates it and manages it</small></h1>
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>outcome</b> is what someone is judged on — a call to action. A <b>managed number</b> is what someone sets in the cycle — the basis of a working sheet. A <b>step</b> is worked from others on the way; a <b>given</b> is standing — maintained, not planned in the cycle. Open a fact to see everything declared about it, and what is not declared yet.</p>
 <div class="filters">{% for f in filters %}<span class="small muted">{{ f.label }}</span><span class="seg">{% for o in f.options %}{% if o.on %}<b>{{ o.label }}</b>{% else %}<a href="{{ o.href }}">{{ o.label }}</a>{% endif %}{% endfor %}</span>{% endfor %}</div>
-{% for g in groups %}<h2>{{ g.part }}<span class="count">{{ g.rows|length }} fact{{ 's' if g.rows|length != 1 }}</span></h2>
-<table class="lib"><thead><tr><th>Fact</th><th>What it is</th><th>Held by</th><th>Valued in</th><th>Answered for by</th><th>Not declared yet</th></tr></thead><tbody>
-{% for r in g.rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a><div class="small muted">{{ r.says }}</div></td>
+<table class="lib"><thead><tr><th>Fact</th><th>Part of the chain</th><th>Planning process</th><th>What it is</th><th>Held by</th><th>Valued in</th><th>Figures held in</th><th>Answered for by</th><th>Reviewed by</th><th>Not declared yet</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a><div class="small muted">{{ r.says }}</div></td>
+<td class="small">{{ r.part }}</td><td class="small">{{ r.process_name }}</td>
 <td>{% if r.fact_role %}{{ role_name[r.fact_role] }}{% else %}<span class="nd">not declared yet</span>{% endif %}<div class="small muted">{{ r.kind }}</div></td>
 <td class="small">{{ r.grain }}</td>
 <td class="small">{{ r.valued_name or '' }}</td>
+<td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">{{ 'worked when the graph opens' if r.gap_kind else 'not tied yet' }}</span>{% endif %}</td>
 <td class="small">{{ r.answers|join(', ') or 'nobody yet' }}</td>
-<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="lede">No fact matches.</p>{% endfor %}
+<td class="small">{{ r.reviews|join(', ') }}</td>
+<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="10" class="muted">No fact matches.</td></tr>{% endfor %}
+</tbody></table>
 <p class="hint">The facts and what each carries are declared in the build; who prepares, reviews and reads each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
 
-ATTR = """{% macro attrs(rows) %}<table class="attr"><tbody>{% for a in rows %}<tr><td>{{ a.label }}</td><td>{% if a['items'] %}{% for i in a['items'] %}<div>{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{% if i.note %} <span class="small muted">— {{ i.note }}</span>{% endif %}</div>{% endfor %}{% else %}<span class="nd">{{ a.none or 'not declared yet' }}</span>{% endif %}{% if a.says %}<div class="small muted">{{ a.says }}</div>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endmacro %}"""
-
-FACT_PAGE = ATTR + """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.fact_role, 'a fact') }} · {{ f.business_process or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
+FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.fact_role, 'a fact') }} · {{ f.business_process or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
 <p class="lede">{{ f.says }}</p>
-{% for title, says, rows in groups %}<div class="card"><h3>{{ title }} <span class="small muted" style="font-weight:400">— {{ says }}</span></h3>{{ attrs(rows) }}</div>{% endfor %}
+<table class="attr"><thead><tr><th>Group</th><th>Attribute</th><th>Declared</th></tr></thead><tbody>
+{% for title, says, rows in groups %}{% for a in rows %}<tr><td>{% if loop.first %}<b>{{ title }}</b><div class="small muted">{{ says }}</div>{% endif %}</td><td>{{ a.label }}</td>
+<td>{% if a['items'] %}{% for i in a['items'] %}<div>{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{% if i.note %} <span class="small muted">— {{ i.note }}</span>{% endif %}</div>{% endfor %}{% else %}<span class="nd">{{ a.none or 'not declared yet' }}</span>{% endif %}{% if a.says %}<div class="small muted">{{ a.says }}</div>{% endif %}</td></tr>{% endfor %}{% endfor %}
+</tbody></table>
 <p class="hint">{{ missing|length }} of {{ asked }} attributes are not declared yet{% if missing %}: {{ missing|join(' · ') }}{% endif %}.</p>""" + STYLE
 
 
@@ -184,7 +187,7 @@ def _groups(f: dict, d: dict) -> list[tuple]:
         _attr("Due and status in the cycle", None, optional=setup or f["kind"] == "standing", none="not declared yet" if not (setup or f["kind"] == "standing") else "not in the cycle"),
     ]
     return [("Explain", "what it is and where it stands", explain), ("Define", "what it is made of and where it is held", define),
-            ("Aggregate", "how it adds up", aggregate), ("Manage", "who answers for it and what acts on it", manage)]
+            ("Aggregate", "how it adds up", aggregate), ("Manage", "who answers for it and what acts on it", manage)]      # one table, the group a column (ambiguity #352)
 
 
 def _missing(groups: list[tuple]) -> tuple[list[str], int]:
@@ -209,17 +212,18 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             filters = [{"label": "Planning process", "options": options("process", list(d["processes"].items()))},
                        {"label": "Part of the chain", "options": options("part", [(p, p) for p in parts])},
                        {"label": "What it is", "options": options("is", [(k, n) for k, n, _ in ROLES])}]
-            groups: dict[str, list] = {}
+            rows = []                                   # one table (ambiguity #352): the part of the chain is a column and a filter, never a heading
             for f in d["facts"]:
                 part = f.get("business_process") or SETUP_PART
                 if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["is"] and f.get("fact_role") != pick["is"]):
                     continue
                 missing, asked = _missing(_groups(f, d))
-                groups.setdefault(part, []).append({**f, "missing": missing, "asked": asked,
-                                                    "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
-                                                    "answers": [d["types"].get(t, t) for t in d["ent"].get(f["fact"], {}).get("prepare", [])]})
-            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME,
-                        groups=[{"part": p, "rows": groups[p]} for p in parts if p in groups])
+                ent = d["ent"].get(f["fact"], {})
+                rows.append({**f, "part": part, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
+                             "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
+                             "answers": [d["types"].get(t, t) for t in ent.get("prepare", [])], "reviews": [d["types"].get(t, t) for t in ent.get("review", [])]})
+            rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
+            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows)
         except Busy as e:
             return busy("Fact library", e)
 
