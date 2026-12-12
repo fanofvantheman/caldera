@@ -1,7 +1,7 @@
 /* The planning facts an organisation assigns (DEC-20261124-06 point 2): a row per fact — its name, its grain, whether it
    is *calculated* in the cycle or *standing* (set on its own, when its own event happens, and dated — point 4), and the
    right the app asks for to enter it, where a page already reads the table (`right_verb`; blank: the page still reads its
-   right from the roles). Who prepares, reviews and reads each is not here: that is the entitlements, dims.planning_entitlement. The list is the
+   right from the roles). Who prepares each is not here: that is the entitlements, dims.planning_entitlement. The list is the
    example CH gave, a storage capacity beside it. Each fact belongs to one planning process (`process`, dims.ref_process —
    DEC-20261124-08): finance's three facts to financial planning, the rest to integrated business planning. Each also names
    the part of the chain it belongs to (`business_process` — the parts the planning graph's foot names; ambiguity #322).

@@ -105,7 +105,7 @@ P_TYPES = FLOW + figures.SAVE_BAR + """{{ flow('types') }}<div class="make"><div
 </tbody></table></div>
 {% if may %}{{ save_bar(discard='reset', note='saved by ' ~ who) }}{% endif %}</form></div></div>"""
 
-P_ENT = FLOW + figures.SAVE_BAR + """{{ flow('entitlements') }}<h2 title="One role type owns each planning fact; every other role type reads it">Entitlements{% if one %} of {{ one.type_name }}{% endif %}<span class="count">{{ facts|length }} planning facts</span></h2>
+P_ENT = FLOW + figures.SAVE_BAR + """{{ flow('entitlements') }}<h2 title="One role type owns each planning fact">Entitlements{% if one %} of {{ one.type_name }}{% endif %}<span class="count">{{ facts|length }} planning facts</span></h2>
 <form class="ctx" method="get" action="{{ url_for('plan.planning_entitlements') }}"><input type="hidden" name="process" value="{{ process }}"><span class="cap">Filter</span><div class="ctxrow">
 <label>Role type<select name="type" onchange="this.form.submit()"><option value="">All role types</option>{% for t in every_type %}<option value="{{ t.type_code }}" {{ 'selected' if one and one.type_code == t.type_code }}>{{ t.type_name }}</option>{% endfor %}</select></label>
 <label>Business process<select name="area" onchange="this.form.submit()"><option value="">All business processes</option>{% for a in areas %}<option value="{{ a }}" {{ 'selected' if a == area }}>{{ a }}</option>{% endfor %}</select></label></div></form>
@@ -113,7 +113,7 @@ P_ENT = FLOW + figures.SAVE_BAR + """{{ flow('entitlements') }}<h2 title="One ro
 {% if one %}<div class="ownwrap"><table class="own one"><thead><tr><th>Planning fact</th><th>Owned by now</th><th><div class="cap">{{ one.domain_name }}</div>{{ one.type_name }}<div class="small muted">{{ 'Multiple' if one.cardinality == 'multiple' else 'Single' }} · {{ one.n_roles }} role{{ '' if one.n_roles == 1 else 's' }}{% if one.dims %}, by {{ one.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th></tr></thead><tbody>
 {% for f in facts %}{% set o = cells.get((f.fact, one.type_code)) == 'prepare' %}{% if f.kind == 'administrative' and (loop.first or loop.previtem.kind != 'administrative') %}<tr class="grp"><td colspan="99">Set-up</td></tr>{% endif %}<tr class="{{ 'mine' if o }}"><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td><td class="small{{ ' muted' if not f.prepared_by }}">{{ f.prepared_by or 'nobody' }}</td>
 <td class="{{ 'prepare' if o }}">{% if o %}<span class="ownmark">Owner</span>{% if may %}<select class="give" name="o|{{ f.fact }}" data-fact="{{ f.fact_name }}" data-from="{{ one.type_name }}"><option value="{{ one.type_code }}" selected>Give to…</option>{% for t in every_type if t.type_code != one.type_code %}<option value="{{ t.type_code }}">Give to {{ t.type_name }}</option>{% endfor %}</select>{% endif %}
-{% elif may %}<label class="take"><input type="checkbox" name="o|{{ f.fact }}" value="{{ one.type_code }}" data-fact="{{ f.fact_name }}" data-from="{{ f.prepared_by or 'nobody' }}" data-to="{{ one.type_name }}"><span>Take from {{ f.prepared_by or 'nobody' }}</span></label>{% else %}<span class="muted">reads it</span>{% endif %}</td></tr>{% endfor %}
+{% elif may %}<label class="take"><input type="checkbox" name="o|{{ f.fact }}" value="{{ one.type_code }}" data-fact="{{ f.fact_name }}" data-from="{{ f.prepared_by or 'nobody' }}" data-to="{{ one.type_name }}"><span>Take from {{ f.prepared_by or 'nobody' }}</span></label>{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 {% else %}<div class="ownwrap"><table class="own"><thead><tr><th>Planning fact</th>{% for t in types %}<th><div class="cap">{{ t.domain_name }}</div><a href="{{ url_for('plan.planning_entitlements', process=process, type=t.type_code) }}" title="Open {{ t.type_name }}'s entitlements">{{ t.type_name }}</a><div class="small muted">{{ 'Multiple' if t.cardinality == 'multiple' else 'Single' }} · {{ t.n_roles }} role{{ '' if t.n_roles == 1 else 's' }}{% if t.dims %}, by {{ t.dims|map(attribute='level_name')|join(' × ')|lower }}{% endif %}</div></th>{% endfor %}</tr></thead><tbody>
 {% for f in facts %}{% if f.kind == 'administrative' and (loop.first or loop.previtem.kind != 'administrative') %}<tr class="grp"><td colspan="99">Set-up</td></tr>{% endif %}<tr><td><b>{{ f.fact_name }}</b><div class="small muted">{{ f.kind_says }}</div></td>
@@ -292,10 +292,10 @@ def reg_assignments() -> list[dict]:
 
 
 def reg_cells() -> list[dict]:
-    """Every entitlement standing: a fact, a role type, its level — prepare or read; an empty cell is none, and so is a
-    review cell, which is no longer a level on a fact (ambiguity #357)."""
+    """Every entitlement standing: a fact and the role type that prepares it; an empty cell is none, and so is a review
+    or a read cell, neither a level on a fact any longer (ambiguity #357, #363)."""
     return [{"fact": r["fact"], "type_code": r["type_code"], "level": r.get("level") or ""} for r in _latest(ENTITLEMENTS, ("fact", "type_code"))
-            if (r.get("level") or "") in ("read", "prepare")]
+            if (r.get("level") or "") == "prepare"]
 
 
 # ── the run that follows a save, in the background: one at a time, saves made meanwhile taken by one run after it ────

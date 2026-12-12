@@ -1,6 +1,6 @@
 """The Fact library under Admin (ambiguity #351): every planning fact the build declares, and for each what explains it,
 defines it, aggregates it and manages it — read from what is declared (dims.ref_fact and its relations, the
-entitlements, the responses to a gap, the measures and their limits, the register of processes) and changing nothing.
+entitlements (who owns each fact, and nothing else — ambiguity #363), the responses to a gap, the measures and their limits, the register of processes) and changing nothing.
 Whatever is not declared is said as not declared yet: the screen is also the list of what is left to do.
 
 A fact is an outcome (someone is judged on it: a call to action), a managed number (someone sets it in the cycle: a
@@ -43,7 +43,7 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <td class="small">{% for i in r.answers %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% else %}nobody yet{% endfor %}</td>
 <td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="10" class="muted">No fact matches.</td></tr>{% endfor %}
 </tbody></table>
-<p class="hint">The facts and what each carries are declared in the build; who prepares, reviews and reads each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
+<p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Nothing is changed on this page.</p>""" + STYLE
 
 FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.fact_role, 'a fact') }} · {{ f.business_process or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
 <p class="lede">{{ f.says }}</p>
@@ -160,8 +160,7 @@ def _groups(f: dict, d: dict) -> list[tuple]:
         _attr("Across objects", None, optional=not outcome, none="not declared yet — whether the business's figure is the sum of each object's, or counts a case once" if outcome else "not judged"),
     ]
 
-    who = lambda level: [_item(types.get(t, t), d["type_href"].get(t), note=", ".join(d["people"].get((fact, t), [])) or ("nobody fills this role yet" if level == "prepare" else None))
-                         if level == "prepare" else _item(types.get(t, t), d["type_href"].get(t)) for t in ent.get(level, [])]
+    who = [_item(types.get(t, t), d["type_href"].get(t), note=", ".join(d["people"].get((fact, t), [])) or "nobody fills this role yet") for t in ent.get("prepare", [])]
     mine = prep_of(fact)
     answered = []
     if outcome and f.get("gap_kind"):
@@ -179,8 +178,7 @@ def _groups(f: dict, d: dict) -> list[tuple]:
                         answers.append(link(gaps[k]["fact"], r["response_name"].lower()))
     lim = d["limits"].get(f.get("valued_in") or "")
     manage = [
-        _attr("Answers for it" if not managed else "Sets it", who("prepare"), none="nobody yet", says="Exactly one role type: for an outcome, the one judged on it; for a managed number, the one who sets it."),
-        _attr("Reads it", who("read"), optional=True, none="every other role type, by default"),
+        _attr("Answers for it" if not managed else "Sets it", who, none="nobody yet", says="Exactly one role type: for an outcome, the one judged on it; for a managed number, the one who sets it."),
         _attr("Right asked to enter it", [_item(f["right_verb"])] if f.get("right_verb") else None, optional=not managed, none="none of its own — its page asks for a right from the roles" if managed else "not entered"),
         _attr("Limits and triggers", [_item(f"a planner alone up to {_money(lim['local_up_to'])} · the function's review up to {_money(lim['function_up_to'])}",
                                             note=f"held for {measure['measure_name']} as a whole, not yet for this fact")] if lim and outcome else None,
