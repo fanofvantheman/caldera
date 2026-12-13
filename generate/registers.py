@@ -306,6 +306,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "raw_material_average_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #359
     "inventory_valuation": {"FINANCIAL_PLANNER": "prepare"},
     "intercompany_material_sales": {"FINANCIAL_PLANNER": "prepare"},        # ambiguity #362
+    "standard_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #371
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
     "product_class": {"HEAD_OF_DEMAND": "prepare"},

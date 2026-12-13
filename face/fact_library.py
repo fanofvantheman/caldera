@@ -156,7 +156,9 @@ def _groups(f: dict, d: dict) -> list[tuple]:
     held_in = f.get("held_in")
     if held_in:
         schema, table = held_in.split(".", 1)
-        closes = ("written with the plan's figures when a plan closes" if schema == "plan" and held.is_figure(table)
+        by_plan = bool(q("select 1 from information_schema.columns where table_schema = ? and table_name = ? and column_name = 'version_id' limit 1", schema, table))
+        closes = ("no plan's own — the same whichever plan is read, and not written when one closes" if schema == "plan" and held.is_figure(table) and not by_plan
+                  else "written with the plan's figures when a plan closes" if schema == "plan" and held.is_figure(table)
                   else "a register of acts — read as it stands, never written at a close" if schema == "plan" else "written whole, as a structure, when a plan closes")
         where = [_item(held_in, note=closes)]
     else:
