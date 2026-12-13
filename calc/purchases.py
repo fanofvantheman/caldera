@@ -55,7 +55,7 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
          contracted: dict[str, dict] | None = None, moved: dict[str, dict] | None = None, transit: dict[str, float] | None = None,
          intake: dict[str, dict] | None = None, planned: dict[str, dict] | None = None, life: int | None = None,
          layers: list[tuple[int, float]] | None = None, made: dict[str, dict] | None = None, sold: dict[str, float] | None = None,
-         days: dict[str, int] | None = None) -> list[dict]:
+         days: dict[str, int] | None = None, taken: dict[str, float] | None = None) -> list[dict]:
     """One key material at one plant on one version: a row per period, in order. `requirement` and `price` (the price in
     force) by period. The receipts, most certain first (the movement schedule, ambiguity #303):
       `transit` by period — the stock in transit when the plan opened that arrives then, valued at `opening_cost`
@@ -69,13 +69,15 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
     days the material keeps once received — 0, used in the period it arrives; None, unlimited (#307, #308 (a), #336 (a)); `made` by
     period — {"quantity", "value"}: receipts from own production, an intermediate made by the allocation of supply at its
     cost of making — the cost basis the material taken left its own balance at ÷ the yield + the conversion cost (#367 (e));
-    `sold` by period — a quantity sold, leaving at the cost basis before life is counted; `layers` — the opening's days of
+    `sold` by period — a quantity sold, leaving at the cost basis before life is counted; `taken` by period — a quantity
+    taken into making, what the allocation gives a making bill of this material, leaving the same way, so the intermediate's
+    cost of making reads the value it leaves at (#367 (e)); `layers` — the opening's days of
     life left at the close, [(days left, share)]; `days` — each period's length in days:
     each period's receipts are a layer arriving at the period's start with the material's full life, usage and transfers
     out take the layer with the least life left first, every layer loses the period's days at its end, and what is left of a
     layer at or below nil days is the excess perishable stock, which leaves the balance at the period's cost basis (#336)."""
     typed, contracted, moved, transit = typed or {}, contracted or {}, moved or {}, transit or {}
-    intake, planned, made, sold = intake or {}, planned or {}, made or {}, sold or {}
+    intake, planned, made, sold, taken = intake or {}, planned or {}, made or {}, sold or {}, taken or {}
     window = set(window)
     req = {p: float(requirement.get(p) or 0.0) for p in periods}
     rows, oq, ov = [], float(opening_quantity or 0.0), float(opening_quantity or 0.0) * float(opening_cost or 0.0)
@@ -117,31 +119,16 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
         mq, mvv = float((made.get(p) or {}).get("quantity") or 0.0), float((made.get(p) or {}).get("value") or 0.0)
         sq_out = float(sold.get(p) or 0.0)
         sv_out = sq_out * basis if basis is not None else 0.0
-        pre = oq + xq - uq + cq + q + tq + mq - sq_out
+        kq_out = float(taken.get(p) or 0.0)                              # taken into making: leaves as a sale does (#367 (e))
+        kv_out = kq_out * basis if basis is not None else 0.0
+        pre = oq + xq - uq + cq + q + tq + mq - sq_out - kq_out
         # days of life left: what arrives is one layer at full life, what leaves takes the least life left first (#336 (c), (d))
-        inflow, out = xq + cq + q + tin + mq, uq + tout + sq_out
-        if inflow > 1e-9:
-            lay.append([full, inflow])
-        lay.sort(key=lambda l: l[0])
-        for l in lay:
-            take = min(l[1], out); l[1] -= take; out -= take
-        lay = [l for l in lay if l[1] > 1e-9]
-        held, want = sum(l[1] for l in lay), max(pre, 0.0)
-        for l in lay:                                                   # a shortfall carried is made good from the least life left
-            if held <= want + 1e-9:
-                break
-            take = min(l[1], held - want); l[1] -= take; held -= take
-        lay = [l for l in lay if l[1] > 1e-9]
-        if held < want - 1e-9:
-            lay.append([full, want - held])
-        xs = 0.0
-        for l in lay:                                                   # the period's days pass: a layer at or below nil ran out of life in it
-            l[0] -= float(days.get(p) or 30)
-        if life is not None:
-            xs = sum(l[1] for l in lay if l[0] <= 1e-9)
-            lay = [l for l in lay if l[0] > 1e-9]
+        inflow, out = xq + cq + q + tin + mq, uq + tout + sq_out + kq_out
+        dlen = float(days.get(p) or 30)
+        xs0 = _aged(lay, inflow, out - kq_out, pre + kq_out, full, life, dlen)[1] if kq_out > 1e-9 else None
+        lay, xs = _aged(lay, inflow, out, pre, full, life, dlen)
         xsv = xs * basis if basis is not None else 0.0
-        clq, clv = pre - xs, ov + xv - uv + cv + av + tv - xsv + mvv - sv_out
+        clq, clv = pre - xs, ov + xv - uv + cv + av + tv - xsv + mvv - sv_out - kv_out
         # the grades: receipts join their grade, what leaves takes the most certain first, so the closing rests on the least
         g = pl.get("grades") or {}
         pool["on_hand"] += tin
@@ -150,7 +137,7 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
         pool["indicative"] += iq + float(g.get("indicative") or 0.0) + lq
         pool["speculative"] += float(g.get("speculative") or 0.0)
         pool["indicative"] += mq
-        leave = uq + tout + xs + sq_out
+        leave = uq + tout + xs + sq_out + kq_out
         for k in GRADES:
             take = min(pool[k], leave); pool[k] -= take; leave -= take
         if clq < 1e-9:
@@ -165,7 +152,7 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
                      "transit_quantity": xq, "transit_value": xv,
                      "transfer_in_quantity": tin, "transfer_out_quantity": tout, "transfer_quantity": tq, "transfer_value": tv,
                      "transfer_cost": (abs(tv / tq) if abs(tq) > 1e-9 else None) if (tin or tout) else None, "transfer_typed": bool(tin or tout),
-                     "excess_quantity": xs, "excess_value": xsv, "breach_value": bv, "made_quantity": mq, "made_value": mvv, "sold_quantity": sq_out, "sold_value": sv_out,
+                     "excess_quantity": xs, "excess_value": xsv, "breach_value": bv, "made_quantity": mq, "made_value": mvv, "sold_quantity": sq_out, "sold_value": sv_out, "taken_quantity": kq_out, "taken_value": kv_out, "excess_before_making": xs if xs0 is None else xs0,
                      "purchase_quantity": cq + q, "purchase_value": cv + av, "purchase_price": (cv + av) / (cq + q) if cq + q > 1e-9 else pr,
                      "closing_quantity": clq, "closing_value": clv, "closing_cost": clv / clq if clq > 1e-9 else None,
                      **{f"closing_{k}": pool[k] for k in GRADES},
@@ -178,12 +165,40 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
     return rows
 
 
+def _aged(lay: list[list[float]], inflow: float, out: float, pre: float, full: float, life: int | None, dlen: float) -> tuple[list, float]:
+    """One period of the life layers: what arrives is a layer at full life, what leaves takes the least life left first, a
+    shortfall carried is made good from the least life left, the period's days pass; returns the layers left and what ran
+    out of life in the period (#336). The layers given are not changed."""
+    lay = [l[:] for l in lay]
+    if inflow > 1e-9:
+        lay.append([full, inflow])
+    lay.sort(key=lambda l: l[0])
+    for l in lay:
+        take = min(l[1], out); l[1] -= take; out -= take
+    lay = [l for l in lay if l[1] > 1e-9]
+    held, want = sum(l[1] for l in lay), max(pre, 0.0)
+    for l in lay:                                                       # a shortfall carried is made good from the least life left
+        if held <= want + 1e-9:
+            break
+        take = min(l[1], held - want); l[1] -= take; held -= take
+    lay = [l for l in lay if l[1] > 1e-9]
+    if held < want - 1e-9:
+        lay.append([full, want - held])
+    xs = 0.0
+    for l in lay:                                                       # the period's days pass: a layer at or below nil ran out of life in it
+        l[0] -= dlen
+    if life is not None:
+        xs = sum(l[1] for l in lay if l[0] <= 1e-9)
+        lay = [l for l in lay if l[0] > 1e-9]
+    return lay, xs
+
+
 COLUMNS = ["version_id", "input_code", "plant_code", "period", "fiscal_year", "source", "requirement", "opening_quantity", "opening_value",
            "opening_cost", "transit_quantity", "transit_value", "consumption_quantity", "consumption_value", "average_cost", "contracted_quantity", "contracted_price",
            "contracted_value", "scheduled_quantity", "scheduled_value", "intake_quantity", "intake_value", "planned_contract_quantity", "planned_contract_value",
            "planned_market_quantity", "planned_market_value", "additional_quantity", "additional_price", "additional_value",
            "transfer_in_quantity", "transfer_out_quantity", "transfer_quantity", "transfer_value", "transfer_cost", "cover_target",
-           "excess_quantity", "excess_value", "breach_value", "made_quantity", "made_value", "sold_quantity", "sold_value", "purchase_quantity", "purchase_price", "purchase_value", "closing_quantity", "closing_value", "closing_cost",
+           "excess_quantity", "excess_value", "breach_value", "made_quantity", "made_value", "sold_quantity", "sold_value", "taken_quantity", "taken_value", "purchase_quantity", "purchase_price", "purchase_value", "closing_quantity", "closing_value", "closing_cost",
            *[f"closing_{g}" for g in GRADES], "contract_soft", "market_soft", "quantity_typed", "price_typed", "transfer_typed", "typed_act", "short", "below_cover"]
 TYPES = {c: "DOUBLE" for c in COLUMNS} | {"version_id": "TEXT", "input_code": "TEXT", "plant_code": "TEXT", "period": "TEXT", "fiscal_year": "INT",
                                           "source": "TEXT", "quantity_typed": "BOOLEAN", "price_typed": "BOOLEAN", "transfer_typed": "BOOLEAN", "contract_soft": "BOOLEAN", "market_soft": "BOOLEAN", "typed_act": "TEXT", "short": "BOOLEAN", "below_cover": "BOOLEAN"}
@@ -333,6 +348,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
         def depth(x: tuple, seen: tuple = ()) -> int:
             return 0 if x in seen else max((1 + depth(y, seen + (x,)) for y in feeds.get(x, ())), default=0)
         left_at: dict[tuple, float | None] = {}          # (material, plant, period) → the cost basis it left its balance at
+        tie: dict[tuple, dict] = {}                      # (making bill, period) → what left the source and what arrived (#367 (e))
         pos = {(k["input_code"], k["plant_code"]): i for i, k in enumerate(keys)}
         for k in sorted(keys, key=lambda k: depth((k["input_code"], k["plant_code"]))):
             def in_term(p: str) -> bool:
@@ -532,12 +548,15 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             lf = life.get(k["input_code"])
             made: dict[str, dict] = {}
             sold: dict[str, float] = {}
+            taken: dict[str, float] = {}
             for a_ in alloc:
                 if a_.get("plant_code") != k["plant_code"] or a_.get("period") not in fp:
                     continue
                 q_ = float(a_.get("quantity") or 0.0)
                 if a_.get("use_kind") == "make":
                     b_ = making.get(a_.get("use"))
+                    if b_ and b_["input_code"] == k["input_code"] and b_["plant_code"] == k["plant_code"]:
+                        taken[a_["period"]] = taken.get(a_["period"], 0.0) + q_       # taken into making, off this balance (#367 (e))
                     if b_ and b_["output_code"] == k["input_code"] and b_["plant_code"] == k["plant_code"]:
                         y_ = float(b_["yield_pct"] or 100.0) / 100.0
                         # the cost basis the material taken left its own balance at in the period; where it has no balance
@@ -547,12 +566,14 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                         made_at = (float(left) / y_ if left is not None else 0.0) + float(b_.get("conversion_cost") or 0.0)    # its cost of making (#308 (d), #367 (e))
                         x = made.setdefault(a_["period"], {"quantity": 0.0, "value": 0.0})
                         x["quantity"] += q_ * y_; x["value"] += q_ * y_ * made_at
+                        t_ = tie.setdefault((b_["bill_code"], a_["period"]), {"taken": 0.0, "taken_value": 0.0, "made": 0.0, "made_value": 0.0})
+                        t_["made"] += q_ * y_; t_["made_value"] += q_ * y_ * made_at
                 elif a_.get("use_kind") == "sell" and a_.get("input_code") == k["input_code"]:
                     sold[a_["period"]] = sold.get(a_["period"], 0.0) + q_
             rows = plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
                         window, {p: a for p, a in loose.items() if not (season and p not in season)}, con, mv, {lands: xq} if xq else None,
                         intake=intake, planned=planned, life=int(lf) if lf not in (None, "") else None, layers=layered.get((k["input_code"], k["plant_code"])),
-                        made=made, sold=sold, days=span)
+                        made=made, sold=sold, days=span, taken=taken)
             for r in rows:
                 left_at[(k["input_code"], k["plant_code"], r["period"])] = r["opening_cost"]
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
@@ -562,6 +583,26 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                                          **next((l for l in lines.get(s_["contract_code"], []) if l["period"] == r["period"]), {})} for s_ in at],
                             "orders": [o for o in here if o["period"] == r["period"]], "season": sorted(season), "life": lf,
                             "fields": [{**{x: f_[x] for x in f_ if x != "by"}, "quantity": f_["by"].get(r["period"], 0.0)} for f_ in fields]})
+            # what this balance's row carries as taken into making, divided between the bills by what each was given (#367 (e))
+            by_row = {r["period"]: r for r in rows}
+            for a_ in alloc:
+                b_ = making.get(a_.get("use")) if a_.get("use_kind") == "make" else None
+                if b_ and a_.get("plant_code") == k["plant_code"] and a_.get("period") in fp and b_["input_code"] == k["input_code"] and b_["plant_code"] == k["plant_code"]:
+                    t_ = tie.setdefault((b_["bill_code"], a_["period"]), {"taken": 0.0, "taken_value": 0.0, "made": 0.0, "made_value": 0.0})
+                    r_, given = by_row[a_["period"]], taken.get(a_["period"]) or 0.0
+                    share = float(a_.get("quantity") or 0.0) / given if given > 1e-12 else 0.0
+                    t_["taken"] += share * float(r_["taken_quantity"]); t_["taken_value"] += share * float(r_["taken_value"])
+        # the build refuses a making whose two rows do not tie (#367 (e)): for a making bill at its plant in a period, the
+        # quantity taken × the yield is the quantity received from own production, and the value received is the value
+        # taken plus the conversion cost
+        for (bc, p), t_ in sorted(tie.items()):
+            b_ = making[bc]
+            y_, conv = float(b_["yield_pct"] or 100.0) / 100.0, float(b_.get("conversion_cost") or 0.0)
+            want_q, want_v = t_["taken"] * y_, t_["taken_value"] + t_["made"] * conv
+            if abs(want_q - t_["made"]) > 1e-6 * max(1.0, abs(want_q)) or abs(want_v - t_["made_value"]) > 1e-6 * max(1.0, abs(want_v)):
+                raise ValueError(f"{v['version_id']} {bc} at {b_['plant_code']} in {p}: taken into making {t_['taken']:,.3f} at {t_['taken_value']:,.2f} "
+                                 f"does not tie to the receipts from own production {t_['made']:,.3f} at {t_['made_value']:,.2f} "
+                                 f"(yield {y_:.0%}, conversion {conv:,.2f})")
         out.sort(key=lambda r: pos[(r["input_code"], r["plant_code"])])
         return out
 

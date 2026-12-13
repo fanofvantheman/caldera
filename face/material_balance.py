@@ -5,8 +5,8 @@ balance moves. Nothing typed here reaches an IBP plan until a snapshot is sent f
 
 The rows, receipts most certain first, then what leaves, then the closing: opening stock, receipts in transit, scheduled
 receipts (the ERP's open orders, read), expected intake (a crop), planned purchases under contract and on the open market
-(a quantity on a source, in the period it arrives), transfers in and out (one net row), usage in production, excess
-perishable stock (what passes its life before usage reaches it), projected closing — for a fresh material, short of
+(a quantity on a source, in the period it arrives), transfers in and out (one net row), usage in production, taken into
+making (what the allocation gives a bill that makes another material of it, #367 (e)), excess perishable stock (what passes its life before usage reaches it), projected closing — for a fresh material, short of
 requirement. A figure resting on supply that is not agreed is marked, and the head says how the closing rests on the
 grades of certainty (#300). Another plan — one of the person's own, or what stands in the IBP plan this one reads — may be
 chosen to compare with: each row then shows its difference beneath it (#287's standard, amount or percent held for the
@@ -148,7 +148,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return {r["period"]: r for r in rows}, f"as it stands in {name}", "at the last run; rows the warehouse does not yet split are blank until its rebuild"
         return None, "", ""
 
-    def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False) -> list[dict]:
+    def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False, takes_here: bool = False) -> list[dict]:
         g = lambda k, sign=1: [sign * _f(r.get(k)) for r in rows]
         t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": None if fresh else "life"},
              {"key": "transit_quantity", "name": "Receipts in transit", "src": "ERP", "v": g("transit_quantity")},
@@ -165,6 +165,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         t.append({"key": "consumption_quantity", "name": "Usage in production", "src": "calculated", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1})
         if made_here or any(_f(r.get("sold_quantity")) for r in rows):
             t.append({"key": "sold_quantity", "name": "Sales", "src": "typed", "v": g("sold_quantity", -1), "pick": "sales", "sign": -1})
+        if takes_here or any(_f(r.get("taken_quantity")) for r in rows):     # what the allocation gives a making bill: leaves as a sale does (#367 (e))
+            t.append({"key": "taken_quantity", "name": "Taken into making", "src": "typed", "v": g("taken_quantity", -1), "pick": "excess", "sign": -1})
         if life is not None:
             t.append({"key": "excess_quantity", "name": "Excess perishable stock", "src": "calculated", "v": g("excess_quantity", -1), "pick": "excess", "sign": -1})
         t.append({"key": "closing_quantity", "name": "Short of requirement" if fresh else "Projected closing", "src": "calculated", "v": g("closing_quantity"), "sum": True,
@@ -401,18 +403,18 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         by = usage_by_product(p, mat, plant)
         products = sorted({m for m, _ in by}, key=lambda m: mnames.get(m, m))
         if row == "excess":
-            ex = [_f(r.get("excess_quantity")) for r in rows]
+            left = [_f(r.get("excess_quantity")) for r in rows]                # what is left after every use: written off
+            ex = [_f(r.get("excess_before_making", r.get("excess_quantity"))) for r in rows]   # before making takes its share (#367 (e))
             makes = [b for b in mk if b["input_code"] == mat and b["plant_code"] == plant]
             body = "".join(f'<tr><td>Make {escape(names.get(b["output_code"], b["output_code"]))}</td><td class="small muted">{escape(b["bill_name"])}, yield {_f(b["yield_pct"]):.0f}%; arrives on that material\'s balance</td>{inputs("make", b["bill_code"])}</tr>' for b in makes)
             body += "".join(f'<tr><td>Pack more {escape(mnames.get(m, m))}</td><td class="small muted">beyond the demand plan: its production rises, and every material it takes</td>{inputs("pack", m)}</tr>' for m in products)
             body += f'<tr><td>Sell</td><td class="small muted">at an indicative price; leaves the balance as a sale</td>{inputs("sell", mat)}</tr>'
-            off = [max(0.0, ex[i] - sum(val("make", b["bill_code"], r["period"]) for b in makes)) for i, r in enumerate(rows)]
-            body += f'<tr><td>Write off</td><td class="small muted">calculated: whatever is left, at cost</td>{_cells(off)}</tr>'
+            body += f'<tr><td>Write off</td><td class="small muted">calculated: whatever is left, at cost: the excess perishable stock row</td>{_cells(left)}</tr>'
             return (f'<h2>Behind: excess perishable stock — the allocation of supply<span class="count">{q0(sum(ex))} {escape(unit)} more than production uses in time</span></h2>'
                     '<p class="hint">Supply beyond what production uses before its life runs out. Say what is done with it, in the period it arises: one line for each bill that makes something of it, '
-                    'one for each product it can be packed into beyond demand, a sale; what is left is written off. Packing more or selling takes it out of this row; making divides it.</p>'
+                    'one for each product it can be packed into beyond demand, a sale; what is left is written off. Each takes it out of this row: what is made of it leaves as its own row, taken into making, at its cost.</p>'
                     + NOT_SENT + form + f'<div class="scroll"><table class="bal">{_thead(["Use", ""], periods)}<tbody>{body}'
-                    f'<tr class="sum"><td colspan="2">Excess still in the row above</td>{_cells(ex)}</tr></tbody></table></div>' + save)
+                    f'<tr class="sum"><td colspan="2">Excess before making</td>{_cells(ex)}</tr></tbody></table></div>' + save)
         if row == "short":
             avail = [_f(r.get("consumption_quantity")) + min(0.0, _f(r.get("closing_quantity"))) for r in rows]
             body = "".join(f'<tr><td>{escape(mnames.get(m, m))}</td><td class="small muted">demand takes {q0(sum(v for (mm, _), d in by.items() if mm == m for v in d.values()))} {escape(unit)} over the plan</td>'
@@ -530,7 +532,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         against = request.args.get("against") or ""
         againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the IBP plan this plan reads")]
         made_here = any(b["output_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
-        table = table_of(rows, fresh, life, made_here) if rows else []
+        takes_here = any(b["input_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
+        table = table_of(rows, fresh, life, made_here, takes_here) if rows else []
         cmp, cmp_name, cmp_says = (compared(p, mat, plant, against, len(rows), periods) if against and rows else (None, "", ""))
         if cmp is not None:
             for t in table:
@@ -779,7 +782,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     cases = 0.0
                 cells[(mat, plant, period, kind, use)] = (x, cases)
             for period, x in make_by.items():
-                ex = _f(rows[period].get("excess_quantity"))
+                ex = _f(rows[period].get("excess_before_making", rows[period].get("excess_quantity")))     # the excess before making (#367 (e))
                 if x > ex + 1e-6:
                     bad.append(f"{per(period)}: {x:,.0f} made of {ex:,.0f} in excess")
             for period, x in share_by.items():

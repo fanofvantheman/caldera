@@ -29,6 +29,7 @@ MEASURES = [Measure("opening_quantity", "opening stock", year="first", total=Fal
             Measure("planned_market_quantity", "planned purchases, open market", total=False, group="volume"),
             Measure("transfer_quantity", "transfers in and out", typed="transfer_typed", total=False, group="volume"),
             Measure("consumption_out", "usage in production", total=False, group="volume"),
+            Measure("taken_out", "taken into making", total=False, group="volume"),
             Measure("excess_out", "excess perishable stock", total=False, group="volume"),
             Measure("closing_quantity", "projected closing", year="last", note="short_note", total=False, group="volume"),
             Measure("opening_value", "opening stock", shown="money", year="first", group="value"),
@@ -37,6 +38,7 @@ MEASURES = [Measure("opening_quantity", "opening stock", year="first", total=Fal
             Measure("additional_value", "planned purchases", shown="money", group="value"),
             Measure("transfer_value", "transfers in and out", shown="money", group="value"),
             Measure("consumption_value_out", "usage in production", shown="money", group="value"),
+            Measure("taken_value_out", "taken into making", shown="money", group="value"),
             Measure("excess_value_out", "excess perishable stock", shown="money", group="value"),
             Measure("closing_value", "projected closing", shown="money", year="last", group="value"),
             Measure("opening_cost", "opening stock", shown="price", year=None, total=False, group="cost basis"),
@@ -247,6 +249,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 "cats": cats.get(r["input_code"], set()), "source": k.get("source"), "by": {}, "rows": []})
             row["by"][r["period"]] = {**r, "consumption_out": -(r["consumption_quantity"] or 0.0), "consumption_value_out": -(r["consumption_value"] or 0.0),
                                       "excess_out": -(r.get("excess_quantity") or 0.0), "excess_value_out": -(r.get("excess_value") or 0.0),
+                                      "taken_out": -(r.get("taken_quantity") or 0.0), "taken_value_out": -(r.get("taken_value") or 0.0),
                                       "transfer_typed": r.get("transfer_typed"), "short_note": "short" if r["short"] else (f"below cover {r['cover_target']:,.0f}" if r.get("below_cover") else None),
                                       "closing_quantity_cls": "over" if r["short"] else ("near" if r.get("below_cover") else ""), "typed_title": "sent by purchasing, taken as typed" if finance else "typed in this plan — listed under Typed here"}
             row["rows"].append(r)
