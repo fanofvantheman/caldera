@@ -98,9 +98,12 @@ PROCESSES = [
 # connection is an object for this. Placed so far for Supply and Materials, in the order the facts are numbered along
 # the graph (ambiguity #354) — an object includes a fact whether or not its figures are on it yet. An object not named
 # here includes none yet, and says so when it is opened: most of the graph, so not refused. A review is a process.
+# Production assumptions is one: the usage against the bill it shows is no fact of the register, and the labour facts are
+# worked into the overhead forecast alone, so no line from it could stand on them (ambiguity #370 (e)).
+# Only worked-from is a line (ambiguity #370): the lines drawn (LINKS) and what the facts are worked from must agree
+# wherever both ends of a line include facts — `lines_wrong` says where they do not, and the graph is refused.
 INCLUDES = {
     "production": ("production_quantities", "lost_sales_production"),
-    "prod_assumptions": ("factory_headcount", "labour_rates", "labour_productivity"),
     "bom": ("bills_of_materials",),
     "requirements": ("raw_material_requirements",),
     "balance": ("purchasing_quantities", "material_transfers", "transfer_freight", "supply_allocation",
@@ -1510,12 +1513,45 @@ def includes_wrong(plan_facts: set[str]) -> list[str]:
     return bad
 
 
+def lines() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """The lines as drawn, object to object (ambiguity #370 (a)), and the pairs of objects a line joins. What passes along a
+    named connection is an object: the connection is a line into it and a line out of it, and an assumption hung on it is
+    a line into it. The connection's own two ends are joined by it too, and nothing is asked of that pair."""
+    drawn, joined = set(), set()
+    for l in LINKS:
+        if l.get("key") and l.get("label"):
+            drawn |= {(l["from"], l["key"]), (l["key"], l["to"])}
+            joined.add((l["from"], l["to"]))
+        else:
+            drawn.add((l["from"], l.get("on") or l["to"]))
+    return drawn, drawn | joined
+
+
+def lines_wrong(worked: list[tuple[str, str]], names: dict[str, str] | None = None) -> list[str]:
+    """Where the lines drawn and the facts disagree (ambiguity #370 (b)), said. `worked`: each (fact, the fact it is worked
+    from). A line whose two ends both include facts and along which no fact is worked from one; a fact worked from a fact
+    of another object with no line from that object to its own. A line with an end that includes no fact is not asked."""
+    have, names = objects(), names or {}
+    at = {f: k for k, fs in INCLUDES.items() for f in fs}
+    drawn, joined = lines()
+    say = lambda f: names.get(f, f)
+    behind = {(at[b], at[a]) for a, b in worked if a in at and b in at and at[a] != at[b]}
+    bad = [f"the line from {have[a]} to {have[b]} has no fact behind it: no fact of {have[b]} is worked from a fact of {have[a]}"
+           for a, b in sorted(drawn) if a in INCLUDES and b in INCLUDES and (a, b) not in behind]
+    bad += [f"{say(a)}, of {have[at[a]]}, is worked from {say(b)}, of {have[at[b]]}, and no line runs from {have[at[b]]} to {have[at[a]]}"
+            for a, b in worked if a in at and b in at and at[a] != at[b] and (at[b], at[a]) not in joined]
+    return bad
+
+
 def included_in() -> dict[str, tuple[str, str]]:
     """Each fact an object includes → that object's key and what it is called. Refused — nothing that reads it opens —
-    while the objects name what cannot stand."""
-    bad = includes_wrong({r["fact"] for r in q("select fact from dims.ref_fact where kind <> 'administrative'")})
+    while the objects name what cannot stand, or a line drawn and the facts disagree."""
+    facts = q("select fact, fact_name from dims.ref_fact where kind <> 'administrative'")
+    bad = includes_wrong({r["fact"] for r in facts})
+    bad = bad or lines_wrong([(r["fact"], r["other_fact"]) for r in q("select fact, other_fact from dims.ref_fact_relation where way = 'worked_from'")],
+                             {r["fact"]: r["fact_name"] for r in facts})
     if bad:
-        raise RuntimeError("the planning graph's objects name what cannot stand: " + "; ".join(bad))
+        raise RuntimeError("the planning graph cannot stand on the facts as declared: " + "; ".join(bad))
     have = objects()
     return {f: (k, have[k]) for k, fs in INCLUDES.items() for f in fs}
 
