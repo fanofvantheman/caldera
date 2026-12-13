@@ -6,7 +6,7 @@ production draws of each key material through it. One calculation, run in two pl
 Each function returns SQL text with every table named through `T` — the warehouse's resolver, or a purchasing plan's
 mapping onto the copies it holds — and nothing else differs between the two.
 
-  bill in use     a product at a plant runs on its standard bill unless a bill in use is held for the period: an
+  bill in use     a product at a plant runs on its primary bill unless a bill in use is held for the period: an
                   approved alternate of that product at that plant, from one period to another. Where two are held for
                   the same period, the one entered last stands. A bill not approved, or not the product's at the plant,
                   is never in use
@@ -23,7 +23,7 @@ def in_use_sql(T) -> str:
 SELECT a.version_id, a.plant_code, a.material_code, p.period, a.bill_code
 FROM {T('plan.bill_in_use_act')} a
 JOIN {T('dims.ref_bill')} h ON h.plant_code = a.plant_code AND h.parent_material = a.material_code AND h.bill_code = a.bill_code
-                            AND h.approved AND NOT h.is_standard
+                            AND h.approved AND NOT h.is_primary
 JOIN {T('dims.dim_period')} p ON p.period >= a.from_period AND p.period <= a.to_period
 QUALIFY ROW_NUMBER() OVER (PARTITION BY a.version_id, a.plant_code, a.material_code, p.period ORDER BY a.entered_at DESC) = 1"""
 
@@ -33,12 +33,12 @@ def usage_sql(T) -> str:
     × period × product × bill, the quantity and the usage read. The requirement is its sum (`requirement_sql`)."""
     return f"""
 WITH cases AS (SELECT version_id, material_code, plant_code, period, quantity AS cases FROM {T('plan.production_requirement')}),
-standard AS (SELECT plant_code, parent_material, bill_code FROM {T('dims.ref_bill')} WHERE is_standard),
+primary_ AS (SELECT plant_code, parent_material, bill_code FROM {T('dims.ref_bill')} WHERE is_primary),
 chosen AS ({in_use_sql(T)}),
 pick AS (
   SELECT c.version_id, c.material_code, c.plant_code, c.period, c.cases, COALESCE(u.bill_code, s.bill_code) AS bill_code
   FROM cases c
-  JOIN standard s ON s.plant_code = c.plant_code AND s.parent_material = c.material_code
+  JOIN primary_ s ON s.plant_code = c.plant_code AND s.parent_material = c.material_code
   LEFT JOIN chosen u ON u.version_id = c.version_id AND u.plant_code = c.plant_code AND u.material_code = c.material_code AND u.period = c.period
 )
 SELECT p.version_id, b.component_material AS input_code, p.plant_code, p.period, p.material_code, p.bill_code,

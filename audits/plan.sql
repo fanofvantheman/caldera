@@ -169,3 +169,12 @@ AUDIT (name entitlement_kind_known);
 /* blocking: an entitlement is a row under a kind the labour model has — a clause that fits none is an item to resolve,
    never a row of a made-up kind */
 SELECT entitlement_id, kind FROM @this_model WHERE NOT kind_known;
+
+AUDIT (name cost_variance_lines_sum);
+/* blocking: the lines against the standard sum to the planned unit cost less the standard on every cell — each
+   component's lines to the component (a typed component whole), the components to the whole */
+SELECT version_id, material_code, period, var_total FROM @this_model
+WHERE var_total IS NULL
+   OR ABS(var_total - (COALESCE(var_material, 0) + COALESCE(var_labour, 0) + COALESCE(var_oh, 0) + COALESCE(fixed_oh, 0))) > 1e-6
+   OR (NOT typed_material AND (var_material IS NULL OR ABS(var_material - (COALESCE(mat_bill, 0) + COALESCE(mat_price, 0) + COALESCE(mat_usage, 0))) > 1e-6))
+   OR (NOT typed_labour AND (var_labour IS NULL OR ABS(var_labour - (COALESCE(lab_bill, 0) + COALESCE(lab_mix, 0) + COALESCE(lab_rate, 0) + COALESCE(lab_eff, 0))) > 1e-6));

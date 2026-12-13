@@ -119,7 +119,7 @@ STRUCTURES = {
     "dims.ref_key_material": "select * from dims.ref_key_material order by input_code, plant_code",
     "dims.dim_input_material": "select * from dims.dim_input_material order by material_code",
     "dims.dim_period": "select period, fiscal_year, fiscal_period, period_start, period_end from dims.dim_period order by period",
-    "dims.ref_bill": "select plant_code, parent_material, bill_code, bill_name, is_standard, approved, approved_by, approved_on, added_hours_per_k "
+    "dims.ref_bill": "select plant_code, parent_material, bill_code, bill_name, is_primary, approved, approved_by, approved_on, added_hours_per_k "
                      "from dims.ref_bill order by plant_code, parent_material, bill_code",
     "dims.ref_bom": "select bill_code, plant_code, parent_material, component_material, quantity_per_case, uom, yield_pct from dims.ref_bom "
                     "where component_material in (select input_code from dims.ref_key_material) order by plant_code, parent_material, bill_code, component_material",
@@ -179,6 +179,13 @@ def _read_csv(path: pathlib.Path) -> list[dict]:
         return []
     with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+def _header(path: pathlib.Path) -> list[str]:
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as f:
+        return next(csv.reader(f), [])
 
 
 def _num(x) -> float | None:
@@ -820,7 +827,13 @@ def bill_key(b: dict) -> tuple[str, str, str, str]:
 def alternates(p: dict) -> list[dict]:
     """The approved alternates in the plan's copy of the bills, at the plants it buys for: a row a product, plant and bill."""
     return [b for b in structures(p, "dims.ref_bill") if b["plant_code"] in p["plants"] and str(b.get("approved")).lower() in ("true", "1", "y")
-            and str(b.get("is_standard")).lower() not in ("true", "1", "y")]
+            and str(_primary(b)).lower() not in ("true", "1", "y")]
+
+
+def _primary(b: dict):
+    """Whether a bill in a copy is the product's primary bill — a copy taken before the bills named it so says
+    `is_standard` (ambiguity #367 (d)), and is read as it was taken."""
+    return b["is_primary"] if "is_primary" in b else b.get("is_standard")
 
 
 def hold_bill(pid: str, products: list[str], plant: str, start: str, end: str, bill: str, reason: str, who: str) -> None:
@@ -905,6 +918,8 @@ def _tables(p: dict, pl: str, meta: dict, con=None):
                         f"coalesce(s.c, b.quantity + coalesce(k.c, 0)) as quantity from {csvf(cd, t)} b "
                         f"left join (select m, per, sum(c) c from ({vals}) where k = 'share' group by 1, 2) s on s.m = b.material_code and s.per = b.period "
                         f"left join (select m, per, sum(c) c from ({vals}) where k = 'pack' group by 1, 2) k on k.m = b.material_code and k.per = b.period)")
+        if t == "dims.ref_bill" and "is_standard" in _header(st / (t + ".csv")) and "is_primary" not in _header(st / (t + ".csv")):
+            return f"(select *, is_standard as is_primary from {csvf(st, t)})"   # a copy taken before the bills named it (#367 (d))
         if t in STRUCTURES:
             return csvf(st, t)
         return csvf(cd, t)
@@ -1036,7 +1051,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             moved.append({k: t.get(k) for k in TRANSFER_SHEET})
     held, unheld = [], []                                   # the plan's bills in use travel with it, its own fact alone (#289, #293)
     approved = {(b["plant_code"], b["parent_material"], b["bill_code"]) for b in q("select plant_code, parent_material, bill_code from dims.ref_bill "
-                                                                                   "where approved and not is_standard")} if _holds("ref_bill") else set()
+                                                                                   "where approved and not is_primary")} if _holds("ref_bill") else set()
     for b in (bills(p["id"]) if p else []):
         where = f"{b['material_code']} at {b['plant_code']} on {b['bill_code']}, {b['from_period']}–{b['to_period']}"
         if (b["plant_code"], b["material_code"], b["bill_code"]) not in approved:

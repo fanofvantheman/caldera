@@ -32,7 +32,7 @@ def object_facts() -> list[str]:
 def _world(version: str) -> dict:
     """What every cut reads, read once: the bills' lines of the key materials, the plan's standard gross profit by product,
     customer and period, and the classes."""
-    bom = q("""select b.plant_code, b.component_material, b.parent_material, b.bill_code, b.quantity_per_case, h.is_standard from dims.ref_bom b
+    bom = q("""select b.plant_code, b.component_material, b.parent_material, b.bill_code, b.quantity_per_case, h.is_primary from dims.ref_bom b
                join dims.ref_bill h using (plant_code, parent_material, bill_code)
                where b.component_material in (select input_code from dims.ref_key_material)""")
     products = sorted({r["parent_material"] for r in bom})
@@ -58,7 +58,7 @@ def _lines(w: dict, plant: str, material: str, periods: list[str], production: d
     makes of the product split by the customers' share of its demand, what a case draws of the material through the bill in
     use, the standard gross profit a case, and the two classes."""
     bom = [r for r in w["bom"] if r["component_material"] == material and r["plant_code"] == plant]
-    std = {r["parent_material"]: float(r["quantity_per_case"] or 0) for r in bom if r["is_standard"]}
+    std = {r["parent_material"]: float(r["quantity_per_case"] or 0) for r in bom if r["is_primary"]}
     per_bill = {(r["parent_material"], r["bill_code"]): float(r["quantity_per_case"] or 0) for r in bom}
     products = set(std)
     held = {}                                 # (product, period) → the bill in use, the latest held covering it

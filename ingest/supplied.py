@@ -118,15 +118,15 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     bills = R("ref_bill")
     std = defaultdict(int)
     for b in bills:
-        std[(b["plant_code"], b["parent_material"])] += (b.get("is_standard") == "Y")
+        std[(b["plant_code"], b["parent_material"])] += (b.get("is_primary") == "Y")
     routed = {(r["material_code"], r["plant_code"]) for r in R("ref_route")}
     lines = {(b["plant_code"], b["parent_material"], b.get("bill_code") or "") for b in bom}
-    say("every product at a plant it is made at has exactly one standard bill", "required",
+    say("every product at a plant it is made at has exactly one primary bill", "required",
         sorted(f"{m} at {pl}: {std.get((pl, m), 0)}" for m, pl in routed if std.get((pl, m), 0) != 1), f"{len(routed)} products at their plants")
     say("every alternate bill is approved and has lines", "required",
-        sorted(f"{b['parent_material']} at {b['plant_code']} on {b['bill_code']}" for b in bills if b.get("is_standard") != "Y"
+        sorted(f"{b['parent_material']} at {b['plant_code']} on {b['bill_code']}" for b in bills if b.get("is_primary") != "Y"
                and (b.get("approved") != "Y" or (b["plant_code"], b["parent_material"], b["bill_code"]) not in lines)),
-        f"{sum(1 for b in bills if b.get('is_standard') != 'Y')} alternates")
+        f"{sum(1 for b in bills if b.get('is_primary') != 'Y')} alternates")
 
     # ── the contracts and the assumptions (ambiguity #286, #294) ───────────────────────────────────────────────────────
     contracts = [r for r in _latest(R("reg_supply_contract", "plan"), ("contract_code",), "set_on").values() if (r.get("status") or "live") == "live"]

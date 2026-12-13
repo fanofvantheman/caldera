@@ -51,7 +51,7 @@ def register(bp, page, who_fn, ctx_fn, busy) -> None:
             period = (fy_plan or vp["plan"] or [""])[0]
             planned = {r["material_code"]: r for r in q("select * from plan.planned_unit_cost where version_id = ? and period = ?", version, period)}
             std = q("""select s.*, (select count(*) from plan.standard_input i where i.material_code = s.material_code and i.plant_code = s.plant_code
-                                    and i.fiscal_year = s.fiscal_year) n_inputs from plan.standard_cost s where s.fiscal_year = ?""", fy)
+                                    and i.fiscal_year = s.fiscal_year and i.taken) n_inputs from plan.standard_cost s where s.fiscal_year = ?""", fy)
             set_on = next((r["set_on"] for r in std), None)
             cases = {r["material_code"]: r["c"] for r in q("select material_code, sum(cases) c from plan.demand_financialised where version_id = ? and period = ? group by 1", version, period)}
             under = {r["d"] for r in q("select descendant_code d from dims.dim_material_hierarchy where ancestor_code = ? and descendant_level = 'material'", mat)} if mat != "ALL" else None

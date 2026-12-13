@@ -1,5 +1,5 @@
 """The one calculation, run in both places (ambiguity #289, #293): a purchasing plan's own requirement, worked over the
-copies it takes, is the IBP plan's (plan.material_requirement) when both are on the standard bill. Writes nothing in the
+copies it takes, is the IBP plan's (plan.material_requirement) when both are on the primary bill. Writes nothing in the
 build's data: the plan is made in a temporary folder and removed.
 
     uv run python -m tests.bill_requirement        # from build/, with the warehouse built (its first run with the bills)
@@ -40,7 +40,7 @@ def main() -> None:
     failing = 0
     try:
         for src in sources:
-            p = PP.make("test@caldera", "standard bill check", src, PP.key_plants(), None)
+            p = PP.make("test@caldera", "primary bill check", src, PP.key_plants(), None)
             con = duckdb.connect()
             for pl, cid in p["reads"]["consumption"].items():
                 meta = PP.copy_meta(p, cid)

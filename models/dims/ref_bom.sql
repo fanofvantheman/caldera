@@ -1,5 +1,5 @@
 /* The abbreviated bill of materials: finished material → key components, quantity per case, by plant, bill and version.
-   Single-level rows; depth is a question for the explosion, not a column. A product at a plant has its standard bill and
+   Single-level rows; depth is a question for the explosion, not a column. A product at a plant has its primary bill and
    may have approved alternates (dims.ref_bill); each line names its bill. The yield is what was baked into the quantity,
    said — % of what is drawn that reaches the pack, where one is stated; the quantity stays what is drawn. Nothing reads
    these lines but through the bill in use (calc/bills.py; ambiguity #289, #293). */

@@ -40,7 +40,10 @@ COMPONENTS = {"uc_material": "cogs_material", "uc_labour": "cogs_labour", "uc_va
 # cell like the four, so a node reads each per case as its amount ÷ volume and a typed volume moves the money
 STANDARD = {"std_cost": "cogs_std", "std_material": "cogs_std_material", "std_labour": "cogs_std_labour", "std_variable": "cogs_std_variable",
             "std_fixed": "cogs_std_fixed"}
-AGAINST = {"vs_material": "vsm_material", "vs_labour": "vsm_labour", "vs_mat_price": "vsm_mat_price", "vs_mat_usage": "vsm_mat_usage", "vs_lab_rate": "vsm_lab_rate", "vs_lab_eff": "vsm_lab_eff",
+# material reads bill, price and usage, labour bill, mix, rate and efficiency, and the bill's two parts are one figure for
+# the choice of bill (caldera ambiguity #367)
+AGAINST = {"vs_material": "vsm_material", "vs_labour": "vsm_labour", "vs_mat_bill": "vsm_mat_bill", "vs_mat_price": "vsm_mat_price", "vs_mat_usage": "vsm_mat_usage",
+           "vs_lab_bill": "vsm_lab_bill", "vs_lab_mix": "vsm_lab_mix", "vs_lab_rate": "vsm_lab_rate", "vs_lab_eff": "vsm_lab_eff", "vs_bill": "vsm_bill",
            "vs_var_oh": "vsm_var_oh", "vs_fixed_oh": "vsm_fixed_oh", "vs_total": "vsm_total"}
 CARRIED = {**COMPONENTS, **STANDARD, **AGAINST}
 COLUMNS += [c for kv in list(STANDARD.items()) + list(AGAINST.items()) for c in kv]
@@ -52,7 +55,8 @@ def cost_sql(planned: str, variance: str, where: str = "") -> str:
     return f"""select u.version_id, u.material_code, u.period, u.unit_cost, u.material_cost as uc_material, u.labour_cost as uc_labour,
                       u.variable_overhead as uc_variable, u.fixed_overhead as uc_fixed,
                       v.std_cost, v.std_material, v.std_labour, v.std_variable, v.std_fixed,
-                      v.var_material as vs_material, v.var_labour as vs_labour, v.mat_price as vs_mat_price, v.mat_usage as vs_mat_usage, v.lab_rate as vs_lab_rate, v.lab_eff as vs_lab_eff,
+                      v.var_material as vs_material, v.var_labour as vs_labour, v.mat_bill as vs_mat_bill, v.mat_price as vs_mat_price, v.mat_usage as vs_mat_usage,
+                      v.lab_bill as vs_lab_bill, v.lab_mix as vs_lab_mix, v.lab_rate as vs_lab_rate, v.lab_eff as vs_lab_eff, v.var_bill as vs_bill,
                       v.var_oh as vs_var_oh, v.fixed_oh as vs_fixed_oh, v.var_total as vs_total
                from {planned} u left join {variance} v using (version_id, material_code, period) where u.complete {where}"""
 

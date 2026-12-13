@@ -68,7 +68,7 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
     `moved` by period — {"out": x, "in": y, "in_value": z} — the transfers to and from other plants. `life` — how many
     days the material keeps once received — 0, used in the period it arrives; None, unlimited (#307, #308 (a), #336 (a)); `made` by
     period — {"quantity", "value"}: receipts from own production, an intermediate made by the allocation of supply at its
-    standard cost; `sold` by period — a quantity sold, leaving at the cost basis before life is counted; `layers` — the
+    cost of making; `sold` by period — a quantity sold, leaving at the cost basis before life is counted; `layers` — the
     opening's days of life left at the close, [(days left, share)]; `days` — each period's length in days:
     each period's receipts are a layer arriving at the period's start with the material's full life, usage and transfers
     out take the layer with the least life left first, every layer loses the period's days at its end, and what is left of a
@@ -530,9 +530,9 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                     if b_ and b_["output_code"] == k["input_code"] and b_["plant_code"] == k["plant_code"]:
                         y_ = float(b_["yield_pct"] or 100.0) / 100.0
                         fresh = price.get((v["version_id"], b_["input_code"], a_["period"]))
-                        std = (float(fresh) / y_ if fresh is not None else 0.0) + float(b_.get("conversion_cost") or 0.0)    # standard cost (#308 (d))
+                        made_at = (float(fresh) / y_ if fresh is not None else 0.0) + float(b_.get("conversion_cost") or 0.0)    # its cost of making (#308 (d), #367 (e))
                         x = made.setdefault(a_["period"], {"quantity": 0.0, "value": 0.0})
-                        x["quantity"] += q_ * y_; x["value"] += q_ * y_ * std
+                        x["quantity"] += q_ * y_; x["value"] += q_ * y_ * made_at
                 elif a_.get("use_kind") == "sell" and a_.get("input_code") == k["input_code"]:
                     sold[a_["period"]] = sold.get(a_["period"], 0.0) + q_
             rows = plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,

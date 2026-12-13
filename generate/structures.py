@@ -448,7 +448,7 @@ ALTERNATE_BILLS = [
     ("FROZEN", "Frozen fruit", "LOX", "SNACK_CUPS", "PEAR",  "PEAR_FROZ",  92.0, 0.015, "supply.planner@caldera", "2026-06-29"),
     ("PUREE", "Peach puree", "LOX", "SNACK_CUPS", "PEACH", "PEACH_PUREE_FROZ", 95.0, 0.010, "supply.planner@caldera", "2026-06-29"),
 ]
-STANDARD_BILL = ("STD", "Standard")
+PRIMARY_BILL = ("STD", "Primary")
 
 
 def _components(m: Material) -> list[tuple[str, float, str, float | None]]:
@@ -519,18 +519,18 @@ def _alternates(m: Material, plant: str) -> dict[str, list[tuple]]:
 
 def build_bom(materials: list[Material]) -> list[dict]:
     """The abbreviated BOM, one set of lines per bill at each plant the material is routed at (canned fruit is routed at
-    both): the standard bill, and each approved alternate — the standard's lines with the input replaced by the one in its
+    both): the primary bill, and each approved alternate — the primary's lines with the input replaced by the one in its
     place, drawn at that input's yield for the same fruit out."""
     rows: list[dict] = []
     routed = _routed(materials)
     for m in materials:
         for plant in sorted(routed[m.material_code]):
             comps = [(c[0], c[1], c[2], c[3] if len(c) > 3 else None) for c in _components(m)]
-            bills = {STANDARD_BILL[0]: {}} | {b: {a[4]: a for a in alts} for b, alts in _alternates(m, plant).items()}
+            bills = {PRIMARY_BILL[0]: {}} | {b: {a[4]: a for a in alts} for b, alts in _alternates(m, plant).items()}
             for bill, swap in bills.items():
                 for comp, qty, uom, yld in comps:
                     a = swap.get(comp)
-                    if a:                                   # the same fruit out: what the standard drew × its yield ÷ the new yield
+                    if a:                                   # the same fruit out: what the primary drew × its yield ÷ the new yield
                         comp, qty, yld = a[5], round(qty * (yld or 100.0) / a[6], 5), a[6]
                     rows.append({"bom_version": "STD-FY2027", "bill_code": bill, "plant_code": plant, "parent_material": m.material_code,
                                  "component_material": comp, "quantity_per_case": qty, "uom": uom, "yield_pct": "" if yld is None else yld,
@@ -539,18 +539,18 @@ def build_bom(materials: list[Material]) -> list[dict]:
 
 
 def build_bills(materials: list[Material]) -> list[dict]:
-    """The bills' header: a product's standard at each plant it is made at, and each approved alternate — its name, whether
-    it is the standard, its approval, the line hours it adds a thousand cases."""
+    """The bills' header: a product's primary bill at each plant it is made at, and each approved alternate — its name, whether
+    it is the primary, its approval, the line hours it adds a thousand cases."""
     rows: list[dict] = []
     routed = _routed(materials)
     for m in materials:
         for plant in sorted(routed[m.material_code]):
-            rows.append({"plant_code": plant, "parent_material": m.material_code, "bill_code": STANDARD_BILL[0], "bill_name": STANDARD_BILL[1],
-                         "is_standard": "Y", "approved": "Y", "approved_by": "", "approved_on": "2026-06-29", "added_hours_per_k": 0.0})
+            rows.append({"plant_code": plant, "parent_material": m.material_code, "bill_code": PRIMARY_BILL[0], "bill_name": PRIMARY_BILL[1],
+                         "is_primary": "Y", "approved": "Y", "approved_by": "", "approved_on": "2026-06-29", "added_hours_per_k": 0.0})
             for bill, alts in _alternates(m, plant).items():
                 a = alts[0]
                 rows.append({"plant_code": plant, "parent_material": m.material_code, "bill_code": bill, "bill_name": a[1],
-                             "is_standard": "", "approved": "Y", "approved_by": a[8], "approved_on": a[9], "added_hours_per_k": a[7]})
+                             "is_primary": "", "approved": "Y", "approved_by": a[8], "approved_on": a[9], "added_hours_per_k": a[7]})
     return rows
 
 

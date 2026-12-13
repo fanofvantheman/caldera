@@ -62,7 +62,7 @@ PANEL = """<h2 id="bills">Bills in use<span class="count">{{ held|length }} in t
 <td class="n">{{ q0(b.cases) }}</td><td class="n">{{ q0(b.line_hours) }}</td><td class="n">{{ q0(b.added_hours) }}{% if b.line_hours %} <span class="small muted">+{{ '%.0f' % (100 * b.added_hours / b.line_hours) }}%</span>{% endif %}</td>
 <td class="small">{{ b.reason }}</td><td class="small">{{ b.entered_by }}</td>
 <td class="acts">{% if b.mine %}<form class="inline" method="post" action="{{ url_for('plan.bill_drop') }}"><input type="hidden" name="back" value="{{ back }}#bills"><input type="hidden" name="bill" value="{{ b.material_code }}|{{ b.plant_code }}|{{ b.from_period }}|{{ b.to_period }}"><button class="act">Remove</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
-{% else %}<p class="hint">Every product is made on its standard bill in this plan.</p>{% endif %}{% endif %}"""
+{% else %}<p class="hint">Every product is made on its primary bill in this plan.</p>{% endif %}{% endif %}"""
 
 
 def panel(p: dict, who: str, plant: str | None = None) -> str:
@@ -93,9 +93,9 @@ def panel(p: dict, who: str, plant: str | None = None) -> str:
                                   back=request.full_path.rstrip("?"), per=per, q0=lambda x: "" if x is None else f"{x:,.0f}")
 
 
-PAGE = """<h1 title="The bills of materials the Plan's products are made on, where an approved alternate is in use in place of the standard. They come into the Plan with purchasing's snapshot; the requirement, the balances and the cost of a case are worked from them.">Bills in use<small>{{ version|plan }}{{ ' · ' ~ where if where }}</small></h1>
+PAGE = """<h1 title="The bills of materials the Plan's products are made on, where an approved alternate is in use in place of the primary bill. They come into the Plan with purchasing's snapshot; the requirement, the balances and the cost of a case are worked from them.">Bills in use<small>{{ version|plan }}{{ ' · ' ~ where if where }}</small></h1>
 {% if not ready %}<p class="muted">The bills are not in this warehouse yet — they arrive with its next full run.</p>
-{% elif not rows %}<p class="muted">Every product is made on its standard bill in {{ version|plan }}{{ ' at ' ~ where if where }}.</p>
+{% elif not rows %}<p class="muted">Every product is made on its primary bill in {{ version|plan }}{{ ' at ' ~ where if where }}.</p>
 {% else %}<div class="make"><div>
 <div class="card lead"><h2>Alternate bills in use<span class="count">{{ rows|length }}</span></h2>
 <div class="scroll"><table><thead><tr><th>Product</th><th>Plant</th><th>Periods</th><th>Bill</th><th>Line</th><th class="n">Cases</th><th class="n">Line hours</th><th class="n">Hours added</th></tr></thead><tbody>
@@ -129,7 +129,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 eff = [r for r in q(f"select * from ({B.effects_sql(lambda t: t)}) where version_id = ?", version) if not mine or r["plant_code"] in mine]
                 rows = [{**s, "name": names.get(s["material_code"], s["material_code"])} for s in _summary(eff)]
                 used = q("""select distinct b.plant_code, a.storage_class from dims.ref_bom b join dims.ref_storage_attribute a on a.item_kind = 'input' and a.item_code = b.component_material
-                            join dims.ref_bill h on h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.bill_code = b.bill_code and not h.is_standard""")
+                            join dims.ref_bill h on h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.bill_code = b.bill_code and not h.is_primary""")
                 want = {(u["plant_code"], u["storage_class"]) for u in used if u["plant_code"] in {r["plant_code"] for r in rows}}
                 by: dict = {}
                 for s in q("select node_code, storage_class, period, peak_pallets, own_pallets from plan.storage_load where version_id = ? order by period", version):
@@ -196,7 +196,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         k = tuple((request.form.get("bill") or "").split("|"))
         if p and len(k) == 4 and scope and ("ALL" in scope or k[1] in scope):
             purchasing_plan.drop_bill(p["id"], k)
-            session.say(f"back on the standard bill in {p['name']} — the balance has moved", True)
+            session.say(f"back on the primary bill in {p['name']} — the balance has moved", True)
         return redirect(_back("#bills"))
 
 

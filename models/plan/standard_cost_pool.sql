@@ -2,7 +2,8 @@
    (DEC-20261116-02 points 1–3, DEC-20261116-03). Each pool's standard per case, weighted by the business plan's own cases
    over its year, with what it was made from:
      material pools     Σ the inputs' standard usage × standard price (plan.standard_input)
-     direct labour      standard hours (the route's crew hours per case) × the standard rate (the labour cost over the
+     direct labour      standard hours (the route's crew hours per case, and the hours the bills expected add — kept
+                        apart as std_added_hours, ambiguity #367 (f)) × the standard rate (the labour cost over the
                         year ÷ the hours over the year)
      variable overhead  the pool's cost per case over the year
      fixed overhead     the pool's cost for the year ÷ the business plan's planned cases at the plant — the rate as built
@@ -23,10 +24,13 @@ bp_cells AS (                                          -- the business plan's ow
 ),
 lab AS (
   SELECT l.material_code, l.plant_code, b.fiscal_year, SUM(l.crew_hours * c.cases) / NULLIF(SUM(c.cases), 0) AS std_hours,
+         SUM(COALESCE(l.added_hours, cr.crew * l.added_hours_per_k / 1000) * c.cases) / NULLIF(SUM(c.cases), 0) AS std_added_hours,
          SUM(l.labour_cost * c.cases) / NULLIF(SUM(l.crew_hours * c.cases), 0) AS std_rate
   FROM plan.planned_labour l JOIN dims.dim_period p ON p.period = l.period
   JOIN bp b ON b.bp_version = l.version_id AND b.fiscal_year = p.fiscal_year::INT
   JOIN cases c ON c.version_id = l.version_id AND c.material_code = l.material_code AND c.period = l.period
+  LEFT JOIN dims.ref_route r ON r.material_code = l.material_code AND r.plant_code = l.plant_code AND r.is_primary
+  LEFT JOIN dims.ref_line_crew cr ON cr.line_code = r.line_code
   WHERE c.cases > 0 GROUP BY ALL
 ),
 mat AS (SELECT material_code, plant_code, fiscal_year, pool_code, SUM(std_quantity * std_price) AS per_case FROM plan.standard_input GROUP BY ALL)
@@ -36,6 +40,7 @@ SELECT x.material_code, x.plant_code, x.fiscal_year, x.pool_code, x.component, A
             WHEN x.component = 'fixed_overhead' THEN ANY_VALUE(x.fixed_rate)
             ELSE SUM(x.per_case * x.cases) / NULLIF(SUM(x.cases), 0) END AS std_per_case,
        ANY_VALUE(CASE WHEN x.component = 'labour' THEN l.std_hours END) AS std_hours,
+       ANY_VALUE(CASE WHEN x.component = 'labour' THEN l.std_added_hours END) AS std_added_hours,
        ANY_VALUE(CASE WHEN x.component = 'labour' THEN l.std_rate END) AS std_rate,
        ANY_VALUE(x.pool_cost) AS fixed_pool_cost, ANY_VALUE(x.denominator) AS fixed_denominator, SUM(x.cases) AS bp_cases
 FROM (SELECT *, per_case AS fixed_rate FROM bp_cells) x

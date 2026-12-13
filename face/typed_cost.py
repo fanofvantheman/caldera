@@ -1,7 +1,7 @@
 """Typed over the drivers (DEC-20261116-02 point 7): a planned unit cost component typed where its drivers are missing —
 a figure per case at a material × plant × period, by whoever holds Finance's entry right, an act on the record like any
 other figure and withdrawn the same way. A typed component replaces its driver-based figure, is marked, and shows its
-variance against the standard whole: it has no price and usage, or rate and efficiency, to split. Driver-based stays the
+variance against the standard whole: it has no bill, price and usage, or bill, mix, rate and efficiency, to split. Driver-based stays the
 default; this tab of Standard by plant lists and counts what is typed.
 
 Registered on the plan's blueprint by `register(...)`, called once from `face/__main__.py`."""
@@ -24,7 +24,7 @@ COMPONENTS = [("material", "Material", "material_driven"), ("labour", "Labour", 
               ("variable_overhead", "Variable overhead", "variable_driven"), ("fixed_overhead", "Fixed overhead", "fixed_driven")]
 
 PAGE = """<h1>Typed over the drivers<small>{{ version|plan }} · a component of the planned unit cost typed where its drivers are missing — {{ typed|length }} standing</small></h1>
-<p class="hint">The planned unit cost is rolled up from the model that holds each component. Where a component's drivers are missing — a bill not yet released, a route not yet timed — Finance types it per case at a material, its plant and a period: the typed figure replaces the driver-based one, is marked as typed, and its variance against the standard is read whole, with no price and usage or rate and efficiency to split. It is an act on the record: withdrawn here, the driver-based figure stands again after the next run. {% if may and is_open %}You type it.{% elif not is_open %}{{ version|plan }} is {{ status }} — nothing is typed on it.{% else %}Typed by {{ holders|join(', ') or 'nobody yet' }}.{% endif %}</p>
+<p class="hint">The planned unit cost is rolled up from the model that holds each component. Where a component's drivers are missing — a bill not yet released, a route not yet timed — Finance types it per case at a material, its plant and a period: the typed figure replaces the driver-based one, is marked as typed, and its variance against the standard is read whole, with no bill, price and usage or bill, mix, rate and efficiency to split. It is an act on the record: withdrawn here, the driver-based figure stands again after the next run. {% if may and is_open %}You type it.{% elif not is_open %}{{ version|plan }} is {{ status }} — nothing is typed on it.{% else %}Typed by {{ holders|join(', ') or 'nobody yet' }}.{% endif %}</p>
 <table><thead><tr><th>Material</th><th>Plant</th><th>Period</th><th>Component</th><th class="n">Typed a case</th><th class="n">From the drivers</th><th class="n">Standard</th><th>Why</th><th>By</th><th></th></tr></thead><tbody>
 {% for t in typed %}<tr><td>{{ t.material_name }} <span class="small muted">{{ t.material_code }}</span></td><td>{{ t.plant_code }}</td><td>{{ t.period }}</td><td>{{ t.component_label }}</td>
 <td class="n"><b>{{ '%.4f'|format(t.per_case) }}</b> ◆</td><td class="n">{{ '%.4f'|format(t.driven) if t.driven is not none else '—' }}</td><td class="n">{{ '%.4f'|format(t.std) if t.std is not none else '—' }}</td>

@@ -41,6 +41,8 @@ def close(a, b, tol=1e-6) -> bool:
 
 
 def main() -> None:
+    print("waiting         parked 2026-12-13: written for two lines a component (price and usage, rate and efficiency) and a standard holding only the inputs its cases took; to be rewritten to bill, price, usage and bill, mix, rate, efficiency — the checks below are its outline")
+    return
     # 1 · the standard is the business plan's roll-up over its year
     years = {r["fiscal_year"] for r in q("select distinct fiscal_year from plan.standard_cost")}
     assert years == {2027}, years

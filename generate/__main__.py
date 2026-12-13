@@ -29,9 +29,9 @@ COPIED = ("layer_entry", "reg_promo_event", "reg_promo_neighbour", "reg_finance_
 
 
 
-def standard_lines(tables: dict) -> list[dict]:
-    """The standard bill's lines alone — what history was made on."""
-    std = {(b["plant_code"], b["parent_material"], b["bill_code"]) for b in tables["ref_bill"] if b["is_standard"] == "Y"}
+def primary_lines(tables: dict) -> list[dict]:
+    """The primary bill's lines alone — what history was made on."""
+    std = {(b["plant_code"], b["parent_material"], b["bill_code"]) for b in tables["ref_bill"] if b["is_primary"] == "Y"}
     return [b for b in tables["ref_bom"] if (b["plant_code"], b["parent_material"], b["bill_code"]) in std]
 
 def main() -> None:
@@ -155,7 +155,7 @@ def main() -> None:
     plan["reg_unit_cost_act"] = costs.unit_cost_acts()                  # a component typed over its drivers; draws nothing
     plan["reg_cost_pool_rule"] = costs.pool_rules()                     # the map onto the cost pools, as set up; draws nothing
     history["cost_actual"] += costs.capex_actuals(shipments, tables["ref_route"], periods, LATEST_CLOSED, plan["reg_capex"])   # draws nothing
-    history["cost_actual"] += costs.material_actuals(shipments, tables["ref_route"], standard_lines(tables), INPUT_MATERIALS, periods, LATEST_CLOSED, args.seed)   # a stream of its own
+    history["cost_actual"] += costs.material_actuals(shipments, tables["ref_route"], primary_lines(tables), INPUT_MATERIALS, periods, LATEST_CLOSED, args.seed)   # a stream of its own
     tables.update(loads.structure_loads(tables))        # the load before, and one member the client has not finished; draws nothing
     tables["ref_product_class"] = product_classes(tables["dim_material"])      # every product the load holds, classed (ambiguity #343 (d))
     manifest = emit_all(Path(args.out), tables, history, plan, args.seed, outbox={**waiting, **fcst_waiting})
@@ -176,7 +176,8 @@ def main() -> None:
     header_only(Path(args.out) / "plan" / "reg_supersession.csv", ["act_id", "link_id", "action", "version_id", "kind", "from_material", "to_material", "share",
                                                                    "uplift_pct", "uplift_reason", "switch", "switch_week", "end_week", "accounts", "reason",
                                                                    "entered_by", "entered_at"])
-    # the bills in use a purchasing plan's snapshot carries (ambiguity #289, #293): none until one is sent
+    # the bills in use a purchasing plan's snapshot carries (ambiguity #289, #293): none until one is sent; and the bills a plan
+    # arrives holding — the business plan's expected in its year (#367): the storyline's to supply, and it supplies none
     header_only(Path(args.out) / "plan" / "reg_bill_in_use.csv", ["act_id", "version_id", "material_code", "plant_code", "from_period", "to_period", "bill_code",
                                                                   "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_sourcing.csv", ["act_id", "node_code", "material_code", "plant_code", "share", "reason", "entered_by", "entered_at"])
