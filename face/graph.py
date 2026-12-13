@@ -92,6 +92,21 @@ PROCESSES = [
     {"label": "Materials", "of": ["balance", "opening", "material_assumptions", "g_receipts", "g_supplier"]},
     {"label": "Financial", "of": ["g_payables", "g_payment", "g_cash"]},
 ]
+# the facts an object includes (ambiguity #368): an object on the graph includes one or more facts of the plan, named here
+# by the object as a screen names the facts it works on (face/__init__.py). A fact is included in one object: where
+# another object shows it, that is a use (dims.ref_fact_relation), not a second place. What passes along a named
+# connection is an object for this. Placed so far for Supply and Materials, in the order the facts are numbered along
+# the graph (ambiguity #354) — an object includes a fact whether or not its figures are on it yet. An object not named
+# here includes none yet, and says so when it is opened: most of the graph, so not refused. A review is a process.
+INCLUDES = {
+    "production": ("production_quantities", "lost_sales_production"),
+    "prod_assumptions": ("factory_headcount", "labour_rates", "labour_productivity"),
+    "bom": ("bills_of_materials",),
+    "requirements": ("raw_material_requirements",),
+    "balance": ("purchasing_quantities", "material_transfers", "transfer_freight", "supply_allocation",
+                "lost_sales_material", "excess_material_write_off", "stock_above_cover"),
+    "material_assumptions": ("purchase_prices", "supply_contracts", "expected_supply", "material_write_offs"),
+}
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are
 # the values the guide opens on — the time fence is an assumption not yet declared anywhere, so a stand-in.
 # `plain` — an action with nothing to choose: it acts on what is declared and says what it did. "*" is the graph itself.
@@ -1338,8 +1353,12 @@ function panel(){
   setTimeout(() => { const h3 = side.querySelector("h3"); if (h3 && !side.querySelector(".pg-x")) h3.insertAdjacentHTML("beforebegin", "<button class='pg-x' type='button' data-close title='close'>×</button>"); }, 0);
   fill(side, k);
 }
+// what a node holds and, under it, the facts the object includes (ambiguity #368) — each a way to the Fact library. An
+// object with none says so; a review is a process and includes none
+function fill(box, k){ fill0(box, k); const n = at(k); if (n && n.kind === "review") return; const fs = (D.facts || {})[k] || [];
+  box.insertAdjacentHTML("beforeend", "<p class='part'>Facts</p><p class='line'>" + (fs.length ? fs.map(f => "<a href='" + esc(f.url) + "'>" + esc(f.name) + "</a>").join(" · ") : "<span>none declared for it yet</span>") + "</p>"); }
 // what a node holds, written into a box: its dialog, or — the node brought forward — the shape itself
-function fill(box, k){
+function fill0(box, k){
   if (at(k) && at(k).ghost){ const o = OBJ[k]; let h = "<h3>" + esc((o && o.review && o.label) || at(k).label) + "</h3>";
     if (o && o.review){ const rd = ready(k); h += (o.meet ? "<p class='fig'>" + esc(meets(k)) + " <span>when it meets</span></p><p class='line'><span>One process: a pack is prepared, the meeting works from it, and its outcomes are recorded. Demand feeds the rest of the plan as it stands, whether or not the review has met.</span></p><p class='line'><b>Pack</b> <span>" + rd[0] + " of " + rd[1] + " inputs ready</span></p>" : "<p class='fig'>" + rd[0] + " of " + rd[1] + " <span>inputs ready</span></p>") + "<table><tbody>" +
       o.deps.map(d => { const s = pstate(d); return "<tr><td>" + esc(OBJ[d].label) + "</td><td>" + (s ? esc(s.says) + " · " + esc(s.text) : "calculated") + "</td></tr>"; }).join("") + "</tbody></table>" + (o.meet ? "<p class='line'><b>Meeting</b> <span>" + esc(meets(k)) + "</span></p><p class='line'><b>Outcomes</b> <span>none yet — the review has not met</span></p>" : ""); }
@@ -1466,6 +1485,39 @@ def _f(x) -> float | None:
 
 def _g(x, d: int = 2) -> str:
     return "–" if x is None else f"{float(x):,.{d}f}".rstrip("0").rstrip(".") if d else f"{float(x):,.0f}"
+
+
+def objects() -> dict[str, str]:
+    """Every object on the graph and what it is called: its nodes, and what passes along a named connection."""
+    return {**{n["key"]: n["label"] for n in NODES}, **{l["key"]: l["label"] for l in LINKS if l.get("key") and l.get("label")}}
+
+
+def includes_wrong(plan_facts: set[str]) -> list[str]:
+    """What the objects' facts name that cannot stand (ambiguity #368), said: an object the graph does not have or one named
+    with no fact, a fact that is not a declared fact of the plan, a fact included in two objects."""
+    have, bad, at = objects(), [], {}
+    for k, fs in INCLUDES.items():
+        if k not in have:
+            bad.append(f"{k} is given facts and is not an object on the graph")
+        if not fs:
+            bad.append(f"{have.get(k, k)} is named and includes no fact")
+        for f in fs:
+            if f not in plan_facts:
+                bad.append(f"{have.get(k, k)} includes {f}, which the register of facts does not declare as a fact of the plan")
+            if f in at:
+                bad.append(f"{f} is included in two objects, {have.get(at[f], at[f])} and {have.get(k, k)}")
+            at.setdefault(f, k)
+    return bad
+
+
+def included_in() -> dict[str, tuple[str, str]]:
+    """Each fact an object includes → that object's key and what it is called. Refused — nothing that reads it opens —
+    while the objects name what cannot stand."""
+    bad = includes_wrong({r["fact"] for r in q("select fact from dims.ref_fact where kind <> 'administrative'")})
+    if bad:
+        raise RuntimeError("the planning graph's objects name what cannot stand: " + "; ".join(bad))
+    have = objects()
+    return {f: (k, have[k]) for k, fs in INCLUDES.items() for f in fs}
 
 
 def _data(version: str, material: str, plant: str, rows: list[dict] | None = None) -> dict | None:
@@ -2648,6 +2700,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             gz["measure"] = request.args.get("measure") if request.args.get("measure") in {m["measure"] for m in gz["measures"]} else "gross_profit"
             gz["window"] = request.args.get("window") if request.args.get("window") in gz["windows"] else "year"
             d["gaps"] = gz
+            # the facts each object includes (ambiguity #368), by what each is called, each a way to the Fact library
+            placed, fname = included_in(), {r["fact"]: r["fact_name"] for r in q("select fact, fact_name from dims.ref_fact")}
+            d["facts"] = {k: [{"name": fname[f], "url": url_for("plan.fact_library_fact", fact=f)} for f in fs if f in placed] for k, fs in INCLUDES.items()}
             d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: c for c, name in plants.items() if c in mplan["plants"]}}
                             if mplan and bal else {"url": url_for("plan.material_purchases", ibp=version), "plants": dict((name, c) for c, name in plants.items())}}
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
