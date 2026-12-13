@@ -68,8 +68,9 @@ def plan(periods: list[str], requirement: dict[str, float], price: dict[str, flo
     `moved` by period — {"out": x, "in": y, "in_value": z} — the transfers to and from other plants. `life` — how many
     days the material keeps once received — 0, used in the period it arrives; None, unlimited (#307, #308 (a), #336 (a)); `made` by
     period — {"quantity", "value"}: receipts from own production, an intermediate made by the allocation of supply at its
-    cost of making; `sold` by period — a quantity sold, leaving at the cost basis before life is counted; `layers` — the
-    opening's days of life left at the close, [(days left, share)]; `days` — each period's length in days:
+    cost of making — the cost basis the material taken left its own balance at ÷ the yield + the conversion cost (#367 (e));
+    `sold` by period — a quantity sold, leaving at the cost basis before life is counted; `layers` — the opening's days of
+    life left at the close, [(days left, share)]; `days` — each period's length in days:
     each period's receipts are a layer arriving at the period's start with the material's full life, usage and transfers
     out take the layer with the least life left first, every layer loses the period's days at its end, and what is left of a
     layer at or below nil days is the excess perishable stock, which leaves the balance at the period's cost basis (#336)."""
@@ -323,7 +324,17 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
         periods, fp, fy = [c["period"] for c in ps], {c["period"]: c["fiscal_period"] for c in ps}, {c["period"]: c["fiscal_year"] for c in ps}
         if not periods:
             return out
-        for k in keys:
+        # an intermediate's cost of making reads the cost basis the material taken left its own balance at (#367 (e)), so a
+        # material made from another at a plant is worked after it; the rows come out in the keys' order all the same
+        feeds: dict[tuple, set] = {}
+        for b in making.values():
+            feeds.setdefault((b["output_code"], b["plant_code"]), set()).add((b["input_code"], b["plant_code"]))
+
+        def depth(x: tuple, seen: tuple = ()) -> int:
+            return 0 if x in seen else max((1 + depth(y, seen + (x,)) for y in feeds.get(x, ())), default=0)
+        left_at: dict[tuple, float | None] = {}          # (material, plant, period) → the cost basis it left its balance at
+        pos = {(k["input_code"], k["plant_code"]): i for i, k in enumerate(keys)}
+        for k in sorted(keys, key=lambda k: depth((k["input_code"], k["plant_code"]))):
             def in_term(p: str) -> bool:
                 return k["source"] == "contract" and k["contract_price"] is not None and (not k["contract_through"] or p <= k["contract_through"])
             def pr(p: str):                              # the price in force
@@ -529,8 +540,11 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                     b_ = making.get(a_.get("use"))
                     if b_ and b_["output_code"] == k["input_code"] and b_["plant_code"] == k["plant_code"]:
                         y_ = float(b_["yield_pct"] or 100.0) / 100.0
-                        fresh = price.get((v["version_id"], b_["input_code"], a_["period"]))
-                        made_at = (float(fresh) / y_ if fresh is not None else 0.0) + float(b_.get("conversion_cost") or 0.0)    # its cost of making (#308 (d), #367 (e))
+                        # the cost basis the material taken left its own balance at in the period; where it has no balance
+                        # at the plant, its price in force, as a balance with nothing on hand is valued
+                        left = left_at.get((b_["input_code"], b_["plant_code"], a_["period"]))
+                        left = price.get((v["version_id"], b_["input_code"], a_["period"])) if left is None else left
+                        made_at = (float(left) / y_ if left is not None else 0.0) + float(b_.get("conversion_cost") or 0.0)    # its cost of making (#308 (d), #367 (e))
                         x = made.setdefault(a_["period"], {"quantity": 0.0, "value": 0.0})
                         x["quantity"] += q_ * y_; x["value"] += q_ * y_ * made_at
                 elif a_.get("use_kind") == "sell" and a_.get("input_code") == k["input_code"]:
@@ -540,6 +554,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                         intake=intake, planned=planned, life=int(lf) if lf not in (None, "") else None, layers=layered.get((k["input_code"], k["plant_code"])),
                         made=made, sold=sold, days=span)
             for r in rows:
+                left_at[(k["input_code"], k["plant_code"], r["period"])] = r["opening_cost"]
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
                             "fiscal_year": fy[r["period"]], "source": k["source"] if k["source"] != "contract" or in_term(r["period"]) else "spot",
                             "sources": [{**{x: s_.get(x) for x in ("contract_code", "contract_name", "supplier", "kind", "state", "lead_periods", "price_changed",
@@ -547,6 +562,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                                          **next((l for l in lines.get(s_["contract_code"], []) if l["period"] == r["period"]), {})} for s_ in at],
                             "orders": [o for o in here if o["period"] == r["period"]], "season": sorted(season), "life": lf,
                             "fields": [{**{x: f_[x] for x in f_ if x != "by"}, "quantity": f_["by"].get(r["period"], 0.0)} for f_ in fields]})
+        out.sort(key=lambda r: pos[(r["input_code"], r["plant_code"])])
         return out
 
     return run
