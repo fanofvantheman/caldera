@@ -99,7 +99,7 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
     order = q("select attribute, direction from dims.ref_cut_order order by ord")
     cover = {(r["input_code"], r["plant_code"]): float(r["periods_of_use"]) for r in q("select * from dims.ref_cover_held")}
     resp = responses()
-    known = {"alternate_bill", "buy", "transfer_in", "transfer_out", "shares", "make", "pack", "sell"}
+    known = {"alternate_bill", "call_off", "buy", "transfer_in", "transfer_out", "shares", "make", "pack", "sell"}
     if any(r["response"] not in known for r in resp):  # a response is planned by a test of its own here: one without is refused
         raise ValueError(f"no way to read whether {', '.join(r['response'] for r in resp if r['response'] not in known)} is planned")
     by_mp: dict[tuple, list[dict]] = {}
@@ -206,7 +206,9 @@ def _planned(world: dict, mat: str, pl: str, rs: list[dict], bills_in_use: list[
     out = set()
     if any(b["plant_code"] == pl and b["material_code"] in uses and (b.get("to_period") or "9999") >= first for b in bills_in_use):
         out.add("alternate_bill")
-    if any(float(r.get("additional_quantity") or 0) > 1e-9 for r in rs):
+    if any(float(r.get("planned_contract_quantity") or 0) > 1e-9 for r in rs):      # a contract's call-off nobody typed among them (ambiguity #372 (e))
+        out.add("call_off")
+    if any(float(r.get("planned_market_quantity") or 0) > 1e-9 for r in rs):
         out.add("buy")
     if any(float(r.get("transfer_in_quantity") or 0) > 1e-9 for r in rs):
         out.add("transfer_in")

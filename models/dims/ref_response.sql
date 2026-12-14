@@ -6,12 +6,14 @@
 MODEL (name dims.ref_response, kind FULL, grain (response), audits (response_fact_known));
 WITH t AS (SELECT * FROM (VALUES
   ('alternate_bill', 'Put an alternate bill in use',          'bills_in_use',          'short',             'gross_profit',    'figure',  1),
-  ('buy',            'Buy from a source or the open market',  'purchasing_quantities', 'short',             'working_capital', 'figure',  2),
-  ('transfer_in',    'Transfer from another plant',           'material_transfers',    'short',             'opex',            'freight', 3),
-  ('shares',         'Enter the shares of the shortage',      'supply_allocation',     'short',             'gross_profit',    'figure',  4),
-  ('make',           'Make an intermediate',                  'supply_allocation',     'excess',            'working_capital', 'figure',  5),
-  ('pack',           'Pack more',                             'supply_allocation',     'excess',            'working_capital', 'figure',  6),
-  ('sell',           'Sell',                                  'supply_allocation',     'excess,above_cover','gross_profit',    'figure',  7),
-  ('transfer_out',   'Transfer to another plant',             'material_transfers',    'above_cover',       'opex',            'freight', 8)
+  -- buying is two responses, each entering its own fact (ambiguity #372): the planner's call-off of what is agreed, and the buy beyond it
+  ('call_off',       'Call off more under a contract',        'purchases_under_contract', 'short',          'working_capital', 'figure',  2),
+  ('buy',            'Buy on the open market',                'purchases_open_market', 'short',             'working_capital', 'figure',  3),
+  ('transfer_in',    'Transfer from another plant',           'material_transfers',    'short',             'opex',            'freight', 4),
+  ('shares',         'Enter the shares of the shortage',      'supply_allocation',     'short',             'gross_profit',    'figure',  5),
+  ('make',           'Make an intermediate',                  'supply_allocation',     'excess',            'working_capital', 'figure',  6),
+  ('pack',           'Pack more',                             'supply_allocation',     'excess',            'working_capital', 'figure',  7),
+  ('sell',           'Sell',                                  'supply_allocation',     'excess,above_cover','gross_profit',    'figure',  8),
+  ('transfer_out',   'Transfer to another plant',             'material_transfers',    'above_cover',       'opex',            'freight', 9)
 ) AS t (response, response_name, fact, answers, measure, cost_read, ord))
 SELECT t.*, t.fact IN (SELECT fact FROM dims.ref_fact) AS fact_known FROM t

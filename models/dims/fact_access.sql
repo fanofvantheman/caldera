@@ -7,6 +7,7 @@ MODEL (name dims.fact_access, kind FULL, grain (fact), audits (fact_access_known
 WITH acts AS (
   SELECT fact::TEXT AS fact, COALESCE(access::TEXT, '') AS access, set_by::TEXT AS set_by, set_on::TEXT AS set_on, source_file, file_row_number
   FROM bronze.reg_fact_access
+  WHERE fact::TEXT NOT IN (SELECT fact FROM dims.ref_fact_retired)      -- an act on a fact since split or withdrawn is passed over (ambiguity #372)
 ),
 latest AS (SELECT * FROM acts QUALIFY ROW_NUMBER() OVER (PARTITION BY fact ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1)
 SELECT fact, CASE WHEN l.access = 'controlled' THEN 'controlled' ELSE 'open' END AS access, l.set_by, l.set_on,

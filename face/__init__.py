@@ -107,8 +107,8 @@ PROCESSES = [
     Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you send into an IBP plan.", own=True, areas=[
         Area("purchasing", "Materials", [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
-            Section("my_plans", "My plans", "plan.purchasing_plans", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply") + seen("my_plans")),
-            Section("purchases", "Material balance", "plan.material_purchases", verbs=facts("purchasing_quantities", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation") + seen("material_balance"), uses=("purchasing",)),
+            Section("my_plans", "My plans", "plan.purchasing_plans", verbs=facts("purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply") + seen("my_plans")),
+            Section("purchases", "Material balance", "plan.material_purchases", verbs=facts("purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation") + seen("material_balance"), uses=("purchasing",)),
             Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=facts("supply_contracts", "purchase_prices") + seen("sources_of_supply"), uses=("purchasing",)),
             # read only: how suppliers' orders and growers' estimates have held up (ambiguity #301, #305)
             Section("suppliers", "Supplier performance", "plan.supplier_performance", verbs=facts("supply_contracts", "expected_supply") + seen("supplier_performance")),

@@ -48,7 +48,7 @@ MEASURES = [Measure("opening_quantity", "opening stock", year="first", total=Fal
             Measure("average_cost", "usage in production", shown="price", year=None, total=False, group="cost basis"),
             Measure("closing_cost", "projected closing", shown="price", year=None, total=False, group="cost basis")]
 TRANSFER = "transfer_quantity"                                                     # typed as the plant's net in the period: in above zero, out below
-FACTS = {"additional_quantity": "purchasing_quantities", "additional_price": "purchase_prices",    # the planning fact each typed row is
+FACTS = {"additional_quantity": "purchases_open_market", "additional_price": "purchase_prices",    # the planning fact each typed row is: a receipt with no source is the open market (#372 (g))
          TRANSFER: "material_transfers"}                                                            # a transfer: a fact of its own, at both its plants
 SOURCE_SAYS = {"contract": "contract — the contract's price fixed, or tied to an index, for its term",
                "spot": "spot — bought at the price in force with its index",

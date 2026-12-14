@@ -106,7 +106,7 @@ INCLUDES = {
     "production": ("production_quantities", "lost_sales_production"),
     "bom": ("bills_of_materials",),
     "requirements": ("raw_material_requirements",),
-    "balance": ("purchasing_quantities", "material_transfers", "transfer_freight", "supply_allocation",
+    "balance": ("purchases_under_contract", "purchases_open_market", "material_transfers", "transfer_freight", "supply_allocation",
                 "lost_sales_material", "excess_material_write_off", "stock_above_cover"),
     "material_assumptions": ("purchase_prices", "supply_contracts", "expected_supply", "material_write_offs"),
 }
@@ -2262,7 +2262,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 rows.setdefault((r["input_code"], r["plant_code"]), {})[r["period"]] = r
             have = {(t["input_code"], t["plant_code"], t.get("source_code") or "", t["period"]): (_f(t.get("quantity")) or 0.0) for t in (W.typed(p["id"]) if p else [])}
             for (mat, plant), by in rows.items():
-                may = reads.entering(who, "purchasing_quantities", plant)
+                may = reads.entering(who, "purchases_open_market", plant)      # a proposal is placed on the open market (#320, #372 (e))
                 order, carry = sorted(by), 0.0
                 for i, per in enumerate(pers):
                     r = by.get(per)

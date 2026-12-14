@@ -285,7 +285,8 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "production_quantities": {"PLANT_MANAGER": "prepare"},
     "raw_material_requirements": {"SUPPLY_PLANNER": "prepare"},
     "inventory_targets": {"SUPPLY_PLANNER": "prepare"},
-    "purchasing_quantities": {"PURCHASING_MANAGER": "prepare"},
+    "purchases_under_contract": {"PURCHASING_MANAGER": "prepare"},      # the plant's materials planner calls off what is agreed (ambiguity #372)
+    "purchases_open_market": {"PROCUREMENT_MANAGER": "prepare"},        # the buy beyond it is procurement's
     "material_transfers": {"CENTRAL_MATERIALS_PLANNER": "prepare"},
     "transfer_freight": {"LOGISTICS_PLANNER": "prepare"},
     "ibp_roles_setup": {"IBP_MANAGER": "prepare"}, "financial_roles_setup": {"FINANCIAL_PLANNER": "prepare"},      # who sets up each process's roles (ambiguity #324)

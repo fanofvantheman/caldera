@@ -15,7 +15,7 @@ from . import overrides, purchasing_plan as W
 from .purchases import VERB, per, when
 from .words import said
 
-PLAN_FACTS = ("purchasing_quantities", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
+PLAN_FACTS = ("purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
 
 PAGE = """<h1>My plans<small>the material plans you keep · what each depends on · the snapshots you have sent to an IBP plan</small></h1>
 <div class="cards">

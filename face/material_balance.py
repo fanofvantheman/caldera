@@ -23,7 +23,14 @@ from markupsafe import Markup, escape
 from . import bills, purchasing_plan as W
 from .figures import LIST_STYLE
 
-QFACT, TFACT, AFACT = "purchasing_quantities", "material_transfers", "supply_allocation"
+CFACT, MFACT, TFACT, AFACT = "purchases_under_contract", "purchases_open_market", "material_transfers", "supply_allocation"
+
+
+def fact_of(source: dict | None) -> str:
+    """The fact a purchase on a source is (ambiguity #372 (b)): the open market's; or under contract — an agreed contract, and a
+    source the planner expects that procurement has not taken on."""
+    return MFACT if (source or {}).get("kind") == "market" else CFACT
+
 STATE = {"agreed": "agreed", "anticipated": "anticipated", "market": "indicative", "own": "this plan only"}
 GRADE_SAYS = {"on_hand": "on hand", "confirmed": "confirmed delivery", "firm": "firm right", "indicative": "indicative", "speculative": "speculative"}
 
@@ -174,7 +181,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         return t
 
     def behind(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, plants: dict, periods: list[str], life) -> str:
-        may_q = reads.may_enter(who, QFACT, plant)
+        may_of = {f_: reads.may_enter(who, f_, plant) for f_ in (CFACT, MFACT)}      # a cell opens to whoever prepares its source's fact here (#372 (g))
+        may_q = any(may_of.values())
         back = request.full_path.rstrip("?")
         hidden = (f'<input type="hidden" name="back" value="{escape(back)}"><input type="hidden" name="material" value="{escape(mat)}">'
                   f'<input type="hidden" name="plant" value="{escape(plant)}">')
@@ -193,7 +201,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     why = "Out of season: nothing can be bought" if season and r["period"] not in season else f"Inside the lead time of {lead} period{'s' if lead != 1 else ''}: too late to order"
                     if shut:
                         cells.append(f'<td class="n shut" title="{why}"></td>')
-                    elif may_q:
+                    elif may_of[fact_of(s_)]:
                         val = q0(l.get("quantity")) if l.get("typed") else ""
                         ph = q0(l.get("default")) if l.get("default") else ""
                         order_by = per(periods[i - lead]) if lead and i - lead >= 0 else per(p["actuals_to"]) if lead else ""
@@ -216,27 +224,29 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                             f'<td class="n">{price}</td><td class="attr small">{lead} period{"s" if lead != 1 else ""}</td><td class="small muted">{escape(pos)}</td>{"".join(cells)}</tr>')
             tot = [_f(r.get("planned_contract_quantity")) + _f(r.get("planned_market_quantity")) for r in rows]
             own = W.own_sources(p["id"])
-            options = "".join(f'<option value="{escape(x["contract_code"])}">{escape(x.get("contract_name") or x["contract_code"])}</option>' for x in srcs if x["state"] != "own")
+            options = "".join(f'<option value="{escape(x["contract_code"])}">{escape(x.get("contract_name") or x["contract_code"])}</option>' for x in srcs if x["state"] != "own" and may_of[fact_of(x)])
+            owners = " · ".join(f"{lab} is typed by {(reads.fact_preparer(f_).get('type_name') or 'nobody yet').lower()}" for f_, lab in ((CFACT, "Under contract"), (MFACT, "the open market")))
             rest = W.resting(p["id"])
+            may_q = any(may_of[fact_of(x)] for x in srcs)      # a source here whose cells are theirs to type
             form_open = f'<form method="post" action="{url_for("plan.balance_plan")}">{hidden}' if may_q else ""
             return (f'<h2>Behind: planned purchases<span class="count">{len(srcs)} source{"s" if len(srcs) != 1 else ""} for this material at this plant</span></h2>'
                     f'<p class="hint">Type a quantity against the source it is bought from, in the period it is to arrive; its price, lead time and limits are the source\'s, kept by procurement. '
                     f'An agreed contract\'s call-off stands in a cell you leave empty (shown faint); type 0 to take it out. A period inside a source\'s lead time is too late to order and is hatched'
-                    + (f'; outside the season ({escape(season_says(rows))}) nothing can be bought from any source, the open market included.' if season else ".") + "</p>"
+                    + (f'; outside the season ({escape(season_says(rows))}) nothing can be bought from any source, the open market included.' if season else ".") + f" {escape(owners)}.</p>"
                     + form_open + f'<div class="scroll"><table class="bal">{_thead(["Source", "", unit_price(unit), "Lead time", "Position"], periods)}<tbody>{"".join(body)}'
                     f'<tr class="sum"><td colspan="5">Total — the two planned purchase rows</td>{_cells(tot)}</tr></tbody></table></div>'
                     + (f'<div class="barrow"><button class="act">Save in this plan</button><span class="small muted">nothing in an IBP plan changes until you send a snapshot from My plans</span></div></form>' if may_q else "")
                     + (f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Add a source I expect</b>'
                        f'<input name="name" placeholder="name" size="22" required><input name="supplier" placeholder="supplier" size="16"><input name="price" placeholder="price" size="7" inputmode="decimal" required>'
                        f'<input name="lead" placeholder="lead, periods" size="5" inputmode="numeric"><button class="act">Add</button>'
-                       f'<span class="small muted">held in your plan; it cannot be sent into the IBP plan until procurement takes it on</span></form>'
-                       f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Change a price in my plan</b>'
+                       f'<span class="small muted">held in your plan; it cannot be sent into the IBP plan until procurement takes it on</span></form>' if may_of[CFACT] else "")
+                    + (f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Change a price in my plan</b>'
                        f'<select name="code">{options}</select>'
-                       f'<input name="price" placeholder="price" size="7" inputmode="decimal" required><button class="act">Change</button></form>' if may_q else "")
+                       f'<input name="price" placeholder="price" size="7" inputmode="decimal" required><button class="act">Change</button></form>' if options else "")
                     + (("<p class='small'><b>This plan rests on what procurement does not hold</b> — it cannot be sent until the register matches: " + escape("; ".join(rest)) + "</p>") if rest else "")
                     + ("".join(f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<input type="hidden" name="drop" value="{escape(o["contract_code"])}">'
                                f'<span class="small">{escape(o.get("contract_name") or o["contract_code"])}{" at " + escape(o["price"]) if o.get("price") else ""} — yours</span><button class="act">Take it out</button></form>'
-                               for o in own if o.get("input_code") == mat) if may_q else "")
+                               for o in own if o.get("input_code") == mat) if may_of[CFACT] else "")
                     + f'<div class="barrow"><a href="{url_for("plan.purchasing_contracts")}">Open in Sources of supply</a></div>')
         if row == "orders":
             hist: dict = {}
@@ -575,7 +585,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         the source's lead time — and where the person does not prepare the quantities at the plant."""
         f = request.form; who = who_fn(); p = _mine(who)
         mat, plant = f.get("material") or "", f.get("plant") or ""
-        bad, cells = [], {}
+        bad, cells, asked = [], {}, set()
         if p:
             rows = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
             order = sorted(rows)
@@ -593,6 +603,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     continue
                 if r is None or l is None:
                     bad.append(f"{code} in {per(period)}: not a source of this material at this plant"); continue
+                asked.add(fact_of(l))
+                if not reads.may_enter(who, fact_of(l), plant):          # a cell of the other owner's: the form shows it as a figure (#372 (g))
+                    bad.append(f"{l.get('contract_name') or code} in {per(period)}: typed by whoever prepares {'the open market' if fact_of(l) == MFACT else 'purchases under contract'} at this plant"); continue
                 lead = int(_f(l.get("lead_periods")))
                 if l.get("closed") or order.index(period) < lead:
                     if raw:
@@ -609,7 +622,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 if was and abs(_f(was.get("quantity")) - x) < 1e-9:
                     continue
                 cells[(mat, plant, code, period)] = x
-        checks = [reads.entering(who, QFACT, plant),
+        checks = [reads.entering(who, tuple(sorted(asked)) or (CFACT, MFACT), plant),
                   {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
                   {"check": "a quantity on an open source", "ok": bool(cells) and not bad,
                    "says": "; ".join(bad) if bad else (f"{len(cells)} cell{'s' if len(cells) != 1 else ''}" if cells else "nothing typed differs from what was shown")}]
@@ -628,7 +641,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         f = request.form; who = who_fn(); p = _mine(who)
         mat, plant = f.get("material") or "", f.get("plant") or ""
         ok, says = False, ""
-        if p and reads.may_enter(who, QFACT, plant):
+        fct = CFACT                                    # a source expected, and one of the plan's own taken out: under contract's (#372 (g))
+        if p and f.get("code") and not f.get("drop"):  # a price changed: the fact of the source it is changed on
+            fct = fact_of(next((x for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant
+                                for x in r.get("sources") or [] if x["contract_code"] == f["code"]), None))
+        if p and reads.may_enter(who, fct, plant):
             try:
                 if f.get("drop"):
                     W.drop_source(p["id"], f["drop"]); ok, says = True, "taken out of your plan"
