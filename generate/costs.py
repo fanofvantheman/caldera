@@ -20,7 +20,7 @@ from __future__ import annotations
 import random
 from collections import defaultdict
 
-from .registers import bp_id, lv_id
+from .registers import bp_id, lv_id, prior_lv_id
 
 ENTITIES = [
     # code, name, ledger, state (payroll tax), joined (the fiscal period its ledger enters the plan), note
@@ -477,8 +477,9 @@ def capex_reference() -> dict[str, list[dict]]:
                           for a, n, c, e, cc, pl, cost, acc, ins, lu in ASSETS]}
 
 
-def capex_items(plan_fy: int, latest_closed: str) -> list[dict]:
-    """The capital plan's items on each version, as entered. Draws nothing."""
+def capex_items(plan_fy: int, latest_closed: str, prior_until: str = "") -> list[dict]:
+    """The capital plan's items on each version, as entered. An item on the latest view entered before the cycle before
+    closed (`prior_until`) stands on that cycle's plan too, numbered after the rest (ambiguity #381 (c)). Draws nothing."""
     vid = {"BP": bp_id(plan_fy), "LV": lv_id(latest_closed)}
     rows, n = [], 0
     for vs, kind, item, name, pk, cls, ent, cc, pl, spend, sf, st, ins, life, lu, rate, charge, to, tier, note, by, on in CAPEX_ITEMS:
@@ -488,6 +489,10 @@ def capex_items(plan_fy: int, latest_closed: str) -> list[dict]:
                          "project_kind": pk, "asset_class": cls, "entity_code": ent, "cost_centre_code": cc, "plant_code": pl, "spend": spend,
                          "spend_from": sf, "spend_to": st, "in_service_period": ins, "life_years": life, "lifetime_units": lu, "rate": rate,
                          "lease_charge": charge, "lease_to_period": to, "tier": tier, "note": note, "entered_by": by, "entered_on": on, "copied_from": ""})
+    prior = prior_lv_id(latest_closed)
+    for r in [r for r in rows if r["version_id"] == vid["LV"] and prior_until and r["entered_on"] < prior_until]:
+        n += 1
+        rows.append({**r, "act_id": f"CX-{n:05d}", "version_id": prior})
     return rows
 
 
@@ -544,7 +549,7 @@ def capex_actuals(shipments: list[dict], routes: list[dict], periods: list[dict]
             units[(plant[s["material_code"]], s["period"])] += float(s["cases"])
     classes = {c: {"method": m, "life_years": l, "residual_pct": r} for c, _, m, l, r in ASSET_CLASSES}
     assets = capex_reference()["reg_asset"]
-    leases = [i for i in items if i["kind"] == "lease" and i["version_id"].startswith("F") and i["in_service_period"] <= latest_closed]
+    leases = [i for i in items if i["kind"] == "lease" and i["version_id"] == lv_id(latest_closed) and i["in_service_period"] <= latest_closed]
     closed = [p["period"] for p in periods if p["period"] <= latest_closed]
     ledger = {}
     for e, cc, _, to in LEDGER_COST_CENTRES:

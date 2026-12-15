@@ -14,8 +14,8 @@ from . import calendar as cal
 from .structures import (USEFUL_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
-from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
-from .plan import business_plan_entries, latest_view_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
+from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, PRIOR_CYCLE, strategic_plan, strategic_growth, version_kinds, step_horizons
+from .plan import business_plan_entries, latest_view_entries, prior_cycle_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
 from .emit import emit_all, dataclass_rows, header_only
 from . import sender
 from . import forecaster
@@ -99,7 +99,7 @@ def main() -> None:
     history = {"shipments": shipments, "price_list": prices,
                "forecast_snapshot": forecast_snapshots(shipments, materials, period_order, LATEST_CLOSED, rng)}
     value_shipments(shipments, prices, terms, weeks, rng)         # history is revenue and units; price is the derived figure
-    entries = business_plan_entries(materials, shipments, PLAN_FY) + latest_view_entries(PLAN_FY, LATEST_CLOSED)
+    entries = business_plan_entries(materials, shipments, PLAN_FY) + latest_view_entries(PLAN_FY, LATEST_CLOSED) + prior_cycle_entries(PLAN_FY, LATEST_CLOSED)
     events = promo_events(weeks, PLAN_FY, LATEST_CLOSED, materials)       # one calendar, re-issued through its two doors
     doors = sender.through_the_doors(events, {a[0]: PROMOTIONS_MASTER.get(a[0], "PLAN") for a in ACCOUNTS})
     plan = {
@@ -111,7 +111,6 @@ def main() -> None:
         "reg_finance_overlay": finance_edits(shipments, materials, PLAN_FY, LATEST_CLOSED),     # Finance's figures; draws nothing
         "reg_finance_source": finance_sources(),
         "reg_assumption_amend": assumption_amendments(LATEST_CLOSED),       # Finance's acts on the assumptions; draws nothing
-        "reg_version_act": version_acts(PLAN_FY),                            # closing and reopening versions; draws nothing
         "reg_strategic_plan": strategic_plan(PLAN_FY, LATEST_CLOSED),         # the five-year plan and the growth beyond the latest view; draw nothing
         "reg_strategic_growth": strategic_growth(PLAN_FY),
         "reg_role": composed_roles(),                                         # the client's own roles, composed from the rights
@@ -129,6 +128,9 @@ def main() -> None:
     fcst, fcst_waiting = forecaster.run(shipments, materials, weeks, LATEST_CLOSED, {a[0]: BASELINE_SOURCE.get(a[0], "PLAN") for a in ACCOUNTS},
                                         lv_id(LATEST_CLOSED))       # after the last draw on rng above: it draws nothing
     plan.update({**fcst, "reg_door_act": plan["reg_door_act"] + fcst["reg_door_act"]})     # one act register for every door
+    # closing and reopening versions, and what the cycle before's plan read from outside (ambiguity #381 (c)); draws nothing
+    plan["reg_version_act"] = version_acts(PLAN_FY, LATEST_CLOSED, plan["fcst_run"],
+                                           sorted({(r["sender_file"], r["taken_in_at"]): r for r in plan["tpm_event"]}.values(), key=lambda r: r["sender_file"]))
     waiting = sender.next_export(events, {p["period"]: p["period_start"] for p in cal.periods(weeks)}, PLAN_FY)
     periods = cal.periods(weeks)
     tables["ref_open_order"] = open_orders(periods, LATEST_CLOSED)      # the ERP's open orders, each due date as planning saw it (ambiguity #303 (e))
@@ -155,7 +157,7 @@ def main() -> None:
     plan["reg_schedule_edit"] = [{**r, "copied_from": ""} for r in plan["reg_schedule_edit"]]
     tables.update(costs.capex_reference())              # the asset classes and the fixed-asset register as loaded
     tables.update(costs.standard_inputs(INPUT_MATERIALS))   # each input's price and index; each line's crew
-    plan["reg_capex"] = costs.capex_items(PLAN_FY, LATEST_CLOSED)      # the capital plan's items on each version; draws nothing
+    plan["reg_capex"] = costs.capex_items(PLAN_FY, LATEST_CLOSED, PRIOR_CYCLE["closed_on"])      # the capital plan's items on each version; draws nothing
     plan["reg_purchase_act"] = costs.purchase_acts()                    # the buyer's acts on the purchase plan; draws nothing
     plan["reg_unit_cost_act"] = costs.unit_cost_acts()                  # a component typed over its drivers; draws nothing
     plan["reg_cost_pool_rule"] = costs.pool_rules()                     # the map onto the cost pools, as set up; draws nothing

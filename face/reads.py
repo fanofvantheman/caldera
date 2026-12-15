@@ -30,7 +30,7 @@ def _since_run(fn):
 # what it was named (open, frozen, closed) is kept beside it
 _VERSIONS = """select v.* replace (coalesce(s.state, case v.status when 'open' then 'open' else 'closed' end) as status), v.status as named_status,
                       s.last_act, s.last_act_by, s.last_act_on, s.last_act_reason, s.reference_of, coalesce(s.is_reference, false) is_reference,
-                      coalesce(s.is_latest_view, false) is_latest_view, s.promoted_by, s.promoted_on, s.promoted_reason
+                      coalesce(s.is_latest_view, false) is_latest_view, s.promoted_by, s.promoted_on, s.promoted_reason, s.reference_plan
                from dims.ctl_version v left join plan.version_state s using (version_id)"""
 
 

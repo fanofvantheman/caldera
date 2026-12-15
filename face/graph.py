@@ -290,7 +290,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
-  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-gaps" id="pg-gaps" hidden></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the main plan, or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
+  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-gaps" id="pg-gaps" hidden></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the main plan, its Reference — the plan of the cycle before, as it closed — or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
@@ -524,7 +524,7 @@ let ACTING = 0, DSTATE = D.sstate || "base", DASK = null;
 function vfork(sid){ vkeep(); const id = "v" + Date.now().toString(36), from = V.cur; V.n = (V.n || 0) + 1;
   act({act: "fork", id: sid, to: id}).then(() => { V.list.push({id: id, name: "Version " + V.n, tint: tint()}); V.p[id] = V.p[from]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); V.cur = id; G = null; draw(); vrename(); }); }
 function keepV(id){ V.n = (V.n || 0) + 1; const nm = "Version " + V.n; V.list.push({id: id, name: nm, tint: tint()}); V.p[id] = V.p[V.cur]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); KEPT = nm; vkeep(); }
-function act(a){ if (LOOK && ["none", "arrive", "reset"].indexOf(a.act) < 0) return Promise.resolve();      // looked at only: the server refuses it too
+function act(a){ if (D.presents === "reference" || (LOOK && ["none", "arrive", "reset"].indexOf(a.act) < 0)) return Promise.resolve();      // looked at only: the server refuses it too
   const body = Object.assign({state: V.cur, periods: D.periods, cmp: AGAINST, presents: D.presents}, a), n = ++ACTING; if (VFROM[body.state]) body.from = VFROM[body.state];
   return fetch("graph/act", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json()).then(j => { if (n !== ACTING || j.busy || j.conflict) return;
     DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; if ("cmpat" in j) D.cmpat = j.cmpat; DSTATE = body.state; DASK = null;
@@ -542,7 +542,7 @@ const newerOf = k => upstream(k).filter(d => OWNS(d) && D.own[d].behind);
 const pct1 = x => (Math.round(x * 1000) / 10) + "%";
 const stoodAt = k => { const o = D.own && D.own[k], t = o && o.at; return t ? new Date(t).toLocaleString("en-AU", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) : ""; };
 function movePart(k){ if (!D.moves || (k !== "g_demand" && k !== "g_policy" && k !== "g_dist")) return "";
-  if (LOOK) return "<p class='part'>Change here</p><p class='line'><span>The main plan is looked at only. Choose a plan of your own in the corner to change this in it.</span></p>"; const m = D.mv || {}, a = (kind, id, by, t) => "<a href='#' data-mv='" + kind + "' data-id='" + esc(id) + "' data-by='" + by + "'>" + t + "</a>";
+  if (LOOK) return "<p class='part'>Change here</p><p class='line'><span>" + esc(D.looksay || "") + "</span></p>"; const m = D.mv || {}, a = (kind, id, by, t) => "<a href='#' data-mv='" + kind + "' data-id='" + esc(id) + "' data-by='" + by + "'>" + t + "</a>";
   return "<p class='part'>Change here</p><table><tbody>" + (k === "g_dist" ? D.moves.capacity.map((c, j) => { const v = (m.capacity || {})[j] || 0;
       return "<tr><td>" + esc(c) + " capacity</td><td>" + (v ? "<b>" + (v > 0 ? "+" : "−") + Math.abs(v) + "%</b>" : "as committed") + "</td><td>" + a("capacity", j, -5, "−5%") + " · " + a("capacity", j, 5, "+5%") + "</td></tr>"; })
     : k === "g_demand" ? D.moves.demand.map(c => { const v = (m.demand || {})[c] || 0;
@@ -842,7 +842,7 @@ function badge(g, n, lab){ const gs = gapsIn(lab), x = n.x, y = n.y;
   b.appendChild(ln); g.appendChild(b); }
 // the responses, opened from the link: gap by gap, each response planned or open, with the way to the screen that plans it (#343 (m))
 function respPart(){ const gs = gapsIn(RSP.lab).sort((a, b) => Math.abs(gfig(b, GM)) - Math.abs(gfig(a, GM)) || b.level - a.level), sc = D.screens && D.screens.balance;
-  let h = "<button class='pg-x' type='button' data-rclose title='close'>×</button><h3>Responses</h3><p class='what'>" + (D.look ? "As they stand in the main plan. " : "") +
+  let h = "<button class='pg-x' type='button' data-rclose title='close'>×</button><h3>Responses</h3><p class='what'>" + (D.look ? D.stands || "" : "") +
     "Planned: a row standing in the plan presenting for the gap's material and plant. Each is planned on the material's own screen.</p>";
   gs.forEach(g => { const to = sc ? sc.url + "&material=" + encodeURIComponent(g.material) + "&plant=" + encodeURIComponent(g.plant) : null;
     h += "<p class='part'>" + esc(gname(g)) + "</p><p class='line'><b>" + gmoney(gfig(g, GM)) + "</b> <span>" + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) +
@@ -1975,7 +1975,7 @@ def _space(plan_code: str, version: str, who: str, pres: dict) -> str | None:
     """Whose state the graph reads (ambiguity #333, #338): None while the IBP plan presents — looked at only, nothing of the
     person's opened; the person's own name for My plan and for the material plan that took the state they already held;
     the person and the material plan together for every other plan of theirs."""
-    if pres["kind"] == "ibp":
+    if pres["kind"] in ("ibp", "reference"):
         return None
     if pres["kind"] == "mine":
         return who
@@ -2294,6 +2294,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         with material plans reading this IBP plan starts on the newest and may choose another or the IBP plan; a person
         with none starts on the IBP plan and may choose My plan, the one plan of their own they have without making it."""
         own = _own_plans(version, who)
+        if pick == "reference":                   # the plan's Reference (ambiguity #381 (e)): looked at only, whatever the person keeps
+            return {"kind": "reference", "plan": None, "own": own}
         if own:
             if pick == "ibp":
                 return {"kind": "ibp", "plan": None, "own": own}
@@ -2391,7 +2393,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             act, item = body.get("act"), body.get("item")
             # whose state: the plan presenting (ambiguity #338). The IBP plan presenting is looked at only — every act on it is
             # refused but the demonstration's, which change the main plan and nobody's own — and nothing of the person's is opened
-            sp = _space(code, version, who, _pres(version, who, str(body.get("presents") or "") or None))
+            pres = _pres(version, who, str(body.get("presents") or "") or None)
+            if pres["kind"] == "reference":       # the Reference is fact: nothing is done on it, the demonstration's included (#381 (e))
+                return jsonify({"conflict": "the Reference is looked at only: it is the plan of the cycle before, as it closed"}), 409
+            sp = _space(code, version, who, pres)
             if sp is None and act not in ("none", "arrive", "reset"):
                 return jsonify({"conflict": "the main plan is looked at only: choose a plan of your own to change it"}), 409
             if sp is None:
@@ -2544,12 +2549,19 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         try:
             version = ctx_fn().get("version") or reads.default_version()
             v = reads.version(version) if version else None
+            main = v                                  # the plan the graph is open on; its Reference may present instead (#381 (e))
             plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             # the person's own plan presents (ambiguity #319): their newest material plan holding consumption copied from the IBP
             # plan the graph is open on gives the material figures; with none, what stands in the IBP plan does, and is named (ambiguity #326)
             from . import purchasing_plan as W
             from flask import request
             pres = _pres(version, who_fn(), request.args.get("presents"))
+            ref = (v or {}).get("reference_plan")
+            if pres["kind"] == "reference":           # every object reads the Reference's figures, as written when it closed
+                if ref:
+                    version, v = ref, reads.version(ref)
+                else:
+                    pres = _pres(version, who_fn(), "ibp")
             pcode = _code(v, version)
             sp = _space(pcode, version, who_fn(), pres)      # whose state every object reads; None: the IBP plan, looked at only (ambiguity #338)
             mplan = pres["plan"]
@@ -2776,14 +2788,20 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             from flask import url_for
             if not d:
                 return page(PAGE, title="Planning graph", active="graph", width="none", d=None, me=who_fn(), plan_code=(v or {}).get("plan_code") or version or "no plan")
-            d["ibp"] = (v or {}).get("plan_code") or version
+            d["ibp"] = (main or {}).get("plan_code") or version
+            isref = pres["kind"] == "reference"
             # what presents and the switch in the corner heading (ambiguity #328, #338 (a)); the choice is in the address
-            d["presents"] = "ibp" if sp is None else "mine" if pres["kind"] == "mine" else pres["plan"]["id"]
+            d["presents"] = "reference" if isref else "ibp" if sp is None else "mine" if pres["kind"] == "mine" else pres["plan"]["id"]
             d["look"] = sp is None                    # the IBP plan presenting: looked at only (ambiguity #338 (b))
             d["presenting"] = mplan["name"] if mplan and bal else None      # a material plan that proposals can be placed in
-            d["heading"] = ("Main plan", d["ibp"]) if sp is None else ("My plan", mplan["name"] if mplan else f"over {d['ibp']}")
+            d["heading"] = ("Reference", v.get("plan_code") or version) if isref else ("Main plan", d["ibp"]) if sp is None else ("My plan", mplan["name"] if mplan else f"over {d['ibp']}")
+            d["looksay"] = (f"The Reference is looked at only: {d['heading'][1]}, the plan of the cycle before, as it closed." if isref
+                            else "The main plan is looked at only. Choose a plan of your own in the corner to change this in it.")
+            d["stands"] = "As they stood in the Reference, as it closed. " if isref else "As they stand in the main plan. "
+            if isref:
+                d["demo"] = dict(d["demo"], arrivals=[])         # what arrives in the main plan from others is no part of the Reference
             d["vkey"] = "ibp" if sp is None else "" if sp == who_fn() else pres["plan"]["id"]      # where the browser keeps this plan's own marks
-            d["choices"] = [{"key": "ibp", "kind": "Main plan", "name": d["ibp"]}] + ([{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in pres["own"]] or [{"key": "mine", "kind": "My plan", "name": f"over {d['ibp']}"}])
+            d["choices"] = [{"key": "ibp", "kind": "Main plan", "name": d["ibp"]}] + ([{"key": "reference", "kind": "Reference", "name": reads.version(ref).get("plan_code") or ref}] if ref else []) + ([{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in pres["own"]] or [{"key": "mine", "kind": "My plan", "name": f"over {d['ibp']}"}])
             # material objects read what stands in the IBP plan where the plan presenting holds no balance of its own: said so (#338 (e))
             d["matsay"] = None if sp is None or bal else ("As it stands in the main plan: " + (f"{mplan['name']} holds no balance yet." if mplan else "you keep no material plan reading it."))
             # the chain inside a plan of one's own is cut at the material requirement (#333 (e), #338 (f))

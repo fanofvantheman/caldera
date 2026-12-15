@@ -5,15 +5,16 @@ a scope on each dimension, a time window, a value that is either cases or a rate
 and the rule that spreads it to the storage grain. The models spread, sum and value; this file is
 what the people typed.
 
-Two versions carry entries. B202701 (FY27 P01 | Budget) is the frozen business plan: its baseline was entered in June
+Three versions carry entries. B202701 (FY27 P01 | Budget) is the frozen business plan: its baseline was entered in June
 as cases by material × account × period (run-rate × trend × a little optimism) and it does not move.
 F202705 (FY27 P05) is the open latest view: its baseline is computed by the models from history at the
-cycle; the people enter adjustments, listings, launches and exits over the top.
+cycle; the people enter adjustments, listings, launches and exits over the top. F202704 (FY27 P04) is the cycle
+before's latest view, closed with the entries it had then (`prior_cycle_entries`).
 """
 
 from __future__ import annotations
 
-from .registers import bp_id, lv_id
+from .registers import bp_id, lv_id, prior_lv_id
 
 from collections import defaultdict
 
@@ -79,13 +80,21 @@ def business_plan_entries(materials: list[Material], shipments: list[dict], plan
     return rows
 
 
-def latest_view_entries(plan_fy: int, latest_closed: str) -> list[dict]:
-    v = lv_id(latest_closed)
+def prior_cycle_entries(plan_fy: int, latest_closed: str) -> list[dict]:
+    """The cycle before's entries, as its plan closed with them (ambiguity #381 (c)): the adult cups launch then planned
+    from P06, a period earlier than now; neither the category decline nor the Merritt listing yet known; the rest as
+    this cycle has it."""
+    return latest_view_entries(plan_fy, latest_closed, prior=True)
+
+
+def latest_view_entries(plan_fy: int, latest_closed: str, prior: bool = False) -> list[dict]:
+    v = prior_lv_id(latest_closed) if prior else lv_id(latest_closed)
     dp, pm = "head.demand@caldera", "portfolio.marketing@caldera"
     kam_of = {"WES": "kam.westbrook@caldera", "CAR": "kam.carters@caldera", "MER": "kam.merritt@caldera"}
     planner_of = {"WES": "planner.westbrook@caldera", "CAR": "planner.carters@caldera"}
-    on = "2026-11-03"
+    on = "2026-10-06" if prior else "2026-11-03"
     fy1 = plan_fy + 1
+    launch = 6 if prior else 7                 # the cycle before planned the launch a period earlier
     rows = [
         # layer 2 — judgement at the slice the planner chose; near horizon in cases, far horizon as rates
         _entry(v, 2, planner_of["WES"], on, "MARKET_INTEL", "primary", "SNACK_CUPS", "WES", f"{plan_fy}P05", f"{plan_fy}P08", "rate_on_baseline", 0.06, "baseline_shape",
@@ -104,7 +113,7 @@ def latest_view_entries(plan_fy: int, latest_closed: str) -> list[dict]:
                "825 g fruit salad delisted at Westbrook from P07"),
         # layer 7 — innovation: the adult cups launch, typed in by marketing, now from P07; cannibalisation as its own line
         *[_entry(v, 7, pm, on, "LAUNCH", "primary", "CUP_ADULT-CUP_2x170", acct, f"{plan_fy}P{p:02d}", f"{plan_fy}P{p:02d}", "cases",
-                 min(800 + 400 * (p - 7), 3000), "catchment", "Launch ramp, both majors") for p in range(7, 13) for acct in ("WES", "CAR")],
+                 min(800 + 400 * (p - launch), 3000), "catchment", "Launch ramp, both majors") for p in range(launch, 13) for acct in ("WES", "CAR")],
         *[_entry(v, 7, pm, on, "LAUNCH", "primary", "CUP_ADULT-CUP_2x170", acct, f"{fy1}P{p:02d}", f"{fy1}P{p:02d}", "cases", 3000, "catchment")
           for p in range(1, 5) for acct in ("WES", "CAR")],
         _entry(v, 7, pm, on, "CANNIBALISATION", "cannibalisation", "CUP_PEAR-CUP_4x120", "WES", f"{plan_fy}P07", f"{fy1}P04", "rate_on_baseline", -0.05, "baseline_shape",
@@ -115,6 +124,8 @@ def latest_view_entries(plan_fy: int, latest_closed: str) -> list[dict]:
                "Run-out of remaining stock"),
         _entry(v, 8, pm, on, "EXIT_RUN_OUT", "primary", "APRICOT_HV-CAN_410", "ALL", f"{plan_fy}P09", f"{fy1}P04", "rate_on_baseline", -1.0, "baseline_shape"),
     ]
+    if prior:                                  # not yet known to the cycle before: the scan data's decline, the Merritt listing
+        rows = [r for r in rows if r["reason_code"] != "CATEGORY_DECLINE" and not (r["reason_code"] == "NEW_LISTING" and r["scope_customer"] == "MER")]
     return rows
 
 

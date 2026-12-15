@@ -47,6 +47,11 @@ def versions(weeks: list[Week], plan_fy: int, latest_closed: str) -> list[dict]:
         {"version_id": bp_id(plan_fy), "version_kind": "business_plan", "cycle": f"AOP FY{plan_fy}", "fiscal_year": plan_fy,
          "horizon_start": f"{plan_fy}P01", "horizon_end": f"{plan_fy}P12", "calendar_variant": "4-4-5", "standard_version": "STD-FY2027",
          "reference_version": "", "status": "frozen", "owner": "finance", "named_on": "2026-06-15", "from_period": f"{plan_fy - 1}P12"},
+        # the cycle before's plan, as the business closed it (ambiguity #381 (c)): named open, closed by an act (`version_acts`)
+        {"version_id": prior_lv_id(latest_closed), "version_kind": "latest_view", "cycle": f"IBP {_prev(latest_closed)}", "fiscal_year": plan_fy,
+         "horizon_start": _next(_prev(latest_closed)), "horizon_end": f"{plan_fy + 3}P{int(_prev(latest_closed)[-2:]):02d}", "calendar_variant": "4-4-5",
+         "standard_version": "STD-FY2027", "reference_version": bp_id(plan_fy), "status": "open", "owner": "finance", "named_on": PRIOR_CYCLE["named_on"],
+         "from_period": _prev(latest_closed)},
         {"version_id": lv_id(latest_closed), "version_kind": "latest_view", "cycle": f"IBP {latest_closed}", "fiscal_year": plan_fy,
          "horizon_start": f"{plan_fy}P05", "horizon_end": f"{plan_fy + 3}P04", "calendar_variant": "4-4-5", "standard_version": "STD-FY2027",
          "reference_version": bp_id(plan_fy), "status": "open", "owner": "finance", "named_on": "2026-11-02", "from_period": latest_closed},
@@ -69,9 +74,26 @@ def lv_id(latest_closed: str) -> str:
     return "F" + _next(latest_closed).replace("P", "")
 
 
+def prior_lv_id(latest_closed: str) -> str:
+    """The latest view of the cycle before: its first planned period the last closed one."""
+    return lv_id(_prev(latest_closed))
+
+
+# The cycle before, as the business ran it (ambiguity #381 (c)) — the storyline's values: when its plan was named, and the
+# act that closed it as the next cycle began. Its entries are `plan.prior_cycle_entries`; what it read from outside, the
+# arrivals the current cycle took (the story's simplification: the cycle before's own run and file are not in the world).
+PRIOR_CYCLE = {"named_on": "2026-10-05", "closed_by": "ibp.manager@caldera", "closed_on": "2026-11-02T08:30:00",
+               "reason": "the cycle closed: the plan of record for its cycle", "taken_on": "2026-10-05T09:00:00"}
+
+
 def bp_id(plan_fy: int) -> str:
     """A budget's key: its kind and its first planned period, the year's first."""
     return f"B{plan_fy}01"
+
+
+def _prev(period: str) -> str:
+    fy, p = int(period[:4]), int(period[-2:])
+    return f"{fy}P{p - 1:02d}" if p > 1 else f"{fy - 1}P12"
 
 
 def _next(period: str) -> str:
@@ -727,7 +749,8 @@ def assumptions() -> list[dict]:
         "RETURNS_RATE":("Returns and ullage, share of invoice value (history rate)", "pct", 0.004),
         "CLAIMS_RATE": ("Shortage and damage claims, share of invoice value (history rate)", "pct", 0.003),
     }
-    for version_id, note in (("B202701", "flat across the horizon in the business plan"), ("F202705", "carried from the business plan; no change this cycle")):
+    for version_id, note in (("B202701", "flat across the horizon in the business plan"), ("F202704", "carried from the business plan"),
+                             ("F202705", "carried from the business plan; no change this cycle")):
         for code, (name, kind, value) in series.items():
             rows.append({"assumption_code": code, "assumption_name": name, "kind": kind, "version_id": version_id,
                          "period": "", "value": value, "owner": "finance.manager@caldera", "note": note})
@@ -750,11 +773,22 @@ def assumption_amendments(latest_closed: str) -> list[dict]:
 VERSION_ACT_COLUMNS = ["act_id", "version_id", "act", "reason", "entered_by", "entered_on", "horizon_periods"]
 
 
-def version_acts(plan_fy: int) -> list[dict]:
-    """The acts the business took before the build: the business plan closed when the board agreed it."""
-    row = {"act_id": "VA-00001", "version_id": bp_id(plan_fy), "act": "close", "reason": "agreed by the board — the year's reference",
-           "entered_by": "finance.manager@caldera", "entered_on": "2026-06-30T17:00:00", "horizon_periods": ""}
-    return [{**{c: "" for c in VERSION_ACT_COLUMNS}, **row}]
+def version_acts(plan_fy: int, latest_closed: str, runs: list[dict], sender_files: list[dict]) -> list[dict]:
+    """The acts the business took before the build: the business plan closed when the board agreed it; the cycle before's
+    plan reading the forecasting run and the promotions file (`take`, the story's simplification), and closed by the IBP
+    manager as the next cycle began (ambiguity #381 (c))."""
+    prior = prior_lv_id(latest_closed)
+    rows = [{"act_id": "VA-00001", "version_id": bp_id(plan_fy), "act": "close", "reason": "agreed by the board — the year's reference",
+             "entered_by": "finance.manager@caldera", "entered_on": "2026-06-30T17:00:00"}]
+    take = {"version_id": prior, "act": "take", "reason": "read by the cycle's plan", "entered_by": PRIOR_CYCLE["closed_by"],
+            "entered_on": PRIOR_CYCLE["taken_on"], "source_version": lv_id(latest_closed)}
+    rows += [{**take, "act_id": f"VA-{len(rows) + i:05d}", "arrival": "forecast_run", "arrival_id": r["run_id"], "account_code": r["account_code"],
+              "arrival_taken_in_at": r["taken_in_at"]} for i, r in enumerate(runs, start=1)]
+    rows += [{**take, "act_id": f"VA-{len(rows) + i:05d}", "arrival": "sender_file", "arrival_id": f["sender_file"], "account_code": "",
+              "arrival_taken_in_at": f["taken_in_at"]} for i, f in enumerate(sender_files, start=1)]
+    rows.append({"act_id": f"VA-{len(rows) + 1:05d}", "version_id": prior, "act": "close", "reason": PRIOR_CYCLE["reason"],
+                 "entered_by": PRIOR_CYCLE["closed_by"], "entered_on": PRIOR_CYCLE["closed_on"]})
+    return [{**{c: "" for c in VERSION_ACT_COLUMNS}, **r} for r in rows]
 
 
 # a version act's columns: closing, reopening and a horizon use the first seven; naming a version from a base carries the
