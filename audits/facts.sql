@@ -76,8 +76,8 @@ WHERE reading NOT IN ('physical', 'financial')
 
 AUDIT (name fact_dimension_known);
 /* blocking: a fact held by a dimension or level the build's list does not hold, or members that combine in a way that is
-   none of the three (ambiguity #373 (c)). That a column named is in the fact's figures is asked after the run (macros/facts.py) */
-SELECT fact, dimension, level, column_name FROM @this_model WHERE NOT dimension_known OR combine NOT IN ('add', 'overlap', 'balance');
+   none of the four, an empty one being not declared (ambiguity #373 (c), #385). That a column named is in the fact's figures is asked after the run (macros/facts.py) */
+SELECT fact, dimension, level, column_name FROM @this_model WHERE NOT dimension_known OR (combine IS NOT NULL AND combine NOT IN ('add', 'overlap', 'balance', 'apart'));
 
 AUDIT (name fact_registers_known);
 /* blocking: a figure, a dimension or a relation of a fact the list does not have (ambiguity #373) */

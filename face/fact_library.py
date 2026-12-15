@@ -31,9 +31,10 @@ ROLE_NAME = {k: n for k, n, _ in ROLES}
 KIND_SAYS = {"calculated": "worked in the cycle", "standing": "set on its own, when its own event happens, and dated", "administrative": "set-up, not a fact of the plan"}
 GAP_NAME = {"short": "short", "excess": "excess", "above_cover": "held above cover"}
 WAY_SAYS = {"worked_from": "worked from it", "decided_in_light_of": "decided in light of it"}      # the two ways a fact uses another (ambiguity #365)
-# how a dimension's members combine (ambiguity #373 (c)): the three words, and what each means for the total and the split
+# how a dimension's members combine (ambiguity #373 (c)): the four words, and what each means for the total and the split
 COMBINE = {"add": "its members add", "overlap": "its members overlap — the total is their union, the overlap a line of its own",
-           "balance": "a balance over it — read at the end, never summed"}
+           "balance": "a balance over it — read at the end, never summed",
+           "apart": "each by itself, no total"}
 READING = {"physical": "Physical", "financial": "Financial"}
 SPLIT_SHOWN = 12                                # the members a split shows, the largest first; the rest are counted
 SETUP_PART = "Set-up"
@@ -193,11 +194,13 @@ def _total_and_split(f: dict, d: dict, version: str | None) -> list[dict]:
         if unread:
             out.append(_attr(f"Total · {label.lower()}", None, optional=True, none=f"not read — {', '.join(x['level'] for x in unread)} is carried by no column of its figures yet"))
             continue
-        # members kept apart: they overlap, or how they combine is not declared — never summed over
-        apart = [x for x in dims if x["combine"] in (None, "overlap")]
+        # members kept apart: they are apart, they overlap, or how they combine is not declared — never summed over
+        singly = [x for x in dims if x["combine"] == "apart"]
+        apart = [x for x in dims if x["combine"] in (None, "overlap", "apart")]
         if apart:
             out.append(_attr(f"Total · {label.lower()}", None, optional=True,
-                             none=f"not worked — its members overlap across {', '.join(x['level'] for x in overlap)}: the total is their union, which nothing works yet" if overlap and not undeclared
+                             none=f"none — its members are read one at a time across {', '.join(x['level'] for x in singly)}, never combined" if singly
+                             else f"not worked — its members overlap across {', '.join(x['level'] for x in overlap)}: the total is their union, which nothing works yet" if overlap and not undeclared
                              else f"not read — how its members combine across {', '.join(x['level'] for x in undeclared)} is not declared"))
         else:
             sql, a = base((f"{b} = ?",) if b else (), (end,) if b else ())
@@ -225,7 +228,7 @@ def _total_and_split(f: dict, d: dict, version: str | None) -> list[dict]:
             if x["combine"] == "overlap":
                 items.append(_item("overlap: not worked", note="what two members hold in common, a line of its own; it waits on the union"))
             out.append(_attr(f"Split by {x['level']} · {label.lower()}", items, optional=True, none=f"nothing held{scope}",
-                             says=("Each member by itself; they are not added." if x["combine"] in (None, "overlap")
+                             says=("Each member by itself; they are not added." if x["combine"] in (None, "overlap", "apart")
                                    else "Each member's closing figure, never summed." if x["combine"] == "balance"
                                    else f"Summed over the rest{', at the last ' + balance[0]['level'] if at_end else ''}.") + (f" Of {version}." if plan_of[t] else "")))
     return out
