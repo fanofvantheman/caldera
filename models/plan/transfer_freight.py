@@ -25,7 +25,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
 
 
 @model(
-    "plan.transfer_freight",
+    name="plan.transfer_freight",
     kind="FULL",
     grain=["version_id", "input_code", "from_plant", "to_plant", "period"],
     depends_on=["dims.reg_freight_rate", "dims.ref_storage_attribute"],
