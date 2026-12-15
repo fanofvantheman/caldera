@@ -934,6 +934,7 @@ function over(key, rs){
 }
 // what a node shows under the lenses, for one material at a plant (m) or for all of them (m null)
 function figure(key, m){
+  if ((D.closed || {})[key]) return {fig: "", sub: "", out: 0, rs: null};      // closed to this reader: no figure in any lens (ambiguity #376)
   if (!m && S.basis === "phys" && S.view !== "var")      // quantities of different materials do not add, and a count of exceptions is a variance
     return {fig: M.filter(x => ser(x, key, "phys")).length + " materials", sub: "quantities do not add · open one, or read in money", out: 0, rs: null};
   if (!m && S.basis === "phys"){
@@ -986,7 +987,7 @@ function stack(g, n, m){ const L = fanLeft(n), sg = L ? -1 : 1; if (L) g.classLi
     c.appendChild(el("title", {}, "One of the parts this object is made up of. Click to bring it forward.")); g.appendChild(c);
     // its name is written on the layer itself, curved along its upper right just inside the edge — hidden behind the layer in
     // front while in line, read in the band that shows when fanned. (A shape that is not round: the name beside it, as before.)
-    let t; const says = n.key === "balance" && D.gaps ? (gapsIn(lab).length ? gmoney(gapsIn(lab).reduce((t, q) => t + gfig(q, GM), 0)) : "holds") : f.fig;
+    let t; const says = (D.closed || {})[n.key] ? "" : n.key === "balance" && D.gaps ? (gapsIn(lab).length ? gmoney(gapsIn(lab).reduce((t, q) => t + gfig(q, GM), 0)) : "holds") : f.fig;
     if (n.kind !== "assumption"){ const id = "arc-" + n.key + "-" + slot, r = R - 12.5;
       // round: along the arc from its top to its right. Six-sided: along its upper right side, just inside it.
       g.appendChild(el("path", {id: id, fill: "none", stroke: "none", d: n.kind === "flow" ? (L ? "M" + (n.x - r) + "," + n.y + "A" + r + "," + r + " 0 0 1 " + n.x + "," + (n.y - r) : "M" + n.x + "," + (n.y - r) + "A" + r + "," + r + " 0 0 1 " + (n.x + r) + "," + n.y)
@@ -1229,7 +1230,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
     // a click opens the node, a double-click brings it forward; neither moves the ribbon
     g.addEventListener("click", e => { if (S.big && n.key !== S.big){ e.stopPropagation(); clearTimeout(clickT); G = null; S.big = n.key; S.sel = null; draw(); return; }      // a neighbour of the open object: one click opens it instead
       if (n.ghost){ e.stopPropagation(); if (OBJ[n.key] && e.detail > 1){ clearTimeout(clickT); G = null; S.big = S.big === n.key ? null : n.key; S.sel = null; draw(); } return; } pick(n.key)(e); });
-    if (!n.ghost) g.addEventListener("contextmenu", ask(n.key)); g.appendChild(el("title", {}, ({flow: "A flow — what moves in each period: made, bought, sold or used.", balance: "A balance — what is held at the end of each period, the result of the flows into and out of it.", assumption: "Assumptions — the declared inputs the plan is calculated from.", review: "A review — the point in the cycle where inputs are brought together and agreed."})[n.kind]));
+    if (!n.ghost && !(D.closed || {})[n.key]) g.addEventListener("contextmenu", ask(n.key));      // a closed object offers nothing to act on (#376) g.appendChild(el("title", {}, ({flow: "A flow — what moves in each period: made, bought, sold or used.", balance: "A balance — what is held at the end of each period, the result of the flows into and out of it.", assumption: "Assumptions — the declared inputs the plan is calculated from.", review: "A review — the point in the cycle where inputs are brought together and agreed."})[n.kind]));
     const big = n.key === S.big;
     if (STACK[n.key] && !big) stack(g, n, m);          // brought forward, a stack does not fan: the arrows step through its layers
     if ((n.store || n.live) && !big){ const x = n.store ? store(n.store, S.layer[n.key] || null) : lv(n, S.layer[n.key] || null), q = el("g", {class: "pie"}); q.appendChild(el("title", {}, n.store ? STIP : x.tip || (D.live[n.live] || {}).tip || ""));
@@ -1358,7 +1359,12 @@ function panel(){
 }
 // what a node holds and, under it, the facts the object includes (ambiguity #368) — each a way to the Fact library. An
 // object with none says so; a review is a process and includes none
-function fill(box, k){ fill0(box, k); const n = at(k); if (n && n.kind === "review") return; const fs = (D.facts || {})[k] || [];
+function fill(box, k){ const shut = (D.closed || {})[k];
+  if (shut){ const n = at(k), fs0 = (D.facts || {})[k] || [];      // closed (ambiguity #376 (a)): the fact that closes it and who may see it, nothing else
+    box.innerHTML = "<h3>" + esc((META[k] && META[k].label) || (n && n.label) || (M[0] && M[0].assumptions[k] && M[0].assumptions[k].label) || k) + "</h3><p class='what'>Its figures are not shown to you: it includes " + esc(shut.facts.join(" and ")) +
+      ", seen only by " + esc(shut.who.join(", ") || "nobody yet") + ".</p><p class='part'>Facts</p><p class='line'>" + fs0.map(f => "<a href='" + esc(f.url) + "'>" + esc(f.name) + "</a>").join(" · ") + "</p>"; return; }
+  fill0(box, k); const n = at(k); if (n && n.kind === "review") return; const fs = (D.facts || {})[k] || [];
+  const via = (D.closed_via || {})[k]; if (via && via.length) box.insertAdjacentHTML("beforeend", "<p class='what'>Worked from or valued at a controlled fact — " + esc(via.join(", ")) + ": its figures here are shown.</p>");
   box.insertAdjacentHTML("beforeend", "<p class='part'>Facts</p><p class='line'>" + (fs.length ? fs.map(f => "<a href='" + esc(f.url) + "'>" + esc(f.name) + "</a>").join(" · ") : "<span>none declared for it yet</span>") + "</p>"); }
 // what a node holds, written into a box: its dialog, or — the node brought forward — the shape itself
 function fill0(box, k){
@@ -1554,6 +1560,69 @@ def included_in() -> dict[str, tuple[str, str]]:
         raise RuntimeError("the planning graph cannot stand on the facts as declared: " + "; ".join(bad))
     have = objects()
     return {f: (k, have[k]) for k, fs in INCLUDES.items() for f in fs}
+
+
+# the screen an object opens, where it has one: the right of that screen lets a reader see the object (ambiguity #357, #376 (a))
+SCREEN_OF = {"balance": "plan.material_purchases"}
+
+
+def closed_objects(who: str | None) -> tuple[dict[str, dict], dict[str, list[str]]]:
+    """A controlled fact closes the object that includes it, not the graph (ambiguity #376). For the reader: each object
+    closed to them → the controlled facts that close it and who may see it; and, for an object left open, the controlled
+    facts its figures are worked from or valued at (#376 (d)), said in its panel and not withheld. An object is open to whoever
+    prepares one of the facts it includes, or holds the right of the screen it opens — the two tests of a screen (#364 (c))."""
+    from . import FACT, _entries, controlled, held_of
+    shut = controlled()
+    if not shut:
+        return {}, {}
+    held = held_of(who)
+    names = {r["fact"]: r["fact_name"] for r in q("select fact, fact_name from dims.ref_fact")}
+    owner = {r["fact"]: r["type_name"] for r in q("""select e.fact, t.type_name from dims.planning_entitlement e
+                                                     join dims.planning_role_type t using (type_code) where e.level = 'prepare'""")}
+    screens = {}
+    for where, e in _entries():
+        if e.endpoint in SCREEN_OF.values() and not getattr(e, "args", None):
+            screens.setdefault(e.endpoint, (where, [v for v in e.verbs if v.startswith("read.screen.")]))
+    closed, via = {}, {}
+    for k, fs in INCLUDES.items():
+        hit = [f for f in fs if f in shut]
+        if not hit:
+            continue
+        where, rights = screens.get(SCREEN_OF.get(k), (None, []))
+        if any(FACT + f in held for f in fs) or any(r in held for r in rights):
+            continue
+        closed[k] = {"facts": [names.get(f, f) for f in hit],
+                     "who": sorted({owner[f] for f in fs if f in owner}) + ([f"whoever has been given {where.split(' › ')[-1]}"] if where and rights else [])}
+    at = {f: k for k, fs in INCLUDES.items() for f in fs}
+    for r in q("select fact, other_fact from dims.ref_fact_relation where way = 'worked_from' or relation = 'valued_at'"):
+        k = at.get(r["fact"])
+        if k and k not in closed and r["other_fact"] in shut and at.get(r["other_fact"]) != k:
+            via.setdefault(k, [])
+            if names.get(r["other_fact"]) not in via[k]:
+                via[k].append(names.get(r["other_fact"], r["other_fact"]))
+    return closed, via
+
+
+def hold_back(d: dict, closed: dict[str, dict]) -> None:
+    """Held back where the page is made (ambiguity #376 (b)): a closed object's figures are never sent — its series and its
+    assumptions emptied, its gaps not sent, no way through to its screen. Its name, shape, lines and facts stay."""
+    for m in d.get("members") or []:
+        for k in closed:
+            if k in m.get("series", {}):
+                m["series"][k] = {**m["series"][k], "phys": None, "fin": None}
+            if k in m.get("assumptions", {}):
+                m["assumptions"][k] = {**m["assumptions"][k], "says": "", "rows": [], "more": ""}
+            for p in m.get("plants") or []:
+                if k in p:
+                    p[k] = {"phys": None, "fin": None}
+        if "balance" in closed:
+            m["moves"] = {c: [None] * len(xs) for c, xs in (m.get("moves") or {}).items()}
+            for p in m.get("plants") or []:
+                p["moves"] = {c: [None] * len(xs) for c, xs in (p.get("moves") or {}).items()}
+    if d.get("gaps"):
+        d["gaps"]["gaps"] = [g for g in d["gaps"]["gaps"] if g["object"] not in closed]
+    for k in closed:
+        (d.get("screens") or {}).pop(k, None)
 
 
 def _data(version: str, material: str, plant: str, rows: list[dict] | None = None) -> dict | None:
@@ -2741,6 +2810,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             d["facts"] = {k: [{"name": fname[f], "url": url_for("plan.fact_library_fact", fact=f)} for f in fs if f in placed] for k, fs in INCLUDES.items()}
             d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: c for c, name in plants.items() if c in mplan["plants"]}}
                             if mplan and bal else {"url": url_for("plan.material_purchases", ibp=version), "plants": dict((name, c) for c, name in plants.items())}}
+            # a controlled fact closes the object that includes it, whichever plan presents (ambiguity #376): held back here
+            d["closed"], d["closed_via"] = closed_objects(who_fn())
+            hold_back(d, d["closed"])
             return page(PAGE, title="Planning graph", active="graph", width="none", d=d, me=who_fn(),
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:

@@ -324,11 +324,14 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
     leaks = [r["other_fact"] for r in d["rel"] if r["fact"] == fact and r["relation"] == "uses" and d["access"].get(r["other_fact"]) == "controlled"] if seen == "open" else []
     # a value over its quantity gives the rate away (ambiguity #374 (f)): said, not withheld
     rate_leaks = [x for x in rates if d["access"].get(x) == "controlled"] if seen == "open" else []
+    # what it closes on the planning graph (ambiguity #376 (f)): the object that includes it shows no figures; the graph stays open
+    graph_says = (f"On the planning graph, {d['object'][fact][1]} shows no figures to anyone else; the graph stays open." if fact in d["object"]
+                  else "No object on the planning graph includes it: the graph holds nothing of it back.")
     manage = [
         _attr("Answers for it" if not managed else "Sets it", who, none="nobody yet", says="Exactly one role type: for an outcome, the one judged on it; for a managed number, the one who sets it."),
         _attr("Seen by", [_item(ACCESS_NAME[seen], note=next(s for k, _, s in ACCESS if k == seen))] if seen else None, optional=True, none="not a fact of the plan",
-              says=("It closes the screens that show it: " + ", ".join(p["text"] for p in d["pages"].get(fact, [])) + "." if seen == "controlled" and d["pages"].get(fact)
-                    else "No screen is marked as showing it, so nothing closes yet." if seen == "controlled"
+              says=(("It closes the screens that show it: " + ", ".join(p["text"] for p in d["pages"].get(fact, [])) + "." if d["pages"].get(fact)
+                     else "No screen is marked as showing it, so no screen closes.") + " " + graph_says if seen == "controlled"
                     else " ".join(([("Worked from a controlled fact — " + ", ".join(names.get(x, x) for x in leaks) + ": its figures can be read back from this one.")] if leaks else [])
                                   + ([("Valued at a controlled fact — " + ", ".join(names.get(x, x) for x in rate_leaks) + ": its value over its quantity gives the rate away.")] if rate_leaks else [])) or None)),
         _attr("Right asked to enter it", [_item(f["right_verb"])] if f.get("right_verb") else None, optional=not managed, none="none of its own — its page asks for a right from the roles" if managed else "not entered"),
@@ -377,7 +380,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 rows.append({**f, "rates": [{"fact": r["other_fact"], "name": d["names"].get(r["other_fact"], r["other_fact"])} for r in d["rel"] if r["fact"] == f["fact"] and r["relation"] == "valued_at"],
                          "held_in": ", ".join(dict.fromkeys(g["held_in"] for g in d["figures"].get(f["fact"], []))), "part": part, "object": obj[1] if obj else None, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
                              "access": d["access"].get(f["fact"]), "may": who in setters.get(f["process"], []),
-                             "closes": [p["text"].split(" › ")[-1] for p in d["pages"].get(f["fact"], [])] if d["access"].get(f["fact"]) == "controlled" else [],
+                             "closes": ([p["text"].split(" › ")[-1] for p in d["pages"].get(f["fact"], [])] + ([f"{obj[1]} on the graph"] if obj else []))
+                                       if d["access"].get(f["fact"]) == "controlled" else [],
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
                              "answers": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("prepare", [])]})      # one role owns a fact: review is not shown (ambiguity #355)
             rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
