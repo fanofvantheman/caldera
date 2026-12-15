@@ -281,7 +281,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-key svg{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-right:.3rem}
 .pg .badge .fig{font-size:22px}.pg .badge .pickw{text-decoration:underline;text-decoration-color:rgba(var(--ink-rgb),.35);cursor:pointer}.pg .badge .pickw:hover{fill:var(--ink)}
 .pg .badge .pq{fill:var(--rule)}.pg .badge .pq.ink{fill:var(--ink)}.pg .badge .pbase{stroke:var(--rule);stroke-width:.6}.pg .badge .pfy{stroke:var(--muted);stroke-width:.6;stroke-dasharray:1.5 1.5}
-.pg .badge .lvl{font-size:10px;font-weight:500;fill:var(--ink)}.pg .badge .on{font-size:7px}.pg .badge .rsp{text-decoration:underline;cursor:pointer}.pg .badge .rsp:hover{fill:var(--ink)}.pg .carry{font-size:8px;font-style:italic}
+.pg .badge .lvl{font-size:10px;font-weight:500;fill:var(--ink)}.pg .badge .imp{font-size:7.5px}.pg .n.moved .badge .imp{fill:var(--ink);font-weight:600}.pg .badge .on{font-size:7px}.pg .badge .rsp{text-decoration:underline;cursor:pointer}.pg .badge .rsp:hover{fill:var(--ink)}.pg .carry{font-size:8px;font-style:italic}
 .pg .n.gl .badge .fig,.pg .n.g0 .badge .fig{font-weight:400;fill:var(--muted)}.pg .n.gl .badge .lvl{font-weight:400;fill:var(--muted)}
 .pg .n.g1 .shape:not(.lay){stroke:var(--ink);stroke-width:2.4}.pg .n.g2 .shape:not(.lay){stroke:var(--ink);stroke-width:4.5}.pg .n.g2 .badge .fig{font-weight:700}.pg .n.g2 .badge .lvl{font-weight:700}
 .pg-gaps[hidden]{display:none}.pg-gaps{position:absolute;right:calc(var(--inl,0px) + 1.4rem);top:calc(var(--int,0px) + 2.6rem);z-index:5;width:17rem;max-height:calc(100% - 6rem);overflow-y:auto;background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius-s);padding:.5rem .6rem;font-size:.8rem}
@@ -790,14 +790,24 @@ const short = (x, u) => { const a = Math.abs(x), t = a >= 1e9 ? [1e9, "B"] : a >
 let CTX = {};
 // ---- the gaps (ambiguity #343, #344): what is still at stake on the Material balance, net of what is planned, and whose
 // decision it is. Worked on the server (`face/gaps.py`), one figure a period in each measure; here only read and summed.
-// One measure and one window are in front, held in the address; a gap followed marks the chain.
-const GZ = D.gaps || {gaps: [], measures: [], windows: {}, levels: [], fy_end: []};
-let GM = GZ.measure || "gross_profit", GW = GZ.window || "year", GF = null, RSP = null;
+// A badge offers its own object's facts, each in the measure it is valued in; only the window is shared (ambiguity #382 (a)).
+// Both are held in the address; a gap followed marks the chain. Impact is each gap against the plan's Reference (#382 (c)).
+const GZ = D.gaps || {gaps: [], measures: [], facts: [], windows: {}, levels: [], fy_end: []};
+const GFK = {balance: ((GZ.fact || "").split(",").find(f => (GZ.facts || []).some(x => x.fact === f)) || ((GZ.facts || [])[0] || {}).fact)};
+let GW = GZ.window || "year", GF = null, RSP = null;
+const gfx = f => (GZ.facts || []).find(x => x.fact === f) || {fact: f, name: f || "", measure: "gross_profit"};
 const WINS = [["month", "next month"], ["half", "next half"], ["year", "financial year"], ["total", "total"]];
 const KINDW = {short: "shortage", excess: "excess", above_cover: "stock above cover"};
 const gmeas = k => GZ.measures.find(m => m.measure === k) || {name: k, stock: false};
 const gover = (xs, idx, stock) => { const v = idx.map(i => xs[i] || 0); return !v.length ? 0 : stock ? v.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0) : v.reduce((a, b) => a + b, 0); };
 const gfig = (g, m, w) => gover(g.by[m] || [], GZ.windows[w || GW] || [], gmeas(m).stock);
+const gown = (g, w) => gfig(g, gfx(g.fact).measure, w);          // a gap in the measure its fact is valued in
+// the movements against the Reference over the window, grown and shrunk apart, never netted (#382 (c))
+function gmv(gs, w){ const idx = GZ.windows[w || GW] || []; let up = 0, dn = 0;
+  gs.forEach(g => { if (!g.moved) return; const st = gmeas(gfx(g.fact).measure).stock; up += gover(g.moved.up, idx, st); dn += gover(g.moved.down, idx, st); }); return {up: up, dn: dn}; }
+const gamt = x => gmoney(Math.abs(x)).replace(/^[+−]/, "");
+function gimp(gs){ if (!GZ.reference) return ""; const m = gmv(gs), u = m.up >= .5, d = m.dn <= -.5;
+  return !u && !d ? "unchanged since " + GZ.reference_name : (u ? "↑ " + gamt(m.up) + " more" : "") + (u && d ? " · " : "") + (d ? "↓ " + gamt(m.dn) + " less" : "") + " since " + GZ.reference_name; }
 const gname = g => g.label + " · " + g.plant_name + " " + KINDW[g.kind];
 // the gaps in view on the Material balance: the material followed and the plant stepped to, or every one
 function gapsIn(lab){ return GZ.gaps.filter(g => (!S.focus || g.material === S.focus) && (!lab || g.plant_name === lab)); }
@@ -806,67 +816,71 @@ function gmoney(x){ const a = Math.abs(x), s = x < -0.5 ? "−" : x > 0.5 ? "+" 
 // the link at the foot: the responses planned and open, counted across the gaps in view
 function gresp(gs){ const p = gs.reduce((t, g) => t + g.responses.filter(r => r.planned).length, 0), o = gs.reduce((t, g) => t + g.responses.filter(r => !r.planned).length, 0);
   return p && o ? p + " planned · " + o + " open" : p ? p + " planned response" + (p > 1 ? "s" : "") : o + " response" + (o > 1 ? "s" : "") + " open"; }
-// the address keeps the measure and the window in front (ambiguity #343 (i)), as it keeps what presents
-function gaddr(){ try { const u = new URL(location.href); u.searchParams.set("measure", GM); u.searchParams.set("window", GW); history.replaceState(null, "", u); } catch (e) {} }
+// the address keeps each object's fact and the window (ambiguity #382 (a)), as it keeps what presents
+function gaddr(){ try { const u = new URL(location.href); u.searchParams.delete("measure"); u.searchParams.set("fact", Object.values(GFK).join(",")); u.searchParams.set("window", GW); history.replaceState(null, "", u); } catch (e) {} }
 function gpick(kind){ return e => { e.preventDefault(); e.stopPropagation(); clearTimeout(clickT);
   const same = GZ.windows.half && GZ.windows.year && GZ.windows.half.join() === GZ.windows.year.join();
-  menu.innerHTML = kind === "m" ? "<p class='mh'>Measure</p>" + GZ.measures.map(m => "<button type='button' data-gm='" + m.measure + "'" + (m.measure === GM ? " class='cur'" : "") + ">" + esc(m.name) + "</button>").join("")
+  menu.innerHTML = kind === "m" ? "<p class='mh'>Fact</p>" + (GZ.facts || []).map(f => "<button type='button' data-gk='" + f.fact + "'" + (f.fact === GFK.balance ? " class='cur'" : "") + ">" + esc(f.name) + "<small>in " + esc(gmeas(f.measure).name) + "</small></button>").join("")
     : "<p class='mh'>Window</p>" + WINS.map(w => "<button type='button' data-gw='" + w[0] + "'" + (w[0] === GW ? " class='cur'" : "") + ">" + esc(w[1]) + (same && (w[0] === "half" || w[0] === "year") ? "<small>the same periods as the " + (w[0] === "half" ? "financial year" : "next half") + "</small>" : "") + "</button>").join("");
   menu.style.left = e.pageX + "px"; menu.style.top = e.pageY + "px"; menu.hidden = false; }; }
 // the badge (ambiguity #343 (h), (j)): the figure in front over the window, the measure and the window in words, a mark a rolling
 // quarter, whose decision it is, and the responses. Emphasis — the outline and the figure heavier at each level — on the person's own gaps only
-function badge(g, n, lab){ const gs = gapsIn(lab), x = n.x, y = n.y;
+function badge(g, n, lab){ const all = gapsIn(lab), fx = gfx(GFK.balance), of = all.filter(q => q.fact === fx.fact), gs = of.filter(q => !q.gone), x = n.x, y = n.y;
   g.appendChild(el("text", {class: "name", x: x, y: y - 46, "text-anchor": "middle"}, n.label));
-  if (!gs.length){ g.appendChild(el("text", {class: "sub", x: x, y: y + 2, "text-anchor": "middle"}, "holds")); return; }
-  const own = gs.filter(q => q.mine), lv = Math.max(...gs.map(q => q.level)), olv = own.length ? Math.max(...own.map(q => q.level)) : -1;
+  if (!all.length){ g.appendChild(el("text", {class: "sub", x: x, y: y + 2, "text-anchor": "middle"}, "holds")); return; }
+  if (GZ.reference){ const m = gmv(all); if (m.up >= .5 || m.dn <= -.5) g.classList.add("moved"); }      // its facts moved since the Reference: it draws attention
+  const own = gs.filter(q => q.mine), lv = gs.length ? Math.max(...gs.map(q => q.level)) : 0, olv = own.length ? Math.max(...own.map(q => q.level)) : -1;
   g.classList.add(olv < 0 ? "gl" : "g" + olv);
-  const v = gs.reduce((t, q) => t + gfig(q, GM), 0), b = el("g", {class: "badge"});
+  const v = gs.reduce((t, q) => t + gown(q), 0), b = el("g", {class: "badge"});
   b.appendChild(el("title", {}, gs.length === 1 ? gname(gs[0]) + " — " + gs[0].says + ". What is still at stake, as the plan stands; the local reading: settled here, with nothing else in the plan moved." :
     gs.length + " gaps here, each counted once. What is still at stake, as the plan stands; the local reading: each settled here, with nothing else in the plan moved."));
-  b.appendChild(el("text", {class: "fig", x: x, y: y - 20, "text-anchor": "middle"}, gmoney(v)));
-  const mw = el("text", {class: "sub mw", x: x, y: y - 6, "text-anchor": "middle"}), t1 = el("tspan", {class: "pickw"}, gmeas(GM).name), t2 = el("tspan", {class: "pickw"}, (WINS.find(w => w[0] === GW) || WINS[2])[1]);
+  b.appendChild(el("text", {class: "fig", x: x, y: y - 20, "text-anchor": "middle"}, gs.length ? gmoney(v) : "holds"));
+  const mw = el("text", {class: "sub mw", x: x, y: y - 6, "text-anchor": "middle"}), t1 = el("tspan", {class: "pickw"}, fx.name), t2 = el("tspan", {class: "pickw"}, (WINS.find(w => w[0] === GW) || WINS[2])[1]);
   t1.addEventListener("click", gpick("m")); t2.addEventListener("click", gpick("w")); mw.appendChild(t1); mw.appendChild(el("tspan", {}, " · ")); mw.appendChild(t2); b.appendChild(mw);
+  if (GZ.reference) b.appendChild(el("text", {class: "sub imp", x: x, y: y + 3, "text-anchor": "middle"}, gimp(of)));     // impact: what moved since the Reference
   // the profile: a mark a run of three periods from the first, the financial year's ends ruled, the window in ink
-  const st = gmeas(GM).stock, np = (GZ.periods || []).length, nq = Math.ceil(np / 3), qv = [], win = new Set(GZ.windows[GW] || []);
-  for (let i = 0; i < nq; i++){ const idx = [i * 3, i * 3 + 1, i * 3 + 2].filter(k => k < np); qv.push({v: gs.reduce((t, q) => t + gover(q.by[GM] || [], idx, st), 0), ink: idx.some(k => win.has(k))}); }
-  const mx = Math.max(1, ...qv.map(q => Math.abs(q.v))), W = 80, bw = W / Math.max(1, nq), x0 = x - W / 2, base = y + 12;
+  const st = gmeas(fx.measure).stock, np = (GZ.periods || []).length, nq = Math.ceil(np / 3), qv = [], win = new Set(GZ.windows[GW] || []);
+  for (let i = 0; i < nq; i++){ const idx = [i * 3, i * 3 + 1, i * 3 + 2].filter(k => k < np); qv.push({v: gs.reduce((t, q) => t + gover(q.by[fx.measure] || [], idx, st), 0), ink: idx.some(k => win.has(k))}); }
+  const mx = Math.max(1, ...qv.map(q => Math.abs(q.v))), W = 80, bw = W / Math.max(1, nq), x0 = x - W / 2, base = y + 17;
   qv.forEach((q, i) => { const h = Math.max(q.v ? 1 : .6, Math.abs(q.v) / mx * 12); b.appendChild(el("rect", {class: "pq" + (q.ink ? " ink" : ""), x: x0 + i * bw + .6, y: base - h, width: Math.max(1, bw - 1.2), height: h})); });
   b.appendChild(el("line", {class: "pbase", x1: x0, x2: x0 + W, y1: base + .5, y2: base + .5}));
   (GZ.fy_end || []).forEach(p => { const xx = x0 + p / 3 * bw; b.appendChild(el("line", {class: "pfy", x1: xx, x2: xx, y1: base - 13, y2: base + 2})); });
   // whose decision: nothing said for a local one; the function's or the business's review, and the measure behind it if not the one in front
   const top = gs.find(q => q.level === lv);
-  if (lv > 0){ b.appendChild(el("text", {class: "lvl", x: x, y: y + 27, "text-anchor": "middle"}, GZ.levels[lv]));
-    if (top.behind && top.behind !== GM) b.appendChild(el("text", {class: "sub on", x: x, y: y + 34, "text-anchor": "middle"}, "on " + gmeas(top.behind).name)); }
-  const ln = el("text", {class: "sub rsp", x: x, y: y + 45, "text-anchor": "middle"}, gresp(gs));
+  if (lv > 0){ b.appendChild(el("text", {class: "lvl", x: x, y: y + 30, "text-anchor": "middle"}, GZ.levels[lv]));
+    if (top.behind && top.behind !== fx.measure) b.appendChild(el("text", {class: "sub on", x: x, y: y + 37, "text-anchor": "middle"}, "on " + gmeas(top.behind).name)); }
+  if (!gs.length){ g.appendChild(b); return; }
+  const ln = el("text", {class: "sub rsp", x: x, y: y + 47, "text-anchor": "middle"}, gresp(gs));
   ln.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); RSP = {lab: lab}; S.sel = null; G = null; draw(); });
   b.appendChild(ln); g.appendChild(b); }
 // the responses, opened from the link: gap by gap, each response planned or open, with the way to the screen that plans it (#343 (m))
-function respPart(){ const gs = gapsIn(RSP.lab).sort((a, b) => Math.abs(gfig(b, GM)) - Math.abs(gfig(a, GM)) || b.level - a.level), sc = D.screens && D.screens.balance;
+function respPart(){ const gs = gapsIn(RSP.lab).filter(g => !g.gone).sort((a, b) => Math.abs(gown(b)) - Math.abs(gown(a)) || b.level - a.level), sc = D.screens && D.screens.balance;
   let h = "<button class='pg-x' type='button' data-rclose title='close'>×</button><h3>Responses</h3><p class='what'>" + (D.look ? D.stands || "" : "") +
     "Planned: a row standing in the plan presenting for the gap's material and plant. Each is planned on the material's own screen.</p>";
   gs.forEach(g => { const to = sc ? sc.url + "&material=" + encodeURIComponent(g.material) + "&plant=" + encodeURIComponent(g.plant) : null;
-    h += "<p class='part'>" + esc(gname(g)) + "</p><p class='line'><b>" + gmoney(gfig(g, GM)) + "</b> <span>" + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) +
-      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) + (g.behind && g.behind !== GM ? ", on " + esc(gmeas(g.behind).name) : "") : "") + "</span></p><table><tbody>" +
+    h += "<p class='part'>" + esc(gname(g)) + "</p><p class='line'><b>" + gmoney(gown(g)) + "</b> <span>" + esc(gfx(g.fact).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) +
+      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) + (g.behind && g.behind !== gfx(g.fact).measure ? ", on " + esc(gmeas(g.behind).name) : "") : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span></p><table><tbody>" +
       g.responses.map(r => "<tr><td>" + esc(r.name) + "</td><td>" + (r.planned ? "<b>planned</b>" : "open") + "</td><td>" +
         (to ? "<a href='" + esc(to) + "'>" + (r.planned ? "see it" : "plan it") + "</a>" : "") +
         (r.response === "buy" && !r.planned && !LOOK && D.actions.length ? " · <a href='#' data-gbuy='" + esc(g.material) + "'>propose</a>" : "") + "</td></tr>").join("") + "</tbody></table>"; });
   return h + "<p class='what'>What an open response would do before it is planned is not worked yet.</p>"; }
 // opened, the Material balance lists the gaps in view, each with its figure in front and whose decision it is
 function gapsPart(){ const gs = gapsIn(S.layer.balance || null);
-  return "<p class='part'>Gaps · " + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + " · local</p>" + (gs.length ? gs.map(g => "<p class='line'><b>" + gmoney(gfig(g, GM)) + "</b> <span>" + esc(gname(g)) +
-    (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + "</span></p>").join("") + "<p class='line'><span><a href='#' data-gresp>" + esc(gresp(gs)) + "</a></span></p>" : "<p class='line'><span>holds</span></p>"); }
+  const open = gs.filter(g => !g.gone);
+  return "<p class='part'>Gaps · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + " · local" + (GZ.reference ? " · against " + esc(GZ.reference_name) : "") + "</p>" + (gs.length ? gs.map(g => "<p class='line'><b>" + (g.gone ? "none now" : gmoney(gown(g))) + "</b> <span>" + esc(gname(g)) + " · " + esc(gfx(g.fact).name) +
+    (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span></p>").join("") + (open.length ? "<p class='line'><span><a href='#' data-gresp>" + esc(gresp(open)) + "</a></span></p>" : "") : "<p class='line'><span>holds</span></p>"); }
 // what the graph opens on (ambiguity #343 (k)): the person's own gaps, object by object — here the Material balance alone — each
 // object's largest first, no numbers, each with its level and its responses. No list across the plan; none for who prepares nothing
 function gapList(){ const box = document.getElementById("pg-gaps"); if (!box) return;
-  const mine = GZ.prepares ? GZ.gaps.filter(g => g.mine) : [];
+  const mine = GZ.prepares ? GZ.gaps.filter(g => g.mine && !g.gone) : [];
   if (!mine.length || S.big){ box.hidden = true; return; }
-  mine.sort((a, b) => Math.abs(gfig(b, GM)) - Math.abs(gfig(a, GM)) || b.level - a.level);
+  mine.sort((a, b) => Math.abs(gown(b)) - Math.abs(gown(a)) || b.level - a.level);
   box.hidden = false;
-  box.innerHTML = "<p class='mh'>Your gaps · " + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + "</p><p class='ob'>Material balance <span>local</span></p>" +
+  box.innerHTML = "<p class='mh'>Your gaps · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + "</p><p class='ob'>Material balance <span>local</span></p>" +
     mine.map(g => { const i = GZ.gaps.indexOf(g); return "<a href='#' data-gap='" + i + "' class='" + (GF === i ? "on" : "") + "'>" + esc(g.label + " · " + g.plant_name) + "<small>" + esc(g.says) +
-      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + " · " + esc(gresp([g])) + "</small></a>"; }).join(""); }
+      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + " · " + esc(gresp([g])) + "</small></a>"; }).join(""); }
 document.addEventListener("click", e => {
-  const a = e.target.closest("[data-gm],[data-gw]"); if (a){ e.preventDefault(); if (a.dataset.gm) GM = a.dataset.gm; else GW = a.dataset.gw; menu.hidden = true; gaddr(); draw(); return; }
+  const a = e.target.closest("[data-gk],[data-gw]"); if (a){ e.preventDefault(); if (a.dataset.gk) GFK.balance = a.dataset.gk; else GW = a.dataset.gw; menu.hidden = true; gaddr(); draw(); return; }
   const f = e.target.closest("[data-gap]"); if (f){ e.preventDefault(); const i = +f.dataset.gap, g = GZ.gaps[i]; GF = GF === i ? null : i;
     if (GF !== null){ S.focus = g.material; setLayer("balance", g.plant_name); } draw(); return; }
   if (e.target.closest("[data-gresp]")){ e.preventDefault(); RSP = {lab: S.layer.balance || null}; draw(); return; }
@@ -987,7 +1001,7 @@ function stack(g, n, m){ const L = fanLeft(n), sg = L ? -1 : 1; if (L) g.classLi
     c.appendChild(el("title", {}, "One of the parts this object is made up of. Click to bring it forward.")); g.appendChild(c);
     // its name is written on the layer itself, curved along its upper right just inside the edge — hidden behind the layer in
     // front while in line, read in the band that shows when fanned. (A shape that is not round: the name beside it, as before.)
-    let t; const says = (D.closed || {})[n.key] ? "" : n.key === "balance" && D.gaps ? (gapsIn(lab).length ? gmoney(gapsIn(lab).reduce((t, q) => t + gfig(q, GM), 0)) : "holds") : f.fig;
+    let t; const says = (D.closed || {})[n.key] ? "" : n.key === "balance" && D.gaps ? (gapsIn(lab).some(q => q.fact === GFK.balance && !q.gone) ? gmoney(gapsIn(lab).filter(q => q.fact === GFK.balance && !q.gone).reduce((t, q) => t + gown(q), 0)) : "holds") : f.fig;
     if (n.kind !== "assumption"){ const id = "arc-" + n.key + "-" + slot, r = R - 12.5;
       // round: along the arc from its top to its right. Six-sided: along its upper right side, just inside it.
       g.appendChild(el("path", {id: id, fill: "none", stroke: "none", d: n.kind === "flow" ? (L ? "M" + (n.x - r) + "," + n.y + "A" + r + "," + r + " 0 0 1 " + n.x + "," + (n.y - r) : "M" + n.x + "," + (n.y - r) + "A" + r + "," + r + " 0 0 1 " + (n.x + r) + "," + n.y)
@@ -2815,12 +2829,14 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             # the gaps of the plan presenting (ambiguity #343, #344): one calculation; each the person's own where they prepare a
             # fact the Material balance's responses enter, at the gap's plant (#343 (k)). Measure and window in the address (#343 (i))
             from . import gaps as GA
-            gz = GA.of_plan(version, [r for rs in bal.values() for r in rs] if bal else None, mplan if bal else None)
+            # impact against the Reference of the plan presenting — a plan of one's own takes its IBP plan's (ambiguity #382 (c))
+            gz = GA.of_plan(version, [r for rs in bal.values() for r in rs] if bal else None, mplan if bal else None, reference=(v or {}).get("reference_plan"))
+            gz["reference_name"] = (reads.version(gz["reference"]) or {}).get("plan_code") if gz.get("reference") else None
             sites = {f: reads.prepares(who_fn(), f) for f in GA.object_facts()}
             for g in gz["gaps"]:
                 g["mine"] = any(sc and ("ALL" in sc or g["plant"] in sc) for sc in sites.values())
             gz["prepares"] = any(sites.values())                # who prepares nothing on the graph gets no list
-            gz["measure"] = request.args.get("measure") if request.args.get("measure") in {m["measure"] for m in gz["measures"]} else "gross_profit"
+            gz["fact"] = request.args.get("fact") or ""          # each object's fact in front, its own from the list (#382 (a))
             gz["window"] = request.args.get("window") if request.args.get("window") in gz["windows"] else "year"
             d["gaps"] = gz
             # the facts each object includes (ambiguity #368), by what each is called, each a way to the Fact library

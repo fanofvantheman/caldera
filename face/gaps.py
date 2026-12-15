@@ -3,8 +3,13 @@ for a material plan of a person's own the same calculation (`calc/gaps.py`) work
 (#319); then, as asked, the freight on the transfers answering each, the limits, and the responses planned in the plan.
 A page never works a gap itself: it asks `of_plan`.
 
-Each gap: {object, material, label, plant, plant_name, kind, says, periods, by: {measure: [a figure a period]},
-level, behind, responses: [{response, name, fact, planned, screen}]}. Only the Material balance has gaps in this build."""
+Each gap: {object, material, label, plant, plant_name, kind, fact, says, periods, by: {measure: [a figure a period]},
+level, behind, responses: [{response, name, fact, planned, screen}], moved: {up, down} | None, gone}. Only the Material
+balance has gaps in this build.
+
+What a badge offers is the facts of its object (ambiguity #382 (a)): `facts` — each in the measure it is valued in. Impact
+(#382 (c)) is each gap against the Reference of the plan presenting, at the fact's grain: the size of each row grown (`up`)
+and shrunk (`down`), a period each, never netted; a gap the Reference had and the plan has not stands as `gone`."""
 from __future__ import annotations
 
 from chassis.warehouse import q
@@ -34,7 +39,38 @@ def _kind_fact() -> dict[str, str]:
     return {r["gap_kind"]: r["fact"] for r in q("select fact, gap_kind from dims.ref_fact where gap_kind is not null")}
 
 
-def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = None) -> dict:
+def facts() -> list[dict]:
+    """The facts the Material balance's badge offers (#382 (a)): the outcomes the register gives a kind of gap, in its order."""
+    return [{"fact": r["fact"], "name": r["fact_name"], "kind": r["gap_kind"], "measure": r["valued_in"]}
+            for r in q("select fact, fact_name, gap_kind, valued_in from dims.ref_fact where gap_kind is not null order by ord, fact")]
+
+
+def _sizes(rows: list[dict], periods: list[str]) -> dict[tuple, dict[tuple, float]]:
+    """(material, plant, fact) → (product, customer, period) → the size of the gap there, on the plan's periods only."""
+    idx = set(periods)
+    out: dict[tuple, dict[tuple, float]] = {}
+    for r in rows:
+        if r["period"] in idx:
+            k = (r.get("material_code") or "", r.get("account_code") or "", r["period"])
+            e = out.setdefault((r["input_code"], r["plant_code"], r["fact"]), {})
+            e[k] = e.get(k, 0.0) + abs(float(r.get("amount") or 0.0))
+    return out
+
+
+def _moved(now: dict[tuple, float], was: dict[tuple, float], periods: list[str]) -> dict:
+    """At the fact's grain, a period each: the rows grown (up) and shrunk (down), summed apart (#382 (c))."""
+    up, down = [0.0] * len(periods), [0.0] * len(periods)
+    pos = {p: i for i, p in enumerate(periods)}
+    for k in set(now) | set(was):
+        d = now.get(k, 0.0) - was.get(k, 0.0)
+        if d > 0.5:
+            up[pos[k[2]]] += d
+        elif d < -0.5:
+            down[pos[k[2]]] += d
+    return {"up": [round(x) for x in up], "down": [round(x) for x in down]}
+
+
+def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = None, reference: str | None = None) -> dict:
     """Every gap of the plan presenting, with the periods, the windows and the measures they are read in. `rows`: the balance of
     the material plan presenting (`purchasing_plan.balance`), with `plan` that plan; None: the IBP plan, whose gaps are the
     figures the run worked (plan.gap, ambiguity #373 (b)) — a closed plan's as it closed. Whose decision each is, and what
@@ -49,6 +85,7 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
     if missing:                               # the supply check refuses such a world before a run; a page refuses it too
         raise ValueError(f"no delegation limits declared for {', '.join(missing)}")
     resp = responses()
+    fact_of = _kind_fact()
     known = {"alternate_bill", "call_off", "buy", "transfer_in", "transfer_out", "shares", "make", "pack", "sell"}
     if any(r["response"] not in known for r in resp):  # a response is planned by a test of its own here: one without is refused
         raise ValueError(f"no way to read whether {', '.join(r['response'] for r in resp if r['response'] not in known)} is planned")
@@ -120,10 +157,29 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
                          "total": {m: round(tot[m]) for m in names}, "level": lv, "behind": behind,
                          "responses": [{"response": r["response"], "name": r["response_name"], "fact": r["fact"], "measure": r["measure"],
                                         "planned": r["response"] in planned} for r in resp if kind in (r["answers"] or "").split(",")]})
+    # impact (#382 (c)): each gap against the Reference, at the fact's grain; a gap the Reference had and the plan has not, gone
+    if reference:
+        now = _sizes([{**d, "fact": d.get("fact") or fact_of.get(d["kind"])} for d in detail], periods)
+        was = _sizes(q("select * from plan.gap where version_id = ?", reference), periods)
+        kind_of = {f: k for k, f in fact_of.items()}
+        have = {(g["material"], g["plant"], g["kind"]) for g in gaps}
+        for (mat, pl, f), w in sorted(was.items()):
+            k = kind_of.get(f)
+            if k and (mat, pl, k) not in have and any(v > 0.5 for v in w.values()):
+                gaps.append({"object": OBJECT, "material": mat, "label": labels.get(mat, mat), "plant": pl, "plant_name": plants.get(pl, pl),
+                             "kind": k, "says": SAYS[k], "first": None, "by": {m: [0] * len(periods) for m in names}, "total": {m: 0 for m in names},
+                             "level": 0, "behind": None, "responses": [], "gone": True})
+        for g in gaps:
+            f = fact_of.get(g["kind"])
+            g["moved"] = _moved(now.get((g["material"], g["plant"], f), {}), was.get((g["material"], g["plant"], f), {}), periods)
+    for g in gaps:
+        g["fact"] = fact_of.get(g["kind"])
+        g.setdefault("gone", False)
+        g.setdefault("moved", None)
     gaps.sort(key=lambda g: (g["material"], g["plant"], G.KINDS.index(g["kind"])))
     return {"periods": periods, "windows": G.windows(periods, fy), "fy_end": [i for i in range(1, len(periods)) if fy.get(periods[i]) != fy.get(periods[i - 1])],
             "measures": [{"measure": m["measure"], "name": m["measure_name"], "stock": bool(m["stock"]), "limits": limits[m["measure"]]} for m in ms],
-            "levels": list(G.LEVELS), "gaps": gaps}
+            "levels": list(G.LEVELS), "gaps": gaps, "facts": facts(), "reference": reference}
 
 
 def _planned(world: dict, mat: str, pl: str, rs: list[dict], bills_in_use: list[dict], alloc: list[dict]) -> set[str]:
