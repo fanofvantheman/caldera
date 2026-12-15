@@ -46,3 +46,11 @@ SELECT route_code, material_code FROM @this_model WHERE NOT material_exists;
 
 AUDIT (name capacity_line_exists);
 SELECT line_code, period FROM @this_model WHERE NOT line_exists;
+
+AUDIT (name plant_lane_known);
+/* blocking: a lane between the plants whose ends are not two sites of the network (ambiguity #375 (c)) */
+SELECT from_plant, to_plant FROM @this_model WHERE NOT ends_known;
+
+AUDIT (name freight_rate_on_a_lane);
+/* blocking: a freight rate on a lane between the plants the business has not declared, or below zero (ambiguity #375) */
+SELECT from_plant, to_plant, rate_from FROM @this_model WHERE NOT lane_known OR rate_per_pallet < 0;

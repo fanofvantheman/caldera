@@ -755,6 +755,32 @@ def freight(pid: str) -> dict[tuple, dict]:
     return {transfer_key(r): {**r, "amount": _num(r["amount"])} for r in _read_csv(_plans_dir() / pid / "freight.csv")}
 
 
+FREIGHT_RATES = LogLanding("plan", "reg_freight_rate", ["from_plant", "to_plant", "rate_from", "rate_per_pallet", "set_by", "set_on"])   # a lane's rate, dated (#375)
+
+
+def freight_worked(pid: str) -> dict[tuple, dict]:
+    """The freight on each of the plan's transfers (ambiguity #375): the pallets moved, the lane's rate in force, the worked
+    amount, the amount logistics typed, and what stands — the typed over the worked (`calc.freight`). The rates and what a
+    pallet holds are read from the warehouse as the last run left them."""
+    from calc import freight as F
+    try:
+        rates = q("select from_plant, to_plant, rate_from, rate_per_pallet from dims.reg_freight_rate")
+    except duckdb.Error:                              # the rates' register not yet built in this warehouse
+        rates = []
+    upp = {r["item_code"]: r["units_per_pallet"] for r in q("select item_code, units_per_pallet from dims.ref_storage_attribute where item_kind = 'input'")}
+    typed = freight(pid)
+    out = {}
+    for t in transfers(pid):
+        k = transfer_key(t)
+        rate = F.rate_in_force(rates, t["from_plant"], t["to_plant"], t["period"])
+        w = F.worked(t["quantity"], upp.get(t["input_code"]), rate)
+        ty = (typed.get(k) or {}).get("amount")
+        amount, stands = F.standing(ty, w)
+        out[k] = {**t, "pallets": F.pallets(t["quantity"], upp.get(t["input_code"])), "rate": rate, "worked": w, "typed": ty, "amount": amount, "stands": stands,
+                  "entered_by": (typed.get(k) or {}).get("entered_by")}
+    return out
+
+
 def set_freight(pid: str, amounts: dict[tuple, float | None], who: str) -> None:
     """Freight on transfers, each the whole amount for it: a number replaces what was kept, None takes it away."""
     rows = freight(pid)

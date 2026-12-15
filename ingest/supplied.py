@@ -99,6 +99,15 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     nodes = {r["node_code"]: r for r in R("dim_node")}
     plants = {c for c, r in nodes.items() if r.get("node_kind") == "plant"}
     say("at least one plant", "required", [] if plants else ["no node of kind plant"], f"{len(plants)} plants")
+    # the lanes between the plants and the freight rate each opens with (ambiguity #375 (c)): the business's rows
+    plane = R("ref_plant_lane")
+    say("each lane between the plants names two plants", "required",
+        [f"{r.get('from_plant')} to {r.get('to_plant')}" for r in plane if r.get("from_plant") not in plants or r.get("to_plant") not in plants or r.get("from_plant") == r.get("to_plant")],
+        f"{len(plane)} lanes between the plants")
+    rated = {(r.get("from_plant"), r.get("to_plant")) for r in R("reg_freight_rate", "plan")}
+    say("each lane between the plants has a freight rate", "expected",
+        [f"{r['from_plant']} to {r['to_plant']}" for r in plane if (r.get("from_plant"), r.get("to_plant")) not in rated],
+        "every lane has a rate a pallet")
     inputs = {r["material_code"]: r for r in R("dim_input_material")}
     key = {c for c, r in inputs.items() if (r.get("key_material") or "") == "Y"}
     buy = R("ref_key_material_buying")

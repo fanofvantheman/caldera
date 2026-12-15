@@ -108,7 +108,7 @@ INCLUDES = {
     "requirements": ("raw_material_requirements",),
     "balance": ("purchases_under_contract", "purchases_open_market", "material_transfers", "transfer_freight", "supply_allocation",
                 "lost_sales_material", "excess_material_write_off", "stock_above_cover"),
-    "material_assumptions": ("purchase_prices", "supply_contracts", "expected_supply", "material_write_offs"),
+    "material_assumptions": ("purchase_prices", "supply_contracts", "expected_supply", "material_write_offs", "freight_rates"),
 }
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are
 # the values the guide opens on — the time fence is an assumption not yet declared anywhere, so a stand-in.

@@ -60,7 +60,7 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
     # what the plan holds of its own: bills in use, the allocation, the freight on transfers, production by product at each plant
     if plan:
         bills_in_use, alloc = W.bills(plan["id"]), W.allocation(plan["id"])
-        freight = [{**f, "amount": f.get("amount")} for f in W.freight(plan["id"]).values()]
+        freight = list(W.freight_worked(plan["id"]).values())          # what stands: typed over worked (#375)
         production, original = {}, {}
         for pl, cid in plan["reads"]["consumption"].items():
             for r in W._read_csv(W._plans_dir() / plan["id"] / "copies" / cid / "plan.production_requirement.csv"):

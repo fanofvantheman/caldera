@@ -47,7 +47,9 @@ WITH r AS (SELECT * FROM (VALUES
   ('inventory_valuation',         'uses',            'worked_from',          'production_quantities'),
   ('material_transfers',          'uses',            'decided_in_light_of',  'raw_material_requirements'),
   ('inventory_valuation',         'uses',            'worked_from',          'material_transfers'),
-  ('transfer_freight',            'uses',            'decided_in_light_of',  'material_transfers'),
+  -- freight is worked from the transfer and the lane's rate, a typed amount standing over it (ambiguity #375 (e), revising #365 (b))
+  ('transfer_freight',            'uses',            'worked_from',          'material_transfers'),
+  ('transfer_freight',            'uses',            'worked_from',          'freight_rates'),
   ('intercompany_material_sales', 'uses',            'worked_from',          'material_transfers'),
   ('intercompany_material_sales', 'uses',            'worked_from',          'raw_material_average_cost'),
   ('raw_material_requirements',   'uses',            'worked_from',          'bills_in_use'),

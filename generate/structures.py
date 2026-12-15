@@ -762,6 +762,13 @@ _KM = {("ECH", "MEL"): 220, ("ECH", "SYD"): 860, ("ECH", "BNE"): 1_600,
 _LAST_LEG = {("ADL", "WA"): ("rail interstate", 4, 95.0), ("MEL", "TAS"): ("sea ferry", 3, 85.0), "EXPJ-POR": ("sea container", 18, 60.0),
              "WES-NSW2": ("road regional", 1, 28.0), "CAR-NSW2": ("road regional", 1, 30.0), "WES-VIC2": ("road regional", 1, 30.0),
              "WES-QLD2": ("road regional", 2, 52.0), "CAR-QLD2": ("road regional", 2, 52.0)}
+# the lanes between the plants (ambiguity #288, #292, #375 (c)): one a direction, by road, what it can carry in a period in
+# tonnes, and the freight rate it opens with, $ a pallet, from the plan's first period. Specimen figures
+PLANT_LANES = [  # from, to, mode, capacity t a period, note, freight $ a pallet, from period
+    ("ECH", "LOX", "road", 450.0, "two B-double loads a week, contracted carrier", 49.0, "2027P01"),
+    ("LOX", "ECH", "road", 450.0, "two B-double loads a week, contracted carrier", 49.0, "2027P01"),
+]
+
 LANES = [
     *[(f, t, "node", "road linehaul", 1 if km < 600 else 2 if km < 1_200 else 3, round(25 + 0.045 * km, 1))
       for (f, t), km in _KM.items()],

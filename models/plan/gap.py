@@ -38,7 +38,7 @@ def _lit(v) -> str:
     columns=COLUMNS,
     description="The gaps of every IBP plan: lost sales, excess written off and stock above cover, by material, plant, product, customer and period.",
 )
-def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> pd.DataFrame:
+def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> t.Iterator[pd.DataFrame]:
     def read(sql: str, *params) -> list[dict]:
         sql = re.sub(r"\b(dims|plan)\.([a-z_]+)\b", lambda m: context.resolve_table(m.group(0)), sql)
         for p in params:
@@ -53,4 +53,7 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
         for r in figures(read, version, rows):
             if r["kind"] in fact_of:
                 out.append({"version_id": version, "fact": fact_of[r.pop("kind")], **{k: v for k, v in r.items() if k != "kind"}})
-    return pd.DataFrame(out, columns=list(COLUMNS))
+    if out:
+        yield pd.DataFrame(out, columns=list(COLUMNS))
+    else:                                       # nothing to hold: an empty table, not an empty frame
+        yield from ()

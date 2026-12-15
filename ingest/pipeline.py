@@ -61,6 +61,7 @@ REFERENCE = {
     "dim_plant_area": (),
     "dim_line": (),
     "ref_lane": ("transit_days", "cost_per_pallet"),
+    "ref_plant_lane": ("capacity_tonnes",),                          # the lanes between the plants (ambiguity #375 (c))
     "ref_route": ("rate_cases_per_hour", "changeover_hours"),
     "dim_cost_centre": (),
     # the cost side: the legal entities, each one's ledger cost centres, the mapping to the plan's, the chart, the drivers
@@ -147,6 +148,7 @@ PLAN = {
     "reg_bill_in_use": (),
     "reg_contract_element": ("area",),
     "reg_supply_estimate": ("quantity", "shift_periods"),
+    "reg_freight_rate": ("rate_per_pallet",),                        # the freight rate on a lane between the plants, dated (ambiguity #375)
 }
 # The models that first read each register the face writes — the one map every run's scope is read from
 # (DEC-20261119-06 point 2). A run loads the registers waiting and evaluates these and everything after them.
@@ -194,6 +196,7 @@ READ_BY = {
     "reg_bill_in_use": ("plan.bill_in_use_act",),
     "reg_contract_element": ("dims.contract_element",),
     "reg_supply_estimate": ("plan.supply_estimate",),
+    "reg_freight_rate": ("dims.reg_freight_rate",),
     "price_list": ("history.price_list",),
 }
 # a run's scope is read from the landing by ingest/scope.py; tests/run_scope.py checks this map against the models

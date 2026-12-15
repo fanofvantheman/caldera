@@ -31,6 +31,8 @@ WITH t AS (SELECT * FROM (VALUES
   -- what is bought, as two facts (ambiguity #372): the planner's call-off of what is agreed, and the buy beyond it — the source says which
   ('purchases_under_contract', 'Planned purchases under contract', 'calculated', 'register.supply_plan.maintain', 15, 'ibp', 'Materials'),
   ('purchases_open_market',    'Planned purchases on the open market', 'calculated', 'register.supply_plan.maintain', 16, 'ibp', 'Materials'),
+  -- the rate freight on a transfer between plants is worked at, a pallet a lane (ambiguity #375 (a))
+  ('freight_rates',            'Freight rates between plants',    'standing',   NULL, 23, 'ibp', 'Materials'),
   ('purchase_prices',          'Material purchase prices',    'standing',   'register.supply_plan.maintain', 23, 'ibp', 'Materials'),
   -- what overflow storage costs: a rate of its own, where the capacity's tiers are held (ambiguity #374 (e))
   ('overflow_storage_rates',   'Overflow storage rates',          'standing',   NULL, 6, 'ibp', 'Distribution'),
@@ -80,6 +82,7 @@ s AS (SELECT * FROM (VALUES
   ('inventory_targets',        'given', NULL, 'none', NULL, NULL, 'The stock each stocking point is to hold of each material.'),
   ('purchases_under_contract', 'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned against a supply contract, at each plant in each period: what is to be called off of what has been agreed.'),
   ('purchases_open_market',    'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned from the open market, at each plant in each period: what is to be bought beyond what has been agreed.'),
+  ('freight_rates',            'given', 'none', NULL, NULL, NULL, 'What a pallet moved on each lane between the plants costs, one direction, from a period: the rate logistics holds.'),
   ('purchase_prices',          'given', 'none', '$ a unit of the material', NULL, NULL, 'The price paid for a key raw material at a plant in a period.'),
   ('overflow_storage_rates',   'given', 'none', NULL, NULL, NULL, 'What a pallet a week of storage costs at each site in each class of storage, where stock overflows what the site holds of its own.'),
   ('storage_capacity',         'given', NULL, 'none', NULL, NULL, 'The pallet positions each site has in each class of storage.'),
@@ -96,7 +99,7 @@ s AS (SELECT * FROM (VALUES
   ('intercompany_material_sales', 'step', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
   ('material_write_offs',      'given', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
   ('supply_contracts',         'given', NULL, NULL, NULL, NULL, 'What has been agreed with each supplier of a key raw material, and where it delivers.'),
-  ('transfer_freight',         'managed', 'none', NULL, 'opex', NULL, 'What logistics charges for each transfer between plants.'),
+  ('transfer_freight',         'managed', 'none', NULL, 'opex', NULL, 'What each transfer between plants costs to move: the pallets moved at the lane''s rate, or what logistics typed over it.'),
   ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or an approved alternate.'),
   ('expected_supply',          'given', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
   ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a case of each product takes of each key component at each plant, by bill.'),

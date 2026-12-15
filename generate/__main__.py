@@ -11,7 +11,7 @@ import random
 from pathlib import Path
 
 from . import calendar as cal
-from .structures import (USEFUL_LIFE, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
+from .structures import (USEFUL_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
 from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, strategic_plan, strategic_growth, version_kinds, step_horizons
@@ -79,6 +79,8 @@ def main() -> None:
         "dim_line": [{"line_code": l[0], "plant_code": l[1], "area_code": l[2], "line_name": l[3], "rate_uom": l[4]} for l in LINES],
         "ref_lane": [{"from_node": l[0], "to_code": l[1], "to_kind": l[2], "mode": l[3], "transit_days": l[4], "cost_per_pallet": l[5]} for l in LANES],
         "ref_route": build_routes(materials),
+        # the lanes between the plants, the world's rows (ambiguity #375 (c)); the rate each opens with is the first act of its register
+        "ref_plant_lane": [{"from_plant": f, "to_plant": t, "mode": m, "capacity_tonnes": c, "note": n} for f, t, m, c, n, _, _ in PLANT_LANES],
         # the labour model is declared per cost centre: by role where the entitlement accrues to the role, by name where not
         "dim_cost_centre": [{"cost_centre_code": c[0], "cost_centre_name": c[1], "parent_code": c[2], "kind": c[3],
                              "labour_model": {"factory": "role", "overhead": "name"}.get(c[3], "")} for c in COST_CENTRES],
@@ -117,6 +119,9 @@ def main() -> None:
         **contract_elements(),                                                # the crop contracts' fields and the first estimate on each
         **planning_roles(),                                                   # role types, entitlements, roles, assignments, as set up
         "reg_report": reports(PLAN_FY, LATEST_CLOSED),                        # the reports people made: saved questions over the measure register
+        # the freight rate on each lane between the plants, dated, as logistics holds it (ambiguity #375 (a), (c)): the rate it opens with
+        "reg_freight_rate": [{"from_plant": f, "to_plant": t, "rate_from": p, "rate_per_pallet": r, "set_by": "supply.planner@caldera", "set_on": "2026-06-29T09:00:00"}
+                             for f, t, _, _, _, r, p in PLANT_LANES],
     }
     for name in COPIED:                     # a row copied onto a version named from a base names the act it came from
         plan[name] = [{**r, "copied_from": ""} for r in plan[name]]
