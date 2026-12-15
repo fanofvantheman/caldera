@@ -307,6 +307,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
               optional=setup or not measure, none="not declared yet"),
         _attr("Which way is better", None, optional=not outcome, none="not declared yet — the graph's page decides it today" if outcome else "not judged"),
         _attr("Movements up and down", None, optional=not outcome, none="not declared yet — to be shown apart, never netted" if outcome else "not judged"),
+        *([_attr("Why it moved", [_item("what it is worked from, up to the figures people enter, and how each moved", url_for("plan.why_moved", fact=fact),
+                                         "against the plan's Reference")], optional=True)] if split and outcome else []),      # ambiguity #378 (f)
         _attr("Across objects", None, optional=not outcome, none="not declared yet — whether the business's figure is the sum of each object's, or counts a case once" if outcome else "not judged"),
     ]
 
@@ -349,10 +351,24 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
               optional=not outcome, none="not declared yet — no response names this outcome" if outcome else "not an outcome"),
         _attr("Answers", answers, says="The outcomes a response entered here answers." if answers else None, optional=True, none="no response enters it" if managed else "not a managed number"),
         _attr("Pages that work on it", d["pages"].get(fact), optional=not managed, none="none yet"),
+        *([_attr("In doubt", _doubt(fact, version), optional=True, none="nothing — no place's entry was made before what it is decided in light of moved",
+                 says="An entry made before a fact it is decided in light of was pushed again: it stands, and its owner may look again. Pushing it again clears it.")]
+          if split and decided else []),                                                            # ambiguity #378 (g)–(i)
         _attr("Due and status in the cycle", None, optional=setup or f["kind"] == "standing", none="not declared yet" if not (setup or f["kind"] == "standing") else "not in the cycle"),
     ]
     return [("Explain", "what it is and where it stands", explain), ("Define", "what it is made of and where it is held", define),
             ("Aggregate", "how it adds up", aggregate), ("Manage", "who answers for it and what acts on it", manage)]      # one table, the group a column (ambiguity #352)
+
+
+def _doubt(fact: str, version: str | None) -> list[dict]:
+    """The places where the fact's entry in the plan is in doubt (ambiguity #378 (g), (h)): read from the times of the acts."""
+    try:
+        rows = q("""select place, role_name, doubt_since, doubt_because, doubt_by from plan.fact_state
+                    where version_id = ? and fact = ? and doubt_since is not null order by place""", version, fact)
+    except Exception:                                   # noqa: BLE001 — a warehouse not yet built with the reviews
+        return []
+    return [_item(f"{r['role_name'] or r['place'] or 'the whole'}: since {str(r['doubt_since'])[:16].replace('T', ' ')}",
+                  url_for("plan.reviews"), f"{r['doubt_because']} moved" + (f", pushed by {r['doubt_by']}" if r.get("doubt_by") else "")) for r in rows]
 
 
 def _missing(groups: list[tuple]) -> tuple[list[str], int]:

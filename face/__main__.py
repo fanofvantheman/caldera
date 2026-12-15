@@ -28,6 +28,7 @@ from . import graph
 from . import plan_list
 from . import one_table
 from . import fact_library
+from . import why_moved
 from . import exposure
 from . import dashboard
 from . import promotions
@@ -2936,6 +2937,7 @@ supplier_performance.register(plan, _page, _who, _ctx, _busy, session, roles)
 my_plans.register(plan, _page, _who, _ctx, _busy, session, roles)
 plan_list.register(plan, _page, _who, _ctx, _busy, session, roles)
 fact_library.register(plan, _page, _who, _ctx, _busy, session, roles)
+why_moved.register(plan, _page, _who, _ctx, _busy, session, roles)
 graph.register(plan, _page, _who, _ctx, _busy, session, roles)
 exposure.register(plan, _page, _who, _ctx, _busy, session, roles)
 typed_cost.register(plan, _page, _who, _ctx, _busy, session, roles)

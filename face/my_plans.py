@@ -42,7 +42,7 @@ PAGE = """<h1>My plans<small>the material plans you keep · what each depends on
 {% macro moved_mark(c, why, pl=None) %}{% if not c %}<span class="muted">—</span>{% elif why %}<span class="moved">↓ changed</span> <a class="drill" title="open the material balance" aria-label="open the material balance" href="{{ url_for('plan.material_purchases', purchasing=chosen.id, plant=pl) }}">↗</a><div class="small muted">{{ why }}</div>{% else %}<span class="latest">the latest</span>{% endif %}{% endmacro %}
 {% macro again(what, pl='') %}{% if may %}<form method="post" action="{{ url_for('plan.purchasing_refresh_one') }}" style="display:inline"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="what" value="{{ what }}"><input type="hidden" name="plant" value="{{ pl }}"><button class="act">Pull</button></form>{% endif %}{% endmacro %}
 {% macro got_mark(c) %}{% if c %}<span class="ok">● received</span>{% else %}<b>○ not received</b>{% endif %}{% endmacro %}
-{% for pl, c in cur.reads.consumption.items() %}<tr><td>{% if c %}Consumption{% else %}<b>Consumption</b>{% endif %}<div class="small muted">{{ plants.get(pl, pl) }}</div></td><td>{% if c %}{{ c.source|planfull }}<div class="small muted">IBP plan{% if c.shared_by %} · shared by {{ c.shared_by }}{% endif %}</div>{% else %}—{% endif %}</td><td>{{ c.how if c else '' }}</td><td>{{ got_mark(c) }}</td><td>{% if c %}{{ when(c.taken_at) }}{% else %}<b>none yet</b>{% endif %}</td><td>{{ moved_mark(c, cur.moved.consumption.get(pl), pl) }}</td><td class="acts">{% if c and c.how != 'by request' %}{{ again('consumption', pl) }} {% endif %}{% if may %}<button type="button" class="act" aria-expanded="false" onclick="depOpen(this, '{{ pl }}', 'sel')">Select new</button> <button type="button" class="act" aria-expanded="false" onclick="depOpen(this, '{{ pl }}', 'req')">Request</button>{% endif %}</td></tr>
+{% for pl, c in cur.reads.consumption.items() %}<tr><td>{% if c %}Consumption{% else %}<b>Consumption</b>{% endif %}<div class="small muted">{{ plants.get(pl, pl) }}</div></td><td>{% if c %}{{ c.source|planfull }}<div class="small muted">IBP plan{% if c.shared_by %} · shared by {{ c.shared_by }}{% endif %}</div>{% else %}—{% endif %}</td><td>{{ c.how if c else '' }}</td><td>{{ got_mark(c) }}</td><td>{% if c %}{{ when(c.taken_at) }}{% else %}<b>none yet</b>{% endif %}</td><td>{{ moved_mark(c, cur.moved.consumption.get(pl), pl) }}{% if cur.moved.consumption.get(pl) and pull_doubt.get(pl) %}<div class="small">a pull puts in doubt {{ pull_doubt[pl] }} — typed before the copy now offered</div>{% endif %}</td><td class="acts">{% if c and c.how != 'by request' %}{{ again('consumption', pl) }} {% endif %}{% if may %}<button type="button" class="act" aria-expanded="false" onclick="depOpen(this, '{{ pl }}', 'sel')">Select new</button> <button type="button" class="act" aria-expanded="false" onclick="depOpen(this, '{{ pl }}', 'req')">Request</button>{% endif %}</td></tr>
 {% if may %}{% set now = (c or {}).get("source") %}{% set others = same_close|rejectattr("version_id", "equalto", now)|list %}
 <tr class="sub" id="dep-sel-{{ pl }}" hidden><td colspan="7"><form class="row" method="post" action="{{ url_for('plan.purchasing_take') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="plant" value="{{ pl }}"><b>Select new</b> — take consumption at {{ plants.get(pl, pl) }} from
 {% if others %}<select name="source">{% for v in same_close %}<option value="{{ v.version_id }}">{{ v.version_id|planfull }} · Plan{{ ' · closed' if v.status != 'open' }}{{ ' — where it comes from now' if v.version_id == now }}</option>{% endfor %}</select> <button class="act">Take</button>{% elif same_close %}<span class="muted">another IBP plan: there is none. {{ now|planfull }} is the only one with actuals to {{ per(chosen.actuals_to) }}, and this copy already comes from it.</span>{% else %}<span class="muted">an IBP plan: none has actuals to {{ per(chosen.actuals_to) }}.</span>{% endif %}</form></td></tr>
@@ -123,6 +123,28 @@ a.drill{display:inline-block;text-decoration:none;color:inherit;border:1px solid
 table.plans td:first-child{min-width:13rem} table.plans td:nth-child(7){min-width:10rem} table.plans td:nth-child(4){white-space:nowrap}</style>"""
 
 
+def _pull_doubt(pid: str, plant: str) -> str:
+    """Which of a plan's own entries at a plant a pull of its consumption puts in doubt (ambiguity #378 (g), (i)): those of the
+    facts decided in light of the material requirement, or of anything worked from it — read from the relations, never named."""
+    from . import purchasing_plan as W
+    rel = q("select fact, way, other_fact from dims.ref_fact_relation where relation = 'uses'")
+    moved, grew = {"raw_material_requirements"}, True
+    while grew:
+        more = {r["fact"] for r in rel if r["way"] == "worked_from" and r["other_fact"] in moved} - moved
+        moved |= more; grew = bool(more)
+    doubted = {r["fact"] for r in rel if r["way"] == "decided_in_light_of" and r["other_fact"] in moved}
+    reg = W.register_sources()
+    n: dict[str, int] = {}
+    for r in W.typed(pid):
+        if r["plant_code"] == plant:
+            n[W._receipt_fact(r, reg)] = n.get(W._receipt_fact(r, reg), 0) + 1
+    n["material_transfers"] = sum(1 for t in W.transfers(pid) if plant in (t["from_plant"], t["to_plant"]))
+    n["supply_allocation"] = sum(1 for a in W.allocation(pid) if a["plant_code"] == plant)
+    said = {**W.PIECE_SAID, "supply_allocation": "allocation lines"}
+    out = [f"{said.get(f, f)} ({k})" for f, k in n.items() if f in doubted and k]
+    return ", ".join(out)
+
+
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     from . import reads
 
@@ -181,7 +203,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             into_periods = set(reads.version_periods(into)["plan"]) if into else set()
             mine_pieces = W.held_by(who)
             cut = W.split({"receipts": typed, "transfers": W.transfers(chosen["id"]), "bills": W.bills(chosen["id"])})
-            ctx = dict(mine_pieces=mine_pieces, piece_said=W.PIECE_SAID, there_pieces={(x["fact"], x["place"] or ""): x for x in (there or {}).get("pieces") or []},
+            # what a pull puts in doubt (ambiguity #378 (i)): the plan's own entries decided in light of what the copy brings, at its plant
+            pull_doubt = {pl: _pull_doubt(chosen["id"], pl) for pl, why in cur["moved"]["consumption"].items() if why}
+            ctx = dict(pull_doubt=pull_doubt, mine_pieces=mine_pieces, piece_said=W.PIECE_SAID, there_pieces={(x["fact"], x["place"] or ""): x for x in (there or {}).get("pieces") or []},
                        not_mine=[f"{W.PIECE_SAID[k[0]]}{' at ' + plants.get(k[1], k[1]) if k[1] else ''} — {(reads.fact_preparer(k[0]) or {}).get('type_name') or 'nobody yet'}'s"
                                  for k, x in sorted(cut.items()) if k not in mine_pieces and any(x.values())],
                        into_shut=reviews.closed_says(into, "purchases_under_contract") if into else None,

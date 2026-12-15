@@ -868,7 +868,8 @@ function respPart(){ const gs = gapsIn(RSP.lab).filter(g => !g.gone).sort((a, b)
 function gapsPart(){ const gs = gapsIn(S.layer.balance || null);
   const open = gs.filter(g => !g.gone);
   return "<p class='part'>Gaps · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + " · local" + (GZ.reference ? " · against " + esc(GZ.reference_name) : "") + "</p>" + (gs.length ? gs.map(g => "<p class='line'><b>" + (g.gone ? "none now" : gmoney(gown(g))) + "</b> <span>" + esc(gname(g)) + " · " + esc(gfx(g.fact).name) +
-    (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span></p>").join("") + (open.length ? "<p class='line'><span><a href='#' data-gresp>" + esc(gresp(open)) + "</a></span></p>" : "") : "<p class='line'><span>holds</span></p>"); }
+    (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span>" +
+    (GZ.reference && D.why && g.fact ? " <a href='" + esc(D.why.replace("__F__", encodeURIComponent(g.fact)) + "?material=" + encodeURIComponent(g.material) + "&plant=" + encodeURIComponent(g.plant)) + "'>why it moved</a>" : "") + "</p>").join("") + (open.length ? "<p class='line'><span><a href='#' data-gresp>" + esc(gresp(open)) + "</a></span></p>" : "") : "<p class='line'><span>holds</span></p>"); }
 // what the graph opens on (ambiguity #343 (k)): the person's own gaps, object by object — here the Material balance alone — each
 // object's largest first, no numbers, each with its level and its responses. No list across the plan; none for who prepares nothing
 function gapList(){ const box = document.getElementById("pg-gaps"); if (!box) return;
@@ -2815,6 +2816,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if isref:
                 d["demo"] = dict(d["demo"], arrivals=[])         # what arrives in the main plan from others is no part of the Reference
             d["vkey"] = "ibp" if sp is None else "" if sp == who_fn() else pres["plan"]["id"]      # where the browser keeps this plan's own marks
+            d["why"] = url_for("plan.why_moved", fact="__F__")      # a gap's way to what it is worked from, and how each moved (ambiguity #378 (f))
             d["choices"] = [{"key": "ibp", "kind": "Main plan", "name": d["ibp"]}] + ([{"key": "reference", "kind": "Reference", "name": reads.version(ref).get("plan_code") or ref}] if ref else []) + ([{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in pres["own"]] or [{"key": "mine", "kind": "My plan", "name": f"over {d['ibp']}"}])
             # material objects read what stands in the IBP plan where the plan presenting holds no balance of its own: said so (#338 (e))
             d["matsay"] = None if sp is None or bal else ("As it stands in the main plan: " + (f"{mplan['name']} holds no balance yet." if mplan else "you keep no material plan reading it."))
