@@ -26,6 +26,7 @@ from . import my_plans
 from . import planning_roles
 from . import graph
 from . import plan_list
+from . import one_table
 from . import fact_library
 from . import exposure
 from . import dashboard
@@ -1823,12 +1824,12 @@ def slots():
 
 # ---- how each figure is calculated: the measure register ----
 RULES = """<h1>How each figure is calculated<small>every grid a person types into, its figures and the rule behind each — the calculation reads how a figure adds up and how a figure typed at a total spreads from this table, so what it says here is what the grid does</small></h1>
-{% for g in grids %}<h2 id="{{ g.grid }}"><a href="{{ g.href }}">{{ g.label }}</a><span class="count">{{ g.rows|length }} figure{{ 's' if g.rows|length != 1 }}{% if g.tabbed %} · {{ g.tabbed }} with a tab of {{ 'its' if g.tabbed == 1 else 'their' }} own{% endif %}</span></h2>
-<table class="rules"><thead><tr><th>Figure</th><th>How it is set</th><th>At a total</th><th>Typed at a total</th><th>Typed by</th></tr></thead><tbody>
-{% for r in g.rows %}<tr id="{{ g.grid }}-{{ r.measure }}" class="{{ '' if r.built else 'off' }}"><td><b>{{ r.label }}</b><div class="small muted">{{ r.unit }}</div></td>
+""" + one_table.BAR + """
+<table class="rules"><thead><tr><th>Grid</th><th>Figure</th><th>How it is set</th><th>At a total</th><th>Typed at a total</th><th>Typed by</th></tr></thead><tbody>
+{% for r in rows %}<tr id="{{ r.grid }}-{{ r.measure }}" class="{{ '' if r.built else 'off' }}"><td class="small">{% if r.first %}<span id="{{ r.grid }}"></span>{% endif %}<a href="{{ r.href }}">{{ r.grid_label }}</a>{% if r.tab %}<div class="muted">a tab of its own</div>{% endif %}</td><td><b>{{ r.label }}</b><div class="small muted">{{ r.unit }}</div></td>
 <td>{% if r.formula_says %}<b>{{ r.label|lower }} = {{ r.formula_says }}</b><div class="small">{{ r.set_says }}</div>{% else %}<span class="small">{{ r.set_says }}</span>{% endif %}{% if not r.built %}<div class="small muted">{{ r.not_built_says }}</div>{% endif %}</td>
 <td class="small">{{ r.rollup_says }}</td><td class="small">{{ r.breakback_says }}</td>
-<td class="small">{% if r.verb %}{{ r.holders|join(', ') or 'nobody yet' }}{% elif r.set_by == 'from a source' %}<span class="muted">kept at its source</span>{% else %}<span class="muted">nobody — calculated</span>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endfor %}
+<td class="small">{% if r.verb %}{{ r.holders|join(', ') or 'nobody yet' }}{% elif r.set_by == 'from a source' %}<span class="muted">kept at its source</span>{% else %}<span class="muted">nobody — calculated</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">How a figure adds up at a total and how a figure typed at a total spreads are settings: the calculation reads them from this table, so a changed row changes what the grid does. The formulas are written into the calculation and checked against the words above every time the build is tested — no formula is worked out from this page. A figure typed at a total is written down to every figure beneath it the moment it is typed; the total is then their sum, and the last figure typed wins. A greyed row is named and not yet calculable. Where each figure's source is declared: <a href="{{ url_for('plan.slots') }}">Where each number comes from</a>.</p>
 <style>table.rules td{vertical-align:top}table.rules td:nth-child(2){min-width:18rem}</style>"""
 
@@ -1836,12 +1837,12 @@ RULES = """<h1>How each figure is calculated<small>every grid a person types int
 @plan.get("/rules")
 def rules():
     try:
-        grids: dict[str, dict] = {}
+        rows, seen = [], set()                   # one table (ambiguity #352): the grid is a column and a filter, never a heading
         for r in reads.grid_measures():
-            g = grids.setdefault(r["grid"], {"grid": r["grid"], "label": r["grid_label"], "href": url_for(r["grid_page"]), "rows": []})
-            g["rows"].append({**r, "holders": reads.holders(r["verb"]) if r["verb"] else []})
-            g["tabbed"] = sum(1 for x in g["rows"] if x["grid"] == "finance" and x["measure"] in FIN_TABS)
-        return _page(RULES, title="How each figure is calculated", active="rules", grids=list(grids.values()))
+            rows.append({**r, "href": url_for(r["grid_page"]), "holders": reads.holders(r["verb"]) if r["verb"] else [], "first": r["grid"] not in seen,
+                         "tab": r["grid"] == "finance" and r["measure"] in FIN_TABS})
+            seen.add(r["grid"])
+        return _page(RULES, title="How each figure is calculated", active="rules", **one_table.pick(rows, [("grid_label", "Grid")], request.args))
     except Busy as e:
         return _busy("How each figure is calculated", e)
 
@@ -1851,7 +1852,7 @@ STRUCTURES = """<h1>Structures as loaded<small>what the plan was given, from whi
 <div class="cards">{% for s in loads %}<div class="card"><b>{{ s.structure_name }}</b><div class="small muted">{{ s.source_system }}</div>
 <div style="font-size:1.6rem;margin:.4rem 0 .1rem">{{ s.members|n }}</div><div class="small">{{ s.says }}</div>
 <div class="small" style="margin-top:.5rem">loaded {{ s.latest }}<br><span class="muted">the load before {{ s.previous }}</span></div>
-<div class="small" style="margin-top:.4rem">{% if s.n_new or s.n_changed or s.n_gone %}<a href="#changes-{{ s.structure }}">{{ s.n_new }} new · {{ s.n_changed }} changed · {{ s.n_gone }} gone</a>{% else %}no change since the load before{% endif %}</div></div>{% endfor %}</div>
+<div class="small" style="margin-top:.4rem">{% if s.n_new or s.n_changed or s.n_gone %}<a href="{{ url_for('plan.structures', f_structure_name=s.structure_name) }}#changes">{{ s.n_new }} new · {{ s.n_changed }} changed · {{ s.n_gone }} gone</a>{% else %}no change since the load before{% endif %}</div></div>{% endfor %}</div>
 <h2 id="unfit">Not yet fit to plan<span class="count">{{ unfit|length }} gap{{ '' if unfit|length == 1 else 's' }} · a member missing what the plan needs — fixed where the structure is kept, by its owner</span></h2>
 {% if unfit %}<table><thead><tr><th>Structure</th><th>Member</th><th>Name</th><th>Lacks</th><th>Status</th><th>Ask</th></tr></thead><tbody>
 {% for u in unfit %}<tr><td>{{ u.structure }}</td><td><code>{{ u.member_code }}</code></td><td>{{ u.member_name }}</td><td>{{ u.lacks }}</td><td class="small">{{ u.note or '' }}</td><td class="small">{{ u.owners or 'nobody holds it yet' }}</td></tr>{% endfor %}</tbody></table>
@@ -1864,9 +1865,11 @@ STRUCTURES = """<h1>Structures as loaded<small>what the plan was given, from whi
 <h2 id="doors">Open disagreements by door<span class="count">where what arrived and the plan's structures disagree, and nobody has decided</span></h2>
 <table><thead><tr><th>Door</th><th>Waiting</th><th class="n">Items</th><th>Decided by</th></tr></thead><tbody>
 {% for d in disagreements %}<tr><td>{{ d.door }}</td><td><a href="{{ d.href }}">{{ d.name }}</a></td><td class="n">{{ d['items'] }}</td><td class="small">{{ d.whose or '' }}</td></tr>{% endfor %}</tbody></table>
-{% for s in loads %}{% set rows = changes|selectattr('structure', 'equalto', s.structure)|list %}{% if rows %}<h2 id="changes-{{ s.structure }}">{{ s.structure_name }}: since the load before<span class="count">{{ s.previous }} → {{ s.latest }}</span></h2>
-<table><thead><tr><th>Member</th><th>Name</th><th>Change</th><th>What</th></tr></thead><tbody>
-{% for c in rows %}<tr class="{{ 'added' if c.change == 'new' else ('off' if c.change == 'gone' else '') }}"><td><code>{{ c.member_code }}</code></td><td>{{ c.member_name }}</td><td>{{ c.change }}</td><td class="small">{{ c.what or '' }}</td></tr>{% endfor %}</tbody></table>{% endif %}{% endfor %}
+<h2 id="changes">Since the load before<span class="count">every structure's members new, changed or gone since its load before · the structure a column and a filter</span></h2>
+<form class="toolbar" method="get" action="#changes">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ shown }} of {{ of_all }}</span></form>
+{% if rows %}<table><thead><tr><th>Structure</th><th>Loads</th><th>Member</th><th>Name</th><th>Change</th><th>What</th></tr></thead><tbody>
+{% for c in rows %}<tr class="{{ 'added' if c.change == 'new' else ('off' if c.change == 'gone' else '') }}"><td>{{ c.structure_name }}</td><td class="small">{{ c.loads }}</td><td><code>{{ c.member_code }}</code></td><td>{{ c.member_name }}</td><td>{{ c.change }}</td><td class="small">{{ c.what or '' }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">No member changed since the load before.</p>{% endif %}
 <p class="hint">Nothing on this page is editable. The plan reads each structure as it is loaded and says what it needs; creating, cleansing and governing the records is done where they are kept. Ask the owner named — the plan reads the next load.</p>"""
 
 
@@ -1878,7 +1881,11 @@ def structures():
                   ("the promotions system", "plan.worklist_promo_held", url_for("plan.events") + "#held"),
                   ("the forecasting system", "plan.worklist_forecast_queue", url_for("plan.forecast", accounts="all") + "#queue")]
         dis = [{"door": d, "name": h[s]["name"], "items": h[s]["items"], "whose": h[s]["whose"], "href": href} for d, s, href in doors_ if s in h]
-        return _page(STRUCTURES, title="Structures as loaded", active="structures", loads=reads.structure_loads(), changes=reads.structure_changes(),
+        loads = reads.structure_loads()
+        said = {x["structure"]: x for x in loads}       # one table (ambiguity #352): the structure is a column and a filter, never a heading
+        changes = [{**c, "structure_name": (said.get(c["structure"]) or {}).get("structure_name") or c["structure"],
+                    "loads": f"{(said.get(c['structure']) or {}).get('previous')} → {(said.get(c['structure']) or {}).get('latest')}"} for c in reads.structure_changes()]
+        return _page(STRUCTURES, title="Structures as loaded", active="structures", loads=loads, **one_table.pick(changes, [("structure_name", "Structure"), ("change", "Change")], request.args),
                      unfit=reads.structure_unfit(), provisional=reads.provisional(), disagreements=dis)
     except Busy as e:
         return _busy("Structures as loaded", e)
@@ -2405,12 +2412,13 @@ STRUCTURE = """<h1>Their structure to ours<small>how the promotions system's cod
 <table><thead><tr><th>Subject</th><th>Their code</th><th>Their description</th><th></th><th>Ours</th><th>What ours is</th></tr></thead><tbody>
 {% for x in example.lines %}<tr><td>{{ x.say }}</td><td><code>{{ x.local_code }}</code></td><td>{{ x.local_description or '' }}</td><td>→</td><td>{{ x.target_code or '—' }}</td><td class="small">{{ x.what }}</td></tr>{% endfor %}
 </tbody></table>{% endif %}
-{% for subj in order %}<h2 id="{{ subj }}">{{ say[subj]|capitalize }} → {{ ours_say[subj] }}<span class="count">{{ by[subj]|length }} code{{ '' if by[subj]|length == 1 else 's' }}</span></h2>
-<table><thead><tr><th>Their code</th><th>Their description</th><th></th><th>Ours</th><th>What ours is</th><th>State</th></tr></thead><tbody>
-{% for m in by[subj] %}<tr class="{{ '' if m.in_force else 'added' }}"><td><code>{{ m.local_code }}</code></td><td>{{ m.local_description or '' }}</td><td>→</td>
+<h2 id="codes">Every code<span class="count">each of their codes and the one of ours it lands on · the subject a column and a filter</span></h2>
+<form class="toolbar" method="get" action="#codes">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ shown }} of {{ of_all }}</span></form>
+<table><thead><tr><th>Subject</th><th>Their code</th><th>Their description</th><th></th><th>Ours</th><th>What ours is</th><th>State</th></tr></thead><tbody>
+{% for m in rows %}<tr class="{{ '' if m.in_force else 'added' }}"><td class="small">{{ m.subject_says }}</td><td><code>{{ m.local_code }}</code></td><td>{{ m.local_description or '' }}</td><td>→</td>
 <td>{% if m.target_code %}{{ m.target_code }} <span class="muted small">{{ m.target_name or '' }}</span>{% else %}<span class="muted">not mapped</span>{% endif %}</td>
-<td class="small">{{ m.what }}</td><td>{% if m.in_force %}{{ m.review_state }}{% else %}<a href="{{ url_for('plan.mapping') }}#{{ m.subject }}-{{ m.local_code }}-ALL"><span class="state">{{ 'proposed' if m.review_state == 'proposed' else 'waiting' }}</span></a>{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% endfor %}
+<td class="small">{{ m.what }}</td><td>{{ m.state_says if m.in_force else '' }}{% if not m.in_force %}<a href="{{ url_for('plan.mapping') }}#{{ m.subject }}-{{ m.local_code }}-ALL"><span class="state">{{ m.state_says }}</span></a>{% endif %}</td></tr>{% endfor %}
+</tbody></table>
 <p class="hint">Rows marked at the left edge are not yet in force: a proposal waiting for review, or a code seen in a file and not mapped — every event that uses one is held until it is. Our lists are fixed; a reviewer places a code on one of ours, never adds to them.</p>
 <style>table.pairs{box-shadow:none;background:transparent;border:0}table.pairs td,table.pairs th{background:transparent;border-bottom:1px solid var(--rule)}</style>"""
 
@@ -2460,8 +2468,11 @@ def mapping_structure():
                 m = next((x for x in st.get(subj, []) if x["local_code"] == code), {})
                 lines.append({"say": promotions.SAY[subj], "local_code": code, "local_description": m.get("local_description"), "target_code": target, "what": m.get("what", "")})
             example = {"event_id": sent["event_id"], "lines": lines}
-        return _page(STRUCTURE, title="Their structure to ours", active="structure", width="none", by={k: st.get(k, []) for k in promotions.SUBJECTS},
-                     order=promotions.SUBJECTS, say=promotions.SAY, ours_say=OURS_SAY, example=example)
+        codes = [{**m, "subject": subj, "subject_says": f"{promotions.SAY[subj].capitalize()} → {OURS_SAY[subj]}",       # one table (ambiguity #352): the subject is a column and a filter
+                  "state_says": m["review_state"] if m["in_force"] else ("proposed" if m["review_state"] == "proposed" else "waiting")}
+                 for subj in promotions.SUBJECTS for m in st.get(subj, [])]
+        return _page(STRUCTURE, title="Their structure to ours", active="structure", width="none", example=example,
+                     **one_table.pick(codes, [("subject_says", "Subject"), ("state_says", "State")], request.args))
     except Busy as e:
         return _busy("Their structure to ours", e)
 

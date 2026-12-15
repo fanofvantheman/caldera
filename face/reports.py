@@ -24,6 +24,7 @@ from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
+from . import one_table
 from .words import said
 
 COLUMNS = ["report_id", "owner", "report_name", "measures", "rows_axis", "rows_level", "columns_axis", "versions", "compare",
@@ -51,7 +52,7 @@ PICK = """<h1>Reports<small>a saved question over the plan's own measures — dr
 {% for g in grids %}<fieldset><legend>{{ g.label }}</legend>{% for m in g.measures %}<label class="small pick"><input type="checkbox" name="measure" value="{{ m.key }}"> {{ m.label }} <span class="muted">· {{ m.rollup_says }} · by {{ m.axes_said }}</span></label>{% endfor %}</fieldset>{% endfor %}
 <div class="form-row"><label class="small">rows <select name="rows">{% for o in row_options %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select></label>
 <label class="small">across <select name="columns_axis"><option value="fiscal_year">fiscal years</option><option value="period">periods</option></select></label>
-<label class="small">versions <select name="versions" multiple size="3">{% for v in versions %}<option value="{{ v.version_id }}" {{ 'selected' if loop.first }}>{{ v.version_id }}</option>{% endfor %}</select></label>
+<label class="small">plans <select name="versions" multiple size="3">{% for v in versions %}<option value="{{ v.version_id }}" {{ 'selected' if loop.first }}>{{ v.version_id }}</option>{% endfor %}</select></label>
 <label class="small"><span><input type="checkbox" name="compare" value="Y"> the first less the second</span></label>
 <label class="small">material <input name="filter_material" size="12" placeholder="all"></label><label class="small">customer <input name="filter_customer" size="10" placeholder="all"></label></div>
 <p><button class="primary">Save the report</button> <span class="hint">a question, not a copy of figures: it is drawn fresh each time it is opened, as whoever opens it</span></p></form>{% endif %}
@@ -60,15 +61,25 @@ PICK = """<h1>Reports<small>a saved question over the plan's own measures — dr
 <p class="hint">Asked in a sentence is not offered: the plan has no assistant yet. A report shared by its link reads as whoever opens it.</p>
 <style>fieldset{border:1px solid var(--rule);margin:.6rem 0;padding:.4rem .8rem}legend{font-weight:600}.pick{display:block}.form-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.form-row .grow{flex:1;display:flex;flex-direction:column}.form-row label{display:flex;flex-direction:column;gap:.2rem}</style>"""
 
-DRAW = """<h1>{{ r.report_name }}<small>{{ r.rows_said }} × {{ r.columns_said }}{% if r.versions %} · {{ r.versions.replace(';', ', ') }}{% endif %}{% if filters %} · {{ filters }}{% endif %} · made by {{ r.owner }}, drawn as {{ reader }}</small></h1>
+DRAW = """<h1>{{ r.report_name }}<small>{{ r.rows_said }} × {{ r.columns_said }}{% if r.versions %} · {{ r.versions.replace(';', ', ') }}{% endif %}{% if scope %} · {{ scope }}{% endif %} · made by {{ r.owner }}, drawn as {{ reader }}</small></h1>
 {% if refused %}<p class="lede">{{ refused }}</p>{% else %}
-{% for t in tables %}<h2>{{ t.title }}<span class="count">{{ t.says }}</span></h2>
-{% if t.note %}<p class="hint">{{ t.note }}</p>{% endif %}
-<div class="finwrap"><table><thead><tr><th>{{ r.rows_said }}</th>{% for c in t.cols %}<th class="n">{{ c }}</th>{% endfor %}</tr></thead><tbody>
-{% for row in t.rows %}<tr class="{{ 'total' if row.total }}"><td>{% if row.total %}<b>{{ row.label }}</b>{% else %}{{ row.label }}{% endif %}</td>{% for x in row.cells %}<td class="n">{{ x }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ t.cols|length + 1 }}" class="muted">Nothing.</td></tr>{% endfor %}</tbody></table></div>{% endfor %}{% endif %}
-{% if held_from %}<p class="hint">Each version is read as its own models hold it: {% for v in held_from %}{{ v.version_id }} plans from {{ v.after }}{% if v.actual %} — its actual months before that are not part of it{% endif %}{{ '; ' if not loop.last }}{% endfor %}. A difference is read only where both versions have the figure.</p>{% endif %}
+""" + one_table.BAR + """
+{% for n in notes %}<p class="hint">{{ n }}</p>{% endfor %}
+<div class="finwrap"><table><thead><tr><th>Figure</th><th>Plan</th><th>{{ r.rows_said }}</th>{% for c in cols %}<th class="n">{{ c }}</th>{% endfor %}</tr></thead><tbody>
+{% for row in rows %}<tr class="{{ 'total' if row.total }}"><td class="small">{{ row.figure }}<div class="muted">{{ row.says }}</div></td><td class="small">{{ row.plan }}</td><td>{% if row.total %}<b>{{ row.label }}</b>{% else %}{{ row.label }}{% endif %}</td>{% for x in row.cells %}<td class="n">{{ x }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ cols|length + 3 }}" class="muted">Nothing.</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if held_from %}<p class="hint">Each plan is read as its own models hold it: {% for v in held_from %}{{ v.version_id }} plans from {{ v.after }}{% if v.actual %} — its actual months before that are not part of it{% endif %}{{ '; ' if not loop.last }}{% endfor %}. A difference is read only where both plans have the figure.</p>{% endif %}
 <p class="hint">Each figure adds up by its measure's own rule — <a href="{{ url_for('plan.rules') }}">how each figure is calculated</a>. Drawn now from the plan as the last run left it; nothing is stored with the report but the question. <a href="{{ url_for('plan.reports') }}">Reports</a></p>
 <style>.finwrap{overflow-x:auto}</style>"""
+
+
+def one(tables: list[dict], args) -> dict:
+    """The drawn figures as one table (ambiguity #352): the figure and the plan are columns and filters, never a heading;
+    the columns across are every one any figure has."""
+    cols = sorted({c for t in tables for c in t["cols"]})
+    rows = [{**row, "figure": t["figure"], "plan": t["plan"], "says": t["says"] if row.get("total") else "",
+             "cells": [dict(zip(t["cols"], row["cells"])).get(c, "") for c in cols]} for t in tables for row in t["rows"]]
+    return {**one_table.pick(rows, [("figure", "Figure"), ("plan", "Plan")], args), "cols": cols,
+            "notes": list(dict.fromkeys(t["note"].strip() for t in tables if t["note"].strip()))}
 
 
 def measures() -> dict[str, dict]:
@@ -119,8 +130,8 @@ def checks_for(d: dict, ms: dict, who: str, roles, known_versions: set) -> list[
         {"check": "measures the plan defines", "ok": bool(keys) and not unknown, "says": f"{len(keys)} measure{'s' if len(keys) != 1 else ''}" if keys and not unknown else (f"{', '.join(unknown)} — not in the register" if unknown else "a report asks for one measure or more")},
         {"check": "rows every measure can be read by", "ok": rows_ok and level_ok, "says": f"{AXIS_SAID.get(d['rows_axis'], d['rows_axis'])}" + (f" by {d.get('rows_level')}" if d.get("rows_level") else "") if rows_ok and level_ok else f"not every measure can be read by {AXIS_SAID.get(d['rows_axis'], d['rows_axis'])}" + ("" if level_ok else " at that level")},
         {"check": "across, the same", "ok": cols_ok, "says": AXIS_SAID.get(d["columns_axis"], d["columns_axis"]) if cols_ok else f"not every measure has {AXIS_SAID.get(d['columns_axis'], d['columns_axis'])}"},
-        {"check": "versions", "ok": (not versioned or bool(versions)) and set(versions) <= known_versions and (not d.get("compare") or len(versions) == 2),
-         "says": ", ".join(versions) + (" — the first less the second" if d.get("compare") else "") if versions else ("none needed" if not versioned else "a measure with versions needs one")},
+        {"check": "plans", "ok": (not versioned or bool(versions)) and set(versions) <= known_versions and (not d.get("compare") or len(versions) == 2),
+         "says": ", ".join(versions) + (" — the first less the second" if d.get("compare") else "") if versions else ("none needed" if not versioned else "a measure held by plan needs one")},
         {"check": "filters", "ok": f_ok, "says": ", ".join(f"{a} {n}" for a, n in filters) or "none"},
     ]
 
@@ -165,18 +176,18 @@ def draw(d: dict, ms: dict, who: str, roles, node_label=None) -> list[dict]:
             grid[v] = (body, tot)
         cols = sorted({b["c"] for body, tot in grid.values() for b in body if b["c"] is not None})
         label = {b["r"]: (node_label(rows_axis, b["r"]) if hier and node_label else b["r"]) for body, _ in grid.values() for b in body}
-        def table(v, body, tot, title):
+        def table(v, body, tot, title, plan=""):
             rows = defaultdict(dict)
             for b in body:
                 rows[b["r"]][b["c"]] = "withheld" if b["held"] else _cell(b["val"], m["shown_as"])
             out = [{"label": label.get(r, r), "cells": [rows[r].get(c, "") for c in cols]} for r in sorted(rows, key=lambda x: str(x))]
             t = {b["c"]: ("withheld" if b["held"] else _cell(b["val"], m["shown_as"])) for b in tot}
             out.append({"label": "Total", "total": True, "cells": [t.get(c, "") for c in cols]})
-            return {"title": title, "cols": cols, "rows": out, "says": m["rollup_says"],
+            return {"title": title, "figure": f"{m['grid_label']} · {m['label']}", "plan": plan, "cols": cols, "rows": out, "says": m["rollup_says"],
                     "note": ("Withheld: lines of individual pay reach these cells, read only by the holders of " + said(m["withheld_verb"]) + "." if hidden and any(b["held"] for b in body) else "")
-                            + ("" if m["version_column"] else " The strategic plan has no version: versions do not apply to it.")}
+                            + ("" if m["version_column"] else " The strategic plan has no plan of its own beside it: the plans chosen do not apply to it.")}
         for v in runs:
-            tables.append(table(v, *grid[v], f"{m['grid_label']} · {m['label']}" + (f" · {v}" if v else "")))
+            tables.append(table(v, *grid[v], f"{m['grid_label']} · {m['label']}" + (f" · {v}" if v else ""), v or "no plan"))
         if d.get("compare") and len(runs) == 2 and runs[0]:
             a, b = ({(x["r"], x["c"]): x for x in grid[v][0]} for v in runs)
             ta, tb = ({x["c"]: x for x in grid[v][1]} for v in runs)
@@ -186,7 +197,7 @@ def draw(d: dict, ms: dict, who: str, roles, node_label=None) -> list[dict]:
             diff = [{"r": r, "c": c, "val": less(a.get((r, c)), b.get((r, c))), "held": bool((a.get((r, c)) or {}).get("held") or (b.get((r, c)) or {}).get("held"))}
                     for r, c in set(a) | set(b)]
             dt_ = [{"c": c, "val": less(ta.get(c), tb.get(c)), "held": bool((ta.get(c) or {}).get("held") or (tb.get(c) or {}).get("held"))} for c in set(ta) | set(tb)]
-            tables.append(table(None, diff, dt_, f"{m['grid_label']} · {m['label']} · {runs[0]} less {runs[1]}"))
+            tables.append(table(None, diff, dt_, f"{m['grid_label']} · {m['label']} · {runs[0]} less {runs[1]}", f"{runs[0]} less {runs[1]}"))
     return tables
 
 
@@ -241,7 +252,7 @@ def register(bp, page, who_fn, busy, session, roles) -> None:
                 vp = reads.version_periods(vid)
                 if vp["plan"]:
                     held_from.append({"version_id": vid, "after": vp["plan"][0], "actual": bool(vp["actual"])})
-            return page(DRAW, title=d["report_name"], active="reports", r=r, reader=who, refused=refused, filters=filters, held_from=held_from,
-                        tables=[] if refused else draw(d, ms, who, roles, reads.node_label))
+            return page(DRAW, title=d["report_name"], active="reports", r=r, reader=who, refused=refused, scope=filters, held_from=held_from,
+                        **one([] if refused else draw(d, ms, who, roles, reads.node_label), request.args))
         except Busy as e:
             return busy("Reports", e)

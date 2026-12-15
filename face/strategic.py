@@ -8,6 +8,15 @@ the next step. Registered on the plan's blueprint by `register(...)`, called fro
 from __future__ import annotations
 
 from chassis.warehouse import Busy, q
+from flask import request
+
+from . import one_table
+
+def _one(kinds: list[dict]) -> dict:
+    """The capacities as one table (ambiguity #352): the capacity is a column and a filter, never a heading."""
+    d = one_table.pick(kinds, [("label", "Capacity")], request.args)
+    return {"kinds": d.pop("rows"), **d}
+
 
 PAGE = """<h1>Five-year plan<small>{{ sp.plan_name }} · {{ sp.plan_id }} · the latest view {{ sp.latest_view }} rolled up where it reaches, grown by category beyond; the few capacities that would force a decision, by year</small></h1>
 <p class="hint">Year one is the business plan's year, read here as the latest view reads it — its closed periods as shipped. A year counts as inside when its closed periods and the latest view's periods make all of it — {{ inside|join(', ') }}; {{ beyond|join(' and ') }} {{ 'is' if beyond|length == 1 else 'are' }} grown from FY{{ last_inside }} by the rates below, with the channel mix and the net price per case held. Nothing here is re-entered: change the latest view and this page follows on the next run.</p>
@@ -22,19 +31,18 @@ PAGE = """<h1>Five-year plan<small>{{ sp.plan_name }} · {{ sp.plan_id }} · the
 {% for g in growth %}<tr><td>{{ g.name }}</td>{% for y in beyond_years %}<td class="n">{{ g.by.get(y)|pct1s }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
 <p class="hint">The rates are a register, kept by Finance as part of the modelling; typing them on this page is not built yet.</p>
 <h2>The capacities<span class="count">the five the plan declares — the rest are not modelled</span></h2>
-{% for k in kinds %}<h3>{{ k.label }} <span class="small muted">· {{ k.unit }} · tiers: {{ k.tiers }}</span></h3>
-{% if k.computed == 'computed' %}<table class="sp"><thead><tr><th>{{ 'Plant' if k.kind == 'production' else '' }}</th><th></th>{% for y in years %}<th class="n {{ 'beyond' if y.beyond }}">FY{{ y.fy }}</th>{% endfor %}<th>First break</th></tr></thead><tbody>
-{% for n in k.nodes %}<tr class="first"><td rowspan="4" class="node"><b>{{ n.name }}</b><div class="small muted">as registered: {{ n.tier0_is }}</div></td><td class="small muted">tier 0 · as registered</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }}"{% if x and x.availability_held %} title="past the machine register: its last year held"{% endif %}>{{ x.available_tier0|n if x }}{% if x and x.availability_held %}*{% endif %}</td>{% endfor %}
+""" + one_table.BAR + """
+<div class="finwrap"><table class="sp"><thead><tr><th>Capacity</th><th>Where</th><th></th>{% for y in years %}<th class="n {{ 'beyond' if y.beyond }}">FY{{ y.fy }}</th>{% endfor %}<th>First break</th></tr></thead><tbody>
+{% for k in kinds %}{% set cap %}<b>{{ k.label }}</b><div class="small muted">{{ k.unit }} · tiers: {{ k.tiers }}</div>{% endset %}
+{% if k.computed == 'computed' %}{% for n in k.nodes %}<tr class="first"><td rowspan="4" class="node">{{ cap }}</td><td rowspan="4" class="node"><b>{{ n.name }}</b><div class="small muted">as registered: {{ n.tier0_is }}</div></td><td class="small muted">tier 0 · as registered</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }}"{% if x and x.availability_held %} title="past the machine register: its last year held"{% endif %}>{{ x.available_tier0|n if x }}{% if x and x.availability_held %}*{% endif %}</td>{% endfor %}
 <td rowspan="4" class="small">{% if n.first_break %}<b>FY{{ n.first_break }}</b> — {{ n.breaks_says }}{% else %}none by FY{{ years[-1].fy }} — the highest year is FY{{ n.peak_fy }} at {{ n.peak|pct1 }} of tier 0{% endif %}</td></tr>
 <tr><td class="small muted">tier 1 · one more shift</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }}">{{ x.available_tier1|n if x }}</td>{% endfor %}</tr>
 <tr><td class="small muted">load</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }}" title="{{ x.load_from if x }}">{{ x.load|n if x }}</td>{% endfor %}</tr>
-<tr><td class="small muted">load ÷ tier 0</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }} {{ 'over' if x and x.util and x.util > 1 }}">{{ x.util|pct1 if x }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
-<p class="hint">{{ k.says }} A year's hours spread the fruit campaign over the year: a line that is full in the campaign weeks can read well under its tier here — the weekly reading belongs to the supply plan's capacity page, not yet built. * past the register, its last year held.</p>
-{% elif k.computed == 'load only' %}<table class="sp"><thead><tr><th></th>{% for y in years %}<th class="n {{ 'beyond' if y.beyond }}">FY{{ y.fy }}</th>{% endfor %}</tr></thead><tbody>
-<tr><td class="small muted">available</td>{% for y in years %}<td class="n muted">—</td>{% endfor %}</tr>
-{% for n in k.nodes %}<tr><td class="small muted">load · receivables at terms</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }}" title="{{ x.load_from if x }}">{{ x.load|aud if x }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
-<p class="hint">{{ k.says }}</p>
-{% else %}<p class="hint notbuilt"><b>No data behind this capacity.</b> {{ k.says }} Nothing is shown rather than a number nobody could check.</p>{% endif %}{% endfor %}
+<tr><td class="small muted">load ÷ tier 0</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }} {{ 'over' if x and x.util and x.util > 1 }}">{{ x.util|pct1 if x }}</td>{% endfor %}</tr>{% endfor %}
+{% elif k.computed == 'load only' %}{% for n in k.nodes %}<tr class="first"><td rowspan="2" class="node">{{ cap }}</td><td rowspan="2" class="node"><b>{{ n.name }}</b></td><td class="small muted">available</td>{% for y in years %}<td class="n muted">—</td>{% endfor %}<td rowspan="2"></td></tr>
+<tr><td class="small muted">load · receivables at terms</td>{% for y in years %}{% set x = n.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }}" title="{{ x.load_from if x }}">{{ x.load|aud if x }}</td>{% endfor %}</tr>{% endfor %}
+{% else %}<tr class="first"><td class="node">{{ cap }}</td><td colspan="{{ years|length + 3 }}" class="small muted"><b>No data behind this capacity.</b> Nothing is shown rather than a number nobody could check.</td></tr>{% endif %}{% endfor %}</tbody></table></div>
+{% for k in kinds %}<p class="hint"><b>{{ k.label }}.</b> {{ k.says }}{% if k.computed == 'computed' %} A year's hours spread the fruit campaign over the year: a line that is full in the campaign weeks can read well under its tier here — the weekly reading belongs to the supply plan's capacity page, not yet built. * past the register, its last year held.{% endif %}</p>{% endfor %}
 <style>.finwrap{overflow-x:auto}table.sp td.n,table.sp th.n{white-space:nowrap;vertical-align:top}table.sp .src{display:block;font-size:.72rem;color:var(--muted)}table.sp td.node{vertical-align:top;min-width:10rem}
 table.sp tr.first td{border-top:1px solid var(--rule)}table.sp .beyond{background:color-mix(in srgb,var(--muted) 6%,transparent)}table.sp td.over{font-weight:700}.notbuilt{border-left:2px solid var(--rule);padding-left:.6rem}</style>"""
 
@@ -81,6 +89,6 @@ def register(bp, page, busy) -> None:
                 kinds.append({**k, "nodes": list(nodes.values())})
             return page(PAGE, title="Five-year plan", active="strategic", width="none", sp=sp, years=years, cats=cats_l, total=total,
                         inside=[f"FY{y}" for y in fys if y not in grown], beyond=[f"FY{y}" for y in sorted(grown)], last_inside=last_inside,
-                        growth=list(growth.values()), beyond_years=sorted(grown), kinds=kinds)
+                        growth=list(growth.values()), beyond_years=sorted(grown), **_one(kinds))
         except Busy as e:
             return busy("Five-year plan", e)

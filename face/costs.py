@@ -10,7 +10,7 @@ from chassis import door
 from chassis.warehouse import Busy, q
 from flask import request, url_for
 
-from . import doors
+from . import doors, one_table
 
 ENTITY_NOTE = ("Two legal entities, each on its own ledger with its own cost centres; the plan reads both at its own cost centres. "
                "Intercompany charges between them are left out — each entity's costs are its own spend with third parties.")
@@ -108,12 +108,12 @@ ENTITIES = """<h1>Entities and ledgers<small>each legal entity, the ledger it ke
 <div class="cards">{% for e in entities %}<div class="card"><b>{{ e.entity_name }}</b> <span class="small muted">{{ e.entity_code }}</span>
 <div class="small">{{ e.ledger }} · in the plan from {{ e.joined_period }} ({{ e.joined_on }}) · payroll in {{ e.state }}</div><div class="small muted">{{ e.note }}</div>
 <div class="small">{{ e.n }} ledger cost centres · {{ e.year|aud }} over the last twelve closed periods</div></div>{% endfor %}</div>
-{% for e in entities %}<h2>{{ e.entity_name }} — the {{ e.ledger }}<span class="count">its cost centres as the ledger has them</span></h2>
-<table><thead><tr><th>Ledger cost centre</th><th>Plan's cost centre</th><th>From</th><th>How</th><th class="n">Last twelve closed periods</th></tr></thead><tbody>
-{% for l in ledgers if l.entity_code == e.entity_code %}<tr class="{{ '' if l.cost_centre_code else 'off' }}"><td><code>{{ l.ledger_cost_centre }}</code> {{ l.ledger_name }}</td>
+""" + one_table.BAR + """
+<table><thead><tr><th>Entity · ledger</th><th>Ledger cost centre</th><th>Plan's cost centre</th><th>From</th><th>How</th><th class="n">Last twelve closed periods</th></tr></thead><tbody>
+{% for l in rows %}<tr class="{{ '' if l.cost_centre_code else 'off' }}"><td class="small">{{ l.entity_ledger }}</td><td><code>{{ l.ledger_cost_centre }}</code> {{ l.ledger_name }}</td>
 <td>{% if l.cost_centre_code %}{{ l.cost_centre_name }} <span class="small muted">{{ l.cost_centre_code }}</span>{% elif l.how %}<span class="state">left out</span> <span class="small">{{ l.note or '' }}</span>{% else %}<span class="state">not mapped</span> <a class="small" href="{{ url_for('plan.cost_mapping') }}">decide</a>{% endif %}</td>
 <td class="small">{{ l.valid_from or '' }}</td><td class="small">{{ {'loaded': 'as loaded', 'map_to': 'mapped on the review', 'open_new': 'opened on the review', 'leave_out': 'left out on the review'}.get(l.how, '') }}{% if l.mapped_by %} · {{ l.mapped_by }}{% endif %}</td>
-<td class="n">{{ l.year|aud }}</td></tr>{% endfor %}</tbody></table>{% endfor %}
+<td class="n">{{ l.year|aud }}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">One chart of accounts for both: Riverbend moved onto Caldera's accounts when it was bought and kept its own cost centres. The mapping is effective-dated, so a ledger that re-cuts its cost centres is read through the mapping in force at each period's start.</p>"""
 
 ACTUALS = """<h1>Actuals<small>FY{{ fy }} · the ledgers' actuals by {{ "each ledger's own cost centre" if at == 'ledger' else "the plan's cost centre" }} × account · closed periods · {{ entity_label }}</small></h1>
@@ -213,7 +213,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles=None) -> None:
             _, entity, _ = node_of(ctx_fn())
             ents = [{**e, "n": sum(1 for l in ledgers if l["entity_code"] == e["entity_code"]),
                      "year": sum(l["year"] or 0 for l in ledgers if l["entity_code"] == e["entity_code"])} for e in entities() if entity in ("", e["entity_code"])]
-            return page(ENTITIES, title="Entities and ledgers", active="cc_entities", entities=ents, ledgers=ledgers, entity_note=ENTITY_NOTE, **paid)
+            said = {e["entity_code"]: f"{e['entity_name']} — the {e['ledger']}" for e in ents}      # one table (ambiguity #352): the entity is a column and a filter
+            rows = [{**l, "entity_ledger": said[l["entity_code"]]} for l in ledgers if l["entity_code"] in said]
+            return page(ENTITIES, title="Entities and ledgers", active="cc_entities", entities=ents, entity_note=ENTITY_NOTE, **paid,
+                        **one_table.pick(rows, [("entity_ledger", "Entity")], request.args))
         except Busy as e:
             return busy("Entities and ledgers", e)
 

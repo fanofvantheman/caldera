@@ -18,6 +18,7 @@ from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
+from . import one_table
 from .words import said
 
 VERB = "register.roles.maintain"
@@ -27,13 +28,12 @@ CLASS_SAID = {"enter": "enters", "maintain": "keeps", "decide": "decides", "read
 CLASS_ORDER = ["enter", "maintain", "decide", "run", "read"]
 
 RIGHTS = """<h1>Rights<small>every right the plan has — what a role is made of; where it is held and for which kind of plan are on the assignment</small></h1>
-<div class="toolbar"><span class="seg">{% for k, label in views %}{% if k == by %}<b>{{ label }}</b>{% else %}<a href="{{ url_for('plan.roles', by=k) }}">{{ label }}</a>{% endif %}{% endfor %}</span></div>
 <p class="hint">A role is a named set of these, of any size. The list is closed: a role — ours or your own — grants nothing that is not on it, and every check on who may do what is written on the rights, so a role you compose is held to the same rules as the ones we ship.</p>
-{% for g in groups %}<h2>{{ g.label }}<span class="count">{{ g.rights|length }}</span></h2>
-<table><thead><tr><th>Right</th><th>{{ 'Class' if by == 'group' else 'Group' }}</th><th>Granted by</th><th class="n">Held by</th></tr></thead><tbody>
-{% for r in g.rights %}<tr><td>{{ r.said }}<div class="small muted"><code>{{ r.verb }}</code></div></td><td class="small">{{ r.class_said if by == 'group' else r.verb_group }}</td>
+""" + one_table.BAR + """
+<table><thead><tr><th>Right</th><th>Group</th><th>Class</th><th>Granted by</th><th class="n">Held by</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.said }}<div class="small muted"><code>{{ r.verb }}</code></div></td><td class="small">{{ r.verb_group }}</td><td class="small">{{ r.class_label }}</td>
 <td class="small">{% for x in r.roles %}{{ x.role_name }}{% if x.own %} <span class="state">your own</span>{% endif %}{{ ', ' if not loop.last }}{% else %}<span class="muted">no role{% if r.verb == 'mapping.propose' %} — the mapping tool's first pass, held by no person{% endif %}</span>{% endfor %}</td>
-<td class="n">{{ r.people or '' }}</td></tr>{% endfor %}</tbody></table>{% endfor %}"""
+<td class="n">{{ r.people or '' }}</td></tr>{% endfor %}</tbody></table>"""
 
 ROLES = """<h1>Roles<small>the set we ship, and your own beside it — each a named set of rights; held by a person at a node, for a kind of plan</small></h1>
 <p class="hint">{{ n_shipped }} shipped, {{ n_own }} of your own.{% if may %} <a href="{{ url_for('plan.role_compose') }}">Compose a role</a> from the rights; composing grants nothing until someone is assigned it.{% endif %}</p>
@@ -86,9 +86,10 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
     @bp.get("/roles", endpoint="roles")
     def roles_page():
         try:
-            by = request.args.get("by") if request.args.get("by") in ("group", "class") else "group"
-            return page(RIGHTS, title="Rights", active="roles_rights", by=by, views=[("group", "by group"), ("class", "by class of right")],
-                        groups=grouped(rights(), by))
+            # one table (ambiguity #352): group and class are columns and filters, never a heading
+            rs = [{**r, "class_label": f"{CLASS_SAID.get(r['right_class'], r['right_class']).capitalize()} — {r['right_class']}"} for r in rights()]
+            return page(RIGHTS, title="Rights", active="roles_rights",
+                        **one_table.pick(rs, [("verb_group", "Group"), ("class_label", "Class")], request.args))
         except Busy as e:
             return busy("Rights", e)
 
