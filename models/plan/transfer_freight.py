@@ -1,7 +1,8 @@
 """The freight on transfers between plants on each IBP plan (ambiguity #288, #292, #375): for every transfer as last
 published on a plan, the pallets it moves, the freight worked from the lane's rate in force, the amount typed by logistics
-where one was (carried in the published-purchasing-<plan>-… file of the register as the transfer's third row: freight, at the
-plant it leaves, the amount in the price column), and what stands — the typed amount over the worked one (`calc.freight`).
+where one was — typed against the transfer in the main plan (plan.transfer_freight_act, #377 (c)); a published file of the
+older form, which carried it as the transfer's third row (freight, at the plant it leaves, the amount in the price column),
+is still read where nothing has been typed since — and what stands: the typed amount over the worked one (`calc.freight`).
 Booked as a cost of the period it moves in, on 6510 Freight between plants in the logistics cost centre (entity CF): the
 opex schedule fills that line from here. The transfer's value and the receiving plant's cost basis are untouched."""
 from __future__ import annotations
@@ -28,7 +29,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     name="plan.transfer_freight",
     kind="FULL",
     grain=["version_id", "input_code", "from_plant", "to_plant", "period"],
-    depends_on=["dims.reg_freight_rate", "dims.ref_storage_attribute"],
+    depends_on=["dims.reg_freight_rate", "dims.ref_storage_attribute", "plan.transfer_freight_act"],
     columns=COLUMNS,
     description="Freight on transfers between plants as published on each plan: the pallets, the worked amount, the typed amount, and what stands.",
 )
@@ -48,6 +49,12 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
         LEFT JOIN rows f ON f.act_id = o.act_id AND f.version_id = o.version_id AND f.action = 'freight'
         WHERE o.action = 'move_out'
         QUALIFY ROW_NUMBER() OVER (PARTITION BY o.version_id, o.input_code, o.plant_code, i.plant_code, o.period ORDER BY o.entered_at DESC, o.act_id DESC) = 1"""))
+    typed = {(r["version_id"], r["input_code"], r["from_plant"], r["to_plant"], r["period"]): r for r in _records(context.fetchdf(
+        f"select version_id, input_code, from_plant, to_plant, period, amount, entered_by, entered_at from {T('plan.transfer_freight_act')}"))}
+    for m in moves:                             # typed in the main plan stands over the older form's third row
+        k = typed.get((m["version_id"], m["input_code"], m["from_plant"], m["to_plant"], m["period"]))
+        if k:
+            m["typed"] = k["amount"]
     rates = _records(context.fetchdf(f"select from_plant, to_plant, rate_from, rate_per_pallet from {T('dims.reg_freight_rate')}"))
     upp = {r["item_code"]: r["units_per_pallet"] for r in _records(context.fetchdf(
         f"select item_code, units_per_pallet from {T('dims.ref_storage_attribute')} where item_kind = 'input'"))}

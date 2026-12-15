@@ -1,7 +1,8 @@
 /* The bills in use a Plan takes as fixed (ambiguity #289, #293): each a product at a plant from one period to another
    on an approved alternate bill — the central materials planner's choice, made in a purchasing plan of their own and
-   carried into the Plan by its snapshot, written as the standing-purchasing-<plan>-… file of this register. Only the
-   file standing is read: a bill in use absent from it is gone. None is typed in a Plan itself.
+   carried into the Plan by a push, written as the standing-purchasing-<plan>-bills_in_use-<place>-… file of this register,
+   a piece a place (ambiguity #377 (c)); a file of the older form, standing-purchasing-<plan>-…, is the whole. Every file
+   standing is read: a bill in use absent from its piece is gone. None is typed in a Plan itself.
    A plan may arrive holding bills in use, as the world's register says (reg_bill_in_use.csv) — the business plan's,
    the bills it expects in its year, an alternate among them, which the standard is then worked over (ambiguity #367):
    that is the plan's standing copy until a standing file of its own replaces it. */
@@ -15,4 +16,4 @@ WITH acts AS (
   WHERE (COALESCE(source_file, '') LIKE 'standing-%' OR source_file = 'reg_bill_in_use.csv') AND NULLIF(material_code::TEXT, '') IS NOT NULL
 )
 SELECT act_id, version_id, material_code, plant_code, from_period, to_period, bill_code, reason, entered_by, entered_at
-FROM acts QUALIFY standing_order = MAX(standing_order) OVER (PARTITION BY version_id)
+FROM acts QUALIFY (standing_order <> '') = MAX(standing_order <> '') OVER (PARTITION BY version_id)

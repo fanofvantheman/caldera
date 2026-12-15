@@ -16,7 +16,7 @@ from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
-from . import figures, overrides
+from . import figures, overrides, reviews
 from .figures import Filter, Measure
 from .words import said
 
@@ -169,6 +169,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             reads.entering(who, FACT, plant),
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
             {"check": "the stage is open", "ok": stage[0], "says": stage[1] or "production is open on this plan"},
+            reviews.check_open(version, FACT),
             {"check": "a proposal to type over", "ok": bool(cell), "says": f"{mat} at {plant} in {period}: {cell[0]['proposed']:,.0f} proposed" if cell else f"{mat or 'nothing'} at {plant or '—'} has no requirement in {period or 'no period'}"},
             {"check": "a quantity", "ok": qty is not None and qty >= 0, "says": f"{qty:,.0f} cases" if qty is not None and qty >= 0 else "a number of cases, not below zero"},
             {"check": "a reason", "ok": bool(reason), "says": reason or "a typed quantity says why"},
@@ -178,6 +179,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             now = dt.datetime.now()
             ACTS.place([{"act_id": f"PRD-{now:%Y%m%d%H%M%S%f}", "action": "set", "withdraws": "", "version_id": version, "material_code": mat, "plant_code": plant,
                          "period": period, "quantity": qty, "reason": reason, "entered_by": who, "entered_at": now.isoformat(timespec="seconds")}], who)
+            reviews.saved(who, version, FACT, plant, reason)         # typed in the main plan: the save is its push (#377 (d))
         session.last = receipts.write("production.type", who, f"{mat}:{plant}:{period}", checks, placed)
         if overrides.released(who, "production", session, f"{mat} at {plant} in {period} placed", placed):
             return redirect(url_for("plan.run"))
@@ -213,6 +215,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             reads.entering(who, FACT),
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
             {"check": "the stage is open", "ok": stage[0], "says": stage[1] or "production is open on this plan"},
+            reviews.check_open(version, FACT),
             {"check": "quantities typed", "ok": bool(changed) and not bad, "says": ("refused: " + "; ".join(bad)) if bad else ("; ".join(f"{m} at {pl} in {per}: {x:,.0f}" for (m, pl, per), x in sorted(changed.items())) or "no cell differs from the figure it was drawn with")},
             {"check": "a reason", "ok": bool(reason), "says": reason or "a typed quantity says why"},
         ]
@@ -222,6 +225,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             ACTS.place([{"act_id": f"PRD-{now_:%Y%m%d%H%M%S%f}-{i:03d}", "action": "set", "withdraws": "", "version_id": version, "material_code": m, "plant_code": pl,
                          "period": per, "quantity": x, "reason": reason, "entered_by": who, "entered_at": now_.isoformat(timespec="seconds")}
                         for i, ((m, pl, per), x) in enumerate(sorted(changed.items()), start=1)], who)
+            for pl in sorted({pl for (_, pl, _) in changed}):
+                reviews.saved(who, version, FACT, pl, reason)
         session.last = receipts.write("production.type", who, f"{len(changed)} cells", checks, placed)
         if overrides.released(who, "production", session, f"{len(changed)} production quantit{'ies' if len(changed) != 1 else 'y'} placed", placed):
             return redirect(url_for("plan.run"))
@@ -239,6 +244,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             reads.entering(who, FACT, act[0]["plant_code"] if act else None),
             {"check": "a typed quantity standing", "ok": bool(act), "says": f"{act[0]['act_id']}: {act[0]['material_code']} at {act[0]['plant_code']} in {act[0]['period']}" if act else "no such typed quantity in force"},
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{v.get('version_id', '—')} is {v.get('status', 'unknown')}"},
+            reviews.check_open(act[0]["version_id"] if act else "", FACT),
             {"check": "a reason", "ok": bool(reason), "says": reason or "a withdrawal says why"},
         ]
         placed = receipts.judge(checks)
@@ -246,6 +252,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             now = dt.datetime.now(); a = act[0]
             ACTS.place([{"act_id": f"PRD-{now:%Y%m%d%H%M%S%f}", "action": "withdraw", "withdraws": a["act_id"], "version_id": a["version_id"], "material_code": a["material_code"],
                          "plant_code": a["plant_code"], "period": a["period"], "quantity": "", "reason": reason, "entered_by": who, "entered_at": now.isoformat(timespec="seconds")}], who)
+            reviews.saved(who, a["version_id"], FACT, a["plant_code"], reason)
         session.last = receipts.write("production.withdraw", who, f.get("act_id") or "", checks, placed)
         if overrides.released(who, "production", session, "withdrawn — the proposal stands again", placed):
             return redirect(url_for("plan.run"))

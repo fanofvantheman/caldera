@@ -336,6 +336,10 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
     "product_class": {"HEAD_OF_DEMAND": "prepare"},
     "delegation_limits": {"IBP_MANAGER": "prepare"},
+    # who closes a review of the process and who reopens one (ambiguity #377 (g)): as the world supplies them, the IBP manager
+    # for integrated business planning, the financial planner for financial planning
+    "ibp_review_close": {"IBP_MANAGER": "prepare"}, "ibp_review_reopen": {"IBP_MANAGER": "prepare"},
+    "financial_review_close": {"FINANCIAL_PLANNER": "prepare"}, "financial_review_reopen": {"FINANCIAL_PLANNER": "prepare"},
     # what a gap costs, as facts of the object it is on: who prepares one answers for it (ambiguity #345)
     "lost_sales_material": {"PURCHASING_MANAGER": "prepare"},
     "excess_material_write_off": {"PURCHASING_MANAGER": "prepare"},

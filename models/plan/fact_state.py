@@ -1,0 +1,133 @@
+"""The state of what each role owns of each fact, in each plan (ambiguity #377 (b)), read from the register of acts
+(plan.fact_act) and the state of the reviews (plan.review_state), and kept nowhere.
+
+A row is a fact at a place: the fact at the member of a role of the type that prepares it — a plant's materials planner, the
+fact at that plant; a role of the whole business, the whole of it (place empty). Its state:
+  not yet pushed   what stands is what the plan was started with, or the world supplied
+  published        its latest act is a push
+  approved         its review is closed: the close approves every fact of the review as it stands, one never pushed included
+A calculated fact — a step or an outcome, worked from others — has no acts: it reads the lowest state of what it is worked
+from (`worked_from`, followed up), and one row for the whole of it.
+
+What a movement puts in doubt (ambiguity #378 (g), (h)): when a fact is pushed, every fact *decided in light of* it — or of
+anything worked from it, followed down worked from — is in doubt at each place whose own last push is earlier than that
+push. The entry stands and nothing is worked again; its owner pushing again clears it. It is read from the times of the acts
+and nothing else, at the grain of ownership, never by line; a fact only reconciled with another is never put in doubt."""
+from __future__ import annotations
+
+import typing as t
+from datetime import datetime
+
+import pandas as pd
+from sqlmesh import ExecutionContext, model
+
+COLUMNS = {"version_id": "TEXT", "fact": "TEXT", "fact_name": "TEXT", "review": "TEXT", "review_state": "TEXT", "worked": "TEXT", "place": "TEXT",
+           "role_no": "TEXT", "role_name": "TEXT", "type_code": "TEXT", "state": "TEXT", "pushed_by": "TEXT", "pushed_at": "TEXT", "pushes": "INT",
+           "doubt_since": "TEXT", "doubt_because": "TEXT", "doubt_by": "TEXT"}
+ORDER = {"not yet pushed": 0, "published": 1, "approved": 2}
+ACTED = ("managed", "given")                 # what a person enters; a step and an outcome are worked
+
+
+def _records(df: pd.DataFrame) -> list[dict]:
+    df = df.astype(object)
+    return df.where(df.notna(), None).to_dict("records")
+
+
+@model(
+    name="plan.fact_state",
+    kind="FULL",
+    grain=["version_id", "fact", "place"],
+    depends_on=["dims.ref_fact", "dims.ref_fact_relation", "dims.planning_entitlement", "dims.planning_role", "dims.ctl_version",
+                "plan.fact_act", "plan.review_state"],
+    columns=COLUMNS,
+    description="What each role owns of each fact, in each plan: not yet pushed, published or approved; and in doubt since a fact it rests on moved.",
+)
+def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> t.Iterator[pd.DataFrame]:
+    T = context.resolve_table
+    facts = _records(context.fetchdf(f"select fact, fact_name, kind, fact_role, review from {T('dims.ref_fact')} where kind <> 'administrative'"))
+    rel = _records(context.fetchdf(f"select fact, way, other_fact from {T('dims.ref_fact_relation')} where relation = 'uses'"))
+    prep = {r["fact"]: r["type_code"] for r in _records(context.fetchdf(f"select fact, type_code from {T('dims.planning_entitlement')} where level = 'prepare'"))}
+    roles = _records(context.fetchdf(f"select role_no, role_name, type_code, site, customer, cost_centre from {T('dims.planning_role')} where live"))
+    versions = [r["version_id"] for r in _records(context.fetchdf(f"select version_id from {T('dims.ctl_version')} where version_kind <> 'actual'"))]
+    acts = _records(context.fetchdf(f"select version_id, fact, place, act, entered_by, entered_at from {T('plan.fact_act')} where act = 'push' order by entered_at"))
+    reviews = {(r["version_id"], r["review"]): r["state"] for r in _records(context.fetchdf(f"select version_id, review, state from {T('plan.review_state')}"))}
+
+    worked_from: dict[str, set[str]] = {}
+    in_light_of: dict[str, set[str]] = {}
+    for r in rel:
+        (worked_from if r["way"] == "worked_from" else in_light_of).setdefault(r["fact"], set()).add(r["other_fact"])
+    feeds: dict[str, set[str]] = {}                       # the facts worked from each fact, one step down
+    for f, ins in worked_from.items():
+        for i in ins:
+            feeds.setdefault(i, set()).add(f)
+    name = {f["fact"]: f["fact_name"] for f in facts}
+    acted = {f["fact"] for f in facts if f["fact_role"] in ACTED or (f["fact_role"] is None and not worked_from.get(f["fact"]))}
+
+    def below(f: str) -> set[str]:
+        """The fact and everything worked from it, followed down."""
+        seen, todo = {f}, [f]
+        while todo:
+            for g in feeds.get(todo.pop(), ()):
+                if g not in seen:
+                    seen.add(g); todo.append(g)
+        return seen
+
+    out = []
+    for v in versions:
+        pushes = [a for a in acts if a["version_id"] == v]
+        last: dict[tuple, dict] = {}
+        count: dict[tuple, int] = {}
+        for a in pushes:
+            k = (a["fact"], a["place"] or "")
+            last[k] = a; count[k] = count.get(k, 0) + 1
+        # a push of one fact puts in doubt what is decided in light of it or of anything worked from it
+        moved_by: dict[str, list[dict]] = {}
+        for a in pushes:
+            for d in below(a["fact"]):
+                for f, lights in in_light_of.items():
+                    if d in lights:
+                        moved_by.setdefault(f, []).append(a)
+        state_of: dict[str, list[str]] = {}
+        rows_v = []
+        for f in facts:
+            fact = f["fact"]
+            if fact not in acted:
+                continue
+            closed = reviews.get((v, f["review"])) == "closed"
+            mine = [r for r in roles if r["type_code"] == prep.get(fact)] or [None]
+            for r in mine:
+                place = (r and (r["site"] or r["customer"] or r["cost_centre"])) or ""
+                a = last.get((fact, place))
+                st = "approved" if closed else "published" if a else "not yet pushed"
+                state_of.setdefault(fact, []).append(st)
+                own = a["entered_at"] if a else ""
+                later = [m for m in moved_by.get(fact, []) if m["entered_at"] > own and m["fact"] != fact]
+                rows_v.append({"version_id": v, "fact": fact, "fact_name": f["fact_name"], "review": f["review"], "review_state": "closed" if closed else "open",
+                               "worked": "pushed", "place": place, "role_no": r["role_no"] if r else None, "role_name": r["role_name"] if r else None,
+                               "type_code": prep.get(fact), "state": st, "pushed_by": a["entered_by"] if a else None, "pushed_at": own or None,
+                               "pushes": count.get((fact, place), 0),
+                               "doubt_since": min(m["entered_at"] for m in later) if later and not closed else None,
+                               "doubt_because": ", ".join(sorted({name.get(m["fact"], m["fact"]) for m in later})) if later and not closed else None,
+                               "doubt_by": ", ".join(sorted({m["entered_by"] for m in later})) if later and not closed else None})
+
+        def lowest(fact: str, seen: frozenset = frozenset()) -> str:
+            if fact in state_of:
+                return min(state_of[fact], key=ORDER.get)
+            ins = [i for i in worked_from.get(fact, ()) if i not in seen]
+            got = [lowest(i, seen | {fact}) for i in ins]
+            return min(got, key=ORDER.get) if got else "not yet pushed"
+
+        for f in facts:
+            fact = f["fact"]
+            if fact in acted:
+                continue
+            closed = reviews.get((v, f["review"])) == "closed"
+            st = "approved" if closed else lowest(fact)
+            rows_v.append({"version_id": v, "fact": fact, "fact_name": f["fact_name"], "review": f["review"], "review_state": "closed" if closed else "open",
+                           "worked": "calculated", "place": "", "role_no": None, "role_name": None, "type_code": prep.get(fact), "state": st,
+                           "pushed_by": None, "pushed_at": None, "pushes": 0, "doubt_since": None, "doubt_because": None, "doubt_by": None})
+        out += rows_v
+    if out:
+        yield pd.DataFrame(out, columns=list(COLUMNS))
+    else:                                       # nothing to hold: an empty table, not an empty frame
+        yield from ()

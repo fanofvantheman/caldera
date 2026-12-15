@@ -73,6 +73,9 @@ COPIES = [
      """select b.* from bronze.reg_production_act b join plan.production_act a on a.act_id = b.act_id where b.version_id = ?"""),
     ("reg_purchase_act", "purchases typed", ["act_id"],
      """select b.* from bronze.reg_purchase_act b join plan.purchase_act a on a.act_id = b.act_id where b.version_id = ?"""),
+    # freight typed on the main plan's transfers (ambiguity #377 (c)): carried as the transfers it stands on are
+    ("reg_transfer_freight", "freight typed on transfers", ["act_id"],
+     """select b.* from bronze.reg_transfer_freight b join plan.transfer_freight_act a on a.act_id = b.act_id where b.version_id = ? and a.amount is not null"""),
     ("reg_promo_neighbour", "neighbour lines", ["neighbour_id"],
      """select b.* from bronze.reg_promo_neighbour b where b.version_id = ?
         and b.neighbour_id in (select neighbour_id from plan.promo_neighbour where version_id = b.version_id)"""),

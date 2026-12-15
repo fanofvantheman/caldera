@@ -21,8 +21,11 @@
      valued_in  the measure it is valued in (dims.ref_gap_measure); null: not valued, or not said yet
      gap_kind   for an outcome, the kind of gap calc/gaps.py works it as (its figures: plan.gap)
    Where a fact's figures are held is dims.ref_fact_figure; what it is held by, and the grain in words worked from that,
-   dims.ref_fact_dimension (ambiguity #373 (a), (c)). */
-MODEL (name dims.ref_fact, kind FULL, grain (fact), audits (fact_process_known, fact_shape_known, fact_registers_known));
+   dims.ref_fact_dimension (ambiguity #373 (a), (c)). The review a fact belongs to (`review`, dims.ref_review) is read from
+   its part of the chain (ambiguity #377 (a)): Demand's the demand review; Distribution's, Supply's and Materials' the supply
+   review; financial planning's finance's review. */
+MODEL (name dims.ref_fact, kind FULL, grain (fact), depends_on (dims.ref_review),  -- its audit reads the reviews
+       audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known));
 WITH t AS (SELECT * FROM (VALUES
   ('demand_forecast',          'Sales demand forecast', 'calculated', NULL, 1, 'ibp', 'Demand'),
   ('production_quantities',    'Production quantities',    'calculated', NULL, 7, 'ibp', 'Supply'),
@@ -73,7 +76,12 @@ WITH t AS (SELECT * FROM (VALUES
   ('ibp_roles_setup',          'Set-up of IBP planning roles',            'administrative', NULL, 90, 'ibp', NULL),
   ('financial_roles_setup',    'Set-up of financial planning roles',            'administrative', NULL, 91, 'financial', NULL),
   -- administrative (ambiguity #343 (e)): how far a planner and the function's review may settle a gap, by measure
-  ('delegation_limits',        'Delegation limits',                     'administrative', NULL, 92, 'ibp', NULL)
+  ('delegation_limits',        'Delegation limits',                     'administrative', NULL, 92, 'ibp', NULL),
+  -- administrative (ambiguity #377 (g)): who closes a review of the process, and who reopens one — one of each a process
+  ('ibp_review_close',         'Closing an IBP review',                 'administrative', NULL, 93, 'ibp', NULL),
+  ('ibp_review_reopen',        'Reopening an IBP review',               'administrative', NULL, 94, 'ibp', NULL),
+  ('financial_review_close',   'Closing the finance review',            'administrative', NULL, 95, 'financial', NULL),
+  ('financial_review_reopen',  'Reopening the finance review',          'administrative', NULL, 96, 'financial', NULL)
 ) AS t (fact, fact_name, kind, right_verb, ord, process, business_process)),
 s AS (SELECT * FROM (VALUES
   ('demand_forecast',          'managed', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
@@ -113,12 +121,19 @@ s AS (SELECT * FROM (VALUES
   ('lost_sales_production',    'outcome', 'cases', '$', 'gross_profit', NULL,          'The sales lost because a plant cannot make what is asked of it.'),
   ('ibp_roles_setup',          'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of integrated business planning.'),
   ('financial_roles_setup',    'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of financial planning.'),
-  ('delegation_limits',        'set_up', 'none', '$', NULL, NULL, 'How far a planner, and a function''s review, may settle a gap alone.')
+  ('delegation_limits',        'set_up', 'none', '$', NULL, NULL, 'How far a planner, and a function''s review, may settle a gap alone.'),
+  ('ibp_review_close',         'set_up', 'none', 'none', NULL, NULL, 'Who closes a review of integrated business planning, which approves everything in it.'),
+  ('ibp_review_reopen',        'set_up', 'none', 'none', NULL, NULL, 'Who reopens a closed review of integrated business planning, and every review resting on it.'),
+  ('financial_review_close',   'set_up', 'none', 'none', NULL, NULL, 'Who closes the finance review, which approves everything in it.'),
+  ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.')
 ) AS s (fact, fact_role, physical, financial, valued_in, gap_kind, says))
 SELECT t.fact, t.fact_name,
        -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)); no longer typed
        (SELECT string_agg(d.level, ' × ' ORDER BY d.ord) FROM dims.ref_fact_dimension d WHERE d.fact = t.fact) AS grain,
        t.kind, t.right_verb, t.ord, t.process, t.business_process, t.process IN (SELECT process FROM dims.ref_process) AS process_known,
+       -- the review a fact of the plan belongs to (ambiguity #377 (a)), read from the part of the chain it is in
+       CASE WHEN t.kind = 'administrative' THEN NULL WHEN t.business_process = 'Demand' THEN 'demand'
+            WHEN t.business_process IN ('Distribution', 'Supply', 'Materials') THEN 'supply' WHEN t.business_process = 'Financial' THEN 'finance' END AS review,
        s.fact_role, s.says,
        -- a reading's unit is its figure's wherever a figure is tied (ambiguity #373 (a)); the words below only where none is
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'physical'), s.physical) AS physical,

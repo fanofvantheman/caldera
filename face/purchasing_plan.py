@@ -16,11 +16,9 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       holds them, and its file of the register carries each as two
                                                       rows, one a side — move_out at the plant it leaves, move_in at
                                                       the plant it reaches (plan.transfer_act); the published copy the same
-  workspaces/purchasing/plans/<plan>/freight.csv      the freight on its transfers, kept by logistics on the Transfers page
-                                                      (#288, #292): one amount a transfer, matched by material, from,
-                                                      to and period; a snapshot carries it with the transfer, and the
-                                                      register as a third row of it — freight, at the plant it leaves,
-                                                      the amount in the price column (plan.transfer_freight)
+  workspaces/purchasing/plans/<plan>/freight.csv      freight logistics kept on a plan's transfers before freight left the
+                                                      planner's plan (#288, #292, #377 (c)): read once, to carry each
+                                                      amount onto the main plan's transfer it matches; nothing writes it
   workspaces/purchasing/plans/<plan>/bills.csv        the bills in use held in it (ambiguity #289, #293) — a product at a
                                                       plant from one period to another on an approved alternate bill;
                                                       the plan's own requirement is worked through them at once
@@ -29,14 +27,19 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       (landing/plan/reg_bill_in_use/standing-purchasing-<IBP plan>-…)
   workspaces/purchasing/plans/<plan>/copies/<copy>/   each copy it has taken, never changed
   workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, what it carried
-  shared/standing/purchasing/<IBP plan>.json          the one copy standing in an IBP plan, overwritten when replaced;
-                                                      a plan started from another begins with the other's copy carried
-                                                      across (`carried` names where from), less what it does not plan
-  landing/plan/reg_purchase_act/standing-purchasing-<IBP plan>-<moment>.csv
-                                                      the same copy in the IBP plan's register of typed purchases; the
-                                                      previous file is removed when it is replaced, and on an IBP plan
-                                                      with one, plan.purchase_act takes that copy's receipts and nothing
-                                                      else of the register
+  shared/standing/purchasing/<IBP plan>/<fact>--<place>.json
+                                                      what stands in an IBP plan, a piece a fact and place (ambiguity
+                                                      #377 (c)): a push replaces whole the pieces of the facts its sender
+                                                      prepares, at the places they prepare them, and nothing else; a plan
+                                                      started from another begins with the other's pieces carried across
+                                                      (`carried` names where from), less what it does not plan. The older
+                                                      form, <IBP plan>.json for the whole, is read and cut into pieces at
+                                                      the first push that meets it
+  landing/plan/reg_purchase_act/standing-purchasing-<IBP plan>-<fact>-<place>-<moment>.csv
+                                                      each piece in the IBP plan's register of typed purchases; the
+                                                      previous file of that fact and place is removed when it is
+                                                      replaced, and plan.purchase_act takes the pieces' receipts, with
+                                                      what was typed in the plan since its piece over them
 
   shared/published/purchasing/<IBP plan>.json         purchasing's receipts as last published in an IBP plan — the copy the
                                                       stages after supply use (DEC-20261123-01 points 12–13): made when
@@ -233,14 +236,24 @@ SEED = "ibp"                                                         # start_fro
 
 
 def typed_since(version: str) -> list[dict]:
-    """What was typed in the IBP plan since the copy standing there was placed (DEC-20261121-03 (a)): it applies over the
-    copy. Read from the run, so a change typed since the last run shows after it."""
+    """What was typed in the IBP plan since the piece its cell falls in was pushed (DEC-20261121-03 (a), #377 (c)): it applies
+    over the piece. Read from the run, so a change typed since the last run shows after it."""
     s = standing(version)
     if not s:
         return []
-    return [{**r, "reason": r.get("reason") or ""} for r in
+    rows = [{**r, "reason": r.get("reason") or ""} for r in
             _acts("select act_id, input_code, plant_code, {src} period, quantity, price, reason, entered_by, entered_at from plan.purchase_act "
-                  "where version_id = ? and act_id not like 'STD-%' and entered_at > ? order by 2, 3, 4", version, s["at"])]
+                  "where version_id = ? and act_id not like 'STD-%' order by 2, 3, 4", version)]
+    if not s.get("pieces"):
+        return [r for r in rows if r["entered_at"] > s["at"]]
+    reg = register_sources()
+    at = {(x["fact"], x["place"] or ""): x["at"] for x in s["pieces"]}
+
+    def stood(r: dict) -> str | None:
+        f = _receipt_fact(r, reg)
+        got = [at[k] for k in ((f, r["plant_code"]), (f, "")) if k in at]
+        return max(got) if got else None              # no piece of its fact stands there: nothing it was typed over
+    return [{**r, "fact": _receipt_fact(r, reg)} for r in rows if stood(r) is not None and r["entered_at"] > stood(r)]
 
 
 def _acts(sql: str, *params) -> list[dict]:
@@ -683,7 +696,8 @@ def drop_source(pid: str, code: str) -> None:
 
 def register_sources() -> dict[str, dict]:
     """The register's live sources as they stand, by code — what a send is checked against."""
-    for sql in ("select contract_code, input_code, price, state, plants from dims.supply_contract",
+    for sql in ("select contract_code, input_code, price, state, plants, kind from dims.supply_contract",
+                "select contract_code, input_code, price, state, plants from dims.supply_contract",
                 "select contract_code, input_code, price, plants from dims.supply_contract"):
         try:
             return {r["contract_code"]: r for r in q(sql)}
@@ -755,41 +769,62 @@ def freight(pid: str) -> dict[tuple, dict]:
     return {transfer_key(r): {**r, "amount": _num(r["amount"])} for r in _read_csv(_plans_dir() / pid / "freight.csv")}
 
 
+FREIGHT_ACT_COLUMNS = ["act_id", "version_id", "input_code", "from_plant", "to_plant", "period", "amount", "entered_by", "entered_at"]
+FREIGHT_ACTS = LogLanding("plan", "reg_transfer_freight", FREIGHT_ACT_COLUMNS)   # freight typed against the main plan's transfers (#377 (c))
+
+
+def carry_freight(only: str | None = None) -> int:
+    """Freight kept in a plan of one's own before freight left the planner's plan (#377 (c)): each amount carried onto every
+    IBP plan's standing transfer it matches — material, from, to, period — as an act of the main plan's register, kept as
+    from whoever typed it, when; each once, recorded beside the plan (freight_carried.json). Nothing is removed."""
+    standing_on: dict[tuple, list[str]] = {}
+    for version, s in standing_all().items():
+        for t in s.get("transfers") or []:
+            standing_on.setdefault(transfer_key(t), []).append(version)
+    d = _plans_dir()
+    rows, stamp = [], dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    for x in sorted(d.iterdir()) if d.is_dir() else []:
+        if (only and x.name != only) or not (x / "freight.csv").exists():
+            continue
+        mark = x / "freight_carried.json"
+        done = json.loads(mark.read_text()) if mark.exists() else {}
+        for k, r in freight(x.name).items():
+            for version in standing_on.get(k, []):
+                tag = "|".join(k) + "@" + version
+                if r.get("amount") is None or tag in done:
+                    continue
+                rows.append({"act_id": f"FRC-{stamp}-{len(rows):04d}", "version_id": version, "input_code": k[0], "from_plant": k[1], "to_plant": k[2],
+                             "period": k[3], "amount": r["amount"], "entered_by": r.get("entered_by") or "", "entered_at": r.get("entered_at") or ""})
+                done[tag] = _now()
+        mark.write_text(json.dumps(done, indent=1))
+    if rows:
+        FREIGHT_ACTS.place(rows, "carried")
+    return len(rows)
+
+
 FREIGHT_RATES = LogLanding("plan", "reg_freight_rate", ["from_plant", "to_plant", "rate_from", "rate_per_pallet", "set_by", "set_on"])   # a lane's rate, dated (#375)
 
 
 def freight_worked(pid: str) -> dict[tuple, dict]:
-    """The freight on each of the plan's transfers (ambiguity #375): the pallets moved, the lane's rate in force, the worked
-    amount, the amount logistics typed, and what stands — the typed over the worked (`calc.freight`). The rates and what a
-    pallet holds are read from the warehouse as the last run left them."""
+    """The freight on each of the plan's transfers (ambiguity #375): the pallets moved, the lane's rate in force and the worked
+    amount (`calc.freight`). A plan of one's own keeps no freight (ambiguity #377 (c)): what logistics types stands over the
+    worked amount against the transfers standing in the main plan, so here the worked amount is what stands. The rates and
+    what a pallet holds are read from the warehouse as the last run left them."""
     from calc import freight as F
     try:
         rates = q("select from_plant, to_plant, rate_from, rate_per_pallet from dims.reg_freight_rate")
     except duckdb.Error:                              # the rates' register not yet built in this warehouse
         rates = []
     upp = {r["item_code"]: r["units_per_pallet"] for r in q("select item_code, units_per_pallet from dims.ref_storage_attribute where item_kind = 'input'")}
-    typed = freight(pid)
     out = {}
     for t in transfers(pid):
         k = transfer_key(t)
         rate = F.rate_in_force(rates, t["from_plant"], t["to_plant"], t["period"])
         w = F.worked(t["quantity"], upp.get(t["input_code"]), rate)
-        ty = (typed.get(k) or {}).get("amount")
-        amount, stands = F.standing(ty, w)
-        out[k] = {**t, "pallets": F.pallets(t["quantity"], upp.get(t["input_code"])), "rate": rate, "worked": w, "typed": ty, "amount": amount, "stands": stands,
-                  "entered_by": (typed.get(k) or {}).get("entered_by")}
+        amount, stands = F.standing(None, w)
+        out[k] = {**t, "pallets": F.pallets(t["quantity"], upp.get(t["input_code"])), "rate": rate, "worked": w, "typed": None, "amount": amount, "stands": stands,
+                  "entered_by": None}
     return out
-
-
-def set_freight(pid: str, amounts: dict[tuple, float | None], who: str) -> None:
-    """Freight on transfers, each the whole amount for it: a number replaces what was kept, None takes it away."""
-    rows = freight(pid)
-    for k, x in amounts.items():
-        rows.pop(k, None)
-        if x is not None:
-            rows[k] = {"input_code": k[0], "from_plant": k[1], "to_plant": k[2], "period": k[3], "amount": x, "entered_by": who, "entered_at": _now()}
-    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
-    _write_csv(_plans_dir() / pid / "freight.csv", sorted(rows.values(), key=transfer_key), FREIGHT_COLUMNS)
 
 
 def with_transfers() -> list[dict]:
@@ -1000,14 +1035,119 @@ def balance(p: dict) -> list[dict]:
 
 # ── what stands in each IBP plan ─────────────────────────────────────────────────────────────────────────────────────────
 
+# What stands for purchasing in an IBP plan is kept a piece a fact and place (ambiguity #377 (c)): a push replaces whole
+# what stood for that fact at that place, and nothing else. A piece is shared/standing/purchasing/<IBP plan>/<fact>--<place>.json
+# (place `all` for the whole), with its file of the register beside it. A copy of the older form — <IBP plan>.json, the
+# whole of purchasing at once — is read as it stands, and cut into pieces the first time a push meets it (`_cut_old`).
+PIECE_FACTS = ("purchases_under_contract", "purchases_open_market", "material_transfers", "bills_in_use")
+PIECE_SAID = {"purchases_under_contract": "planned purchases under contract", "purchases_open_market": "planned purchases on the open market",
+              "material_transfers": "transfers between plants", "bills_in_use": "bills in use"}
+
+
+def _pieces_dir(version: str) -> pathlib.Path:
+    return _standing_dir() / version
+
+
+def _piece_name(fact: str, place: str) -> str:
+    return f"{fact}--{place or 'all'}"
+
+
+def pieces(version: str) -> list[dict]:
+    """The pieces standing in an IBP plan, each a fact at a place, as last pushed."""
+    d = _pieces_dir(version)
+    return [json.loads(f.read_text()) for f in sorted(d.glob("*.json"))] if d.is_dir() else []
+
+
+def _whole(version: str, old: dict | None, ps: list[dict]) -> dict | None:
+    """The pieces read as one copy — what the sign-offs publish, a plan started from this one carries, and the pages read."""
+    if not ps:
+        return old
+    last = max(ps, key=lambda x: x["at"])
+    return {"version": version, "submitter": SUBMITTER, "plan": last.get("plan"), "source": last.get("source"), "note": last.get("note", ""),
+            "owner": last.get("owner"), "by": last.get("by"), "at": last["at"], "dropped": [],
+            "receipts": [r for x in ps for r in x.get("receipts", [])], "transfers": [t for x in ps for t in x.get("transfers", [])],
+            "bills": [b for x in ps for b in x.get("bills", [])], "made_against": last.get("made_against"),
+            "replaced": None, "carried": next((x["carried"] for x in ps if x.get("carried")), None),
+            "pieces": [{k: x.get(k) for k in ("fact", "place", "source", "by", "at", "owner", "note")} for x in ps]}
+
+
 def standing(version: str) -> dict | None:
     f = _standing_dir() / f"{version}.json"
-    return json.loads(f.read_text()) if f.exists() else None
+    return _whole(version, json.loads(f.read_text()) if f.exists() else None, pieces(version))
 
 
 def standing_all() -> dict[str, dict]:
     d = _standing_dir()
-    return {f.stem: json.loads(f.read_text()) for f in sorted(d.glob("*.json"))} if d.is_dir() else {}
+    if not d.is_dir():
+        return {}
+    keys = sorted({f.stem for f in d.glob("*.json")} | {x.name for x in d.iterdir() if x.is_dir()})
+    return {k: x for k in keys if (x := standing(k))}
+
+
+def _site_bound(fact: str) -> bool:
+    """Whether a fact is held a plant at a time: the roles of the type that prepares it each name a site."""
+    r = q("""select bool_or(r.site is not null) b from dims.planning_role r join dims.planning_entitlement e on e.type_code = r.type_code
+             where e.fact = ? and e.level = 'prepare' and r.live""", fact)
+    return bool(r and r[0]["b"])
+
+
+def _receipt_fact(r: dict, reg: dict) -> str:
+    """Which of the two purchase facts a receipt is of: the source says (ambiguity #372 (b)); none is the open market."""
+    src = r.get("source_code") or ""
+    return "purchases_open_market" if not src or (reg.get(src) or {}).get("kind") == "market" else "purchases_under_contract"
+
+
+def split(copy: dict, reg: dict | None = None) -> dict[tuple[str, str], dict]:
+    """A copy cut into pieces, a fact and place each — the place a plant where the fact is held a plant at a time, else the whole."""
+    reg = register_sources() if reg is None else reg
+    bound = {f: _site_bound(f) for f in PIECE_FACTS}
+    out: dict[tuple[str, str], dict] = {}
+
+    def put(fact: str, plant: str, what: str, row: dict) -> None:
+        out.setdefault((fact, plant if bound[fact] else ""), {"receipts": [], "transfers": [], "bills": []})[what].append(row)
+    for r in copy.get("receipts") or []:
+        put(_receipt_fact(r, reg), r["plant_code"], "receipts", r)
+    for t in copy.get("transfers") or []:
+        put("material_transfers", t["from_plant"], "transfers", t)
+    for b in copy.get("bills") or []:
+        put("bills_in_use", b["plant_code"], "bills", b)
+    return out
+
+
+def _cut_old(version: str, who: str) -> None:
+    """A copy of the older form standing in an IBP plan, cut once into pieces — each kept as from whoever pushed the whole —
+    and the whole taken away. Nothing of it is lost: every row goes into the piece of its fact and place."""
+    f = _standing_dir() / f"{version}.json"
+    if not f.exists():
+        return
+    old = json.loads(f.read_text())
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    for (fact, place), rows in split(old).items():
+        _place_piece(version, fact, place, {**{k: old.get(k) for k in ("plan", "source", "note", "owner", "by", "at", "made_against", "carried")}, **rows},
+                     old.get("by") or who, stamp)
+    for x in ACTS.folder.glob(f"standing-{SUBMITTER}-{version}-*.csv") if ACTS.folder.is_dir() else []:
+        if re.fullmatch(rf"standing-{SUBMITTER}-{re.escape(version)}-\d{{8}}-.*\.csv", x.name):
+            x.unlink()
+    for x in BILLS.folder.glob(f"standing-{SUBMITTER}-{version}-*.csv") if BILLS.folder.is_dir() else []:
+        if re.fullmatch(rf"standing-{SUBMITTER}-{re.escape(version)}-\d{{8}}-.*\.csv", x.name):
+            x.unlink()
+    f.unlink()
+
+
+def held_by(who: str, version: str | None = None) -> list[tuple[str, str]]:
+    """The pieces a person may push — each fact a purchasing plan carries, at each place they prepare it (#377 (c))."""
+    from . import reads
+    out = []
+    for fact in PIECE_FACTS:
+        sc = reads.prepares(who, fact)
+        if not sc:
+            continue
+        if not _site_bound(fact):
+            out.append((fact, ""))
+        else:
+            places = sorted(r["plant_code"] for r in q("select distinct plant_code from dims.ref_key_material")) if "ALL" in sc else sorted(sc)
+            out += [(fact, pl) for pl in places]
+    return out
 
 
 def sent(pid: str) -> dict | None:
@@ -1025,10 +1165,13 @@ def changed(pid: str) -> list[dict]:
     return [r for r in typed(pid) if last.get(_cell(r)) != (r["quantity"], r["price"])]
 
 
-def send(version: str, rows: list[dict], source: str, who: str, p: dict | None = None, note: str = "") -> tuple[list[dict], bool, dict]:
-    """A snapshot into an IBP plan: checked, and if it holds, it replaces whatever stood there for purchasing — a receipt
-    standing there and absent from it is gone, and nothing of the copy it replaces is kept. `source` is a plan's name or
-    "a spreadsheet". Returns the checks, whether it was placed, and the copy now standing (or what was refused)."""
+def send(version: str, rows: list[dict], source: str, who: str, p: dict | None = None, note: str = "",
+         pick: list[tuple[str, str]] | None = None) -> tuple[list[dict], bool, dict]:
+    """A push into an IBP plan, at the grain of ownership (ambiguity #377 (c)): checked, and if it holds, each fact the sender
+    prepares — at each place they prepare it, or those picked — replaces whole what stood there for that fact at that place;
+    a receipt standing in that piece and absent from the push is gone, and nothing else moves. Each piece pushed is an act
+    of its own (`reviews.pushed`). `source` is a plan's name or "a spreadsheet". Returns the checks, whether it was placed,
+    and the copy now standing (or what was refused)."""
     from . import reads
     v = reads.version(version) or {}
     plan_periods = set(reads.version_periods(version)["plan"]) if v else set()
@@ -1064,18 +1207,16 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             dropped.append(where); continue
         taken.append({"input_code": cell[0], "plant_code": cell[1], "source_code": src, "period": cell[2], "quantity": qty, "price": pr, "reason": str(r.get("reason") or "").strip()})
     rests = resting(p["id"]) if p else []
-    moved, unmoved = [], []                                 # the plan's transfers between plants travel with its receipts (#282), each with its freight (#288)
-    fr = freight(p["id"]) if p else {}
+    moved, unmoved = [], []                                 # the plan's transfers between plants go as a fact of their own (#282, #377 (c))
     for t in (transfers(p["id"]) if p else []):
-        t = {**t, "freight": (fr.get(transfer_key(t)) or {}).get("amount")}
         where = f"{t['input_code']} from {t['from_plant']} to {t['to_plant']} in {t['period']}"
         if not applies(p, t) or (t["input_code"], t["from_plant"]) not in keys or (t["input_code"], t["to_plant"]) not in keys:
             unmoved.append(f"{where}: not in the plan's balance")
         elif t["period"] not in plan_periods:
             unmoved.append(f"{where}: not a period planned there")
         else:
-            moved.append({k: t.get(k) for k in TRANSFER_SHEET})
-    held, unheld = [], []                                   # the plan's bills in use travel with it, its own fact alone (#289, #293)
+            moved.append({k: t.get(k) for k in TRANSFER_SHEET if k != "freight"})
+    held, unheld = [], []                                   # the plan's bills in use, a fact of their own (#289, #293)
     approved = {(b["plant_code"], b["parent_material"], b["bill_code"]) for b in q("select plant_code, parent_material, bill_code from dims.ref_bill "
                                                                                    "where approved and not is_primary")} if _holds("ref_bill") else set()
     for b in (bills(p["id"]) if p else []):
@@ -1086,39 +1227,47 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             unheld.append(f"{where}: no period planned there")
         else:
             held.append({k: b.get(k) for k in BILL_COLUMNS})
+    # pushed at the grain of ownership (ambiguity #377 (c)): each fact at each place the sender prepares it goes whole and
+    # replaces whole what stood for it there; a figure that is another role's is not carried by this push
+    mine = held_by(who)
+    if pick is not None:
+        mine = [x for x in mine if x in pick]
+    if not p:                                               # a spreadsheet carries receipts and nothing else
+        mine = [x for x in mine if x[0] in ("purchases_under_contract", "purchases_open_market")]
+    cut = split({"receipts": taken, "transfers": moved, "bills": held}, reg)
+    others = {k: v for k, v in cut.items() if k not in mine}
+    not_mine = [f"{sum(len(v[w]) for w in v)} of {PIECE_SAID[k[0]]}{' at ' + k[1] if k[1] else ''} — {reads.fact_preparer(k[0]).get('type_name') or 'nobody yet'}'s"
+                for k, v in sorted(others.items()) if any(v.values())]
+    go = {k: cut.get(k, {"receipts": [], "transfers": [], "bills": []}) for k in mine}
     was = standing(version)
-    had_moves = len((was or {}).get("transfers", []))
-    had_bills = len((was or {}).get("bills", []))
-    gone = sorted({x["plant_code"] for x in (was or {}).get("receipts", [])} - {t["plant_code"] for t in taken})
     name = reads.plan_codes().get(version, (version, version))[1]
     lock = stage_lock(version)
-    since = typed_since(version) if v else []
+    from . import reviews
+    shut = reviews.closed_says(version, "purchases_under_contract")
+    since = [r for r in (typed_since(version) if v else [])
+             if (r.get("fact"), r["plant_code"]) in go or (r.get("fact"), "") in go or not (was or {}).get("pieces")]
+    was_pieces = {(x["fact"], x["place"] or ""): x for x in (was or {}).get("pieces") or []}
     checks = [
         {"check": "the IBP plan is open", "ok": v.get("status") == "open" and v.get("version_kind") != "actual",
          "says": f"{name} is open" if v.get("status") == "open" else f"{name} is {v.get('status', 'unknown')} — what stands in it is no longer replaced"},
         {"check": "supply is open there", "ok": not lock, "says": lock or f"{STAGE_NAME} is open in {name}"},
+        {"check": "the supply review is open", "ok": not shut, "says": shut or f"the supply review is open in {name}"},
+        {"check": "what is pushed", "ok": bool(go),
+         "says": ("; ".join(f"{PIECE_SAID[f]}{' at ' + pl if pl else ''}: {sum(len(x) for x in go[(f, pl)].values())}"
+                            + (f", replacing what {was_pieces[(f, pl)]['by']} pushed {was_pieces[(f, pl)]['at'][:16].replace('T', ' ')}" if (f, pl) in was_pieces
+                               else ", replacing the copy standing whole" if was and not was.get("pieces") else ", nothing stood there")
+                            for f, pl in sorted(go)) if go else "nothing of this plan is yours to push — each fact goes by whoever prepares it")},
         {"check": "planned purchases on the register's sources", "ok": not refused, "says": "; ".join(refused) if refused else f"{len(taken)} planned purchase{'s' if len(taken) != 1 else ''} from {source}"},
         {"check": "rests only on what procurement holds", "ok": not rests,
          "says": ("the plan rests on what is not yet the register's — match it there first: " + "; ".join(rests)) if rests else "every source named is the register's, at its price"},
         {"check": "periods the IBP plan plans", "ok": True, "flag": bool(dropped), "says": ("left out: " + "; ".join(dropped)) if dropped else "every period is planned there"},
-        {"check": "what it replaces", "ok": True, "flag": bool(gone),
-         "says": ((f"replaces {was['source']}, carried across from {reads.plan_codes().get(was['carried']['from'], (was['carried']['from'],) * 2)[1]}"
-                   if was.get("carried") else f"replaces {was['source']} of {was['at'].replace('T', ' ')[:16]}") if was else "nothing stood there")
-                 + (f"; nothing now stands for {', '.join(gone)}" if gone else "")},
-        *([{"check": "transfers between plants", "ok": True, "flag": bool(unmoved) or (had_moves and not moved),
-            "says": "; ".join(x for x in [f"{len(moved)} carried" if moved else "none carried",
-                                          ("left out: " + "; ".join(unmoved)) if unmoved else "",
-                                          f"the {had_moves} standing there {'are' if had_moves != 1 else 'is'} replaced" if had_moves else ""] if x)}]
-          if moved or unmoved or had_moves else []),
-        *([{"check": "bills in use", "ok": True, "flag": bool(unheld) or (had_bills and not held),
-            "says": "; ".join(x for x in [f"{len(held)} carried — the IBP plan works its requirement, balances and cost through them" if held else "none carried",
-                                          ("left out: " + "; ".join(unheld)) if unheld else "",
-                                          f"the {had_bills} standing there {'are' if had_bills != 1 else 'is'} replaced" if had_bills else ""] if x)}]
-          if held or unheld or had_bills else []),
+        *([{"check": "another's figures", "ok": True, "flag": True, "says": "not carried, pushed by whoever prepares them: " + "; ".join(not_mine)}] if not_mine else []),
+        *([{"check": "transfers between plants", "ok": True, "flag": True, "says": "left out: " + "; ".join(unmoved)}] if unmoved else []),
+        *([{"check": "bills in use", "ok": True, "flag": True, "says": "left out: " + "; ".join(unheld)}] if unheld else []),
         {"check": "changes typed in the IBP plan", "ok": True, "flag": bool(since),
-         "says": (f"replaces {len(since)} change{'s' if len(since) != 1 else ''} typed in {name} since the last copy: "
+         "says": (f"replaces {len(since)} change{'s' if len(since) != 1 else ''} typed in {name} since the last push: "
                   + "; ".join(f"{r['input_code']} at {r['plant_code']} in {r['period']} by {r['entered_by']}" for r in since[:6])
-                  + (f" and {len(since) - 6} more" if len(since) > 6 else "")) if since else "nothing typed there since the last copy"},
+                  + (f" and {len(since) - 6} more" if len(since) > 6 else "")) if since else "nothing typed there since the last push"},
     ]
     placed = receipts.judge(checks)
     if placed and p:                                     # the plan's own estimates, recorded where the sender prepares them (#304 (g))
@@ -1126,16 +1275,22 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         if done or left:
             checks.append({"check": "expected supply", "ok": True, "flag": bool(left), "says": "; ".join(done + [("left out: " + x) for x in left])})
     now = dt.datetime.now()
-    copy = {"version": version, "submitter": SUBMITTER, "plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None,
-            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": taken, "transfers": moved, "bills": held, "dropped": dropped,
-            "made_against": ({"actuals_to": p["actuals_to"], "copies": [c for c in reads_of(p)["consumption"].values() if c]} if p else None),
-            "replaced": {"source": was["source"], "at": was["at"], "carried_from": (was.get("carried") or {}).get("from")} if was else None}
+    meta = {"plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None, "by": who, "at": now.isoformat(timespec="seconds"),
+            "made_against": ({"actuals_to": p["actuals_to"], "copies": [c for c in reads_of(p)["consumption"].values() if c]} if p else None)}
     if placed:
         if not published(version):          # the stages after supply keep what stood until supply is published (point 13)
-            publish(version, who, "as it stood before the first send")
-        _place_standing(version, copy, who, now.strftime("%Y%m%d-%H%M%S-%f"))
+            publish(version, who, "as it stood before the first push")
+        _cut_old(version, who)
+        stamp = now.strftime("%Y%m%d-%H%M%S-%f")
+        for (fact, place), rows in sorted(go.items()):
+            _place_piece(version, fact, place, {**meta, **rows, "dropped": dropped}, who, stamp)
+            reviews.pushed(version, fact, place, who, f"from {source}" + (f" — {note}" if note else ""), stamp)
+        if p and any(f == "material_transfers" for f, _ in go):
+            carry_freight(p["id"])                      # freight the plan kept before it left there, onto what now stands (#377 (c))
         if p:
-            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": copy["at"], "receipts": taken, "transfers": moved, "bills": held}, indent=1))
+            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": meta["at"], "receipts": taken, "transfers": moved, "bills": held,
+                                                                          "pieces": [list(k) for k in sorted(go)]}, indent=1))
+    copy = standing(version) if placed else {"version": version, "receipts": [r for k, x in go.items() for r in x["receipts"]], **meta}
     return checks, placed, copy
 
 
@@ -1149,25 +1304,31 @@ def _sides(prefix: str, stamp: str, version: str, moves: list[dict], who: str, a
             if side != "F" or t.get("freight") not in (None, "")]
 
 
-def _place_standing(version: str, copy: dict, who: str, stamp: str) -> None:
-    """The copy written as the one standing in an IBP plan: its file of the register of typed purchases (the previous one
-    removed, a marker row so an empty copy still stands) and its record under shared/standing."""
-    for old in ACTS.folder.glob(f"standing-{SUBMITTER}-{version}-*.csv") if ACTS.folder.is_dir() else []:
+def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stamp: str) -> None:
+    """One piece written as what stands in an IBP plan for a fact at a place: its file of the register (the previous one for
+    that fact and place removed; a marker row naming the fact and the place, so an empty piece still stands) and its record
+    under shared/standing/purchasing/<IBP plan>/."""
+    tag = f"standing-{SUBMITTER}-{version}-{fact}-{place or 'all'}-"
+    folder = BILLS.folder if fact == "bills_in_use" else ACTS.folder
+    for old in folder.glob(tag + "*.csv") if folder.is_dir() else []:
         old.unlink()
-    ACTS.folder.mkdir(parents=True, exist_ok=True)
-    marker = {"act_id": f"STD-{stamp}-000", "action": "stand", "version_id": version, "reason": copy["source"], "entered_by": who, "entered_at": copy["at"]}
-    _write_csv(ACTS.folder / f"standing-{SUBMITTER}-{version}-{stamp}.csv",
-               [marker] + [{"act_id": f"STD-{stamp}-{i:03d}", "action": "set", "version_id": version, **t, "entered_by": who, "entered_at": copy["at"]}
-                           for i, t in enumerate(copy["receipts"], start=1)]
-               + _sides("STD", stamp, version, copy.get("transfers") or [], who, copy["at"]), ACT_COLUMNS)
-    for old in BILLS.folder.glob(f"standing-{SUBMITTER}-{version}-*.csv") if BILLS.folder.is_dir() else []:
-        old.unlink()
-    if copy.get("bills"):                               # a copy with none leaves no file: no bill is in use there
-        BILLS.folder.mkdir(parents=True, exist_ok=True)
-        _write_csv(BILLS.folder / f"standing-{SUBMITTER}-{version}-{stamp}.csv",
-                   [{"act_id": f"STD-{stamp}-B{i:03d}", "version_id": version, **b} for i, b in enumerate(copy["bills"], start=1)], BILL_REGISTER)
-    _standing_dir().mkdir(parents=True, exist_ok=True)
-    (_standing_dir() / f"{version}.json").write_text(json.dumps(copy, indent=1))
+    folder.mkdir(parents=True, exist_ok=True)
+    at = copy.get("at") or _now()
+    if fact == "bills_in_use":
+        _write_csv(folder / f"{tag}{stamp}.csv", [{"act_id": f"STD-{stamp}-{fact[:3]}{place}-B{i:03d}", "version_id": version, **b}
+                                               for i, b in enumerate(copy.get("bills") or [], start=1)], BILL_REGISTER)
+    else:
+        marker = {"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-000", "action": "stand", "version_id": version, "source_code": fact, "plant_code": place,
+                  "reason": copy.get("source") or "", "entered_by": who, "entered_at": at}
+        _write_csv(folder / f"{tag}{stamp}.csv",
+                   [marker] + [{"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-{i:03d}", "action": "set", "version_id": version, **t, "entered_by": who, "entered_at": at}
+                               for i, t in enumerate(copy.get("receipts") or [], start=1)]
+                   + _sides(f"STD-{fact}-{place or 'all'}", stamp, version, copy.get("transfers") or [], who, at), ACT_COLUMNS)
+    _pieces_dir(version).mkdir(parents=True, exist_ok=True)
+    (_pieces_dir(version) / f"{_piece_name(fact, place)}.json").write_text(json.dumps(
+        {"version": version, "submitter": SUBMITTER, "fact": fact, "place": place, **{k: copy.get(k) for k in ("plan", "source", "note", "owner", "made_against", "carried")},
+         "by": copy.get("by") or who, "at": at, "receipts": copy.get("receipts") or [], "transfers": copy.get("transfers") or [], "bills": copy.get("bills") or [],
+         "dropped": copy.get("dropped") or []}, indent=1))
 
 
 # ── supply's sign-offs: what a lock refuses, what publication moves ──────────────────────────────────────────────────────
@@ -1295,7 +1456,10 @@ def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: st
             "carried": {"from": base, "source": was["source"], "by": origin.get("by") or was.get("by"), "at": origin.get("at") or was.get("at"),
                         "plan": origin.get("plan") or was.get("plan"), "owner": was.get("owner"),
                         "left_behind": [{k: r[k] for k in ("input_code", "plant_code", "period", "quantity", "price", "why")} for r in c["left_behind"]]}}
-    _place_standing(new, copy, who, now.strftime("%Y%m%d-%H%M%S-%f"))
+    stamp = now.strftime("%Y%m%d-%H%M%S-%f")
+    for (fact, place), rows in split(copy).items():      # kept a piece a fact and place, as a push keeps it (#377 (c)); carried is not pushed
+        _place_piece(new, fact, place, {**copy, **rows}, who, stamp)
+    copy = standing(new) or copy
     # a plan is whole from its first moment: what was carried is what the stages after supply use until supply is published
     publish(new, who, f"carried across from {base}", rows=c["receipts"], moves=c["transfers"],
             origin={"source": was["source"], "at": copy["at"], "by": who, "carried_from": base})

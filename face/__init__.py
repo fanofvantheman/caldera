@@ -147,7 +147,7 @@ PROCESSES = [
             # pallet positions against capacity by class, and the stress test as a reading (DEC-20261117-03)
             Section("storage", "Storage", "plan.storage", uses=("version",), verbs=facts("storage_capacity") + seen("storage")),
             # transfers between plants, logistics' side: the freight on each, and the lanes against what is planned on them (ambiguity #288)
-            Section("transfers", "Transfers", "plan.transfers", verbs=facts("transfer_freight", "material_transfers") + seen("transfers")),
+            Section("transfers", "Transfers", "plan.transfers", uses=("version",), verbs=facts("transfer_freight", "material_transfers") + seen("transfers")),
             # the alternate bills of materials in use in the Plan, with the hours and the store they take (ambiguity #289, #293)
             Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use", "bills_of_materials") + seen("bills_in_use")),
         ]),
@@ -177,6 +177,8 @@ PROCESSES = [
                 # the record of acts read as a page: every act on the version, who, when, why, whether it stands (DEC-20261114-01 c)
                 Tab("version_history", "Change history", "plan.change_history", verbs=VERSION_VERBS + ["read.plan"], uses=("version",))]),
             Section("workflow", "Workflow", "plan.workflow", uses=("version",), verbs=["demand.plan.submit", "review.demand.close", "read.plan"]),
+            # what each owner has pushed, each review closed and reopened (ambiguity #377 (h)): read by everyone in the plan
+            Section("reviews", "Reviews", "plan.reviews", uses=("version",), verbs=facts("ibp_review_close", "ibp_review_reopen") + READ),
             Section("review", "Management review", RUNG, {"slug": "review"}, verbs=["review.mbr.close", "decision.accept", "decision.record", "read.proof"]),
         ]),
     ]),
@@ -256,6 +258,7 @@ PROCESSES = [
             Section("fp_admin", "Plan administration", "plan.versions", {"via": "finplan"}, verbs=VERSION_VERBS + ["read.plan"], tabs=[
                 Tab("fp_versions", "Plans", "plan.versions", {"via": "finplan"}, verbs=VERSION_VERBS + FIN_READ),
                 Tab("fp_history", "Change history", "plan.change_history", {"via": "finplan"}, verbs=VERSION_VERBS + FIN_READ, uses=("version",))]),
+            Section("fp_reviews", "Reviews", "plan.reviews", {"via": "finplan"}, uses=("version",), verbs=facts("financial_review_close", "financial_review_reopen") + FIN_READ),
             Section("fp_workflow", "Workflow", "plan.workflow", {"via": "finplan"}, uses=("version",),
                     verbs=["schedule.line.enter", "headcount.enter", "capex.project.enter", "overlay.finance.enter", "review.opex.close", "read.proof"]),
             Section("slots", "Where each number comes from", "plan.slots", verbs=FIN_READ),

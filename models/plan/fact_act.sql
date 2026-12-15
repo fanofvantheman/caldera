@@ -1,0 +1,13 @@
+/* The register of acts on a fact (ambiguity #377 (b)): what a role owns of a fact, in a plan — the fact at the role's member
+   (`place`: a plant, a planning unit, a cost centre; empty for a role that holds the whole of it) — and the act done to it,
+   who did it, when, and whether an agent did it. This slice writes one act, push: the owner's figures put into the main
+   plan, replacing whole what stood there for that fact at that place. Proposing, approving, returning and the request for a
+   return are written here in their slices. A fact's state is read from these acts and kept nowhere (plan.fact_state). An act
+   on a fact since split or withdrawn (dims.ref_fact_retired) is passed over, as on the entitlements. */
+MODEL (name plan.fact_act, kind FULL, grain (act_id), audits (fact_act_known));
+SELECT act_id::TEXT AS act_id, version_id::TEXT AS version_id, fact::TEXT AS fact, COALESCE(place::TEXT, '') AS place, act::TEXT AS act,
+       COALESCE(reason::TEXT, '') AS reason, entered_by::TEXT AS entered_by, entered_at::TEXT AS entered_at,
+       COALESCE(LOWER(by_agent::TEXT), '') IN ('true', '1', 'yes') AS by_agent,
+       fact::TEXT IN (SELECT fact FROM dims.ref_fact) AS fact_known
+FROM bronze.reg_fact_act
+WHERE NULLIF(act_id::TEXT, '') IS NOT NULL AND fact::TEXT NOT IN (SELECT fact FROM dims.ref_fact_retired)

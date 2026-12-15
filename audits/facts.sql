@@ -83,3 +83,25 @@ AUDIT (name fact_registers_known);
 /* blocking: a figure, a dimension or a relation of a fact the list does not have (ambiguity #373) */
 SELECT fact FROM dims.ref_fact_figure WHERE fact NOT IN (SELECT fact FROM @this_model)
 UNION ALL SELECT fact FROM dims.ref_fact_dimension WHERE fact NOT IN (SELECT fact FROM @this_model);
+
+AUDIT (name review_rests_known);
+/* blocking: a review of a process the list does not have, or resting on a review that is not one of its own process's
+   (ambiguity #377 (a)) */
+SELECT review FROM @this_model r
+WHERE NOT process_known
+   OR (rests_on IS NOT NULL AND rests_on NOT IN (SELECT review FROM @this_model x WHERE x.process = r.process));
+
+AUDIT (name fact_review_known);
+/* blocking: a fact of the plan with no review, or with a review of another process; an administrative entry names none
+   (ambiguity #377 (a)) */
+SELECT f.fact, f.review FROM @this_model f
+WHERE (f.kind <> 'administrative' AND (f.review IS NULL OR f.review NOT IN (SELECT r.review FROM dims.ref_review r WHERE r.process = f.process)))
+   OR (f.kind = 'administrative' AND f.review IS NOT NULL);
+
+AUDIT (name fact_act_known);
+/* blocking: an act on a fact the plan does not have, or an act that is none the workflow knows — push, so far (ambiguity #377 (b)) */
+SELECT act_id, fact, act FROM @this_model WHERE NOT fact_known OR act NOT IN ('push');
+
+AUDIT (name review_act_known);
+/* blocking: a review closed or reopened by an act that is neither (ambiguity #377 (f)) */
+SELECT version_id, review FROM @this_model WHERE act_unknown;

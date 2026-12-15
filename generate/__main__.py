@@ -187,6 +187,12 @@ def main() -> None:
     # arrives holding — the business plan's expected in its year (#367): the storyline's to supply, and it supplies none
     header_only(Path(args.out) / "plan" / "reg_bill_in_use.csv", ["act_id", "version_id", "material_code", "plant_code", "from_period", "to_period", "bill_code",
                                                                   "reason", "entered_by", "entered_at"])
+    # the workflow of the plan (ambiguity #377 (b), (f)): the acts on a fact — a push, so far — and the closing and reopening
+    # of a review; none yet. And freight typed by logistics against the transfers standing in the main plan (#377 (c))
+    header_only(Path(args.out) / "plan" / "reg_fact_act.csv", ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent"])
+    header_only(Path(args.out) / "plan" / "reg_review_act.csv", ["act_id", "version_id", "review", "act", "reason", "entered_by", "entered_at", "by_agent"])
+    header_only(Path(args.out) / "plan" / "reg_transfer_freight.csv", ["act_id", "version_id", "input_code", "from_plant", "to_plant", "period", "amount",
+                                                                       "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_sourcing.csv", ["act_id", "node_code", "material_code", "plant_code", "share", "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_production_act.csv", ["act_id", "action", "withdraws", "version_id", "material_code", "plant_code", "period",
                                                                      "quantity", "reason", "entered_by", "entered_at"])

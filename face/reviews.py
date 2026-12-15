@@ -1,0 +1,229 @@
+"""Reviews (ambiguity #377, the first slice of the plan's workflow — push and close): what each role owns of each fact stands
+in the main plan in a state read from the acts on it, and each review stage of the process is closed by an act.
+
+  not yet pushed   what stands is what the plan was started with
+  published        its owner has pushed it: everyone reads it and works against it
+  approved         its review is closed — the close approves every fact of the review as it stands, one never pushed included
+
+A push is recorded as an act on the fact at the owner's place (`pushed`), by the purchasing plan's push (one act a fact and
+place) and by every save that enters a declared fact typed in the main plan itself (`saved`). Closing a review is final:
+nothing of it is pushed or saved again, at any place (`closed_says`, asked at every such act), until whoever owns the entry
+that reopens a review of the process reopens it, whole, with a reason — and with it every review resting on it. Closing is
+refused while a review it rests on is open. What a close approved is not yet kept as a record to show again (slice 3); a
+reopening loses only the mark, since no figure moves at a close.
+
+Whether an agent may do an act is a setting on the act (`AGENT_MAY`): for now the build's own list — push yes, close and
+reopen no. The face acts for a person, so every act it writes says no agent made it.
+
+What a movement puts in doubt (ambiguity #378 (g) to (i)) is read in plan.fact_state and shown in a column here.
+
+Registered on the plan's blueprint by `register(...)`, called once from `face/__main__.py`."""
+from __future__ import annotations
+
+import datetime as dt
+
+from chassis import receipts
+from chassis.landing import LogLanding
+from chassis.warehouse import Busy, q
+from flask import redirect, request, url_for
+
+from .one_table import BAR, pick
+
+FACT_ACT_COLUMNS = ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent"]
+FACT_ACTS = LogLanding("plan", "reg_fact_act", FACT_ACT_COLUMNS)
+REVIEW_ACT_COLUMNS = ["act_id", "version_id", "review", "act", "reason", "entered_by", "entered_at", "by_agent"]
+REVIEW_ACTS = LogLanding("plan", "reg_review_act", REVIEW_ACT_COLUMNS)
+AGENT_MAY = {"push": True, "close": False, "reopen": False}          # the setting on each act, as first set (#377 (j))
+STATE_SAID = {"not yet pushed": "not yet pushed", "published": "published", "approved": "approved"}
+
+
+def _safe(sql: str, *params) -> list[dict]:
+    try:
+        return q(sql, *params)
+    except Busy:
+        raise
+    except Exception:                      # noqa: BLE001 — a warehouse not yet built with the workflow's tables
+        return []
+
+
+def review_of(fact: str) -> dict:
+    return (_safe("select f.review, r.review_name, r.process from dims.ref_fact f join dims.ref_review r using (review) where f.fact = ?", fact) or [{}])[0]
+
+
+def closed_says(version: str, fact: str) -> str | None:
+    """Why nothing more of the fact is taken in this plan — its review is closed — or None."""
+    r = (_safe("""select s.review_name, s.closed_by, s.closed_at from plan.review_state s join dims.ref_fact f on f.review = s.review
+                  where s.version_id = ? and f.fact = ? and s.state = 'closed'""", version, fact) or [None])[0]
+    if not r:
+        return None
+    return (f"the {r['review_name'][0].lower() + r['review_name'][1:]} is closed in this plan — by {r['closed_by']}, "
+            f"{str(r['closed_at'] or '')[:16].replace('T', ' ')}; nothing in it changes until it is reopened")
+
+
+def check_open(version: str, facts: str | tuple[str, ...]) -> dict:
+    """The receipt's check that the review of each fact entered is open."""
+    facts = (facts,) if isinstance(facts, str) else facts
+    said = next((x for x in (closed_says(version, f) for f in facts) if x), None)
+    return {"check": "its review is open", "ok": not said, "says": said or "open"}
+
+
+def pushed(version: str, fact: str, place: str, who: str, reason: str = "", stamp: str | None = None, by_agent: bool = False) -> None:
+    """A push recorded: what the role owns of the fact, at its place, put into the main plan."""
+    if by_agent and not AGENT_MAY["push"]:
+        raise ValueError("an agent may not push")
+    now = dt.datetime.now()
+    FACT_ACTS.place([{"act_id": f"PSH-{stamp or now.strftime('%Y%m%d-%H%M%S-%f')}-{fact}-{place or 'all'}", "version_id": version, "fact": fact,
+                      "place": place or "", "act": "push", "reason": reason, "entered_by": who, "entered_at": now.isoformat(timespec="seconds"),
+                      "by_agent": "true" if by_agent else "false"}], who)
+
+
+def place_of(who: str, fact: str, member: str | None = None) -> str:
+    """The place of the role through which a person enters a fact: empty for a role of the whole of it; the member given where
+    one of their roles holds it; else their one role's member."""
+    rows = _safe("select site, customer, cost_centre from dims.planning_authority where person = ? and fact = ? and level = 'prepare'", who, fact)
+    members = [r["site"] or r["customer"] or r["cost_centre"] for r in rows]
+    if not rows or any(m is None for m in members):
+        return ""
+    if member and member in members:
+        return member
+    return members[0] if len(set(members)) == 1 else ""
+
+
+def saved(who: str, version: str, fact: str, member: str | None = None, reason: str = "") -> None:
+    """A fact typed in the main plan is published as it is saved (#377 (d)): the save is its push, recorded as one."""
+    pushed(version, fact, place_of(who, fact, member), who, reason or "saved in the plan")
+
+
+PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what each owner has pushed, and each review closed</small></h1>
+<p class="hint">Each fact stands in the plan as its owner last pushed it, at the grain of ownership — all of what a role owns of it goes together. <b>Published</b>: pushed, read and worked against by everyone. <b>Approved</b>: its review is closed, which approves everything in it as it stands, pushed or not. A closed review is final — nothing in it is pushed or saved again — until it is reopened, whole. A fact worked from others has no acts of its own and shows the lowest state of what it is worked from.</p>
+{% if chosen %}<div class="card" id="act"><b>{{ chosen.review_name }}</b> — {% if chosen.state == 'closed' %}<span class="state">closed</span> {{ when(chosen.closed_at) }} by {{ chosen.closed_by }}{% else %}open{% if chosen.reopened_at %} · reopened {{ when(chosen.reopened_at) }} by {{ chosen.reopened_by }} — “{{ chosen.reopened_why }}”{% endif %}{% endif %} · {{ chosen.n_pushed }} of {{ chosen.n_acted }} pushed in this plan{% if chosen.rests_name %} · rests on the {{ chosen.rests_name|lower }}, {{ chosen.rests_state }}{% endif %}
+{% if is_open and chosen.state == 'open' and may_close %} <a class="button act" href="{{ url_for('plan.reviews', review=chosen.review, confirm='close', via=via) }}#act">Close…</a>{% endif %}
+{% if is_open and chosen.state == 'closed' and may_reopen %} <a class="button act" href="{{ url_for('plan.reviews', review=chosen.review, confirm='reopen', via=via) }}#act">Reopen…</a>{% endif %}
+{% if confirm == 'close' %}<form class="entry" method="post" action="{{ url_for('plan.review_act') }}" style="margin-top:.8rem"><input type="hidden" name="review" value="{{ chosen.review }}"><input type="hidden" name="act" value="close"><input type="hidden" name="via" value="{{ via }}">
+<p>Closing approves all {{ chosen.n_rows }} of the review's rows as they stand{% if never %} — <b>{{ never|length }} of them never pushed by their owner</b>: {{ never|join('; ') }}{% else %}, every one of them pushed{% endif %}. Nothing in it can then be pushed or saved until the review is reopened.</p>
+<div class="actions"><button class="primary">Close the {{ chosen.review_name|lower }}</button><a href="{{ url_for('plan.reviews', review=chosen.review, via=via) }}">not now</a></div></form>{% endif %}
+{% if confirm == 'reopen' %}<form class="entry" method="post" action="{{ url_for('plan.review_act') }}" style="margin-top:.8rem"><input type="hidden" name="review" value="{{ chosen.review }}"><input type="hidden" name="act" value="reopen"><input type="hidden" name="via" value="{{ via }}">
+<p>Reopening takes the approval off everything in the {{ chosen.review_name|lower }}{% if falls %} and in every closed review resting on it — <b>{{ falls|join(', ') }}</b>, reopened with it{% endif %}; their facts read published, or not yet pushed, again. No figure moves.</p>
+<label class="wide">why<input name="reason" required placeholder="a promotion counted twice"></label>
+<div class="actions"><button class="primary">Reopen</button><a href="{{ url_for('plan.reviews', review=chosen.review, via=via) }}">not now</a></div></form>{% endif %}
+</div>{% endif %}
+<p class="hint">{% for r in reviews %}{{ r.review_name }}: <b>{{ r.state }}</b>{{ ' · ' if not loop.last }}{% endfor %}. Closing and reopening a review: {{ closers or 'nobody yet' }} and {{ reopeners or 'nobody yet' }} — set under Admin → Planning roles.</p>
+""" + BAR + """
+<table><thead><tr><th>Review</th><th>Fact</th><th>Owned by</th><th>Place</th><th>State</th><th>Last pushed</th><th class="n">Pushes</th><th>In doubt</th></tr></thead><tbody>
+{% for r in rows %}<tr><td class="small">{{ r.review_name }}</td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}">{{ r.fact_name }}</a>{% if r.worked == 'calculated' %}<div class="small muted">worked from others</div>{% endif %}</td>
+<td class="small">{{ r.owner or '' }}</td><td class="small">{{ r.place_name }}</td><td><span class="state {{ r.state|replace(' ', '-') }}">{{ r.state }}</span></td>
+<td class="small">{% if r.pushed_at %}{{ when(r.pushed_at) }} by {{ r.pushed_by }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="n">{{ r.pushes or '' }}</td>
+<td class="small">{% if r.doubt_since %}<b>since {{ when(r.doubt_since) }}</b> — {{ r.doubt_because }} moved{% else %}<span class="muted">—</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">nothing to show — the plan has not been run with its reviews yet</td></tr>{% endfor %}</tbody></table>
+<p class="hint"><b>In doubt</b>: an entry pushed before something it was decided in light of moved since — it stands, nothing is worked again, and its owner pushing it again says it has been looked at.</p>
+{% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
+{% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<style>.state.approved{font-weight:600}.state.not-yet-pushed{color:var(--muted)}</style>"""
+
+
+def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
+    from . import overrides, reads
+
+    def version_of() -> str:
+        return ctx_fn().get("version") or reads.default_version()
+
+    def process_of(via: str | None) -> str:
+        return "financial" if via == "finplan" else "ibp"
+
+    def when(x) -> str:
+        return str(x or "")[:16].replace("T", " ")
+
+    def chain(version: str, process: str) -> list[dict]:
+        return _safe("select * from plan.review_state where version_id = ? and process = ? order by ord", version, process)
+
+    @bp.get("/reviews")
+    def reviews():
+        try:
+            who = who_fn(); version = version_of(); v = reads.version(version) or {}
+            via = request.args.get("via") or ""
+            process = process_of(via)
+            proc = (_safe("select * from dims.ref_process where process = ?", process) or [{}])[0]
+            revs = chain(version, process)
+            facts = _safe("""select s.*, r.review_name, t.type_name from plan.fact_state s join dims.ref_review r on r.review = s.review
+                             left join dims.planning_role_type t on t.type_code = s.type_code
+                             where s.version_id = ? and r.process = ? order by r.ord, s.fact, s.place""", version, process)
+            nodes = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
+            rows = [{**r, "owner": r["role_name"] or (r["type_name"] if r["worked"] == "pushed" else None) or ("nobody yet" if r["worked"] == "pushed" else ""),
+                     "place_name": nodes.get(r["place"], r["place"]) if r["place"] else "the whole"} for r in facts]
+            for x in revs:
+                mine = [r for r in rows if r["review"] == x["review"]]
+                acted = [r for r in mine if r["worked"] == "pushed"]
+                x.update(n_rows=len(mine), n_acted=len(acted), n_pushed=sum(1 for r in acted if r["pushed_at"]),
+                         rests_name=next((y["review_name"] for y in revs if y["review"] == x["rests_on"]), None),
+                         rests_state=next((y["state"] for y in revs if y["review"] == x["rests_on"]), None))
+            want = request.args.get("review") or request.args.get("f_review_name")
+            chosen = next((x for x in revs if want in (x["review"], x["review_name"])), None) or next((x for x in revs if x["state"] == "open"), revs[-1] if revs else None)
+            confirm = request.args.get("confirm") if chosen else None
+            never = [f"{r['fact_name']}{' at ' + r['place_name'] if r['place'] else ''}" for r in rows
+                     if chosen and r["review"] == chosen["review"] and r["worked"] == "pushed" and not r["pushed_at"]]
+            falls = [y["review_name"] for y in _resting(revs, chosen["review"]) if y["state"] == "closed"] if chosen else []
+            kept = pick(rows, [("review_name", "review"), ("fact_name", "fact"), ("place_name", "place"), ("state", "state")], request.args)
+            return page(PAGE, title="Reviews", active="reviews" if process == "ibp" else "fp_reviews", width="none", version=version, via=via,
+                        process_name=proc.get("process_name", ""), reviews=revs, chosen=chosen, confirm=confirm, never=never, falls=falls,
+                        is_open=v.get("status") == "open", may_close=bool(reads.prepares(who, proc.get("close_fact") or "")),
+                        may_reopen=bool(reads.prepares(who, proc.get("reopen_fact") or "")),
+                        closers=(reads.fact_preparer(proc.get("close_fact") or "") or {}).get("type_name"),
+                        reopeners=(reads.fact_preparer(proc.get("reopen_fact") or "") or {}).get("type_name"),
+                        last=session.last, when=when, **kept)
+        except Busy as e:
+            return busy("Reviews", e)
+
+    @bp.post("/reviews/act")
+    def review_act():
+        f = request.form; who = who_fn(); version = version_of(); v = reads.version(version) or {}
+        via = f.get("via") or ""
+        process = process_of(via)
+        proc = (_safe("select * from dims.ref_process where process = ?", process) or [{}])[0]
+        revs = chain(version, process)
+        act, reason = f.get("act") or "", (f.get("reason") or "").strip()
+        r = next((x for x in revs if x["review"] == f.get("review")), None)
+        holds = proc.get("close_fact" if act == "close" else "reopen_fact") or ""
+        may = bool(holds) and bool(reads.prepares(who, holds))
+        by = (reads.fact_preparer(holds) or {}).get("type_name") or "nobody yet"
+        base = next((x for x in revs if r and x["review"] == r["rests_on"]), None)
+        falls = [y for y in _resting(revs, r["review"]) if y["state"] == "closed"] if r else []
+        checks = [
+            {"check": "a review", "ok": bool(r), "says": r["review_name"] if r else f"{f.get('review') or 'nothing'} is not a review of {proc.get('process_name', 'the process')}"},
+            {"check": "the act", "ok": act in ("close", "reopen") and (act != "reopen" or bool(reason)),
+             "says": {"close": "close — approves everything in it as it stands; final until reopened",
+                      "reopen": f"reopen — {reason}" if reason else "a reopening says why"}.get(act, "close or reopen")},
+            {"check": "who may", "ok": may, "says": f"{who} owns {holds.replace('_', ' ')}" if may else f"done by {by} — set under Admin → Planning roles"},
+            {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
+            {"check": "where it stands", "ok": bool(r) and r["state"] == ("open" if act == "close" else "closed"),
+             "says": f"it is {r['state']}" if r else "—"},
+            *([{"check": "what it rests on", "ok": not base or base["state"] == "closed",
+                "says": f"the {base['review_name'].lower()} is {base['state']}" + (" — it is closed first" if base["state"] != "closed" else "") if base else "it rests on no other review"}]
+              if act == "close" else []),
+            *([{"check": "reopened with it", "ok": True, "flag": bool(falls), "says": ", ".join(y["review_name"] for y in falls) or "no closed review rests on it"}]
+              if act == "reopen" else []),
+        ]
+        placed = receipts.judge(checks)
+        if placed:
+            now = dt.datetime.now(); stamp = now.strftime("%Y%m%d-%H%M%S-%f"); at = now.isoformat(timespec="seconds")
+            todo = [r] + (falls if act == "reopen" else [])
+            REVIEW_ACTS.place([{"act_id": f"REV-{stamp}-{x['review']}", "version_id": version, "review": x["review"], "act": act,
+                                "reason": reason if x is r else f"{reason} — with the {r['review_name'].lower()}" if act == "reopen" else reason,
+                                "entered_by": who, "entered_at": at, "by_agent": "false"} for x in todo], who)
+        session.last = receipts.write(f"review.{act or 'act'}", who, f"{version}:{f.get('review')}", checks, placed)
+        if placed and overrides._RUN.get("run") and not overrides._RUN["run"](who, ""):
+            return redirect(url_for("plan.run"))
+        session.say((f"{r['review_name']} {'closed — everything in it approved' if act == 'close' else 'reopened'}"
+                     + (f", and with it {', '.join(y['review_name'] for y in falls)}" if act == "reopen" and falls else "")) if placed
+                    else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), placed)
+        return redirect(url_for("plan.reviews", review=f.get("review"), via=via or None))
+
+
+def _resting(revs: list[dict], review: str) -> list[dict]:
+    """Every review resting on one, followed down."""
+    out, todo = [], [review]
+    while todo:
+        cur = todo.pop()
+        for y in revs:
+            if y["rests_on"] == cur and y not in out:
+                out.append(y); todo.append(y["review"])
+    return out

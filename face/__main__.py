@@ -56,6 +56,7 @@ from . import storage
 from . import stages
 from . import overrides
 from . import supersession
+from . import reviews
 from . import assumptions
 from . import versions as versions_page
 from . import strategic
@@ -577,6 +578,9 @@ NEW = """<h1 title="a contribution to a layer on an open plan — placed as a fi
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✕' }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}"""
 
 
+DEMAND_FACT = "demand_forecast"                 # what a layer entry enters (ambiguity #377 (d))
+
+
 def _enter(f: dict, who: str) -> tuple[dict, bool, str]:
     """The plan's checks on a contribution, then the act: a file in the landing and a receipt. Shared by the form and
     the cell — one act, two faces. Returns (receipt, placed, entry_id)."""
@@ -607,6 +611,7 @@ def _enter(f: dict, who: str) -> tuple[dict, bool, str]:
          "says": f"{f['reason_code']} is offered on layer {layer}" if offered else f"{f['reason_code']} is not a reason this layer usually gives — placed, flagged"},
         {"check": "value is a number", "ok": value is not None and value != 0, "says": "a number" if value is not None and value != 0 else "not a number, or zero"},
         {"check": "vocabulary", "ok": f["value_kind"] in KINDS and f["spread_rule"] in SPREADS and f["effect_type"] in EFFECTS, "says": "kind, spread and effect are known"},
+        reviews.check_open(version, DEMAND_FACT),        # nothing of a closed review is saved (ambiguity #377 (f))
     ]
     placed = receipts.judge(checks)
     eid = f"LE-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
@@ -615,6 +620,7 @@ def _enter(f: dict, who: str) -> tuple[dict, bool, str]:
                         "entered_on": dt.date.today().isoformat(), "reason_code": f["reason_code"], "effect_type": f["effect_type"],
                         "scope_material": f["scope_material"], "scope_customer": f["scope_customer"], "period_from": f["period_from"],
                         "period_to": f["period_to"], "value_kind": f["value_kind"], "value": value, "spread_rule": f["spread_rule"], "note": f.get("note") or ""}], who)
+        reviews.saved(who, version, DEMAND_FACT, f["scope_customer"], f"layer {layer}: {f.get('note') or f['reason_code']}")   # the save is its push (#377 (d))
     return receipts.write("enter", who, eid, checks, placed), placed, eid
 
 
@@ -2938,6 +2944,7 @@ storage.register(plan, _page, _who, _ctx, _busy, session, roles)
 stages.register(plan, _page, _who, _ctx, _busy, session, roles)
 overrides.register(plan, _page, _who, _ctx, _busy, session, roles, _run_plan, SCOPED)
 supersession.register(plan, _page, _who, _ctx, _busy, session, roles)
+reviews.register(plan, _page, _who, _ctx, _busy, session, roles)
 
 
 def main() -> None:

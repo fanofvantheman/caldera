@@ -114,7 +114,11 @@ WITH t AS (SELECT * FROM (VALUES
   ('lost_sales_production',     'period',           'period',           NULL,             'add'),
   ('ibp_roles_setup',           'process',          'planning process', NULL,             NULL),
   ('financial_roles_setup',     'process',          'planning process', NULL,             NULL),
-  ('delegation_limits',         'measure',          'measure',          NULL,             NULL)
+  ('delegation_limits',         'measure',          'measure',          NULL,             NULL),
+  ('ibp_review_close',          'process',          'planning process', NULL,             NULL),
+  ('ibp_review_reopen',         'process',          'planning process', NULL,             NULL),
+  ('financial_review_close',    'process',          'planning process', NULL,             NULL),
+  ('financial_review_reopen',   'process',          'planning process', NULL,             NULL)
 ) AS t (fact, dimension, level, column_name, combine)),
 n AS (SELECT *, ROW_NUMBER() OVER () AS ord FROM t)
 SELECT n.fact, n.dimension, n.level, n.column_name, n.combine, n.ord,

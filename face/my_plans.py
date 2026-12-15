@@ -11,7 +11,7 @@ from chassis import receipts
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
-from . import overrides, purchasing_plan as W
+from . import overrides, purchasing_plan as W, reviews
 from .purchases import VERB, per, when
 from .words import said
 
@@ -73,8 +73,12 @@ PAGE = """<h1>My plans<small>the material plans you keep · what each depends on
 <p class="hint">The plan as it stands now: {{ preview|length }} receipt{{ '' if preview|length == 1 else 's' }}, {{ n_new }} of them new or different from {% if there and there.carried %}the copy standing there — “{{ there.source }}”, carried across from {{ there.carried.from|planfull }} — which this one replaces{% elif there %}the copy of {{ when(there.at) }} standing there — “{{ there.source }}” — which this one replaces{% else %}anything standing there: nothing stands there yet{% endif %}. Made against {% for pl, c in cur.reads.consumption.items() if c %}consumption of {{ when(c.taken_at) }} at {{ plants.get(pl, pl) }}{{ ', ' if not loop.last }}{% endfor %} and actuals to {{ per(chosen.actuals_to) }}.{% if left_out %} Periods {{ into|plan }} does not plan are left out: {{ left_out|join(', ') }}.{% endif %}</p>
 {% if since %}<p class="warn small"><b>Typed in the IBP plan since:</b> {{ since|length }} change{{ '' if since|length == 1 else 's' }} typed in {{ into|planfull }} since the copy standing there was placed — pushing replaces {{ 'it' if since|length == 1 else 'them' }}. Take {{ 'it' if since|length == 1 else 'them' }} into this plan first by making a plan from what stands there.</p>{% endif %}
 {% if gone %}<p class="warn small"><b>Fewer plants:</b> the copy standing there has receipts at {{ pn(gone, ', ') }}, and this one none — pushing leaves nothing standing for {{ 'it' if gone|length == 1 else 'them' }}.</p>{% endif %}
-{% if may %}<form class="row" method="post" action="{{ url_for('plan.purchasing_send') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small" style="flex:1">note <input name="note" style="width:100%" placeholder="what changed and why — optional, read with the copy"></label><button class="primary" {{ 'disabled' if not into_open or into_lock }}>Push</button>{% if not into_open %}<span class="hint">{{ into|planfull if into else 'no IBP plan' }} is locked: what stands in it is no longer replaced</span>{% elif into_lock %}<span class="hint">{{ into_lock }}</span>{% endif %}</form>
-<form class="row" method="post" enctype="multipart/form-data" action="{{ url_for('plan.purchasing_sheet') }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small">or push receipts from a spreadsheet, saved as CSV — {{ sheet_columns|join(', ') }} <input type="file" name="sheet" accept=".csv"></label><label class="small">note <input name="note" placeholder="optional"></label><button class="act" {{ 'disabled' if not into_open or into_lock }}>Push the spreadsheet</button></form>{% endif %}
+{% if may %}<form class="row" method="post" action="{{ url_for('plan.purchasing_send') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="into" value="{{ into or '' }}"><input type="hidden" name="picking" value="1">
+<div style="flex-basis:100%"><span class="small muted">What you push — each fact you prepare, at each place you prepare it, goes whole and replaces whole what stood for it there; nothing else moves:</span>
+{% for f, pl in mine_pieces %}<label class="small" style="margin-right:1rem"><input type="checkbox" name="piece" value="{{ f }}|{{ pl }}" checked> {{ piece_said[f] }}{{ ' at ' ~ plants.get(pl, pl) if pl else '' }}{% set w = there_pieces.get((f, pl)) %}<span class="muted">{% if w %} · stands from {{ when(w.at) }} by {{ w.by }}{% else %} · nothing pushed yet{% endif %}</span></label>{% else %}<span class="small">none — nothing of a purchasing plan is yours to push</span>{% endfor %}
+{% if not_mine %}<div class="small muted">Not yours, so not carried by your push: {{ not_mine|join('; ') }}.</div>{% endif %}</div>
+<label class="small" style="flex:1">note <input name="note" style="width:100%" placeholder="what changed and why — optional, read with the copy"></label><button class="primary" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push</button>{% if not into_open %}<span class="hint">{{ into|planfull if into else 'no IBP plan' }} is locked: what stands in it is no longer replaced</span>{% elif into_lock %}<span class="hint">{{ into_lock }}</span>{% elif into_shut %}<span class="hint">{{ into_shut }}</span>{% endif %}</form>
+<form class="row" method="post" enctype="multipart/form-data" action="{{ url_for('plan.purchasing_sheet') }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small">or push receipts from a spreadsheet, saved as CSV — {{ sheet_columns|join(', ') }} <input type="file" name="sheet" accept=".csv"></label><label class="small">note <input name="note" placeholder="optional"></label><button class="act" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push the spreadsheet</button></form>{% endif %}
 </div>{% endif %}
 
 {% if asked_of_me %}<h2 id="asked">Asked of you<span class="count">a copy asked for by a planner · share one, or decline</span></h2>
@@ -98,7 +102,7 @@ PAGE = """<h1>My plans<small>the material plans you keep · what each depends on
 <table><thead><tr><th>Material</th><th>Plant</th><th>Period</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th></tr></thead><tbody>
 {% for t in viewing.receipts %}<tr><td>{{ names.get(t.input_code, t.input_code) }}</td><td>{{ plants.get(t.plant_code, t.plant_code) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ '{:,.0f}'.format(t.quantity) if t.quantity is not none }}</td><td class="n">{{ '{:,.2f}'.format(t.price) if t.price is not none }}</td><td class="small">{{ t.reason }}</td></tr>{% else %}<tr><td colspan="6" class="muted">no receipts — the copy stands empty</td></tr>{% endfor %}
 </tbody></table>{% if viewing.carried and viewing.carried.left_behind %}<p class="hint">Left behind when it was carried across: {% for t in viewing.carried.left_behind %}{{ names.get(t.input_code, t.input_code) }}, {{ plants.get(t.plant_code, t.plant_code) }}, {{ per(t.period) }} — {{ t.why }}{{ '; ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}{% endif %}
-<p class="hint">Pushing makes a read-only copy of the plan’s receipts, held against that IBP plan. Pushing again to the same IBP plan replaces the copy — only one ever stands there, and earlier ones are not kept. A new IBP plan begins with the copy that stood in the plan it was started from, carried across, less what was planned for periods that have since closed; your first push to it replaces that. Your plan here stays yours to go on working. What you push is seen at once by the other plans working in supply. The stages after supply — the costing, and Finance — go on using what was last published until supply is signed off twice: its owner’s sign-off locks it, and nothing more is taken from you; the IBP process’s publishes it.</p>
+<p class="hint">Pushing puts what you prepare of the plan into that IBP plan, fact by fact — what you own of each fact goes whole, at each place you own it, and replaces whole what stood there for it; another's figures in your plan are theirs to push. Earlier pushes are not kept. A new IBP plan begins with the copy that stood in the plan it was started from, carried across, less what was planned for periods that have since closed; your first push to it replaces that. Your plan here stays yours to go on working. What you push is seen at once by the other plans working in supply. The stages after supply — the costing, and Finance — go on using what was last published until supply is signed off twice: its owner’s sign-off locks it, and nothing more is taken from you; the IBP process’s publishes it.</p>
 
 {% if may %}<h2 id="new">New plan</h2>
 <div class="card"><form class="entry" method="post" action="{{ url_for('plan.purchasing_new') }}">
@@ -175,7 +179,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             preview = [{**t, "since": "as last sent" if at_there.get(W._cell(t)) == (t["quantity"], t["price"]) else ("changed" if W._cell(t) in at_there else "new")} for t in typed]
             preview.sort(key=lambda t: (t["since"] == "as last sent", t["input_code"], t["plant_code"], t["period"]))
             into_periods = set(reads.version_periods(into)["plan"]) if into else set()
-            ctx = dict(cur=cur, into=into, since=W.typed_since(into) if into else [], into_lock=locks.get(into) if into else None, into_open=bool(into) and (state.get(into) or {}).get("status") == "open", there=there, preview=preview,
+            mine_pieces = W.held_by(who)
+            cut = W.split({"receipts": typed, "transfers": W.transfers(chosen["id"]), "bills": W.bills(chosen["id"])})
+            ctx = dict(mine_pieces=mine_pieces, piece_said=W.PIECE_SAID, there_pieces={(x["fact"], x["place"] or ""): x for x in (there or {}).get("pieces") or []},
+                       not_mine=[f"{W.PIECE_SAID[k[0]]}{' at ' + plants.get(k[1], k[1]) if k[1] else ''} — {(reads.fact_preparer(k[0]) or {}).get('type_name') or 'nobody yet'}'s"
+                                 for k, x in sorted(cut.items()) if k not in mine_pieces and any(x.values())],
+                       into_shut=reviews.closed_says(into, "purchases_under_contract") if into else None,
+                       cur=cur, into=into, since=W.typed_since(into) if into else [], into_lock=locks.get(into) if into else None, into_open=bool(into) and (state.get(into) or {}).get("status") == "open", there=there, preview=preview,
                        n_new=sum(1 for t in preview if t["since"] != "as last sent"),
                        left_out=sorted({t["period"] for t in typed if t["period"] not in into_periods}),
                        gone=sorted({x["plant_code"] for x in (there or {}).get("receipts", [])} - {t["plant_code"] for t in typed}),
@@ -333,7 +343,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if not p or _refused(who):
             session.say("refused: " + (_refused(who) or "no plan of yours is chosen"), False)
             return redirect(url_for("plan.purchasing_plans"))
-        checks, placed, copy = W.send(into, W.typed(p["id"]), p["name"], who, p, note=(request.form.get("note") or "").strip())
+        pick = [tuple(x.split("|", 1)) for x in request.form.getlist("piece")] if request.form.get("picking") else None
+        checks, placed, copy = W.send(into, W.typed(p["id"]), p["name"], who, p, note=(request.form.get("note") or "").strip(), pick=pick)
         return _sent(who, into, checks, placed, copy, f"a copy of {p['name']} ({len(copy['receipts'])} receipts)")
 
     @bp.post("/purchasing/sheet")
