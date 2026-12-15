@@ -1,8 +1,9 @@
 AUDIT (name fact_relation_known);
-/* blocking: a relation between facts the list does not have, or of a kind that is none of uses, reconciled with and part of;
-   a use that does not say which of the two ways it is, or a way said of what is not a use (DEC-20261213-04) */
+/* blocking: a relation between facts the list does not have, or of a kind that is none of uses, reconciled with, part of and
+   valued at (a rate the register does not declare is refused here too); a use that does not say which of the two ways it
+   is, or a way said of what is not a use (DEC-20261213-04, ambiguity #374 (a)) */
 SELECT fact, relation, other_fact FROM @this_model
-WHERE NOT facts_known OR relation NOT IN ('uses', 'reconciled_with', 'part_of') OR fact = other_fact
+WHERE NOT facts_known OR relation NOT IN ('uses', 'reconciled_with', 'part_of', 'valued_at') OR fact = other_fact
    OR (relation = 'uses') <> (way IS NOT NULL) OR way NOT IN ('worked_from', 'decided_in_light_of');
 
 AUDIT (name fact_worked_from_no_loop);

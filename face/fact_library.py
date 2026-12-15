@@ -60,7 +60,7 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <td>{% if r.fact_role %}{{ role_name[r.fact_role] }}{% else %}<span class="nd">not declared yet</span>{% endif %}<div class="small muted">{{ r.kind }}</div></td>
 <td class="small">{{ r.grain }}</td>
 <td class="small">{% if r.physical is none %}<span class="nd">not declared yet</span>{% elif r.physical != 'none' %}{{ r.physical }}{% endif %}</td>
-<td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
+<td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.rates %}{{ r.financial or '$' }}, at {% for x in r.rates %}<a href="{{ url_for('plan.fact_library_fact', fact=x.fact) }}">{{ x.name }}</a>{{ ' and ' if not loop.last }}{% endfor %}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
 <td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">not tied yet</span>{% endif %}</td>
 <td class="small">{% for i in r.answers %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% else %}nobody yet{% endfor %}</td>
 <td class="small">{% if r.access is none %}{% elif r.may %}<select name="a|{{ r.fact }}" class="access{{ ' shut' if r.access == 'controlled' }}">{% for k, n, s in access %}<option value="{{ k }}" title="{{ s }}" {{ 'selected' if r.access == k }}>{{ n }}</option>{% endfor %}</select>{% else %}<span class="{{ 'shut' if r.access == 'controlled' }}">{{ access_name[r.access] }}</span>{% endif %}{% if r.closes %}<div class="small muted">closes {{ r.closes|join(', ') }}</div>{% endif %}</td>
@@ -243,6 +243,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
     recon = [link(r["other_fact"]) for r in d["rel"] if r["fact"] == fact and r["relation"] == "reconciled_with"] + \
             [link(r["fact"]) for r in d["rel"] if r["other_fact"] == fact and r["relation"] == "reconciled_with"]
     part_of = [link(r["other_fact"]) for r in d["rel"] if r["fact"] == fact and r["relation"] == "part_of"]      # ambiguity #373 (e)
+    rates = [r["other_fact"] for r in d["rel"] if r["fact"] == fact and r["relation"] == "valued_at"]               # ambiguity #374
+    values = [link(r["fact"]) for r in d["rel"] if r["other_fact"] == fact and r["relation"] == "valued_at"]
     parts = [link(r["fact"], "a reason") for r in d["rel"] if r["other_fact"] == fact and r["relation"] == "part_of"]
     explain = [
         _attr("Definition", [_item(f["says"])] if f.get("says") else None),
@@ -255,6 +257,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
         _attr("Decided in light of", decided, says="Entered by its owner, who reads these. When one of them moves nothing is worked again: what was entered may need another look." if decided else None, optional=True, none="nothing declared"),
         _attr("Used by", used_by, optional=True, none="nothing declared"),
         _attr("Reconciled with", recon, says="Each is set on its own and compared; a difference is an alert to both owners." if recon else None, optional=True, none="nothing declared"),
+        _attr("Valued at", [link(x) for x in rates], says="The rate its value is worked at: not a use — nothing waits on it, and the quantity is worked without it." if rates else None, optional=True, none="no rate"),
+        _attr("Values", values, says="The facts whose value is worked at this rate." if values else None, optional=True, none="nothing declared"),
         _attr("Part of", part_of, says="A member of a whole's reasons: still its own role's. Members may overlap, so the whole is their union." if part_of else None, optional=True, none="nothing"),
         _attr("Members", parts, says="The facts it is made of, one a reason. Each is one role's; they overlap, a case counted under two." if parts else None, optional=True, none="none — it is no whole"),
     ]
@@ -278,7 +282,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
         _attr("Physical", [_item(f["physical"])] if f.get("physical") not in (None, "none") else None, optional=f.get("physical") == "none",
               none="none — it has no quantity" if f.get("physical") == "none" else None, says="The unit its quantity is in." if f.get("physical") not in (None, "none") else None),
         _attr("Financial", [_item(measure["measure_name"], note="valued in it; the rate that values it is in the calculation, not declared")] if measure
-              else [_item(f["financial"])] if f.get("financial") not in (None, "none") else None, optional=f.get("financial") == "none" and not measure,
+              else [_item(f"{f.get('financial') or '$'}, at {names.get(x, x)}", url_for("plan.fact_library_fact", fact=x), "its total value, at the rate") for x in rates] if rates
+              else [_item(f["financial"])] if f.get("financial") not in (None, "none") else None, optional=f.get("financial") == "none" and not measure and not rates,
               none="none — it has no reading in money" if f.get("financial") == "none" else None),
         _attr("Its figures are held in", where, optional=setup or (f.get("physical") == "none" and f.get("financial") == "none"),
               none="none — it has no quantity and no reading in money" if f.get("physical") == "none" and f.get("financial") == "none"
@@ -317,12 +322,15 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
     lim = d["limits"].get(f.get("valued_in") or "")
     seen = d["access"].get(fact)
     leaks = [r["other_fact"] for r in d["rel"] if r["fact"] == fact and r["relation"] == "uses" and d["access"].get(r["other_fact"]) == "controlled"] if seen == "open" else []
+    # a value over its quantity gives the rate away (ambiguity #374 (f)): said, not withheld
+    rate_leaks = [x for x in rates if d["access"].get(x) == "controlled"] if seen == "open" else []
     manage = [
         _attr("Answers for it" if not managed else "Sets it", who, none="nobody yet", says="Exactly one role type: for an outcome, the one judged on it; for a managed number, the one who sets it."),
         _attr("Seen by", [_item(ACCESS_NAME[seen], note=next(s for k, _, s in ACCESS if k == seen))] if seen else None, optional=True, none="not a fact of the plan",
               says=("It closes the screens that show it: " + ", ".join(p["text"] for p in d["pages"].get(fact, [])) + "." if seen == "controlled" and d["pages"].get(fact)
                     else "No screen is marked as showing it, so nothing closes yet." if seen == "controlled"
-                    else "Worked from a controlled fact — " + ", ".join(names.get(x, x) for x in leaks) + ": its figures can be read back from this one." if leaks else None)),
+                    else " ".join(([("Worked from a controlled fact — " + ", ".join(names.get(x, x) for x in leaks) + ": its figures can be read back from this one.")] if leaks else [])
+                                  + ([("Valued at a controlled fact — " + ", ".join(names.get(x, x) for x in rate_leaks) + ": its value over its quantity gives the rate away.")] if rate_leaks else [])) or None)),
         _attr("Right asked to enter it", [_item(f["right_verb"])] if f.get("right_verb") else None, optional=not managed, none="none of its own — its page asks for a right from the roles" if managed else "not entered"),
         _attr("Limits and triggers", [_item(f"a planner alone up to {_money(lim['local_up_to'])} · the function's review up to {_money(lim['function_up_to'])}",
                                             note=f"held for {measure['measure_name']} as a whole, not yet for this fact")] if lim and outcome else None,
@@ -366,7 +374,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     continue
                 missing, asked = _missing(_groups(f, d))
                 ent = d["ent"].get(f["fact"], {})
-                rows.append({**f, "held_in": ", ".join(dict.fromkeys(g["held_in"] for g in d["figures"].get(f["fact"], []))), "part": part, "object": obj[1] if obj else None, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
+                rows.append({**f, "rates": [{"fact": r["other_fact"], "name": d["names"].get(r["other_fact"], r["other_fact"])} for r in d["rel"] if r["fact"] == f["fact"] and r["relation"] == "valued_at"],
+                         "held_in": ", ".join(dict.fromkeys(g["held_in"] for g in d["figures"].get(f["fact"], []))), "part": part, "object": obj[1] if obj else None, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
                              "access": d["access"].get(f["fact"]), "may": who in setters.get(f["process"], []),
                              "closes": [p["text"].split(" › ")[-1] for p in d["pages"].get(f["fact"], [])] if d["access"].get(f["fact"]) == "controlled" else [],
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),

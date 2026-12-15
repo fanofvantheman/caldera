@@ -16,6 +16,8 @@ SELECT * FROM (VALUES
   ('purchases_open_market',     'physical',  'plan.material_stock',         'planned_market_quantity',  NULL,   'the material''s unit'),
   ('purchases_open_market',     'financial', 'plan.material_stock',         'planned_market_value',     NULL,   '$'),
   ('storage_capacity',          'physical',  'dims.ref_storage_capacity',   'pallets',                  NULL,   'pallet positions'),
+  ('overflow_storage_rates',    'financial', 'dims.ref_storage_capacity',   'rate_per_pallet_week',     NULL,   '$ a pallet a week'),
+  ('supply_contracts',          'financial', 'dims.supply_contract',        'price',                    NULL,   '$ a unit of the material'),
   ('factory_headcount',         'physical',  'dims.reg_position',           'fte',                      NULL,   'FTE'),
   ('labour_rates',              'financial', 'dims.reg_agreement',          'hourly_rate',              NULL,   '$ an hour'),
   ('raw_material_average_cost', 'financial', 'plan.material_stock',         'average_cost',             NULL,   '$ a unit of the material'),

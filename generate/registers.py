@@ -298,6 +298,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "expected_supply": {"GROWER_SERVICES": "prepare"},
     "supply_contracts": {"PROCUREMENT_MANAGER": "prepare"},
     "storage_capacity": {"SUPPLY_PLANNER": "prepare"},
+    "overflow_storage_rates": {"SUPPLY_PLANNER": "prepare"},      # whoever prepares storage capacity, until the organisation says otherwise (ambiguity #374 (e))
     "shrinkage_volume": {"SUPPLY_PLANNER": "prepare"},
     "shrinkage_expense": {"FINANCIAL_PLANNER": "prepare"},
     "factory_headcount": {"PLANT_MANAGER": "prepare"},

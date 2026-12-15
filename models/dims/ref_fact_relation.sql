@@ -12,7 +12,10 @@
    plan's own cycle, closed by a person (dims.ref_response), and is not refused.
    Or a fact is *part_of* another (ambiguity #373 (e)): a member of the whole's reason dimension, still one role's, no way
    said. Members may overlap — a case counted under two — so the whole is their union, not their sum. A part is no use:
-   whatever reads a use reads on unchanged. */
+   whatever reads a use reads on unchanged.
+   Or a fact is *valued_at* another (ambiguity #374): the rate its quantity's value is worked at — no way said, and neither
+   a use nor a reconciliation. It is outside the order and outside the refusal of a loop: nothing waits on a rate to be
+   worked, the quantity is worked without it. A fact may be valued at more than one. */
 MODEL (name dims.ref_fact_relation, kind FULL, grain (fact, relation, other_fact), audits (fact_relation_known, fact_worked_from_no_loop));
 WITH r AS (SELECT * FROM (VALUES
   ('production_quantities',       'uses',            'worked_from',          'demand_forecast'),
@@ -70,6 +73,14 @@ WITH r AS (SELECT * FROM (VALUES
   ('lost_sales_production',       'uses',            'worked_from',          'demand_forecast'),
   -- the two reasons a sale is lost, each a fact of its own, as members of lost sales (ambiguity #373 (e))
   ('lost_sales_material',         'part_of',         NULL,                   'lost_sales'),
-  ('lost_sales_production',       'part_of',         NULL,                   'lost_sales')
+  ('lost_sales_production',       'part_of',         NULL,                   'lost_sales'),
+  -- the rate each quantity's value is worked at (ambiguity #374 (d)); intercompany sales has none: its figure is already money
+  ('raw_material_requirements',   'valued_at',       NULL,                   'raw_material_average_cost'),
+  ('material_transfers',          'valued_at',       NULL,                   'raw_material_average_cost'),
+  ('purchases_under_contract',    'valued_at',       NULL,                   'supply_contracts'),
+  ('purchases_open_market',       'valued_at',       NULL,                   'purchase_prices'),
+  -- an input with a stock balance at its average cost, one without at the price in force (#366, #369)
+  ('bills_in_use',                'valued_at',       NULL,                   'raw_material_average_cost'),
+  ('bills_in_use',                'valued_at',       NULL,                   'purchase_prices')
 ) AS t (fact, relation, way, other_fact))
 SELECT r.*, r.fact IN (SELECT fact FROM dims.ref_fact) AND r.other_fact IN (SELECT fact FROM dims.ref_fact) AS facts_known FROM r

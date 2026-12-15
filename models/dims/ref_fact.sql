@@ -15,7 +15,8 @@
      says       its definition, a sentence
      physical   the unit its quantity is in; 'none': it has no quantity; null: not said yet (ambiguity #353) — read from its
                 figure where one is tied (dims.ref_fact_figure, ambiguity #373 (a)), and said here only where none is
-     financial  what it is in money, where no measure values it — a quantity's total value, a rate's unit (ambiguity #359);
+     financial  what it is in money, where no measure values it — a quantity's total value, a rate's unit (ambiguity #359); the
+                rate a quantity's value is worked at is no word here but a relation, valued_at (dims.ref_fact_relation, #374);
                 'none': it has no reading in money; null: not said yet — read from its figure where one is tied, as physical
      valued_in  the measure it is valued in (dims.ref_gap_measure); null: not valued, or not said yet
      gap_kind   for an outcome, the kind of gap calc/gaps.py works it as (its figures: plan.gap)
@@ -31,6 +32,8 @@ WITH t AS (SELECT * FROM (VALUES
   ('purchases_under_contract', 'Planned purchases under contract', 'calculated', 'register.supply_plan.maintain', 15, 'ibp', 'Materials'),
   ('purchases_open_market',    'Planned purchases on the open market', 'calculated', 'register.supply_plan.maintain', 16, 'ibp', 'Materials'),
   ('purchase_prices',          'Material purchase prices',    'standing',   'register.supply_plan.maintain', 23, 'ibp', 'Materials'),
+  -- what overflow storage costs: a rate of its own, where the capacity's tiers are held (ambiguity #374 (e))
+  ('overflow_storage_rates',   'Overflow storage rates',          'standing',   NULL, 6, 'ibp', 'Distribution'),
   ('storage_capacity',         'Storage capacity',         'standing',   NULL, 6, 'ibp', 'Distribution'),
   ('shrinkage_volume',         'Inventory shrinkage volume',     'standing',   NULL, 5, 'ibp', 'Distribution'),
   ('shrinkage_expense',        'Inventory shrinkage expense',              'calculated', NULL, 31, 'financial', 'Financial'),
@@ -73,12 +76,13 @@ WITH t AS (SELECT * FROM (VALUES
 s AS (SELECT * FROM (VALUES
   ('demand_forecast',          'managed', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
   ('production_quantities',    'managed', NULL, 'none', NULL, NULL, 'The cases each plant is to make of each product in each period.'),
-  ('raw_material_requirements','step', NULL, '$, at the raw material average cost', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
+  ('raw_material_requirements','step', NULL, '$', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
   ('inventory_targets',        'given', NULL, 'none', NULL, NULL, 'The stock each stocking point is to hold of each material.'),
   ('purchases_under_contract', 'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned against a supply contract, at each plant in each period: what is to be called off of what has been agreed.'),
   ('purchases_open_market',    'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned from the open market, at each plant in each period: what is to be bought beyond what has been agreed.'),
   ('purchase_prices',          'given', 'none', '$ a unit of the material', NULL, NULL, 'The price paid for a key raw material at a plant in a period.'),
-  ('storage_capacity',         'given', NULL, '$ a pallet a week, in overflow', NULL, NULL, 'The pallet positions each site has in each class of storage.'),
+  ('overflow_storage_rates',   'given', 'none', NULL, NULL, NULL, 'What a pallet a week of storage costs at each site in each class of storage, where stock overflows what the site holds of its own.'),
+  ('storage_capacity',         'given', NULL, 'none', NULL, NULL, 'The pallet positions each site has in each class of storage.'),
   ('shrinkage_volume',         'given', NULL, 'none', NULL, NULL, 'The stock expected to be lost in store, by material, site and period.'),
   ('shrinkage_expense',        NULL, 'none', '$', NULL, NULL, 'The cost of the stock lost in store, by entity and period.'),
   ('factory_headcount',        'given', NULL, 'none', NULL, NULL, 'The positions each plant runs with, by role and period.'),
@@ -88,12 +92,12 @@ s AS (SELECT * FROM (VALUES
   ('raw_material_average_cost','step', 'none', NULL, NULL, NULL, 'What a unit of each key raw material in stock has cost, at each plant in each period: the value held at the opening and of what has been received since, over their quantity. Its standard, the price the standard cost holds for it, is what it came to over the year on the year''s business plan.'),
   ('standard_cost',            'given', 'none', NULL, NULL, NULL, 'What a case of each product is expected to cost at its plant in a fiscal year — its materials, labour and overhead — set on the year''s business plan and held through the year: what every plan of the year is read against.'),
   ('inventory_valuation',      NULL, 'none', NULL, NULL, NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
-  ('material_transfers',       'managed', NULL, '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
+  ('material_transfers',       'managed', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
   ('intercompany_material_sales', 'step', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
   ('material_write_offs',      'given', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
   ('supply_contracts',         'given', NULL, NULL, NULL, NULL, 'What has been agreed with each supplier of a key raw material, and where it delivers.'),
   ('transfer_freight',         'managed', 'none', NULL, 'opex', NULL, 'What logistics charges for each transfer between plants.'),
-  ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case, at each input''s cost', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or an approved alternate.'),
+  ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or an approved alternate.'),
   ('expected_supply',          'given', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
   ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a case of each product takes of each key component at each plant, by bill.'),
   ('supply_allocation',        'managed', NULL, 'none', NULL, NULL, 'Which products a material goes to at a plant in a period, where there is not enough for all.'),
