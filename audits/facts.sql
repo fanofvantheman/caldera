@@ -105,3 +105,8 @@ SELECT act_id, fact, act FROM @this_model WHERE NOT fact_known OR act NOT IN ('p
 AUDIT (name review_act_known);
 /* blocking: a review closed or reopened by an act that is neither (ambiguity #377 (f)) */
 SELECT version_id, review FROM @this_model WHERE act_unknown;
+
+AUDIT (name delegation_limit_known);
+/* blocking: a limit held on a fact the register does not declare, or on one with no reading in money; a review's limit below
+   its owner's (ambiguity #383 (a), (d)) */
+SELECT fact FROM @this_model WHERE NOT fact_known OR review_up_to < owner_up_to;

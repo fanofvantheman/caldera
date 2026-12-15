@@ -1,5 +1,5 @@
-/* The measures a gap is figured and judged in (ambiguity #343 (g)): each kept apart, each with limits of its own
-   (dims.ref_delegation_limit), never added. `worked_from` — a measure worked from the others (operating profit: gross profit,
+/* The measures a gap is figured in and a fact is valued in (ambiguity #343 (g)): each kept apart, never added. A measure
+   holds no limits: they are held by fact (dims.ref_delegation_limit, ambiguity #383 (e)). `worked_from` — a measure worked from the others (operating profit: gross profit,
    less opex, less depreciation); `stock` — a balance, read at its largest in a window, not summed. The build's list, not the
    business's: a new measure is a capability. */
 MODEL (name dims.ref_gap_measure, kind FULL, grain (measure));

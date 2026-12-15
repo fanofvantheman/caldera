@@ -24,6 +24,6 @@ SELECT * FROM (VALUES
   ('bill',             'Bill',             'bill',              17, NULL),
   ('contract_element', 'Contract element', 'contract element',  18, NULL),
   ('reason',           'Reason',           'reason',            19, NULL),
-  ('measure',          'Measure',          'measure',           20, NULL),
+  ('fact',             'Fact',             'fact',              20, NULL),
   ('process',          'Planning process', 'planning process',  21, NULL)
 ) AS t (dimension, dimension_name, level, ord, role_type)

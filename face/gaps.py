@@ -4,12 +4,17 @@ for a material plan of a person's own the same calculation (`calc/gaps.py`) work
 A page never works a gap itself: it asks `of_plan`.
 
 Each gap: {object, material, label, plant, plant_name, kind, fact, says, periods, by: {measure: [a figure a period]},
-level, behind, responses: [{response, name, fact, planned, screen}], moved: {up, down} | None, gone}. Only the Material
+level, level_name, behind, responses: [{response, name, fact, planned, screen}], moved: {up, down} | None, gone}. Only the Material
 balance has gaps in this build.
 
 What a badge offers is the facts of its object (ambiguity #382 (a)): `facts` — each in the measure it is valued in. Impact
 (#382 (c)) is each gap against the Reference of the plan presenting, at the fact's grain: the size of each row grown (`up`)
-and shrunk (`down`), a period each, never netted; a gap the Reference had and the plan has not stands as `gone`."""
+and shrunk (`down`), a period each, never netted; a gap the Reference had and the plan has not stands as `gone`.
+
+Whose decision a gap is (#383): the limits are held by fact. The highest level reached by the gap's own figure, against the
+limits of its outcome, or by what a response standing for it commits apart from that figure (the freight on a transfer),
+against the limits of the fact it commits in; `behind` is the fact the level was reached on, and the level is named by that
+fact's owner and its review."""
 from __future__ import annotations
 
 from chassis.warehouse import q
@@ -25,7 +30,24 @@ def measures() -> list[dict]:
 
 
 def responses() -> list[dict]:
-    return q("select response, response_name, fact, answers, measure, cost_read, ord from dims.ref_response order by ord")
+    return q("select response, response_name, fact, answers, measure, cost_read, ord, commits from dims.ref_response order by ord")
+
+
+def limits() -> dict[str, tuple[float, float]]:
+    """Each fact's limits (#383 (a)): its owner's alone, its review's."""
+    return {r["fact"]: (float(r["owner_up_to"]), float(r["review_up_to"])) for r in q("select * from dims.ref_delegation_limit")}
+
+
+def judges() -> dict[str, dict]:
+    """Each fact a gap is judged on → what its levels are called (#383 (b)): its owner's decision, the review it names, the
+    reviews after; and the measure it is valued in."""
+    rows = q("""select f.fact, f.fact_name, f.valued_in, t.type_name, r.review_name from dims.ref_fact f
+                left join dims.planning_entitlement e on e.fact = f.fact and e.level = 'prepare'
+                left join dims.planning_role_type t on t.type_code = e.type_code
+                left join dims.ref_review r on r.review = f.review""")
+    return {r["fact"]: {"name": r["fact_name"], "measure": r["valued_in"],
+                        "levels": [f"{r['type_name'].lower()}'s decision" if r.get("type_name") else G.LEVELS[0],
+                                   r.get("review_name") or G.LEVELS[1], G.LEVELS[2]]} for r in rows}
 
 
 def object_facts() -> list[str]:
@@ -80,12 +102,12 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
     ms = measures()
     names = [m["measure"] for m in ms]
     stock = {m["measure"]: bool(m["stock"]) for m in ms}
-    limits = {r["measure"]: (float(r["local_up_to"]), float(r["function_up_to"])) for r in q("select * from dims.ref_delegation_limit")}
-    missing = [m for m in names if m not in limits]
-    if missing:                               # the supply check refuses such a world before a run; a page refuses it too
-        raise ValueError(f"no delegation limits declared for {', '.join(missing)}")
+    lim, judge = limits(), judges()
     resp = responses()
     fact_of = _kind_fact()
+    missing = sorted((set(fact_of.values()) | {r["commits"] for r in resp if r.get("commits")}) - set(lim))
+    if missing:                               # the supply check refuses such a world before a run; a page refuses it too
+        raise ValueError(f"no delegation limits declared for {', '.join(missing)}")
     known = {"alternate_bill", "call_off", "buy", "transfer_in", "transfer_out", "shares", "make", "pack", "sell"}
     if any(r["response"] not in known for r in resp):  # a response is planned by a test of its own here: one without is refused
         raise ValueError(f"no way to read whether {', '.join(r['response'] for r in resp if r['response'] not in known)} is planned")
@@ -150,11 +172,18 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
                     full[m][periods.index(r["period"])] = xs[i]
             full = G.worked(full, ms)
             tot = {m: G.over(full[m], list(range(len(periods))), stock[m]) for m in names}
-            lv, behind = G.level(tot, limits, names)
+            # whose decision (#383 (d)): the gap's own figure against its outcome's limits; what a response commits apart from
+            # it against the limits of the fact it commits in
+            of = fact_of[kind]
+            readings = [(of, tot.get(judge[of]["measure"]) or 0.0)]
+            readings += [(c, tot.get(judge[c]["measure"]) or 0.0)
+                         for c in dict.fromkeys(r["commits"] for r in resp if r.get("commits") and kind in (r["answers"] or "").split(","))]
+            lv, behind = G.level(readings, lim)
             planned = _planned(world, mat, pl, rs, bills_in_use, alloc)
             gaps.append({"object": OBJECT, "material": mat, "label": labels.get(mat, mat), "plant": pl, "plant_name": plants.get(pl, pl),
                          "kind": kind, "says": SAYS[kind], "first": first, "by": {m: [round(x) for x in full[m]] for m in names},
                          "total": {m: round(tot[m]) for m in names}, "level": lv, "behind": behind,
+                         "level_name": judge.get(behind or of, {}).get("levels", list(G.LEVELS))[lv],
                          "responses": [{"response": r["response"], "name": r["response_name"], "fact": r["fact"], "measure": r["measure"],
                                         "planned": r["response"] in planned} for r in resp if kind in (r["answers"] or "").split(",")]})
     # impact (#382 (c)): each gap against the Reference, at the fact's grain; a gap the Reference had and the plan has not, gone
@@ -168,7 +197,7 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
             if k and (mat, pl, k) not in have and any(v > 0.5 for v in w.values()):
                 gaps.append({"object": OBJECT, "material": mat, "label": labels.get(mat, mat), "plant": pl, "plant_name": plants.get(pl, pl),
                              "kind": k, "says": SAYS[k], "first": None, "by": {m: [0] * len(periods) for m in names}, "total": {m: 0 for m in names},
-                             "level": 0, "behind": None, "responses": [], "gone": True})
+                             "level": 0, "behind": None, "level_name": judge.get(f, {}).get("levels", list(G.LEVELS))[0], "responses": [], "gone": True})
         for g in gaps:
             f = fact_of.get(g["kind"])
             g["moved"] = _moved(now.get((g["material"], g["plant"], f), {}), was.get((g["material"], g["plant"], f), {}), periods)
@@ -178,7 +207,8 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
         g.setdefault("moved", None)
     gaps.sort(key=lambda g: (g["material"], g["plant"], G.KINDS.index(g["kind"])))
     return {"periods": periods, "windows": G.windows(periods, fy), "fy_end": [i for i in range(1, len(periods)) if fy.get(periods[i]) != fy.get(periods[i - 1])],
-            "measures": [{"measure": m["measure"], "name": m["measure_name"], "stock": bool(m["stock"]), "limits": limits[m["measure"]]} for m in ms],
+            "measures": [{"measure": m["measure"], "name": m["measure_name"], "stock": bool(m["stock"])} for m in ms],
+            "judged": {f: {"name": j["name"], "measure": j["measure"], "limits": lim[f]} for f, j in judge.items() if f in lim},
             "levels": list(G.LEVELS), "gaps": gaps, "facts": facts(), "reference": reference}
 
 

@@ -504,13 +504,14 @@ SUPPLIER_STANDARD = [("in_full_tolerance_pct", 0.0), ("expected_level_pct", 90.0
 
 # What a gap is judged and cut by (ambiguity #343 (b)-(e), (o)): the world's rows, placeholders until CH says, said so in
 # the storyline. Customer class and product class A to D, a standing fact each; the order the default cut runs through;
-# for each measure, up to how much a planner settles alone and up to how much the function's review does; the cover above
-# which stock is held above cover, in periods of use.
+# for each fact a gap is judged on, up to how much its owner settles alone and up to how much its review does (ambiguity
+# #383 (a), (e): the outcomes of the Material balance and the freight a transfer answering a gap commits, each carried
+# across from the measure it is valued in); the cover above which stock is held above cover, in periods of use.
 CUSTOMER_CLASS = {"WES": "A", "CAR": "A", "MER": "B", "CRS": "B", "BRD": "C", "ALS": "C", "EXPJ": "D"}
 CUT_ORDER = [("customer_class", "D to A"), ("product_class", "D to A"), ("margin_per_unit", "least first")]
-DELEGATION_LIMITS = [  # measure, local up to, function review up to — dollars over the horizon
-    ("operating_profit", 50_000, 250_000), ("gross_profit", 50_000, 250_000), ("opex", 25_000, 100_000),
-    ("working_capital", 250_000, 1_000_000), ("depreciation", 25_000, 100_000)]
+DELEGATION_LIMITS = [  # fact, its owner alone up to, its review up to — dollars over the horizon, in the measure the fact is valued in
+    ("lost_sales_material", 50_000, 250_000), ("excess_material_write_off", 50_000, 250_000),
+    ("stock_above_cover", 250_000, 1_000_000), ("transfer_freight", 25_000, 100_000)]
 COVER_HELD = {"PEACH_FROZ": 6.0, "PEACH_PUREE_FROZ": 6.0, "PEAR_FROZ": 6.0}     # periods of use; any other key material: its cover planned + 2
 
 
@@ -535,7 +536,7 @@ def cut_order() -> list[dict]:
 
 
 def delegation_limits() -> list[dict]:
-    return [{"measure": m, "local_up_to": a, "function_up_to": b} for m, a, b in DELEGATION_LIMITS]
+    return [{"fact": f, "owner_up_to": a, "review_up_to": b} for f, a, b in DELEGATION_LIMITS]
 
 
 def cover_held() -> list[dict]:

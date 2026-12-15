@@ -1,6 +1,6 @@
 """The Fact library under Admin (ambiguity #351): every planning fact the build declares, and for each what explains it,
 defines it, aggregates it and manages it — read from what is declared (dims.ref_fact and its relations, the
-entitlements (who owns each fact, and nothing else — ambiguity #363), the responses to a gap, the measures and their limits, the register of processes, and the planning graph's objects — which
+entitlements (who owns each fact, and nothing else — ambiguity #363), the responses to a gap, the measures, the limits of delegation by fact, the register of processes, and the planning graph's objects — which
 object includes each fact, ambiguity #368).
 Whatever is not declared is said as not declared yet: the screen is also the list of what is left to do.
 
@@ -109,7 +109,7 @@ def _load() -> dict:
     for a in q("select distinct fact, type_code, person, site from dims.planning_authority where level = 'prepare' order by person"):
         people.setdefault((a["fact"], a["type_code"]), []).append(a["person"] + (f" at {a['site']}" if a.get("site") else ""))
     measures = {m["measure"]: m for m in q("select * from dims.ref_gap_measure")}
-    limits = {l["measure"]: l for l in q("select * from dims.ref_delegation_limit")}
+    limits = {l["fact"]: l for l in q("select * from dims.ref_delegation_limit")}      # by fact (ambiguity #383 (a))
     responses = q("select * from dims.ref_response order by ord")
     grid = q("select relation, label, unit, rollup_says, grid_label from plan.ref_grid_measure order by grid, ord")
     processes = {p["process"]: p["process_name"] for p in q("select process, process_name from dims.ref_process")}
@@ -328,7 +328,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
                 for k in (r.get("answers") or "").split(","):
                     if k in gaps:
                         answers.append(link(gaps[k]["fact"], r["response_name"].lower()))
-    lim = d["limits"].get(f.get("valued_in") or "")
+    lim = d["limits"].get(fact)                          # held on the fact, and so its owner's (ambiguity #383 (a), (f))
+    in_money = bool(measure) or f.get("financial") not in (None, "none")
     seen = d["access"].get(fact)
     leaks = [r["other_fact"] for r in d["rel"] if r["fact"] == fact and r["relation"] == "uses" and d["access"].get(r["other_fact"]) == "controlled"] if seen == "open" else []
     # a value over its quantity gives the rate away (ambiguity #374 (f)): said, not withheld
@@ -344,9 +345,11 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
                     else " ".join(([("Worked from a controlled fact — " + ", ".join(names.get(x, x) for x in leaks) + ": its figures can be read back from this one.")] if leaks else [])
                                   + ([("Valued at a controlled fact — " + ", ".join(names.get(x, x) for x in rate_leaks) + ": its value over its quantity gives the rate away.")] if rate_leaks else [])) or None)),
         _attr("Right asked to enter it", [_item(f["right_verb"])] if f.get("right_verb") else None, optional=not managed, none="none of its own — its page asks for a right from the roles" if managed else "not entered"),
-        _attr("Limits and triggers", [_item(f"a planner alone up to {_money(lim['local_up_to'])} · the function's review up to {_money(lim['function_up_to'])}",
-                                            note=f"held for {measure['measure_name']} as a whole, not yet for this fact")] if lim and outcome else None,
-              optional=not outcome, none="not declared yet" if outcome else "none — limits hang on outcomes"),
+        _attr("Limits and triggers", [_item(f"{', '.join(types.get(t, t) for t in ent.get('prepare', [])) or 'its owner'} alone up to {_money(lim['owner_up_to'])}"
+                                            f" · {d['reviews'].get(f.get('review'), 'its review')} up to {_money(lim['review_up_to'])} · above that, the reviews after it",
+                                            note=f"in {measure['measure_name'] if measure else 'money'}, over the horizon; the figure is the role's at each of its places")] if lim else None,
+              optional=not outcome, none="none declared — a gap on it is not judged" if in_money else "none — it has no reading in money",
+              says="Whose decision a gap on it is: what remains of the gap, or what a response commits in it, read against these." if lim else None),
         _attr("Answered through", answered, says="The responses to this kind of gap, and the managed number each enters." if answered else None,
               optional=not outcome, none="not declared yet — no response names this outcome" if outcome else "not an outcome"),
         _attr("Answers", answers, says="The outcomes a response entered here answers." if answers else None, optional=True, none="no response enters it" if managed else "not a managed number"),

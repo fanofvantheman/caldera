@@ -114,7 +114,7 @@ WITH t AS (SELECT * FROM (VALUES
   ('lost_sales_production',     'period',           'period',           NULL,             'add'),
   ('ibp_roles_setup',           'process',          'planning process', NULL,             NULL),
   ('financial_roles_setup',     'process',          'planning process', NULL,             NULL),
-  ('delegation_limits',         'measure',          'measure',          NULL,             NULL),
+  ('delegation_limits',         'fact',             'fact',             NULL,             NULL),
   ('ibp_review_close',          'process',          'planning process', NULL,             NULL),
   ('ibp_review_reopen',         'process',          'planning process', NULL,             NULL),
   ('financial_review_close',    'process',          'planning process', NULL,             NULL),

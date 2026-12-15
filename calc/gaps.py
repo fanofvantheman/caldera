@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 
 KINDS = ("short", "excess", "above_cover")
-LEVELS = ("local decision", "function review", "business review")
+LEVELS = ("local decision", "function review", "business review")       # said only where a fact's own names are not to hand (#383 (b))
 COVER_AHEAD = 3                    # the periods ahead whose average requirement a cover is read in (as calc.purchases)
 CLASS_RANK = {"D": 0, "C": 1, "B": 2, "A": 3}
 
@@ -94,18 +94,20 @@ def profile(series: list[float], stock: bool) -> list[float]:
     return [over(series, list(range(i, min(i + 3, len(series)))), stock) for i in range(0, len(series), 3)]
 
 
-def level(totals: dict[str, float], limits: dict[str, tuple[float, float]], order: list[str]) -> tuple[int, str | None]:
-    """Whose decision (#343 (f)): the highest level any measure reaches, by its size over the horizon, measures never added.
-    Returns the level (0 local, 1 function review, 2 business review) and the measure that reaches it (the first in `order`)."""
+def level(readings: list[tuple[str, float]], limits: dict[str, tuple[float, float]]) -> tuple[int, str | None]:
+    """Whose decision (#343 (f), #383 (b), (d)): the highest level reached by any reading — (fact, its size over the horizon, in
+    the measure the fact is valued in) — against that fact's own limits (its owner's, its review's); readings never added. A
+    fact with no limits declared is not judged. Returns the level (0 its owner's, 1 its review's, 2 the reviews after) and
+    the fact it is reached on (the first given)."""
     best, why = 0, None
-    for m in order:
-        v = abs(totals.get(m) or 0.0)
-        if v < 0.5:
+    for f, x in readings:
+        v = abs(x or 0.0)
+        if v < 0.5 or f not in limits:
             continue
-        lo, hi = limits[m]
+        lo, hi = limits[f]
         lv = 0 if v <= lo else 1 if v <= hi else 2
         if why is None or lv > best:
-            best, why = lv, m
+            best, why = lv, f
     return best, why
 
 

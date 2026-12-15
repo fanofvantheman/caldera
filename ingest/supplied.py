@@ -178,7 +178,7 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     std = {r.get("setting") for r in R("ref_supplier_standard") if (r.get("value") or "") != ""}
     say("the business declares in full's tolerance and the level a supplier is expected to reach", "required",
         sorted({"in_full_tolerance_pct", "expected_level_pct"} - std), "both declared")
-    # ── a gap: the classes the cut runs through, its order, the limits by measure, the cover (ambiguity #343 (b)-(e)) ──────
+    # ── a gap: the classes the cut runs through, its order, the limits by fact, the cover (ambiguity #343 (b)-(e), #383) ───
     classes = ("A", "B", "C", "D")
     ccls = {r["account_code"]: r.get("customer_class") for r in R("ref_customer_class")}
     say("every customer has a class, A to D", "required",
@@ -190,15 +190,20 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     say("the order of the cut names attributes the cut reads, each once", "required",
         [c.get("attribute") or "" for c in cut if c.get("attribute") not in CUT_ATTRIBUTES] + (["nothing declared"] if not cut else [])
         + sorted({c["attribute"] for c in cut if sum(1 for x in cut if x.get("attribute") == c.get("attribute")) > 1}), f"{len(cut)} steps")
-    lim = {r["measure"]: r for r in R("ref_delegation_limit")}
+    lim = {r["fact"]: r for r in R("ref_delegation_limit")}
     def _n(x):
         try:
             return float(x)
         except (TypeError, ValueError):
             return None
-    say("every measure a gap is judged in has its limits, the function's above the planner's", "required",
-        [m for m in _declared("ref_gap_measure") if m not in lim or _n(lim[m].get("local_up_to")) is None or _n(lim[m].get("function_up_to")) is None
-         or _n(lim[m]["function_up_to"]) < _n(lim[m]["local_up_to"])], f"{len(lim)} measures with limits")
+    # the facts a gap is judged on (ambiguity #383 (e)): every outcome a kind of gap is worked as, and every fact a response to
+    # a gap commits money in — read from the build's registers (models/dims/ref_fact.sql, ref_response.sql)
+    dims_dir = BUILD / "models" / "dims"
+    judged = sorted(set(re.findall(r"^\s*\('([a-z_]+)',\s*'outcome',\s*(?:NULL|'[^']*'),\s*(?:NULL|'[^']*'),\s*'[a-z_]+',\s*'[a-z_]+',", (dims_dir / "ref_fact.sql").read_text(), flags=re.M))
+                    | set(re.findall(r",\s*\d+,\s*'([a-z_]+)'\)", (dims_dir / "ref_response.sql").read_text())))
+    say("every fact a gap is judged on has its limits, its review's above its owner's", "required",
+        [f for f in judged if f not in lim or _n(lim[f].get("owner_up_to")) is None or _n(lim[f].get("review_up_to")) is None
+         or _n(lim[f]["review_up_to"]) < _n(lim[f]["owner_up_to"])], f"{len(lim)} facts with limits")
     cov = {(r["input_code"], r["plant_code"]) for r in R("ref_cover_held") if _n(r.get("periods_of_use")) is not None}
     say("every key material held declares the cover above which it is held above cover", "expected",
         sorted(f"{i} at {pl}" for i, pl in {(r["input_code"], r["plant_code"]) for r in buy} - cov), f"{len(cov)} declared")

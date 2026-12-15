@@ -75,7 +75,7 @@ WITH t AS (SELECT * FROM (VALUES
   -- administrative (ambiguity #324): not facts of the plan — who sets up a planning process's roles, owned and assigned as a fact is
   ('ibp_roles_setup',          'Set-up of IBP planning roles',            'administrative', NULL, 90, 'ibp', NULL),
   ('financial_roles_setup',    'Set-up of financial planning roles',            'administrative', NULL, 91, 'financial', NULL),
-  -- administrative (ambiguity #343 (e)): how far a planner and the function's review may settle a gap, by measure
+  -- administrative (ambiguity #343 (e), #383): how far a fact's owner and its review may settle a gap, by fact
   ('delegation_limits',        'Delegation limits',                     'administrative', NULL, 92, 'ibp', NULL),
   -- administrative (ambiguity #377 (g)): who closes a review of the process, and who reopens one — one of each a process
   ('ibp_review_close',         'Closing an IBP review',                 'administrative', NULL, 93, 'ibp', NULL),
@@ -121,7 +121,7 @@ s AS (SELECT * FROM (VALUES
   ('lost_sales_production',    'outcome', 'cases', '$', 'gross_profit', NULL,          'The sales lost because a plant cannot make what is asked of it.'),
   ('ibp_roles_setup',          'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of integrated business planning.'),
   ('financial_roles_setup',    'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of financial planning.'),
-  ('delegation_limits',        'set_up', 'none', '$', NULL, NULL, 'How far a planner, and a function''s review, may settle a gap alone.'),
+  ('delegation_limits',        'set_up', 'none', '$', NULL, NULL, 'How far the role that answers for a fact, and the review the fact belongs to, may settle a gap on it alone.'),
   ('ibp_review_close',         'set_up', 'none', 'none', NULL, NULL, 'Who closes a review of integrated business planning, which approves everything in it.'),
   ('ibp_review_reopen',        'set_up', 'none', 'none', NULL, NULL, 'Who reopens a closed review of integrated business planning, and every review resting on it.'),
   ('financial_review_close',   'set_up', 'none', 'none', NULL, NULL, 'Who closes the finance review, which approves everything in it.'),

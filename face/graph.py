@@ -799,6 +799,7 @@ const gfx = f => (GZ.facts || []).find(x => x.fact === f) || {fact: f, name: f |
 const WINS = [["month", "next month"], ["half", "next half"], ["year", "financial year"], ["total", "total"]];
 const KINDW = {short: "shortage", excess: "excess", above_cover: "stock above cover"};
 const gmeas = k => GZ.measures.find(m => m.measure === k) || {name: k, stock: false};
+const gjud = f => (GZ.judged || {})[f] || {name: f || ""};          // a fact a gap is judged on: its name, measure and limits (#383)
 const gover = (xs, idx, stock) => { const v = idx.map(i => xs[i] || 0); return !v.length ? 0 : stock ? v.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0) : v.reduce((a, b) => a + b, 0); };
 const gfig = (g, m, w) => gover(g.by[m] || [], GZ.windows[w || GW] || [], gmeas(m).stock);
 const gown = (g, w) => gfig(g, gfx(g.fact).measure, w);          // a gap in the measure its fact is valued in
@@ -845,10 +846,10 @@ function badge(g, n, lab){ const all = gapsIn(lab), fx = gfx(GFK.balance), of = 
   qv.forEach((q, i) => { const h = Math.max(q.v ? 1 : .6, Math.abs(q.v) / mx * 12); b.appendChild(el("rect", {class: "pq" + (q.ink ? " ink" : ""), x: x0 + i * bw + .6, y: base - h, width: Math.max(1, bw - 1.2), height: h})); });
   b.appendChild(el("line", {class: "pbase", x1: x0, x2: x0 + W, y1: base + .5, y2: base + .5}));
   (GZ.fy_end || []).forEach(p => { const xx = x0 + p / 3 * bw; b.appendChild(el("line", {class: "pfy", x1: xx, x2: xx, y1: base - 13, y2: base + 2})); });
-  // whose decision: nothing said for a local one; the function's or the business's review, and the measure behind it if not the one in front
+  // whose decision: nothing said for its owner's own; the review the fact names, or the reviews after, and the fact it was reached on if not the one in front (#383 (f))
   const top = gs.find(q => q.level === lv);
-  if (lv > 0){ b.appendChild(el("text", {class: "lvl", x: x, y: y + 30, "text-anchor": "middle"}, GZ.levels[lv]));
-    if (top.behind && top.behind !== fx.measure) b.appendChild(el("text", {class: "sub on", x: x, y: y + 37, "text-anchor": "middle"}, "on " + gmeas(top.behind).name)); }
+  if (lv > 0){ b.appendChild(el("text", {class: "lvl", x: x, y: y + 30, "text-anchor": "middle"}, top.level_name || GZ.levels[lv]));
+    if (top.behind && top.behind !== fx.fact) b.appendChild(el("text", {class: "sub on", x: x, y: y + 37, "text-anchor": "middle"}, "on " + gjud(top.behind).name.toLowerCase())); }
   if (!gs.length){ g.appendChild(b); return; }
   const ln = el("text", {class: "sub rsp", x: x, y: y + 47, "text-anchor": "middle"}, gresp(gs));
   ln.addEventListener("click", e => { e.stopPropagation(); clearTimeout(clickT); RSP = {lab: lab}; S.sel = null; G = null; draw(); });
@@ -859,7 +860,7 @@ function respPart(){ const gs = gapsIn(RSP.lab).filter(g => !g.gone).sort((a, b)
     "Planned: a row standing in the plan presenting for the gap's material and plant. Each is planned on the material's own screen.</p>";
   gs.forEach(g => { const to = sc ? sc.url + "&material=" + encodeURIComponent(g.material) + "&plant=" + encodeURIComponent(g.plant) : null;
     h += "<p class='part'>" + esc(gname(g)) + "</p><p class='line'><b>" + gmoney(gown(g)) + "</b> <span>" + esc(gfx(g.fact).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) +
-      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) + (g.behind && g.behind !== gfx(g.fact).measure ? ", on " + esc(gmeas(g.behind).name) : "") : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span></p><table><tbody>" +
+      (g.level > 0 ? " · " + esc(g.level_name || GZ.levels[g.level]) + (g.behind && g.behind !== g.fact ? ", on " + esc(gjud(g.behind).name.toLowerCase()) : "") : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span></p><table><tbody>" +
       g.responses.map(r => "<tr><td>" + esc(r.name) + "</td><td>" + (r.planned ? "<b>planned</b>" : "open") + "</td><td>" +
         (to ? "<a href='" + esc(to) + "'>" + (r.planned ? "see it" : "plan it") + "</a>" : "") +
         (r.response === "buy" && !r.planned && !LOOK && D.actions.length ? " · <a href='#' data-gbuy='" + esc(g.material) + "'>propose</a>" : "") + "</td></tr>").join("") + "</tbody></table>"; });
@@ -868,7 +869,7 @@ function respPart(){ const gs = gapsIn(RSP.lab).filter(g => !g.gone).sort((a, b)
 function gapsPart(){ const gs = gapsIn(S.layer.balance || null);
   const open = gs.filter(g => !g.gone);
   return "<p class='part'>Gaps · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + " · local" + (GZ.reference ? " · against " + esc(GZ.reference_name) : "") + "</p>" + (gs.length ? gs.map(g => "<p class='line'><b>" + (g.gone ? "none now" : gmoney(gown(g))) + "</b> <span>" + esc(gname(g)) + " · " + esc(gfx(g.fact).name) +
-    (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span>" +
+    (g.level > 0 ? " · " + esc(g.level_name || GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + "</span>" +
     (GZ.reference && D.why && g.fact ? " <a href='" + esc(D.why.replace("__F__", encodeURIComponent(g.fact)) + "?material=" + encodeURIComponent(g.material) + "&plant=" + encodeURIComponent(g.plant)) + "'>why it moved</a>" : "") + "</p>").join("") + (open.length ? "<p class='line'><span><a href='#' data-gresp>" + esc(gresp(open)) + "</a></span></p>" : "") : "<p class='line'><span>holds</span></p>"); }
 // what the graph opens on (ambiguity #343 (k)): the person's own gaps, object by object — here the Material balance alone — each
 // object's largest first, no numbers, each with its level and its responses. No list across the plan; none for who prepares nothing
@@ -879,7 +880,7 @@ function gapList(){ const box = document.getElementById("pg-gaps"); if (!box) re
   box.hidden = false;
   box.innerHTML = "<p class='mh'>Your gaps · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + "</p><p class='ob'>Material balance <span>local</span></p>" +
     mine.map(g => { const i = GZ.gaps.indexOf(g); return "<a href='#' data-gap='" + i + "' class='" + (GF === i ? "on" : "") + "'>" + esc(g.label + " · " + g.plant_name) + "<small>" + esc(g.says) +
-      (g.level > 0 ? " · " + esc(GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + " · " + esc(gresp([g])) + "</small></a>"; }).join(""); }
+      (g.level > 0 ? " · " + esc(g.level_name || GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + " · " + esc(gresp([g])) + "</small></a>"; }).join(""); }
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-gk],[data-gw]"); if (a){ e.preventDefault(); if (a.dataset.gk) GFK.balance = a.dataset.gk; else GW = a.dataset.gw; menu.hidden = true; gaddr(); draw(); return; }
   const f = e.target.closest("[data-gap]"); if (f){ e.preventDefault(); const i = +f.dataset.gap, g = GZ.gaps[i]; GF = GF === i ? null : i;
