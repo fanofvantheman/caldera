@@ -25,7 +25,7 @@ TONNES = {"t": 1.0, "kg": 0.001}                  # a lane's capacity is read on
 RECEIPT_UNDER = """{% if last %}<h2 style="margin-top:1.2rem">Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}"""
 
-PAGE = """<h1 title="{% if may %}You keep the freight on transfers between plants: one amount a transfer, the whole of it. It goes into the IBP plan with the transfers when the plan is sent, and is booked there once published, as freight between plants in Logistics.{% else %}You read the freight on transfers between plants; it is kept by {{ owner.type_name or 'nobody yet' }}.{% endif %}">Transfers</h1>
+PAGE = """<h1 title="{% if may %}You keep the freight on transfers between plants: one amount a transfer, the whole of it. It goes into the IBP plan with the transfers when the plan is pushed, and is booked there once published, as freight between plants in Logistics.{% else %}You read the freight on transfers between plants; it is kept by {{ owner.type_name or 'nobody yet' }}.{% endif %}">Transfers</h1>
 {% if not may %}<p class="hint">Freight is kept by {{ owner.type_name or 'nobody yet' }} — ask them for a change. The transfers themselves are typed on the Material balance.</p>{% endif %}
 {% if not plans %}<p class="muted">No purchasing plan holds a transfer between plants yet. A transfer is typed on the Material balance of a purchasing plan.</p>{% else %}
 <form class="inline" method="get" action="{{ url_for('plan.transfers') }}"><label class="field">purchasing plan<select name="plan" onchange="this.form.submit()">{% for x in plans %}<option value="{{ x.id }}"{{ ' selected' if x.id == p.id }}>{{ x.name }} · {{ x.owner }}</option>{% endfor %}</select></label></form>
@@ -125,6 +125,6 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if placed:
             purchasing_plan.set_freight(p["id"], amounts, who)
         session.last = receipts.write("transfers.freight", who, p["id"] if p else "", checks, placed)
-        session.say(f"freight kept on {len(amounts)} transfer{'' if len(amounts) == 1 else 's'} — it goes with the plan's next send" if placed
+        session.say(f"freight kept on {len(amounts)} transfer{'' if len(amounts) == 1 else 's'} — it goes with the plan's next push" if placed
                     else "freight not kept: " + "; ".join(c["says"] for c in checks if not c["ok"]) if not receipts.judge(checks) else "nothing changed", placed)
         return redirect(url_for("plan.transfers", plan=p["id"] if p else None))

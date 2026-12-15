@@ -221,7 +221,7 @@ def _expected(area_key: str, who: str, held: set[str]) -> list[dict]:
                 rows = reads.entries(v, mine, False)
                 say(f"{len(rows)} entries on {v} in your layers ({', '.join(map(str, mine))})")
             elif v:
-                say(f"{v} is the open version; you read it")
+                say(f"{v} is the open plan; you read it")
             pend = ENTRIES.pending()
             if pend:
                 say(f"{len(pend)} file{'s' if len(pend) > 1 else ''} placed since the last run — not yet in the plan", False)
@@ -428,7 +428,7 @@ DEMAND = TOOLBAR + """
 {% for m in p.children %}{{ row(m, 'l2', p.code, False, None, m.label) }}{% endfor %}{% endfor %}{% endfor %}
 {{ row(d.totals, 'total', None, False, None, 'Total') }}
 </tbody></table></div>
-<p class="hint">Categories and products are sums of the standard materials beneath them and are read-only; open a category, then a product, to reach its materials{% if editable %} — only a material's open periods take input{% endif %}. Shaded periods are {{ version|plan }}'s actual periods, read from shipments, and take no input; the rest is the plan, for the version's horizon — past the year end, where a year it cuts is totalled to where it stops. PY is the same periods a year earlier — shipments where that year is closed, otherwise this view; {{ d.ref_id }} is the reference version where its horizon overlaps.</p>
+<p class="hint">Categories and products are sums of the standard materials beneath them and are read-only; open a category, then a product, to reach its materials{% if editable %} — only a material's open periods take input{% endif %}. Shaded periods are {{ version|plan }}'s actual periods, read from shipments, and take no input; the rest is the plan, for the plan's horizon — past the year end, where a year it cuts is totalled to where it stops. PY is the same periods a year earlier — shipments where that year is closed, otherwise this view; {{ d.ref_id }} is the reference plan where its horizon overlaps.</p>
 <h2>Plan by layer and fiscal year</h2>
 <table><thead><tr><th>Fiscal year</th><th class="n">1 Baseline</th><th class="n">2 Adjustment</th><th class="n">4 Distribution</th><th class="n">6 Promotions</th><th class="n">7 Innovation</th><th class="n">8 Exit</th><th class="n">Plan</th></tr></thead><tbody>
 {% for r in layers %}<tr><td>FY{{ r.fiscal_year }}</td><td class="n">{{ r.l1|n }}</td><td class="n">{{ r.l2|n }}</td><td class="n">{{ r.l4|n }}</td><td class="n">{{ r.l6|n }}</td><td class="n">{{ r.l7|n }}</td><td class="n">{{ r.l8|n }}</td><td class="n">{{ r.cases|n }}</td></tr>{% endfor %}
@@ -556,7 +556,7 @@ def withdraw():
 
 # ---- new entry ----
 # the page is its act; the commentary is the heading's tooltip (ambiguity #266, #342)
-NEW = """<h1 title="a contribution to a layer on an open version — placed as a file, read on the next run">New entry</h1>
+NEW = """<h1 title="a contribution to a layer on an open plan — placed as a file, read on the next run">New entry</h1>
 {% if not layers %}<p class="lede">{{ who }} holds no enter verb on any layer.</p>{% else %}
 <form class="entry" method="post" action="{{ url_for('plan.entry_new') }}">
 <label>version<select name="version_id">{% for v in versions %}<option value="{{ v.version_id }}">{{ v.version_id }} · {{ v.horizon_start }} – {{ v.horizon_end }}</option>{% endfor %}</select></label>
@@ -762,7 +762,7 @@ def submit():
 MONEY = TOOLBAR + """
 <h1>Revenue bridge<small>{{ version|plan }} · every line valued through the gross-to-net at the list and terms in force</small></h1>
 {% if b.gap %}<div class="cards">
-<div class="card stat"><b>{{ b.gap.plan_net_sales|n }}</b><span>net sales, this version</span></div>
+<div class="card stat"><b>{{ b.gap.plan_net_sales|n }}</b><span>net sales, this plan</span></div>
 <div class="card stat"><b>{{ b.gap.reference_net_sales|n }}</b><span>net sales, {{ b.gap.reference_version }}</span></div>
 <div class="card stat"><b>{{ b.gap.net_sales_gap|n }}</b><span>gap to reference</span></div>
 <div class="card stat"><b>{{ b.gap.cases_gap|n }}</b><span>cases gap</span></div></div>{% endif %}
@@ -883,7 +883,7 @@ def revenue_versions():
         drill = {"dim": dim, "label": reads.node_label(dim, node) + (f" × {across}" if across else ""), "across": across,
                  "path": [{**n, "href": L(**{dim: n["code"]})} for n in reads.node_path(dim, node)],
                  "other": L(dim=other)}
-        return _page(dashboard.REVENUE_PAGE, title="Revenue · Versions", active="fin_versions", width="none",
+        return _page(dashboard.REVENUE_PAGE, title="Revenue · Plans", active="fin_versions", width="none",
                      version=version, versions=reads.versions(), fy=fy,
                      grain=grain, grains=[{"label": g, "on": g == grain, "href": L(grain=g)} for g in ("period", "week")],
                      series=series, chart=dashboard.chart(shown, fy), lfl=lfl, d=d, table=table, split=split, split_of=split_of, drill=drill,
@@ -1974,16 +1974,16 @@ RUNGS = {
     "standard": ("Standard by plant", "The standard cost of every material at every plant for the version's standard year, derived from the routes, the BOM and the cost inputs; a new plant through to a new standard and the transition."),
     "landed": ("Landed cost", "The distributor's standard: supplier price × FX + freight + duty by source; purchase price, FX and freight rate as the three variances."),
     "pnl": ("P&L plan", "The P&L read across every step of the chain: every line of the commercial P&L by cause — volume, price, mix, promotion, cost — at standard, with the planned variances beneath."),
-    "balance": ("Balance sheet plan", "Every line rolled from opening actuals by one declared movement source, working capital first by its timing policy; three identities run as a check on every version."),
+    "balance": ("Balance sheet plan", "Every line rolled from opening actuals by one declared movement source, working capital first by its timing policy; three identities run as a check on every plan."),
     "capex": ("Projects and depreciation", "Projects entered, approved and phased, and depreciated; the maintenance deferral that raises unplanned downtime into the capacity analysis. Waits on four questions about how capital is planned here."),
     "nonop": ("Interest, tax and other", "The non-operating lines of the P&L — interest, tax, other income and expense — each a schedule of its own or a line per period with a declared method."),
     "cash": ("Cash", "Cash by period, rolled from the opening balance through the P&L and the movements in working capital, capital and financing."),
-    "cycle": ("Period control", "Periods opened and closed; the latest closed period that every version's baseline is read from."),
+    "cycle": ("Period control", "Periods opened and closed; the latest closed period that every plan's baseline is read from."),
     "proof": ("Proof", "The identities and reconciliations that let a number be trusted: stack to total, gross to net, plan to reference."),
     "supply": ("Supply plan", "Unconstrained demand met from stock, production and purchases by week and node; the rough-cut against the lines; what cannot be made and the shaping that answers it."),
     "capacity": ("Capacity", "The machine, labour and storage registers against the load the supply plan puts on them; planned downtime and the unplanned downtime a deferred overhaul raises."),
     "inventory": ("Inventory", "Projected stock by node and week against policy; weeks of cover; the working capital the plan ties up."),
-    "scenarios": ("Scenarios", "A named set of deltas read against a version; promoted into the latest view by decision, or dropped."),
+    "scenarios": ("Scenarios", "A named set of deltas read against a plan; made the latest view by decision, or dropped."),
     "review": ("Management review", "The one set of numbers the business runs on: plan against reference, the decisions taken, the assumptions in force."),
 }
 

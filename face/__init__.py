@@ -104,7 +104,7 @@ SETUP = facts("ibp_roles_setup", "financial_roles_setup") + ["register.roles.mai
 PROCESSES = [
     # the planner's own plans, apart from the IBP plan: what each reads, and the copy sent into an IBP plan (DEC-20261121-01)
     # Materials, with four screens (ambiguity #298 (g), #303 (j)): comparing is done on the balance, not a screen of its own
-    Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you send into an IBP plan.", own=True, areas=[
+    Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you push into an IBP plan.", own=True, areas=[
         Area("purchasing", "Materials", [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
             Section("my_plans", "My plans", "plan.purchasing_plans", verbs=facts("purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply") + seen("my_plans")),
@@ -441,7 +441,7 @@ MAP_NODES = [
     Node("rates", "plan", "Prices and terms", "lists and terms in force", "plan.terms"),
     Node("assumptions", "plan", "Assumptions", "one set by period; what reads each", "plan.assumptions"),
     Node("costcentres", "plan", "Cost centres", "ours over each entity's own", "plan.cost_centres", surfaces=["plan.worklist_cost_centre_unmapped", "plan.worklist_cost_pool_unmapped"]),
-    Node("stack", "made", "The demand plan", "every layer, by version", "plan.demand", surfaces=["plan.worklist_stack_negative"]),
+    Node("stack", "made", "The demand plan", "every layer, by plan", "plan.demand", surfaces=["plan.worklist_stack_negative"]),
     Node("supply", "made", "Supply plan", "replenishment, cases to make, purchases", "plan.supply_plan"),
     Node("valued", "made", "The plan valued", "through the gross-to-net", "plan.money"),
     Node("schedule", "made", "Opex schedule", "driver × rate, by cost centre", "plan.schedule"),

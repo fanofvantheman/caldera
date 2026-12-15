@@ -83,7 +83,7 @@ document.addEventListener("click", function(e){ var b = e.target.closest && e.ta
 
 # what stands in an IBP plan, read only (ambiguity #339): for someone who keeps no material plan, and for anyone the graph
 # sends with the IBP plan presenting. The same rows as a plan's own, from the plan's last run; nothing behind a row, nothing typed
-IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stands in the IBP plan {{ name }} at its last run. Read only: a balance of your own, with what is behind each row and where purchases are typed, is kept in a material plan of yours.">Material balance<small>the IBP plan {{ name }} · at its last run · read only</small></h1>
+IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stands in the main plan {{ name }} at its last run. Read only: a balance of your own, with what is behind each row and where purchases are typed, is kept in a material plan of yours.">Material balance<small>the main plan {{ name }} · at its last run · read only</small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}"><input type="hidden" name="ibp" value="{{ version }}">
 <label class="field small">Material <select name="material" onchange="this.form.submit()">{% for code, nm in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ nm }}</option>{% endfor %}</select></label>
 <label class="field small">Plant <select name="plant" onchange="this.form.submit()">{% for code in plant_codes %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
@@ -235,15 +235,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     + (f'; outside the season ({escape(season_says(rows))}) nothing can be bought from any source, the open market included.' if season else ".") + f" {escape(owners)}.</p>"
                     + form_open + f'<div class="scroll"><table class="bal">{_thead(["Source", "", unit_price(unit), "Lead time", "Position"], periods)}<tbody>{"".join(body)}'
                     f'<tr class="sum"><td colspan="5">Total — the two planned purchase rows</td>{_cells(tot)}</tr></tbody></table></div>'
-                    + (f'<div class="barrow"><button class="act">Save in this plan</button><span class="small muted">nothing in an IBP plan changes until you send a snapshot from My plans</span></div></form>' if may_q else "")
+                    + (f'<div class="barrow"><button class="act">Save in this plan</button><span class="small muted">nothing in the main plan changes until you push from My plans</span></div></form>' if may_q else "")
                     + (f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Add a source I expect</b>'
                        f'<input name="name" placeholder="name" size="22" required><input name="supplier" placeholder="supplier" size="16"><input name="price" placeholder="price" size="7" inputmode="decimal" required>'
                        f'<input name="lead" placeholder="lead, periods" size="5" inputmode="numeric"><button class="act">Add</button>'
-                       f'<span class="small muted">held in your plan; it cannot be sent into the IBP plan until procurement takes it on</span></form>' if may_of[CFACT] else "")
+                       f'<span class="small muted">held in your plan; it cannot be pushed into the main plan until procurement takes it on</span></form>' if may_of[CFACT] else "")
                     + (f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Change a price in my plan</b>'
                        f'<select name="code">{options}</select>'
                        f'<input name="price" placeholder="price" size="7" inputmode="decimal" required><button class="act">Change</button></form>' if options else "")
-                    + (("<p class='small'><b>This plan rests on what procurement does not hold</b> — it cannot be sent until the register matches: " + escape("; ".join(rest)) + "</p>") if rest else "")
+                    + (("<p class='small'><b>This plan rests on what procurement does not hold</b> — it cannot be pushed until the register matches: " + escape("; ".join(rest)) + "</p>") if rest else "")
                     + ("".join(f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<input type="hidden" name="drop" value="{escape(o["contract_code"])}">'
                                f'<span class="small">{escape(o.get("contract_name") or o["contract_code"])}{" at " + escape(o["price"]) if o.get("price") else ""} — yours</span><button class="act">Take it out</button></form>'
                                for o in own if o.get("input_code") == mat) if may_of[CFACT] else "")
@@ -393,7 +393,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def unit_price(unit: str) -> str:
         return f"$ a {unit}" if unit else "Price"
 
-    NOT_SENT = ("<p class='small'><b>Held in this plan only.</b> The IBP plan does not read the allocation of supply yet, and a snapshot does not carry it: "
+    NOT_SENT = ("<p class='small'><b>Held in this plan only.</b> The main plan does not read the allocation of supply yet, and a push does not carry it: "
                 "what it packs, shares, makes and sells moves this plan's balances and nothing else.</p>")
 
     def allocation_panel(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, periods: list[str], hidden: str) -> str:
@@ -510,7 +510,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         unit = (info.get(mat) or {}).get("base_uom") or ""
         head = " · ".join(x for x in [unit, "fresh, used in the period it arrives" if fresh else (f"cover {cover:g} period{'s' if cover != 1 else ''}" if cover else ""),
                                       f"{life} days of life when new" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
-        whose = "You are looking at the IBP plan, not a material plan of yours" if W.plans(who) else "You keep no material plan reading it"
+        whose = "You are looking at the main plan, not a material plan of yours" if W.plans(who) else "You keep no material plan reading it"
         return page(IBP_PAGE, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
                     mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table_of(rows, fresh, life) if rows else [],
                     head=head, whose=whose, fresh=fresh, per=per, q0=q0)
@@ -540,7 +540,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                       f"in season {season_says(rows)}" if rows and rows[0].get("season") else "", f"{life} days of life when new" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
         row = request.args.get("row") or ""
         against = request.args.get("against") or ""
-        againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the IBP plan this plan reads")]
+        againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the main plan this plan reads")]
         made_here = any(b["output_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
         takes_here = any(b["input_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
         table = table_of(rows, fresh, life, made_here, takes_here) if rows else []
@@ -630,7 +630,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if kept:
             W.set_purchases(p["id"], cells, {}, who)
         session.last = receipts.write("balance.plan", who, f"{len(cells)} cells", checks, kept)
-        session.say(f"{len(cells)} planned purchase{'s' if len(cells) != 1 else ''} kept in {p['name']} — send a snapshot from My plans to put them into an IBP plan" if kept
+        session.say(f"{len(cells)} planned purchase{'s' if len(cells) != 1 else ''} kept in {p['name']} — push from My plans to put them into the main plan" if kept
                     else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
         return redirect(_back())
 
@@ -809,7 +809,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     bad.append(f"{per(period)}: shares of {x:,.0f} where there is {there:,.0f}")
         checks = [reads.entering(who, AFACT, plant),
                   {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
-                  {"check": "the allocation of supply", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} figure{'s' if len(cells) != 1 else ''} — held in this plan, not read by the IBP plan yet" if cells else "nothing differs")}]
+                  {"check": "the allocation of supply", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} figure{'s' if len(cells) != 1 else ''} — held in this plan, not read by the main plan yet" if cells else "nothing differs")}]
         kept = receipts.judge(checks)
         if kept:
             W.set_allocation(p["id"], cells, who)

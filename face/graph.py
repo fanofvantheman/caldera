@@ -290,7 +290,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
-  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-gaps" id="pg-gaps" hidden></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the IBP plan, or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
+  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-gaps" id="pg-gaps" hidden></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the main plan, or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
@@ -474,7 +474,7 @@ const OBJ = {
   production: {label: "Production quantities", owner: "supply planning", may: /supply|plant/, deps: ["g_demand"]},
   prod_assumptions: {label: "Production assumptions", owner: "supply planning", may: /supply|plant/, deps: []},
   bom: {label: "Bills of materials", owner: "the plant", may: /plant/, deps: []},
-  opening: {label: "Opening balance", owner: "the IBP supply planning leader", may: /supply/, deps: [], note: "Yours to validate and promote: which position the plan opens on. The transactions behind it are not yours."},
+  opening: {label: "Opening balance", owner: "the IBP supply planning leader", may: /supply/, deps: [], note: "Yours to validate and push: which position the plan opens on. The transactions behind it are not yours."},
   material_assumptions: {label: "Material assumptions", owner: "supply planning", may: /supply/, deps: []},
   g_receipts: {label: "Purchase receipts", derived: true, deps: ["balance"]},
   // the rest of the illustrative objects, so the marks can be seen along the whole ribbon
@@ -483,7 +483,7 @@ const OBJ = {
   g_routing: {label: "Routings", owner: "logistics", may: /logistics/, deps: []},
   g_pricing: {label: "Pricing and rebates", owner: "finance", may: /finance/, deps: []},
   g_drp: {label: "DRP", derived: true, deps: ["g_demand", "g_policy", "g_routing"]},
-  g_goods: {label: "Inventory", derived: true, deps: ["g_drp"]}, g_dist: {label: "Local Logistics", owner: "logistics", may: /logistics/, what: "capacity", calcsay: "The utilisation is worked from DRP's movements against this capacity, in your plan as you hold it.", deps: ["g_drp", "pallet"], note: "Its capacity is yours to promote; the utilisation is calculated, never sent."},
+  g_goods: {label: "Inventory", derived: true, deps: ["g_drp"]}, g_dist: {label: "Local Logistics", owner: "logistics", may: /logistics/, what: "capacity", calcsay: "The utilisation is worked from DRP's movements against this capacity, in your plan as you hold it.", deps: ["g_drp", "pallet"], note: "Its capacity is yours to push; the utilisation is calculated, never sent."},
   storage: {label: "Storage", derived: true, deps: ["g_goods", "balance", "pallet"]}, pallet: {label: "Material master", owner: "master data", may: /master/, deps: []},
   g_supplier: {label: "Supplier terms", owner: "supply planning", may: /supply/, deps: []},
   g_payment: {label: "Payment terms", owner: "finance", may: /finance/, deps: []},
@@ -491,7 +491,7 @@ const OBJ = {
   g_cash: {label: "Cash paid", derived: true, deps: ["g_payables"]},
   // ours in the example, whoever is acting: what is promoted from it is the purchases in it — the balance itself is recalculated
   balance: {label: "Material balance", owner: "material purchasing", may: /./, deps: ["production", "bom", "prod_assumptions", "opening", "material_assumptions"],
-    what: "purchases", note: "The purchases in it are yours to promote; the balance itself is never sent — the main plan recalculates it."}};
+    what: "purchases", note: "The purchases in it are yours to push; the balance itself is never sent — the main plan recalculates it."}};
 const MKEY = "pg-main:" + {{ plan_code|tojson }};
 let MAIN = {rev: {}, by: {}, receipts: null, log: []};
 try { const x = JSON.parse(localStorage.getItem(MKEY) || "null"); if (x && x.rev) MAIN = x; } catch (e) {}
@@ -542,7 +542,7 @@ const newerOf = k => upstream(k).filter(d => OWNS(d) && D.own[d].behind);
 const pct1 = x => (Math.round(x * 1000) / 10) + "%";
 const stoodAt = k => { const o = D.own && D.own[k], t = o && o.at; return t ? new Date(t).toLocaleString("en-AU", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) : ""; };
 function movePart(k){ if (!D.moves || (k !== "g_demand" && k !== "g_policy" && k !== "g_dist")) return "";
-  if (LOOK) return "<p class='part'>Change here</p><p class='line'><span>The IBP plan is looked at only. Choose a plan of your own in the corner to change this in it.</span></p>"; const m = D.mv || {}, a = (kind, id, by, t) => "<a href='#' data-mv='" + kind + "' data-id='" + esc(id) + "' data-by='" + by + "'>" + t + "</a>";
+  if (LOOK) return "<p class='part'>Change here</p><p class='line'><span>The main plan is looked at only. Choose a plan of your own in the corner to change this in it.</span></p>"; const m = D.mv || {}, a = (kind, id, by, t) => "<a href='#' data-mv='" + kind + "' data-id='" + esc(id) + "' data-by='" + by + "'>" + t + "</a>";
   return "<p class='part'>Change here</p><table><tbody>" + (k === "g_dist" ? D.moves.capacity.map((c, j) => { const v = (m.capacity || {})[j] || 0;
       return "<tr><td>" + esc(c) + " capacity</td><td>" + (v ? "<b>" + (v > 0 ? "+" : "−") + Math.abs(v) + "%</b>" : "as committed") + "</td><td>" + a("capacity", j, -5, "−5%") + " · " + a("capacity", j, 5, "+5%") + "</td></tr>"; })
     : k === "g_demand" ? D.moves.demand.map(c => { const v = (m.demand || {})[c] || 0;
@@ -562,7 +562,7 @@ function csum(k){ const o = OBJ[k], st = cstate(k);
   if (CALCD(k) && !OWNS(k)) return o.label + " — calculated in your plan" + (st.mod ? "; ! out of step with it: " + sinceSay(k, x => x) + " changed here since it was worked" : "") + ".";
   if (OWNS(k)) return o.label + " — " + (st.up ? "↓ newer content is in the main plan. " : "") + (st.mod ? "! changed here, not in the main plan. " : "") + (CALCD(k) && sinceOf(k).length ? "Its calculation is out of step with your plan: " + sinceSay(k, x => x) + " changed here since it was worked." : "") + (!st.up && !st.mod && !(CALCD(k) && sinceOf(k).length) ? "current." : "");
   if (o.derived) return o.label + " — calculated here from content that differs from the main plan: " + o.deps.filter(d => { const x = cstate(d); return x.up || x.mod; }).map(d => OBJ[d].label + " (" + says(cstate(d)) + ")").join("; ") + ".";
-  return o.label + " — " + (st.up ? "↓ newer content is in the main plan (revision " + rev(k) + (MAIN.by[k] ? ", " + MAIN.by[k] : "") + "); you hold revision " + (vc().pulled[k] || 1) + ". " : "") + (st.mod ? "! changed here, not in the main plan." : ""); }
+  return o.label + " — " + (st.up ? "↓ newer content is in the main plan (version " + rev(k) + (MAIN.by[k] ? ", " + MAIN.by[k] : "") + "); you hold version " + (vc().pulled[k] || 1) + ". " : "") + (st.mod ? "! changed here, not in the main plan." : ""); }
 let ASK = null, PR = null;                     // a pull or reset waiting to be confirmed; the promotion dialogue open
 function doPull(k){ if (OWNS(k)){ act({act: "pull", item: k}); return; } vc().pulled[k] = rev(k); delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ vc().base = MAIN.receipts; P = unpackP(MAIN.receipts); G = null; } }
 function doReset(k){ if (OWNS(k)){ act({act: "revert", item: k}); return; } delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ P = unpackP(vc().base); G = null; } }
@@ -578,22 +578,22 @@ function promote(k){ const st = cstate(k); if (!can(k) || !st.mod) return;
 function doPromote(k, warned){ const deps = upstream(k).map(d => ({k: d, held: vc().pulled[d] || 1, main: rev(d), state: says(cstate(d))}));
   MAIN.rev[k] = rev(k) + 1; MAIN.by[k] = MEN; vc().pulled[k] = rev(k); delete vc().mod[k];
   if (k === "opening" && vc().open){ Object.assign(MAIN.open.src, vc().open.src); delete vc().open; }
-  let did = "The main plan now holds revision " + rev(k) + " of " + OBJ[k].label.toLowerCase() + ".";
+  let did = "The main plan is now at version " + rev(k) + " of " + OBJ[k].label.toLowerCase() + ".";
   if (k === "balance"){ MAIN.receipts = packP(); vc().base = packP();
     const ms = P ? M.filter(inP) : [], prs = ms.map(x => propose(x, P.fence, P.uplift));
-    did = "The purchases in it were promoted (revision " + rev(k) + ")."; did += !P ? " The main plan recalculated the balance without the purchases that had been there." : " The main plan recalculated the balance: " + prs.reduce((t, r) => t + r.q.filter(x => x > 0).length, 0) + " receipts worth " + num(prs.reduce((t, r) => t + r.value, 0), "$") + " added, on " + ms.length + " of " + M.length + " materials."; }
+    did = "The purchases in it were pushed (version " + rev(k) + ")."; did += !P ? " The main plan recalculated the balance without the purchases that had been there." : " The main plan recalculated the balance: " + prs.reduce((t, r) => t + r.q.filter(x => x > 0).length, 0) + " receipts worth " + num(prs.reduce((t, r) => t + r.value, 0), "$") + " added, on " + ms.length + " of " + M.length + " materials."; }
   else did += " What is calculated from it was recalculated there.";
   const rec = {who: ME, what: k, rev: rev(k), when: new Date().toISOString(), deps: deps, warned: !!warned}; MAIN.log.push(rec);
   PR = {k: k, kind: "done", did: did, rec: rec}; }
 function promo(){ const k = PR.k, o = OBJ[k], go = b => "<div class='go'>" + b.map(x => "<button type='button' data-c='" + x[0] + "' data-k='" + k + "' class='" + (x[2] ? "main" : "") + "'>" + x[1] + "</button>").join("") + "</div>";
-  let h = "<div class='pg-guide pr'><h3>" + (PR.kind === "done" ? "Promoted: " : "Promote ") + esc(o.label) + "</h3>";
-  if (PR.kind === "locked") return h + "<p>" + esc(o.label) + " is locked in the main plan for this cycle: nothing more is promoted until it is unlocked.</p><p>What you have changed stays in My plan, and you can go on working on it.</p>" + go([["pr-close", "Close", 1]]) + "</div>";
-  if (PR.kind === "conflict") return h + "<p>The main plan holds newer " + esc(o.what || o.label.toLowerCase()) + " than you pulled — revision " + rev(k) + ", " + esc(MAIN.by[k] || "") + "; you hold revision " + (vc().pulled[k] || 1) + ". Promoting yours would replace it.</p><p>Settle that first.</p>" +
+  let h = "<div class='pg-guide pr'><h3>" + (PR.kind === "done" ? "Pushed: " : "Push ") + esc(o.label) + "</h3>";
+  if (PR.kind === "locked") return h + "<p>" + esc(o.label) + " is locked in the main plan for this cycle: nothing more is pushed until it is unlocked.</p><p>What you have changed stays in My plan, and you can go on working on it.</p>" + go([["pr-close", "Close", 1]]) + "</div>";
+  if (PR.kind === "conflict") return h + "<p>The main plan holds newer " + esc(o.what || o.label.toLowerCase()) + " than you pulled — version " + rev(k) + ", " + esc(MAIN.by[k] || "") + "; you hold version " + (vc().pulled[k] || 1) + ". Pushing yours would replace it.</p><p>Settle that first.</p>" +
     go([["pr-cancel", "Cancel"], ["pr-pull", "Take theirs, discard mine"], ["pr-over", "Replace theirs with mine", 1]]) + "</div>";
   if (PR.kind === "warn") return h + "<p>Some of what this was worked from differs from the main plan.</p><table><thead><tr><th>Dependency</th><th>State</th></tr></thead><tbody>" +
     PR.div.map(d => "<tr><td>" + esc(OBJ[d].label) + "</td><td>" + esc(says(cstate(d))) + "</td></tr>").join("") + "</tbody></table>" +
-    "<p>Your " + esc(o.what || o.label.toLowerCase()) + " rest on content that differs from the main plan. Promoting may give different outcomes there.</p><p>Do you still wish to promote?</p>" +
-    go([["pr-cancel", "Cancel"], ["pr-review", "Review dependencies"], ["pr-go", "Promote anyway", 1]]) + "</div>";
+    "<p>Your " + esc(o.what || o.label.toLowerCase()) + " rest on content that differs from the main plan. Pushing may give different outcomes there.</p><p>Do you still wish to push?</p>" +
+    go([["pr-cancel", "Cancel"], ["pr-review", "Review dependencies"], ["pr-go", "Push anyway", 1]]) + "</div>";
   const r = PR.rec; return h + "<p>" + esc(PR.did) + "</p><p class='rec'>Recorded: " + esc(r.who) + ", " + esc(new Date(r.when).toLocaleString("en-AU", {dateStyle: "medium", timeStyle: "short"})) + " · worked from " +
     (r.deps.length ? r.deps.map(d => esc(OBJ[d.k].label) + " rev " + d.held + (d.state === "current" ? "" : " (" + esc(d.state) + ")")).join(", ") : "nothing upstream") +
     " · " + (r.warned ? "a difference was shown and accepted" : "nothing differed") + ".</p>" + go([["pr-close", "Close", 1]]) + "</div>"; }
@@ -619,7 +619,7 @@ function pstate(k){ const p = MAIN.proc[k]; if (!p) return null; const now = Dat
 // hover explains, focus reveals: a tip says what the state means, never the dates and names behind it — those are in the object's Process part
 const PTIP = {done: "Completed: the people accountable have finished this step for the cycle, so what depends on it can rely on it.", late: "Overdue: this step was due and is not complete, so everything that depends on it is working from last cycle's position.",
   soon: "Due soon: this step is not yet complete and its time is nearly up.", going: "In progress: this step is being worked on and is not yet something to rely on.", idle: "Not started: nobody has begun this step for the cycle yet."};
-const ptip = k => { const s = pstate(k); return "Readiness — where this step of the planning cycle stands. " + PTIP[s.tone] + (s.p.ratified ? " Ratified: it has been signed off and is the agreed position." : s.p.locked ? " Locked: it is held as it stands; nothing more is promoted into it until it is unlocked." : ""); };
+const ptip = k => { const s = pstate(k); return "Readiness — where this step of the planning cycle stands. " + PTIP[s.tone] + (s.p.ratified ? " Ratified: it has been signed off and is the agreed position." : s.p.locked ? " Locked: it is held as it stands; nothing more is pushed into it until it is unlocked." : ""); };
 // the badge: a small pill on the outline at the top centre — the date, or how near or how late; a padlock when locked, a tick when ratified
 function pill(s, x, y, scale, anchor, lead0, tail){ const text = (lead0 || "") + s.text + (tail || ""), tw = text.length * 3.45, w = tw + 10 + (s.p.locked ? 8 : 0) + (s.p.ratified ? 8 : 0);
   const x0 = anchor === "start" ? 0 : anchor === "end" ? -w : -w / 2, t = el("g", {class: "due " + s.tone, transform: "translate(" + x.toFixed(1) + " " + y.toFixed(1) + ")" + (scale ? " scale(" + scale + ")" : "")});
@@ -629,7 +629,7 @@ function pill(s, x, y, scale, anchor, lead0, tail){ const text = (lead0 || "") +
   return t; }
 function procPart(k){ const s = pstate(k); if (!s) return ""; const o = OBJ[k], p = s.p, line = t => "<p class='line'><span>" + t + "</span></p>", a = (c, t) => "<a href='#' data-c='" + c + "' data-k='" + k + "'>" + t + "</a>";
   let h = "<p class='part'>Process</p>" + line("Integrated business planning, this cycle · <b>" + esc(s.says) + "</b>") + line("Due " + fmtDT(p.due) + " · accountable: " + esc(o.owner)) +
-    (p.done ? line("Completed " + fmtDT(p.done) + (p.ratified ? " · ratified" : "")) : "") + (p.locked ? line("<b>Locked</b>: nothing more is promoted to the main plan until it is unlocked. Work in My plan goes on.") : "");
+    (p.done ? line("Completed " + fmtDT(p.done) + (p.ratified ? " · ratified" : "")) : "") + (p.locked ? line("<b>Locked</b>: nothing more is pushed to the main plan until it is unlocked. Work in My plan goes on.") : "");
   const ops = [];
   if (can(k)) ops.push(p.done ? (p.locked ? "<span class='off'>Reopen</span>" : a("p-reopen", "Reopen")) : a("p-done", "Mark complete"));
   if (lead()){ ops.push(p.locked ? a("p-unlock", "Unlock") : a("p-lock", "Lock")); if (p.done && p.locked && !p.ratified) ops.push(a("p-ratify", "Ratify")); }
@@ -643,18 +643,18 @@ function content(k){ const o = OBJ[k]; if (!o || LOOK) return ""; const st = cst
     return line(out ? "<b>! Out of step with your plan</b>: " + sinceSay(k, x => "<b>" + esc(x) + "</b>") + " changed here since it was worked." : "In step with your plan" + (c && c.at ? ", worked " + esc(fmtDT(c.at)) : "") + ".") +
       (c && c.rule ? line("The calculation itself has changed since; working it again uses it as it now is.") : "") + (nw ? line("The main plan holds newer " + nw + " — taken there, not here.") : "") +
       "<p class='line ops'>" + (out ? a("recalc", "Recalculate") : "<span class='off'>Recalculate</span>") + "</p>"; };
-  if (CALCD(k) && !OWNS(k)) return h + line("Calculated — worked from your plan as you hold it. It is never pulled and never promoted.") + calcPart();
+  if (CALCD(k) && !OWNS(k)) return h + line("Calculated — worked from your plan as you hold it. It is never pulled and never pushed.") + calcPart();
   if (o.derived){ const ds = o.deps.filter(d => { const x = cstate(d); return x.up || x.mod; });
-    return h + line(o.review ? "A review holds no content of its own: it takes what feeds it." : "Calculated — never pulled and never promoted: it is worked again from what you hold, and the main plan recalculates it from what is promoted.") + (ds.length ? line("Differs from the main plan through " + ds.map(d => "<b>" + esc(OBJ[d].label) + "</b> (" + says(cstate(d)) + ")").join(", ") + ".") : line("As the main plan has it.")); }
+    return h + line(o.review ? "A review holds no content of its own: it takes what feeds it." : "Calculated — never pulled and never pushed: it is worked again from what you hold, and the main plan recalculates it from what is pushed.") + (ds.length ? line("Differs from the main plan through " + ds.map(d => "<b>" + esc(OBJ[d].label) + "</b> (" + says(cstate(d)) + ")").join(", ") + ".") : line("As the main plan has it.")); }
   h += line(OWNS(k) ? "Yours stands on the main plan's" + (stoodAt(k) ? " of " + esc(stoodAt(k)) : "") + (st.up ? " · <b>↓ the main plan has moved on since</b>" : " · the latest")
-    : "From the main plan, revision " + (vc().pulled[k] || 1) + (st.up ? " · <b>↓ revision " + rev(k) + " is there now</b>, " + esc(MAIN.by[k] || "") : " · the latest"));
+    : "From the main plan, version " + (vc().pulled[k] || 1) + (st.up ? " · <b>↓ version " + rev(k) + " is there now</b>, " + esc(MAIN.by[k] || "") : " · the latest"));
   if (k === "opening"){ const mine = (vc().open && vc().open.src) || {};
     h += "<table class='pick src'><thead><tr><th>Source</th><th>As at</th><th>Refreshed</th><th></th></tr></thead><tbody>" + SOURCES.map(x => { const e = osrc(x); return "<tr><td>" + esc(x) + "</td><td>" + (e ? esc(dm(e.asat)) : "<b>not loaded</b>") + "</td><td>" + (e ? esc(fmtDT(e.ref)) : "–") + "</td><td>" + (x in mine ? "my plan" : "main plan") + "</td></tr>"; }).join("") + "</tbody></table>";
     h += line((MAIN.open.ok ? "The main plan's position is reconciled and validated by " : "The main plan's position is not yet reconciled and validated by ") + esc(o.owner) + "." + (can(k) ? " " + a("valid", MAIN.open.ok ? "Withdraw" : "Mark validated") : "")); }
   if (st.mod) h += line("<b>! Changed here</b>" + (k === "balance" ? (P ? ": " + (P.action.plain ? "the plan balanced" : "purchases proposed") : ": what was pulled is removed") : "") + ", not in the main plan.");
-  h += line(o.fixed ? esc(o.fixed) : can(k) ? (o.note || "You may promote this.") : "Promoted by " + esc(o.owner) + "; you may pull and reset.");
+  h += line(o.fixed ? esc(o.fixed) : can(k) ? (o.note || "You may push this.") : "Pushed by " + esc(o.owner) + "; you may pull and reset.");
   if (ASK === "pull:" + k || ASK === "reset:" + k) return h + "<p class='line ask'>" + (ASK[0] === "p" ? "Pulling" : "Resetting") + " discards what is changed here. " + a(ASK[0] === "p" ? "pull!" : "reset!", ASK[0] === "p" ? "Pull" : "Reset") + " · " + a("no", "Keep mine") + "</p>";
-  h += "<p class='line ops'>" + (k === "opening" ? a("refresh", "Refresh" + (S.layer.opening ? " " + esc(S.layer.opening) : " every source")) + " · " : "") + (st.up ? a("pull", "Pull") : "<span class='off'>Pull</span>") + " · " + (st.mod ? a("reset", "Reset") : "<span class='off'>Reset</span>") + " · " + (can(k) && st.mod ? a("promote", "Promote") : "<span class='off'>Promote</span>") + "</p>";
+  h += "<p class='line ops'>" + (k === "opening" ? a("refresh", "Refresh" + (S.layer.opening ? " " + esc(S.layer.opening) : " every source")) + " · " : "") + (st.up ? a("pull", "Pull") : "<span class='off'>Pull</span>") + " · " + (st.mod ? a("reset", "Reset") : "<span class='off'>Reset</span>") + " · " + (can(k) && st.mod ? a("promote", "Push") : "<span class='off'>Push</span>") + "</p>";
   if (OWNS(k)) return h + (arrivalsOf(k).length ? "<p class='line sim'>Demonstration: " + arrivalsOf(k).map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a>").join(" · ") + "</p>" : "") +
     (CALCD(k) ? "<p class='part'>Calculated from it</p>" + line(esc(o.calcsay || "Worked from your plan as you hold it.")) + calcPart() : "");
   return h + (o.fixed ? "" : "<p class='line sim'>Simulate: " + a("pub", "another planner publishes newer content") + (k === "balance" ? " · to change it, ask an action of it (right-click)" : " · " + a("mod", "change it here")) + (k === "opening" ? " · " + a("miss", MAIN.open.src["Legacy ERP"] ? "Legacy ERP fails to load" : "Legacy ERP loads") : "") + "</p>"); }
@@ -842,7 +842,7 @@ function badge(g, n, lab){ const gs = gapsIn(lab), x = n.x, y = n.y;
   b.appendChild(ln); g.appendChild(b); }
 // the responses, opened from the link: gap by gap, each response planned or open, with the way to the screen that plans it (#343 (m))
 function respPart(){ const gs = gapsIn(RSP.lab).sort((a, b) => Math.abs(gfig(b, GM)) - Math.abs(gfig(a, GM)) || b.level - a.level), sc = D.screens && D.screens.balance;
-  let h = "<button class='pg-x' type='button' data-rclose title='close'>×</button><h3>Responses</h3><p class='what'>" + (D.look ? "As they stand in the IBP plan. " : "") +
+  let h = "<button class='pg-x' type='button' data-rclose title='close'>×</button><h3>Responses</h3><p class='what'>" + (D.look ? "As they stand in the main plan. " : "") +
     "Planned: a row standing in the plan presenting for the gap's material and plant. Each is planned on the material's own screen.</p>";
   gs.forEach(g => { const to = sc ? sc.url + "&material=" + encodeURIComponent(g.material) + "&plant=" + encodeURIComponent(g.plant) : null;
     h += "<p class='part'>" + esc(gname(g)) + "</p><p class='line'><b>" + gmoney(gfig(g, GM)) + "</b> <span>" + esc(gmeas(GM).name) + " · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) +
@@ -1303,10 +1303,10 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       const cd = CALCD(n.key);
       if (st.up && !o.derived) tok(-1, "pull", "Pull — the main plan holds newer content than you are working from. Click to take it.", () => { if (st.mod){ ASK = "pull:" + n.key; fwd(); } else doPull(n.key); });
       // push stands on every object that is ours: solid when there is something changed here to promote, open and faint when there is not
-      if (!o.derived && can(n.key)) st.mod ? tok(1, "push", "Push — this is changed in your plan and is yours to promote to the main plan.", () => promote(n.key))
-        : tok(1, "push idle", "Push — this is yours to promote to the main plan; nothing is changed here yet.", fwd);
+      if (!o.derived && can(n.key)) st.mod ? tok(1, "push", "Push — this is changed in your plan and is yours to push to the main plan.", () => promote(n.key))
+        : tok(1, "push idle", "Push — this is yours to push to the main plan; nothing is changed here yet.", fwd);
       else if (st.mod && cd && !OWNS(n.key)) tok(1, "me", "Out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since this was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}));
-      else if (st.mod) tok(1, "me", o.derived ? "Calculated here from content you have changed — it follows what it is worked from, and is never pulled or promoted." : "Changed here, and not yours to promote — it stays in your plan as a trial until its owner changes the main plan.", fwd);
+      else if (st.mod) tok(1, "me", o.derived ? "Calculated here from content you have changed — it follows what it is worked from, and is never pulled or pushed." : "Changed here, and not yours to push — it stays in your plan as a trial until its owner changes the main plan.", fwd);
       // an object holding facts of its own and a calculation: the marks above are the facts'; the calculation's stands lower
       if (cd && OWNS(n.key) && sinceOf(n.key).length) tok(1, "me", "Its calculation is out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since it was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}), true);
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
@@ -1326,7 +1326,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
     const acts = D.actions.filter(a => a.on.indexOf(S.big) >= 0), h3 = box.querySelector("h3"), part = t => "<p class='part'>" + t + "</p>";
     // the way through to the object's own screen: a small boxed arrow after its name, on the opened object only
     if (h3 && D.screens && D.screens[S.big]){ const sc = D.screens[S.big], lay = S.layer && S.layer[S.big], to = sc.url + (S.focus ? "&material=" + encodeURIComponent(S.focus) : "") + (lay && sc.plants[lay] ? "&plant=" + encodeURIComponent(sc.plants[lay]) : "");
-      h3.insertAdjacentHTML("beforeend", " <a class='toscreen' href='" + esc(to) + "' title='" + (D.presenting ? "Open this in your own plan, beside what stands in the plan the graph is open on" : "Open what stands in the IBP plan, read only") + "'><svg viewBox='-8 -8 16 16'><rect x='-6.5' y='-6.5' width='13' height='13' rx='2.5'/><path d='M-2.6,2.6L2.6,-2.6M-1.2,-2.6H2.6V1.2'/></svg></a>"); }
+      h3.insertAdjacentHTML("beforeend", " <a class='toscreen' href='" + esc(to) + "' title='" + (D.presenting ? "Open this in your own plan, beside what stands in the plan the graph is open on" : "Open what stands in the main plan, read only") + "'><svg viewBox='-8 -8 16 16'><rect x='-6.5' y='-6.5' width='13' height='13' rx='2.5'/><path d='M-2.6,2.6L2.6,-2.6M-1.2,-2.6H2.6V1.2'/></svg></a>"); }
     if (META[S.big] && h3){ const f = figure(S.big, mem()); let c = "<p class='fig'>" + esc(f.fig) + " <span>" + esc(f.rs ? f.sub : f.sub.split(" · ")[0]) + "</span></p>" + (f.rs ? sparkHTML(f.rs) : "");
       if (n.kind === "balance"){ const short = M.map(x => x.moves.closing.filter((v, i) => (v || 0) < (x.moves.cover[i] || 0) - 1e-6).length), gaps = short.reduce((t, x) => t + x, 0);
         c += "<p class='line'><b>" + gaps + "</b> gaps <span>periods closing below cover, on " + short.filter(x => x).length + " of " + M.length + " materials</span></p>"; }
@@ -2324,7 +2324,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             # refused but the demonstration's, which change the main plan and nobody's own — and nothing of the person's is opened
             sp = _space(code, version, who, _pres(version, who, str(body.get("presents") or "") or None))
             if sp is None and act not in ("none", "arrive", "reset"):
-                return jsonify({"conflict": "the IBP plan is looked at only: choose a plan of your own to change it"}), 409
+                return jsonify({"conflict": "the main plan is looked at only: choose a plan of your own to change it"}), 409
             if sp is None:
                 name, at, committed = None, None, _committed(code, version)
             else:
@@ -2712,11 +2712,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             d["presents"] = "ibp" if sp is None else "mine" if pres["kind"] == "mine" else pres["plan"]["id"]
             d["look"] = sp is None                    # the IBP plan presenting: looked at only (ambiguity #338 (b))
             d["presenting"] = mplan["name"] if mplan and bal else None      # a material plan that proposals can be placed in
-            d["heading"] = ("IBP plan", d["ibp"]) if sp is None else ("My plan", mplan["name"] if mplan else f"over {d['ibp']}")
+            d["heading"] = ("Main plan", d["ibp"]) if sp is None else ("My plan", mplan["name"] if mplan else f"over {d['ibp']}")
             d["vkey"] = "ibp" if sp is None else "" if sp == who_fn() else pres["plan"]["id"]      # where the browser keeps this plan's own marks
-            d["choices"] = [{"key": "ibp", "kind": "IBP plan", "name": d["ibp"]}] + ([{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in pres["own"]] or [{"key": "mine", "kind": "My plan", "name": f"over {d['ibp']}"}])
+            d["choices"] = [{"key": "ibp", "kind": "Main plan", "name": d["ibp"]}] + ([{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in pres["own"]] or [{"key": "mine", "kind": "My plan", "name": f"over {d['ibp']}"}])
             # material objects read what stands in the IBP plan where the plan presenting holds no balance of its own: said so (#338 (e))
-            d["matsay"] = None if sp is None or bal else ("As it stands in the IBP plan: " + (f"{mplan['name']} holds no balance yet." if mplan else "you keep no material plan reading it."))
+            d["matsay"] = None if sp is None or bal else ("As it stands in the main plan: " + (f"{mplan['name']} holds no balance yet." if mplan else "you keep no material plan reading it."))
             # the chain inside a plan of one's own is cut at the material requirement (#333 (e), #338 (f))
             if mplan and bal and moved:
                 taken = [c.get("taken_at") or "" for c in W.reads_of(mplan)["consumption"].values() if c and c.get("source") == version]

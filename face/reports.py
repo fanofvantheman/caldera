@@ -41,7 +41,7 @@ AXIS_SAID = {"material": "material", "customer": "customer", "period": "period",
 
 PICK = """<h1>Reports<small>a saved question over the plan's own measures — drawn as whoever opens it; every figure is one the plan already stands behind</small></h1>
 <h2>Yours<span class="count">{{ mine|length }}</span></h2>
-<table><thead><tr><th>Report</th><th>Measures</th><th>Rows</th><th>Across</th><th>Versions</th><th>Saved</th></tr></thead><tbody>
+<table><thead><tr><th>Report</th><th>Measures</th><th>Rows</th><th>Across</th><th>Plans</th><th>Saved</th></tr></thead><tbody>
 {% for r in mine %}<tr><td><a href="{{ url_for('plan.report', report_id=r.report_id) }}"><b>{{ r.report_name }}</b></a>{% if r.waiting %} <span class="small muted">saved</span>{% endif %}</td><td class="small">{{ r.measures_said }}</td><td class="small">{{ r.rows_said }}</td>
 <td class="small">{{ r.columns_said }}</td><td class="small">{{ (r.versions or '').replace(';', ', ') }}{% if r.compare %} · the first less the second{% endif %}</td><td class="small">{{ (r.saved_on or '')[:10] }}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">None yet — pick one below.</td></tr>{% endfor %}</tbody></table>

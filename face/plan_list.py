@@ -11,7 +11,7 @@ from . import reads
 from .words import said
 
 PAGE = """<h1>Plans and their figures<small>each plan that feeds the IBP plan · who owns it · what it owns and what it reads</small></h1>
-<p class="hint">Every key figure has one plan that owns it — it is typed there and sent from there; every other plan reads it, as a copy taken in. The IBP plan owns none: it holds what was sent to it and published in it. A plan is listed once it is built.</p>
+<p class="hint">Every key figure has one plan that owns it — it is typed there and pushed from there; every other plan reads it, as a copy taken in. The IBP plan owns none: it holds what was pushed to it and published in it. A plan is listed once it is built.</p>
 {% for k in kinds %}<div class="card"><h3>{{ k.plan_kind_name }} <span class="small muted" style="font-weight:400">— feeds {{ k.stage_name }} · owned by {{ k.owners|join(', ') or 'nobody yet' }} ({{ k.right }}) · {{ 'taken by copy, unasked' if k.taken_by == 'copy' else 'taken by request' }}</span></h3>
 <table><thead><tr><th>Key figure</th><th>Grain</th><th></th><th>From</th><th>Carries</th></tr></thead><tbody>
 {% for f in k.figures %}<tr><td><b>{{ f.figure_name }}</b></td><td class="small">{{ f.grain }}</td><td>{{ 'owns' if f.relation == 'owns' else 'reads' }}</td><td class="small">{{ f.from_says }}</td><td class="small">{{ f.fields or '' }}</td></tr>{% endfor %}

@@ -194,7 +194,7 @@ PAGE = figures.SAVE_BAR + MACROS + """<h1 title="FY{{ fy }} · {{ version|plan }
 <p class="hint">{{ entity_note }}</p>
 {% if not s.leaf %}<p class="hint"><b>{{ s.cc_name }}</b> is {{ s.n_beneath }} cost centres: each line here is the sum of its account across them, read only. Lines are typed at a cost centre — choose one in the context{% if s.beneath %}: {% for b in s.beneath %}<a href="{{ url_for('plan.schedule', cc=b.code) }}">{{ b.name }}</a>{{ ', ' if not loop.last }}{% endfor %}{% endif %}.</p>{% endif %}
 {% if s.withheld %}<p class="hint">The labour lines of {{ s.withheld|length }} cost centres planned by name are individual pay, read by {{ s.pay_holders|join(', ') or 'nobody yet' }}: they are left out here and out of every total shown.</p>{% endif %}
-{% if not s.open %}<p class="hint">{{ version|plan }} is {{ s.status }}{% if s.planned %} — read only: nothing is typed on a closed version{% else %}: the schedule is kept on an open version, for the {{ s.step_n }} periods after its last actual one{% endif %}.</p>{% endif %}
+{% if not s.open %}<p class="hint">{{ version|plan }} is {{ s.status }}{% if s.planned %} — read only: nothing is typed on a closed plan{% else %}: the schedule is kept on an open plan, for the {{ s.step_n }} periods after its last actual one{% endif %}.</p>{% endif %}
 <div class="schlive"{% if s.editable %} data-live-post="{{ url_for('plan.schedule_cell') }}" data-live-context='{{ s.live_context|tojson }}'{% endif %}>
 {{ sch_status(s) }}
 <form method="post" action="{{ url_for('plan.schedule_cell') }}" id="sch-grid">{% for k, v in s.keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
@@ -204,7 +204,7 @@ PAGE = figures.SAVE_BAR + MACROS + """<h1 title="FY{{ fy }} · {{ version|plan }
 {% for col in s.cols %}{% if col.kind == 'total' %}<td class="n tot">{{ money(r.fy) }}</td>{% else %}<td class="n {{ 'closed' if col.kind == 'actual' }}">{{ money(r.by.get(col.period)) }}</td>{% endif %}{% endfor %}</tr>{% else %}<tr><td colspan="{{ 3 + s.cols|length }}" class="muted">No line in this selection.</td></tr>{% endfor %}</tbody>{% endif %}
 <tbody>{{ sch_total(s) }}</tbody></table></div>
 {% if s.editable %}<noscript><p class="hint"><button class="act">Recalculate</button> this page's script is off: every changed figure and every lock ticked or unticked is applied at once.</p></noscript>{% endif %}</form>
-<p class="hint">{% if s.closed %}Shaded periods are {{ version|plan }}'s actual periods, to {{ s.from }}: the ledgers' actuals through the mapping, never typed. {% endif %}The rest is the plan: the schedule plans {{ s.planned|length }} periods after them — its own rolling year of {{ s.step_n }}, never more than the version's horizon of {{ s.horizon }}, both shown on <a href="{{ url_for('plan.versions') }}">Versions</a>{% if s.past_fy %} — so it runs past the year end, and FY{{ s.fy }} is its actual periods and its plan periods together{% endif %}. Under each rate, the rate calculated from the twelve periods to {{ s.from }} ({{ s.window[0] }}–{{ s.window[-1] }}); a rate typed over it is boxed. A month typed is adjusted: the figure less driver × rate is kept as its adjustment, and the month goes on following its driver with the adjustment on top (dotted). Tick a month's lock to hold it as it stands (boxed): the driver no longer moves it, the calculated amount beneath it with the difference; ◆ marks one whose calculated amount has moved since it was locked. Unticking returns it to its driver, keeping its adjustment. Hatched: typed and not yet saved.
+<p class="hint">{% if s.closed %}Shaded periods are {{ version|plan }}'s actual periods, to {{ s.from }}: the ledgers' actuals through the mapping, never typed. {% endif %}The rest is the plan: the schedule plans {{ s.planned|length }} periods after them — its own rolling year of {{ s.step_n }}, never more than the plan's horizon of {{ s.horizon }}, both shown on <a href="{{ url_for('plan.versions') }}">Plans</a>{% if s.past_fy %} — so it runs past the year end, and FY{{ s.fy }} is its actual periods and its plan periods together{% endif %}. Under each rate, the rate calculated from the twelve periods to {{ s.from }} ({{ s.window[0] }}–{{ s.window[-1] }}); a rate typed over it is boxed. A month typed is adjusted: the figure less driver × rate is kept as its adjustment, and the month goes on following its driver with the adjustment on top (dotted). Tick a month's lock to hold it as it stands (boxed): the driver no longer moves it, the calculated amount beneath it with the difference; ◆ marks one whose calculated amount has moved since it was locked. Unticking returns it to its driver, keeping its adjustment. Hatched: typed and not yet saved.
 {% for r in s.measures %} <b>{{ r.label }}</b>{% if r.formula_says %} = {{ r.formula_says }}{% endif %}.{% endfor %} <a href="{{ url_for('plan.rules') }}#schedule">How each figure is calculated</a></p>
 {% if s.editable %}<form method="post" action="{{ url_for('plan.schedule_save') }}" class="savebar-form" id="sch-save">{% for k, v in s.keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
 {% call save_bar(discard=url_for('plan.schedule_discard'), held=s.unsaved or 0, note='one reason for everything not yet saved · Save changes writes it to ' ~ (version|plan) ~ ' and carries it into the plan · Recalculate sets every month not locked to driver × rate again, each with its adjustment, and leaves locked months alone') %}<label class="small">reason <select name="reason_code">{% for r in s.reasons %}<option value="{{ r.reason_code }}">{{ r.description }}</option>{% endfor %}</select></label>
@@ -223,7 +223,7 @@ table.sch input.cell{width:5.6rem;text-align:right;font-size:.8rem;padding:.12re
 .form-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.form-row .grow{flex:1;display:flex;flex-direction:column}.form-row label{display:flex;flex-direction:column;gap:.2rem}</style>
 {% if s.editable %}{{ live_script }}{% endif %}"""
 
-RESET = """<h1>Reset to base<small>{{ l.account_code }} {{ l.account_name }} · {{ l.cc_name }} · {{ l.entity_code }} · {{ version|plan }}</small></h1>
+RESET = """<h1>Return to driver × rate<small>{{ l.account_code }} {{ l.account_name }} · {{ l.cc_name }} · {{ l.entity_code }} · {{ version|plan }}</small></h1>
 {% if not typed %}<p class="lede">Nothing adjusted or locked on this line: every month is already driver × rate.</p>{% else %}
 <form method="post" action="{{ url_for('plan.schedule_reset_do') }}">{% for k, v in keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="line" value="{{ l.id }}">
 <p class="lede">This removes <b>{{ typed|length }} month{{ '' if typed|length == 1 else 's' }}' adjustments and locks</b> from the line — {{ typed|selectattr('state', 'equalto', 'adjusted')|list|length }} adjusted, {{ typed|selectattr('state', 'equalto', 'locked')|list|length }} locked; untick any to keep — and returns each to driver × rate. Nothing is removed until you confirm; the change is in your unsaved work until you Save.</p>
@@ -588,7 +588,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         moved = sum(1 for c in typed if c["moved"])
         session.say(f"recalculated: {calc} months follow driver × rate from the last run's drivers, {adj} of them with their adjustment; {len(typed)} locked month"
                     f"{'' if len(typed) == 1 else 's'} left as locked, {moved} of them marked ◆ — their calculated amount has moved since they were locked. "
-                    "Nothing was removed: Reset to base does that, line by line.", True)
+                    "Nothing was removed: Return to driver × rate does that, line by line.", True)
         return redirect(_back(pg))
 
     @bp.get("/schedule/reset")
@@ -600,7 +600,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         acct = (q("select account_name from dims.dim_gl_account where account_code = ?", line[2]) or [{}])[0].get("account_name", "") if line else ""
         ccn = (q("select cost_centre_name from plan.planning_cost_centre where cost_centre_code = ?", line[1]) or [{}])[0].get("cost_centre_name", "") if line else ""
         l = {"id": line_id(line) if line else "", "account_code": line[2] if line else "", "account_name": acct, "cc_name": ccn, "entity_code": line[0] if line else ""}
-        return page(RESET, title="Reset to base", active="sch_schedule", l=l, typed=typed, keep=pg, back=_back(pg), version=pg["version"])
+        return page(RESET, title="Return to driver × rate", active="sch_schedule", l=l, typed=typed, keep=pg, back=_back(pg), version=pg["version"])
 
     @bp.post("/schedule/reset")
     def schedule_reset_do():

@@ -181,7 +181,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             for (pl, bc), group in _by_bill(picked).items():
                 purchasing_plan.hold_bill(p["id"], group, pl, start, end, bc, (f.get("reason") or "").strip(), who)
         session.last = receipts.write("bill.hold", who, f"{len(picked)} products", checks, placed)
-        session.say(f"{len(picked)} product{'s' if len(picked) != 1 else ''} on the bill chosen, {per(start)} to {per(end)}, in {p['name']} — the balance has moved; send a snapshot to put it into an IBP plan"
+        session.say(f"{len(picked)} product{'s' if len(picked) != 1 else ''} on the bill chosen, {per(start)} to {per(end)}, in {p['name']} — the balance has moved; push it from My plans to put it into the main plan"
                     if placed else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
         return redirect(_back("#bills"))
 

@@ -94,7 +94,7 @@ ROLE_DEFINITIONS = [
     ("PLANT_MANAGER",        "Plant manager",             "Accepts the production policy and tier steps within site authority; budget holder for the factory cost centres."),
     ("QUALITY",              "Quality and technical",     "Owns yield assumptions, shelf life and specification-driven recipe versions."),
     ("PEOPLE",               "People and culture",        "Holds the position register, roster patterns, the agreement register and unproductive-hours assumptions."),
-    ("COMMERCIAL_FINANCE",   "Commercial finance",        "Owns versions, assumptions, the standard, the schedule, the balance sheet and reconciliation at entry."),
+    ("COMMERCIAL_FINANCE",   "Commercial finance",        "Owns plans, assumptions, the standard, the schedule, the balance sheet and reconciliation at entry."),
     ("RECONCILIATION_OWNER", "Reconciliation owner",      "Enters allocation and timing deltas and records the decision as the named latest view."),
     ("EXECUTIVE",            "Executive",                 "Accepts the decision that resets the reference; approves the business plan and capital."),
     ("HEAD_OF_DEMAND",       "Head of demand planning",   "Leads the demand plan: every unit's demand rolls to them; they alone submit the plan."),

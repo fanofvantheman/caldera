@@ -62,7 +62,7 @@ HEAD_PAGE = """<h1>Demand<small>{{ version|plan }} · FY{{ fy }} · {{ who }} ·
 <table class="matrix"><thead><tr><th>Unit</th><th class="n">FY{{ fy }} net sales</th><th class="n">vs PY</th><th class="stage">Submission</th></tr></thead><tbody>
 {% for u in units %}<tr><td><a href="{{ u.href }}">{{ u.unit_name }}</a></td><td class="n">{{ u.value|aud }}</td><td class="n delta {{ u.d|dir }}">{{ u.d|pct }}</td><td class="stage"><span class="state {{ u.cell.state }}">{{ u.cell.show }}</span>{% if u.cell.by %}<div class="small muted">{{ u.cell.by.split('@')[0] }} · {{ u.cell.on }}</div>{% endif %}</td></tr>{% endfor %}
 </tbody></table>
-<h2><a href="{{ links.versions }}">Versions</a></h2><table><thead><tr><th>Version</th><th>Cycle</th><th>Status</th><th>Reference</th></tr></thead><tbody>
+<h2><a href="{{ links.versions }}">Plans</a></h2><table><thead><tr><th>Plan</th><th>Cycle</th><th>Status</th><th>Reference</th></tr></thead><tbody>
 {% for v in versions %}<tr><td>{{ v.version_id }}</td><td class="muted">{{ v.cycle }}</td><td><span class="state {{ v.status|upper }}">{{ v.status }}</span></td><td class="muted">{{ v.reference_version or '' }}</td></tr>{% endfor %}</tbody></table>
 <h2>Actions<span class="count">what your roles reach</span></h2><div class="acts">{% for a in actions %}<a class="button" href="{{ a.href }}">{{ a.label }}<small>{{ a.says }}</small></a>{% endfor %}</div></div>
 </div>
@@ -219,7 +219,7 @@ def _points(keys, view, ref, py, X, Y, series) -> str:
     return json.dumps(pts).replace("'", "&#39;")
 
 
-REVENUE_PAGE = """<h1>Revenue · versions<small>{{ version|plan }} · FY{{ fy }} · net sales invoiced, the latest view and {{ ref_id or 'no reference' }} laid over one another, per week</small></h1>
+REVENUE_PAGE = """<h1>Revenue · plans<small>{{ version|plan }} · FY{{ fy }} · net sales invoiced, the latest view and {{ ref_id or 'no reference' }} laid over one another, per week</small></h1>
 <div class="cards tiles">
 <div class="card stat"><span>FY{{ fy }} latest view · AUD</span><b>{{ lfl.year|m }}</b><div class="small delta {{ d.py|dir }}">{% if lfl.py_year %}{{ d.py|pct }} vs FY{{ fy - 1 }} invoiced{% elif lfl.py_part %}FY{{ fy - 1 }} is still closing — no year to read against{% else %}no FY{{ fy - 1 }} invoiced to read against{% endif %}</div></div>
 <div class="card stat"><span>Invoiced to date</span><b>{{ lfl.invoiced|m }}</b><div class="small muted">{% if series.n_actual %}{{ series.n_actual }} closed period{{ 's' if series.n_actual > 1 }} of {{ table|length }}{% else %}no period closed yet{% endif %}</div></div>
@@ -235,7 +235,7 @@ REVENUE_PAGE = """<h1>Revenue · versions<small>{{ version|plan }} · FY{{ fy }}
 {% for r in table %}<tr class="{{ 'closed' if r.source == 'actual' }}"><td>{{ r.label }}</td><td class="n">{{ r.weeks }}</td><td><span class="small muted">{{ 'invoiced' if r.source == 'actual' else ('plan' if r.source else '') }}</span></td><td class="n">{{ r.view_rate|aud }}</td><td class="n">{{ r.ref_rate|aud }}</td><td class="n muted">{{ r.py_rate|aud }}</td><td class="n">{{ r.view|aud }}</td><td class="n">{{ r.ref|aud }}</td><td class="n">{{ r.gap|aud }}</td><td class="n delta {{ r.gap_d|dir }}">{{ r.gap_d|pct }}</td></tr>{% endfor %}
 <tr class="total"><td>FY{{ fy }}</td><td class="n">{{ table|sum(attribute='weeks') }}</td><td></td><td></td><td></td><td></td><td class="n">{{ lfl.year|aud }}</td><td class="n">{{ lfl.ref_year|aud }}</td><td class="n">{{ lfl.gap|aud }}</td><td class="n delta {{ d.lfl|dir }}">{{ d.lfl|pct }}</td></tr>
 </tbody></table>
-<p class="hint">The gap is read only where both versions value the period: the closed periods are what was invoiced, not a forecast, so they carry no gap here{% if lfl.from %} — the year's gap is {{ lfl.from.label.split(' ')[0] }} to {{ lfl.to.label.split(' ')[0] }}{% endif %}. Last year is read by its own weeks, so a 53-week year compares.</p>
+<p class="hint">The gap is read only where both plans value the period: the closed periods are what was invoiced, not a forecast, so they carry no gap here{% if lfl.from %} — the year's gap is {{ lfl.from.label.split(' ')[0] }} to {{ lfl.to.label.split(' ')[0] }}{% endif %}. Last year is read by its own weeks, so a 53-week year compares.</p>
 {% if split %}<h2>By {{ split_of }}<span class="count">FY{{ fy }} · open one to make it the chart</span></h2>
 <table><thead><tr><th>{{ split_of|capitalize }}</th><th class="n">FY{{ fy }} {{ version|plan }}</th><th class="n">vs FY{{ fy - 1 }}</th><th class="n">Invoiced to date</th><th class="n">{{ version|plan }}{% if lfl.from %} {{ lfl.from.label.split(' ')[0] }}–{{ lfl.to.label.split(' ')[0] }}{% endif %}</th><th class="n">{{ ref_id or 'Reference' }}</th><th class="n">Gap</th><th class="n">Gap %</th></tr></thead><tbody>
 {% for c in split %}<tr><td><a href="{{ c.href }}">{{ c.label }}</a></td><td class="n">{{ c.lfl.year|aud }}</td><td class="n delta {{ c.py_d|dir }}">{{ c.py_d|pct }}</td><td class="n">{{ c.lfl.invoiced|aud }}</td><td class="n">{{ c.lfl.view|aud }}</td><td class="n">{{ c.lfl.ref|aud }}</td><td class="n">{{ c.lfl.gap|aud }}</td><td class="n delta {{ c.gap_d|dir }}">{{ c.gap_d|pct }}</td></tr>{% endfor %}
