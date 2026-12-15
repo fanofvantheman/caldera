@@ -9,7 +9,10 @@
    Or a fact is *reconciled_with* another — each set on its own, compared, a difference an alert to both owners and nothing
    waiting. Order is here and nowhere else: a role is upstream of another only through the facts it owns. A loop of
    worked-from is refused — nothing could be worked first. A decision resting on a fact that is worked from it is the
-   plan's own cycle, closed by a person (dims.ref_response), and is not refused. */
+   plan's own cycle, closed by a person (dims.ref_response), and is not refused.
+   Or a fact is *part_of* another (ambiguity #373 (e)): a member of the whole's reason dimension, still one role's, no way
+   said. Members may overlap — a case counted under two — so the whole is their union, not their sum. A part is no use:
+   whatever reads a use reads on unchanged. */
 MODEL (name dims.ref_fact_relation, kind FULL, grain (fact, relation, other_fact), audits (fact_relation_known, fact_worked_from_no_loop));
 WITH r AS (SELECT * FROM (VALUES
   ('production_quantities',       'uses',            'worked_from',          'demand_forecast'),
@@ -64,6 +67,9 @@ WITH r AS (SELECT * FROM (VALUES
   ('stock_above_cover',           'uses',            'worked_from',          'purchases_under_contract'),
   ('stock_above_cover',           'uses',            'worked_from',          'purchases_open_market'),
   ('lost_sales_production',       'uses',            'worked_from',          'production_quantities'),
-  ('lost_sales_production',       'uses',            'worked_from',          'demand_forecast')
+  ('lost_sales_production',       'uses',            'worked_from',          'demand_forecast'),
+  -- the two reasons a sale is lost, each a fact of its own, as members of lost sales (ambiguity #373 (e))
+  ('lost_sales_material',         'part_of',         NULL,                   'lost_sales'),
+  ('lost_sales_production',       'part_of',         NULL,                   'lost_sales')
 ) AS t (fact, relation, way, other_fact))
 SELECT r.*, r.fact IN (SELECT fact FROM dims.ref_fact) AND r.other_fact IN (SELECT fact FROM dims.ref_fact) AS facts_known FROM r

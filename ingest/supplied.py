@@ -51,6 +51,12 @@ def _facts() -> list[str]:
     return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / "ref_fact.sql").read_text(), flags=re.M)
 
 
+def _wholes() -> set[str]:
+    """The facts whose members are facts (part_of, ambiguity #373 (e)): who answers for one is the organisation's to set, and
+    may be nobody yet."""
+    return set(re.findall(r"^\s*\('[a-z_]+',\s*'part_of',\s*NULL,\s*'([a-z_]+)'\)", (BUILD / "models" / "dims" / "ref_fact_relation.sql").read_text(), flags=re.M))
+
+
 def _declared(model: str) -> list[str]:
     """The first column of a build-declared list of rows (models/dims/<model>.sql): the build's own list, not the business's."""
     return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / f"{model}.sql").read_text(), flags=re.M)
@@ -74,9 +80,9 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     for e in ents:
         if e["level"] == "prepare":
             prep[e["fact"]].append(e["type_code"])
-    facts = _facts()
+    facts, wholes = _facts(), _wholes()
     say("every planning fact has exactly one preparing role type", "required",
-        [f"{f}: {'none' if not prep.get(f) else ', '.join(sorted(prep[f]))}" for f in facts if len(prep.get(f, [])) != 1],
+        [f"{f}: {'none' if not prep.get(f) else ', '.join(sorted(prep[f]))}" for f in facts if len(prep.get(f, [])) > 1 or (not prep.get(f) and f not in wholes)],
         f"{len(facts)} facts, each prepared by one type")
     say("every role type an entitlement names exists", "required",
         sorted({f"{e['fact']} names {e['type_code']}" for e in ents if e["type_code"] not in types}), f"{len(ents)} entitlements, every type known")

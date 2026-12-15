@@ -1,7 +1,7 @@
-"""The gaps of the plan presenting (ambiguity #343, #344): what the calculation (`calc/gaps.py`) is worked from, gathered
-once — the balance of the plan presenting (the warehouse's for the IBP plan, a material plan's own through the one reading
-#319 has), the demand lines a shortage is cut over, the classes and the order of the cut, the cover declared, the limits,
-and the responses planned in the plan. A page never works a gap itself: it asks `of_plan`.
+"""The gaps of the plan presenting (ambiguity #343, #344): for an IBP plan the figures the run worked (`plan.gap`, #373 (b)),
+for a material plan of a person's own the same calculation (`calc/gaps.py`) worked as the page opens over its own balance
+(#319); then, as asked, the freight on the transfers answering each, the limits, and the responses planned in the plan.
+A page never works a gap itself: it asks `of_plan`.
 
 Each gap: {object, material, label, plant, plant_name, kind, says, periods, by: {measure: [a figure a period]},
 level, behind, responses: [{response, name, fact, planned, screen}]}. Only the Material balance has gaps in this build."""
@@ -29,64 +29,16 @@ def object_facts() -> list[str]:
     return sorted({r["fact"] for r in responses()})
 
 
-def _world(version: str) -> dict:
-    """What every cut reads, read once: the bills' lines of the key materials, the plan's standard gross profit by product,
-    customer and period, and the classes."""
-    bom = q("""select b.plant_code, b.component_material, b.parent_material, b.bill_code, b.quantity_per_case, h.is_primary from dims.ref_bom b
-               join dims.ref_bill h using (plant_code, parent_material, bill_code)
-               where b.component_material in (select input_code from dims.ref_key_material)""")
-    products = sorted({r["parent_material"] for r in bom})
-    fin = {}
-    if products:
-        for r in q(f"""select material_code, account_code, period, sum(cases) c, sum(net_sales) s, sum(coalesce(cogs_std, cogs)) k
-                       from plan.finance_plan where version_id = ? and material_code in (select parent_material from dims.ref_bom
-                       where component_material in (select input_code from dims.ref_key_material)) group by 1, 2, 3""", version):
-            if r["c"]:
-                fin.setdefault((r["material_code"], r["period"]), []).append((r["account_code"], float(r["c"]), float(r["s"] or 0) - float(r["k"] or 0)))
-    avg = {}
-    for (m, _), xs in fin.items():
-        a = avg.setdefault(m, {})
-        for acc, c, gp in xs:
-            e = a.setdefault(acc, [0.0, 0.0]); e[0] += c; e[1] += gp
-    return {"bom": bom, "fin": fin, "avg": avg,
-            "ccls": {r["account_code"]: r["customer_class"] for r in q("select account_code, customer_class from dims.ref_customer_class")},
-            "pcls": {r["material_code"]: r["product_class"] for r in q("select material_code, product_class from dims.ref_product_class")}}
-
-
-def _lines(w: dict, plant: str, material: str, periods: list[str], production: dict, bills_in_use: list[dict]) -> dict[str, list[dict]]:
-    """The demand lines drawing on a material at a plant, period by period: a product for a customer each — the cases the plant
-    makes of the product split by the customers' share of its demand, what a case draws of the material through the bill in
-    use, the standard gross profit a case, and the two classes."""
-    bom = [r for r in w["bom"] if r["component_material"] == material and r["plant_code"] == plant]
-    std = {r["parent_material"]: float(r["quantity_per_case"] or 0) for r in bom if r["is_primary"]}
-    per_bill = {(r["parent_material"], r["bill_code"]): float(r["quantity_per_case"] or 0) for r in bom}
-    products = set(std)
-    held = {}                                 # (product, period) → the bill in use, the latest held covering it
-    for b in sorted(bills_in_use, key=lambda b: b.get("entered_at") or ""):
-        if b["plant_code"] == plant and b["material_code"] in products:
-            for p in periods:
-                if (b.get("from_period") or "") <= p <= (b.get("to_period") or "9999"):
-                    held[(b["material_code"], p)] = b["bill_code"]
-    out: dict[str, list[dict]] = {}
-    for p in periods:
-        for m in products:
-            made = float(production.get((m, p)) or 0.0)
-            if made <= 1e-9:
-                continue
-            bill = held.get((m, p))
-            per_case = per_bill.get((m, bill), 0.0) if bill else std[m]
-            xs = w["fin"].get((m, p)) or [(acc, c, gp) for acc, (c, gp) in (w["avg"].get(m) or {}).items()]
-            tot = sum(c for _, c, _ in xs)
-            for acc, c, gp in xs:
-                if tot > 0 and c > 0:
-                    out.setdefault(p, []).append({"product": m, "account": acc, "cases": made * c / tot, "per_case": per_case, "gp_case": gp / c,
-                                                  "customer_class": w["ccls"].get(acc), "product_class": w["pcls"].get(m)})
-    return out
+def _kind_fact() -> dict[str, str]:
+    """Each kind of gap → the outcome it is a figure of (dims.ref_fact.gap_kind)."""
+    return {r["gap_kind"]: r["fact"] for r in q("select fact, gap_kind from dims.ref_fact where gap_kind is not null")}
 
 
 def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = None) -> dict:
     """Every gap of the plan presenting, with the periods, the windows and the measures they are read in. `rows`: the balance of
-    the material plan presenting (`purchasing_plan.balance`), with `plan` that plan; None: what stands in the IBP plan."""
+    the material plan presenting (`purchasing_plan.balance`), with `plan` that plan; None: the IBP plan, whose gaps are the
+    figures the run worked (plan.gap, ambiguity #373 (b)) — a closed plan's as it closed. Whose decision each is, and what
+    stands as a response, is read as asked."""
     from . import purchasing_plan as W
     rows = rows if rows is not None else q("select * from plan.material_stock where version_id = ? order by input_code, plant_code, period", version)
     ms = measures()
@@ -96,8 +48,6 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
     missing = [m for m in names if m not in limits]
     if missing:                               # the supply check refuses such a world before a run; a page refuses it too
         raise ValueError(f"no delegation limits declared for {', '.join(missing)}")
-    order = q("select attribute, direction from dims.ref_cut_order order by ord")
-    cover = {(r["input_code"], r["plant_code"]): float(r["periods_of_use"]) for r in q("select * from dims.ref_cover_held")}
     resp = responses()
     known = {"alternate_bill", "call_off", "buy", "transfer_in", "transfer_out", "shares", "make", "pack", "sell"}
     if any(r["response"] not in known for r in resp):  # a response is planned by a test of its own here: one without is refused
@@ -122,62 +72,40 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
                 production[(a["plant_code"], a["use"], a["period"])] = float(a["cases"])
             elif a["use_kind"] == "pack" and a.get("cases") is not None:
                 k = (a["plant_code"], a["use"], a["period"]); production[k] = production.get(k, 0.0) + float(a["cases"])
+        detail = G.figures(q, version, rows, {"bills_in_use": bills_in_use, "alloc": alloc, "production": production, "original": original})
     else:
-        bills_in_use = q("select * from plan.bill_in_use_act where version_id = ?", version)
-        alloc = []
+        bills_in_use, alloc = q("select * from plan.bill_in_use_act where version_id = ?", version), []
         freight = q("select input_code, from_plant, to_plant, period, amount from plan.transfer_freight where version_id = ?", version)
-        production = {(r["plant_code"], r["material_code"], r["period"]): float(r["quantity"] or 0)
-                      for r in q("select plant_code, material_code, period, quantity from plan.production_requirement where version_id = ?", version)}
-        original = production
-    world = _world(version)
+        kinds = {f: k for k, f in _kind_fact().items()}
+        detail = [{**r, "kind": kinds[r["fact"]]} for r in q("select * from plan.gap where version_id = ?", version) if r["fact"] in kinds]
+    world = {"bom": q("""select b.plant_code, b.component_material, b.parent_material from dims.ref_bom b
+                         where b.component_material in (select input_code from dims.ref_key_material)""")}
     labels = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_input_material")}
     plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
+    measure_of = {"short": "gross_profit", "excess": "gross_profit", "above_cover": "working_capital"}
+    found_all: dict[tuple, dict] = {}
+    for d in detail:
+        found_all.setdefault((d["input_code"], d["plant_code"], d["kind"]), []).append(d)
     gaps = []
     for (mat, pl), rs in sorted(by_mp.items()):
         rs = sorted(rs, key=lambda r: r["period"])
         idx = {r["period"]: i for i, r in enumerate(rs)}
         n = len(rs)
         zero = lambda: [0.0] * n
-        found = {}
-        # short: the shares entered, then the default cut over what is left
-        sf = G.shortfall(rs)
-        gp = zero()
-        shared = {(a["use"], a["period"]) for a in alloc if a["use_kind"] == "share" and a["input_code"] == mat and a["plant_code"] == pl}
-        lines = _lines(world, pl, mat, [r["period"] for r in rs], {(m, p): x for (pp, m, p), x in production.items() if pp == pl}, bills_in_use) if any(sf) or shared else {}
-        for (m, p) in shared:
-            if p in idx:
-                lost = original.get((pl, m, p), 0.0) - production.get((pl, m, p), 0.0)
-                ls = [l for l in lines.get(p, []) if l["product"] == m] or [l for l in _lines(world, pl, mat, [p], {(m, p): max(lost, 0.0)}, bills_in_use).get(p, [])]
-                tot = sum(l["cases"] for l in ls)
-                gp[idx[p]] -= sum(l["gp_case"] * l["cases"] / tot * max(lost, 0.0) for l in ls) if tot else 0.0
-        for i, r in enumerate(rs):
-            if sf[i] > 1e-9:
-                ls = [l for l in lines.get(r["period"], []) if (l["product"], r["period"]) not in shared]
-                drawn = sum(l["cases"] * l["per_case"] for l in ls)
-                scale = (float(r.get("requirement") or 0) / drawn) if drawn > 1e-9 and r.get("requirement") else 1.0
-                ls = [{**l, "per_case": l["per_case"] * scale} for l in ls]      # the lines draw what the balance requires
-                gp[i] -= sum(l["gp_case"] * c for l, c in G.cut(sf[i], ls, order))
-        if any(abs(x) > 0.5 for x in gp) or any(sf):
-            fr = zero()
-            for f in freight:
-                if f["input_code"] == mat and f["to_plant"] == pl and f["period"] in idx and f.get("amount") not in (None, ""):
-                    fr[idx[f["period"]]] -= float(f["amount"])
-            found["short"] = {"gross_profit": gp, "opex": fr, "working_capital": zero(), "depreciation": zero(),
-                              "first": next((rs[i]["period"] for i in range(n) if sf[i] > 1e-9 or abs(gp[i]) > 0.5), None)}
-        ex = [-float(r.get("excess_value") or 0.0) for r in rs]
-        if any(x < -0.5 for x in ex):
-            found["excess"] = {"gross_profit": ex, "opex": zero(), "working_capital": zero(), "depreciation": zero(),
-                               "first": next((rs[i]["period"] for i in range(n) if ex[i] < -0.5), None)}
-        wc = G.held_above(rs, cover.get((mat, pl)))
-        if any(x > 0.5 for x in wc):
-            fr = zero()
-            for f in freight:
-                if f["input_code"] == mat and f["from_plant"] == pl and f["period"] in idx and f.get("amount") not in (None, ""):
-                    fr[idx[f["period"]]] -= float(f["amount"])
-            found["above_cover"] = {"gross_profit": zero(), "opex": fr, "working_capital": wc, "depreciation": zero(),
-                                    "first": next((rs[i]["period"] for i in range(n) if wc[i] > 0.5), None)}
-        for kind, by in found.items():
-            first = by.pop("first")
+        for kind in G.KINDS:
+            ds = [d for d in found_all.get((mat, pl, kind), []) if d["period"] in idx]
+            if not ds:
+                continue
+            by = {m: zero() for m in ("gross_profit", "opex", "working_capital", "depreciation")}
+            for d in ds:
+                by[d.get("measure") or measure_of[kind]][idx[d["period"]]] += float(d.get("amount") or 0.0)
+            # the freight on a transfer answering the gap: in to a plant short, out of a plant above cover — read from the plan as it stands
+            end = "to_plant" if kind == "short" else "from_plant" if kind == "above_cover" else None
+            if end:
+                for f in freight:
+                    if f["input_code"] == mat and f[end] == pl and f["period"] in idx and f.get("amount") not in (None, ""):
+                        by["opex"][idx[f["period"]]] -= float(f["amount"])
+            first = min(d["period"] for d in ds)
             # to a common period axis: a plant's balance can start later than the plan's first period
             full = {m: [0.0] * len(periods) for m in by}
             for m, xs in by.items():
@@ -192,6 +120,7 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
                          "total": {m: round(tot[m]) for m in names}, "level": lv, "behind": behind,
                          "responses": [{"response": r["response"], "name": r["response_name"], "fact": r["fact"], "measure": r["measure"],
                                         "planned": r["response"] in planned} for r in resp if kind in (r["answers"] or "").split(",")]})
+    gaps.sort(key=lambda g: (g["material"], g["plant"], G.KINDS.index(g["kind"])))
     return {"periods": periods, "windows": G.windows(periods, fy), "fy_end": [i for i in range(1, len(periods)) if fy.get(periods[i]) != fy.get(periods[i - 1])],
             "measures": [{"measure": m["measure"], "name": m["measure_name"], "stock": bool(m["stock"]), "limits": limits[m["measure"]]} for m in ms],
             "levels": list(G.LEVELS), "gaps": gaps}

@@ -1,6 +1,7 @@
 """The gaps of a plan (ambiguity #343, #344): where a material's balance at a plant does not hold, what it costs in each
-measure period by period, and whose decision it is. One calculation; the graph and anything after it read it through
-`face/gaps.py`, which gathers its inputs from the plan presenting. Nothing here reads the warehouse.
+measure period by period, and whose decision it is. One calculation: the run works it for every IBP plan (`plan.gap`,
+ambiguity #373 (b)), and the face works a person's own plan by it as the page opens (`face/gaps.py`). What it reads comes
+through the `read` it is given; nothing here opens the warehouse.
 
 A gap is one of three kinds, for one material at one plant:
   short         less than is asked of it — costed by the shares of the shortage where they are entered, and by the
@@ -116,4 +117,128 @@ def worked(by: dict[str, list[float]], measures: list[dict]) -> dict[str, list[f
             parts = [out.get(x) or [] for x in m["worked_from"].split("+")]
             n = max((len(p) for p in parts), default=0)
             out[m["measure"]] = [sum((p[i] if i < len(p) else 0.0) for p in parts) for i in range(n)]
+    return out
+
+
+# ── the gaps of a plan, from what it holds (ambiguity #373 (b)) ─────────────────────────────────────────────────────────
+# Read through `read(sql, *params) -> list[dict]`: the face's warehouse reader, or the run's (`plan.gap`, models/plan/gap.py),
+# which resolves the tables it names. A plan's own inputs — a material plan's bills, allocation and production — come as
+# `own`; without them, what stands in the IBP plan is read.
+
+def world(read, version: str) -> dict:
+    """What every cut reads, read once: the bills' lines of the key materials, the plan's standard gross profit by product,
+    customer and period, and the classes."""
+    bom = read("""select b.plant_code, b.component_material, b.parent_material, b.bill_code, b.quantity_per_case, h.is_primary from dims.ref_bom b
+                  join dims.ref_bill h using (plant_code, parent_material, bill_code)
+                  where b.component_material in (select input_code from dims.ref_key_material)""")
+    fin = {}
+    if bom:
+        for r in read("""select material_code, account_code, period, sum(cases) c, sum(net_sales) s, sum(coalesce(cogs_std, cogs)) k
+                         from plan.finance_plan where version_id = ? and material_code in (select parent_material from dims.ref_bom
+                         where component_material in (select input_code from dims.ref_key_material)) group by 1, 2, 3""", version):
+            if r["c"]:
+                fin.setdefault((r["material_code"], r["period"]), []).append((r["account_code"], float(r["c"]), float(r["s"] or 0) - float(r["k"] or 0)))
+    avg = {}
+    for (m, _), xs in fin.items():
+        a = avg.setdefault(m, {})
+        for acc, c, gp in xs:
+            e = a.setdefault(acc, [0.0, 0.0]); e[0] += c; e[1] += gp
+    return {"bom": bom, "fin": fin, "avg": avg,
+            "ccls": {r["account_code"]: r["customer_class"] for r in read("select account_code, customer_class from dims.ref_customer_class")},
+            "pcls": {r["material_code"]: r["product_class"] for r in read("select material_code, product_class from dims.ref_product_class")}}
+
+
+def demand_lines(w: dict, plant: str, material: str, periods: list[str], production: dict, bills_in_use: list[dict]) -> dict[str, list[dict]]:
+    """The demand lines drawing on a material at a plant, period by period: a product for a customer each — the cases the plant
+    makes of the product split by the customers' share of its demand, what a case draws of the material through the bill in
+    use, the standard gross profit a case, and the two classes."""
+    bom = [r for r in w["bom"] if r["component_material"] == material and r["plant_code"] == plant]
+    std = {r["parent_material"]: float(r["quantity_per_case"] or 0) for r in bom if r["is_primary"]}
+    per_bill = {(r["parent_material"], r["bill_code"]): float(r["quantity_per_case"] or 0) for r in bom}
+    products = set(std)
+    held = {}                                 # (product, period) → the bill in use, the latest held covering it
+    for b in sorted(bills_in_use, key=lambda b: str(b.get("entered_at") or "")):
+        if b["plant_code"] == plant and b["material_code"] in products:
+            for p in periods:
+                if (b.get("from_period") or "") <= p <= (b.get("to_period") or "9999"):
+                    held[(b["material_code"], p)] = b["bill_code"]
+    out: dict[str, list[dict]] = {}
+    for p in periods:
+        for m in products:
+            made = float(production.get((m, p)) or 0.0)
+            if made <= 1e-9:
+                continue
+            bill = held.get((m, p))
+            per_case = per_bill.get((m, bill), 0.0) if bill else std[m]
+            xs = w["fin"].get((m, p)) or [(acc, c, gp) for acc, (c, gp) in (w["avg"].get(m) or {}).items()]
+            tot = sum(c for _, c, _ in xs)
+            for acc, c, gp in xs:
+                if tot > 0 and c > 0:
+                    out.setdefault(p, []).append({"product": m, "account": acc, "cases": made * c / tot, "per_case": per_case, "gp_case": gp / c,
+                                                  "customer_class": w["ccls"].get(acc), "product_class": w["pcls"].get(m)})
+    return out
+
+
+def own_of_ibp(read, version: str) -> dict:
+    """What the IBP plan holds of its own that a gap reads: the bills in use as entered, production by product at each plant,
+    no allocation (a share is a material plan's)."""
+    production = {(r["plant_code"], r["material_code"], r["period"]): float(r["quantity"] or 0)
+                  for r in read("select plant_code, material_code, period, quantity from plan.production_requirement where version_id = ?", version)}
+    return {"bills_in_use": read("select * from plan.bill_in_use_act where version_id = ?", version), "alloc": [],
+            "production": production, "original": production}
+
+
+def figures(read, version: str, balance: list[dict], own: dict | None = None) -> list[dict]:
+    """The figures of a plan's gaps (#373 (b)): a row a kind of gap, material, plant, product, customer and period — the
+    quantity in the fact's unit and the amount in the measure it is valued in. `short`: the cases lost, a line a product for a
+    customer, costed in gross profit — the shares entered, then the default cut over what is left; a period short with no line
+    to cut has a row of its own, nothing lost costed. `excess`: what will be written off, at cost. `above_cover`: what is held
+    beyond the cover, in working capital at the closing cost. Product and customer are empty for the two that have none."""
+    own = own or own_of_ibp(read, version)
+    order = read("select attribute, direction from dims.ref_cut_order order by ord")
+    cover = {(r["input_code"], r["plant_code"]): float(r["periods_of_use"]) for r in read("select * from dims.ref_cover_held")}
+    bills_in_use, alloc, production, original = own["bills_in_use"], own["alloc"], own["production"], own["original"]
+    w = world(read, version)
+    by_mp: dict[tuple, list[dict]] = {}
+    for r in balance:
+        by_mp.setdefault((r["input_code"], r["plant_code"]), []).append(r)
+    out = []
+    row = lambda kind, mat, pl, period, quantity, measure, amount, product=None, customer=None: out.append(
+        {"kind": kind, "input_code": mat, "plant_code": pl, "material_code": product, "account_code": customer, "period": period,
+         "quantity": quantity, "measure": measure, "amount": amount})
+    for (mat, pl), rs in sorted(by_mp.items()):
+        rs = sorted(rs, key=lambda r: r["period"])
+        idx = {r["period"]: i for i, r in enumerate(rs)}
+        sf = shortfall(rs)
+        shared = {(a["use"], a["period"]) for a in alloc if a["use_kind"] == "share" and a["input_code"] == mat and a["plant_code"] == pl}
+        lines = demand_lines(w, pl, mat, [r["period"] for r in rs], {(m, p): x for (pp, m, p), x in production.items() if pp == pl}, bills_in_use) if any(sf) or shared else {}
+        costed = set()
+        for (m, p) in sorted(shared):
+            if p in idx:
+                lost = max(original.get((pl, m, p), 0.0) - production.get((pl, m, p), 0.0), 0.0)
+                ls = [l for l in lines.get(p, []) if l["product"] == m] or [l for l in demand_lines(w, pl, mat, [p], {(m, p): lost}, bills_in_use).get(p, [])]
+                tot = sum(l["cases"] for l in ls)
+                for l in ls:
+                    if tot and lost > 1e-9:
+                        c = l["cases"] / tot * lost
+                        row("short", mat, pl, p, c, "gross_profit", -l["gp_case"] * c, l["product"], l["account"]); costed.add(p)
+        for i, r in enumerate(rs):
+            if sf[i] > 1e-9:
+                ls = [l for l in lines.get(r["period"], []) if (l["product"], r["period"]) not in shared]
+                drawn = sum(l["cases"] * l["per_case"] for l in ls)
+                scale = (float(r.get("requirement") or 0) / drawn) if drawn > 1e-9 and r.get("requirement") else 1.0
+                ls = [{**l, "per_case": l["per_case"] * scale} for l in ls]      # the lines draw what the balance requires
+                for l, c in cut(sf[i], ls, order):
+                    row("short", mat, pl, r["period"], c, "gross_profit", -l["gp_case"] * c, l["product"], l["account"]); costed.add(r["period"])
+                if r["period"] not in costed:
+                    row("short", mat, pl, r["period"], None, "gross_profit", 0.0)
+        for r in rs:
+            if float(r.get("excess_value") or 0.0) > 0.5:
+                row("excess", mat, pl, r["period"], float(r.get("excess_quantity") or 0.0), "gross_profit", -float(r["excess_value"]))
+        wc = held_above(rs, cover.get((mat, pl)))
+        for i, r in enumerate(rs):
+            if wc[i] > 0.5:
+                q = float(r.get("closing_quantity") or 0.0)
+                cost = (float(r["closing_value"]) / q) if q > 1e-9 and r.get("closing_value") is not None else 0.0
+                row("above_cover", mat, pl, r["period"], wc[i] / cost if cost else None, "working_capital", wc[i])
     return out

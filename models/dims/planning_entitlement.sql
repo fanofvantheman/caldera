@@ -4,7 +4,8 @@
    (read.screen.<screen>), held as rights are; a review or a read cell standing in the register counts as none. Set on the type, never on a role. Exactly one type prepares a fact. The latest cell per fact and type stands; an empty
    one clears it. An entitlement joins a fact and a role type of the same process (DEC-20261124-08 point 5): across a process
    boundary there is none. An act on a fact since split or withdrawn (dims.ref_fact_retired) is passed over (ambiguity #372). */
-MODEL (name dims.planning_entitlement, kind FULL, grain (fact, type_code), audits (planning_one_preparer, planning_entitlement_known, planning_entitlement_one_process));
+MODEL (name dims.planning_entitlement, kind FULL, grain (fact, type_code), depends_on (dims.ref_fact_relation),  -- its audit reads which facts are wholes
+       audits (planning_one_preparer, planning_entitlement_known, planning_entitlement_one_process));
 WITH acts AS (
   SELECT fact::TEXT AS fact, type_code::TEXT AS type_code, COALESCE(level::TEXT, '') AS level, set_by::TEXT AS set_by, set_on::TEXT AS set_on,
          source_file, file_row_number

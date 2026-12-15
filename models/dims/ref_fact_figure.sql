@@ -1,0 +1,33 @@
+/* Where a fact's figures are held (ambiguity #373 (a)): a row a fact and reading — physical, its quantity; financial, its
+   value or its rate — naming the table and the column that hold it, and its unit. It takes the place of saying in words
+   where a fact is held and what its unit is: wherever a figure is tied, its unit is read from here (dims.ref_fact).
+   The table named is the one the build reads when it works what uses the fact; where two tables hold one fact — the acts as
+   typed and the figure as it stands — the figure is the one named. `keyed_by`: where one table holds several facts' figures,
+   the column that says which fact a row is of. A fact with no figure tied says *not tied yet*, and is not refused.
+   Refused by the build: a table or a column named that is not there, a reading said twice. */
+MODEL (name dims.ref_fact_figure, kind FULL, grain (fact, reading), audits (fact_figure_there));
+SELECT * FROM (VALUES
+  ('demand_forecast',           'physical',  'plan.unconstrained_demand',   'cases',                    NULL,   'cases'),
+  ('demand_forecast',           'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net sales'),
+  ('production_quantities',     'physical',  'plan.production_requirement', 'quantity',                 NULL,   'cases'),
+  ('raw_material_requirements', 'physical',  'plan.material_requirement',   'quantity',                 NULL,   'the material''s unit'),
+  ('purchases_under_contract',  'physical',  'plan.material_stock',         'planned_contract_quantity', NULL,  'the material''s unit'),
+  ('purchases_under_contract',  'financial', 'plan.material_stock',         'planned_contract_value',   NULL,   '$'),
+  ('purchases_open_market',     'physical',  'plan.material_stock',         'planned_market_quantity',  NULL,   'the material''s unit'),
+  ('purchases_open_market',     'financial', 'plan.material_stock',         'planned_market_value',     NULL,   '$'),
+  ('storage_capacity',          'physical',  'dims.ref_storage_capacity',   'pallets',                  NULL,   'pallet positions'),
+  ('factory_headcount',         'physical',  'dims.reg_position',           'fte',                      NULL,   'FTE'),
+  ('labour_rates',              'financial', 'dims.reg_agreement',          'hourly_rate',              NULL,   '$ an hour'),
+  ('raw_material_average_cost', 'financial', 'plan.material_stock',         'average_cost',             NULL,   '$ a unit of the material'),
+  ('inventory_valuation',       'financial', 'plan.material_stock',         'closing_value',            NULL,   '$'),
+  ('standard_cost',             'financial', 'plan.standard_cost',          'std_cost',                 NULL,   '$ a case'),
+  ('material_transfers',        'physical',  'plan.transfer_act',           'quantity',                 NULL,   'the material''s unit'),
+  ('transfer_freight',          'financial', 'plan.transfer_freight',       'amount',                   NULL,   '$'),
+  ('bills_of_materials',        'physical',  'dims.ref_bom',                'quantity_per_case',        NULL,   'the component''s unit a case'),
+  ('lost_sales_material',       'physical',  'plan.gap',                    'quantity',                 'fact', 'cases'),
+  ('lost_sales_material',       'financial', 'plan.gap',                    'amount',                   'fact', '$ of gross profit'),
+  ('excess_material_write_off', 'physical',  'plan.gap',                    'quantity',                 'fact', 'the material''s unit'),
+  ('excess_material_write_off', 'financial', 'plan.gap',                    'amount',                   'fact', '$ of gross profit'),
+  ('stock_above_cover',         'physical',  'plan.gap',                    'quantity',                 'fact', 'the material''s unit'),
+  ('stock_above_cover',         'financial', 'plan.gap',                    'amount',                   'fact', '$ of working capital')
+) AS t (fact, reading, held_in, column_name, keyed_by, unit)
