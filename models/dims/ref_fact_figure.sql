@@ -24,6 +24,7 @@ SELECT * FROM (VALUES
   ('inventory_valuation',       'financial', 'plan.material_stock',         'closing_value',            NULL,   '$'),
   ('standard_cost',             'financial', 'plan.standard_cost',          'std_cost',                 NULL,   '$ a case'),
   ('material_transfers',        'physical',  'plan.transfer_act',           'quantity',                 NULL,   'the material''s unit'),
+  ('supply_allocation',         'physical',  'plan.allocation_act',         'quantity',                 NULL,   'the material''s unit'),
   ('transfer_freight',          'financial', 'plan.transfer_freight',       'amount',                   NULL,   '$'),
   ('freight_rates',             'financial', 'dims.reg_freight_rate',       'rate_per_pallet',          NULL,   '$ a pallet'),
   ('bills_of_materials',        'physical',  'dims.ref_bom',                'quantity_per_case',        NULL,   'the component''s unit a case'),

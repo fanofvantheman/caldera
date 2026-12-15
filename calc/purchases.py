@@ -240,11 +240,13 @@ def settle(run, moves: list[dict], passes: int = 40) -> list[dict]:
     return rows
 
 
-def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = None, moves: list[dict] | None = None) -> list[dict]:
+def compute_all(fetch, T, version: str | None = None, acts: list[dict] | None = None, moves: list[dict] | None = None,
+                allocations: list[dict] | None = None) -> list[dict]:
     """Every key material at every plant on every plan (or one plan): the inputs read through `fetch(sql)` with table names
     resolved by `T`, the typed acts given or read from plan.purchase_act. `moves` — the transfers between plants, each
-    with the unit value it left at; given none of those values, they are settled here (`settle`)."""
-    run = prepare(fetch, T, version, acts)
+    with the unit value it left at; given none of those values, they are settled here (`settle`). `allocations` — the
+    allocation of supply standing in each plan, each naming it (plan.allocation_act, ambiguity #302 (e))."""
+    run = prepare(fetch, T, version, acts, allocations=allocations)
     return settle(run, moves) if moves and all(m.get("unit_value") is None for m in moves) else run(moves)
 
 
@@ -313,9 +315,10 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     life = {r["material_code"]: r["life_days"] for r in _maybe(fetch, f"select material_code, life_days from {T('dims.dim_input_material')}")}
     span = {r["period"]: (_day(r["period_end"]) - _day(r["period_start"])).days + 1
             for r in _maybe(fetch, f"select period, period_start, period_end from {T('dims.dim_period')}")}
-    # the allocation of supply in a planner's own plan (ambiguity #302, #307, #308 (d)): making an intermediate, a sale
+    # the allocation of supply (ambiguity #302, #307, #308 (d)): making an intermediate, a sale — a planner's own plan's, or
+    # what stands in the main plan (#302 (e))
     making = {r["bill_code"]: r for r in _maybe(fetch, f"select * from {T('dims.ref_making_bill')}")}
-    alloc = allocations or []
+    alloc_all = allocations or []
     # expected supply (ambiguity #299, #304): each element's standing estimate, the plan's own over it
     standing = {r["element_code"]: r for r in _maybe(fetch, f"select element_code, quantity, shift_periods, recorded_on from {T('plan.supply_estimate')} where stands")}
     elements: dict[tuple, list[dict]] = {}
@@ -335,6 +338,9 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
 
     def one(v: dict, moves: list[dict]) -> list[dict]:
         out: list[dict] = []
+        # the allocation applies to the plan it names (the main plan's, plan.allocation_act — ambiguity #302 (e)), or to every
+        # plan computed where it names none (a purchasing plan's own)
+        alloc = [a_ for a_ in alloc_all if a_.get("version_id") in (None, "", v["version_id"])]
         ps = [c for c in cal if v["from_period"] < c["period"] <= v["plan_through"]]
         periods, fp, fy = [c["period"] for c in ps], {c["period"]: c["fiscal_period"] for c in ps}, {c["period"]: c["fiscal_year"] for c in ps}
         if not periods:

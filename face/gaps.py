@@ -120,20 +120,25 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
     if plan:
         bills_in_use, alloc = W.bills(plan["id"]), W.allocation(plan["id"])
         freight = list(W.freight_worked(plan["id"]).values())          # what stands: typed over worked (#375)
-        production, original = {}, {}
+        production, original, typed_at = {}, {}, set()
         for pl, cid in plan["reads"]["consumption"].items():
             for r in W._read_csv(W._plans_dir() / plan["id"] / "copies" / cid / "plan.production_requirement.csv"):
-                if r.get("plant_code") == pl:
-                    original[(pl, r["material_code"], r["period"])] = float(r.get("quantity") or 0)
+                if r.get("plant_code") == pl:       # before the main plan's own allocation, where the copy holds one (#302 (e))
+                    original[(pl, r["material_code"], r["period"])] = float(r.get("before_allocation") or r.get("quantity") or 0)
+                    if str(r.get("typed") or "").lower() == "true":
+                        typed_at.add((pl, r["material_code"], r["period"]))
         production = dict(original)
-        for a in alloc:
+        for a in alloc:                             # a typed production figure stands over the allocation, as in the plan's copy
+            k = (a["plant_code"], a["use"], a["period"])
+            if k in typed_at:
+                continue
             if a["use_kind"] == "share" and a.get("cases") is not None:
-                production[(a["plant_code"], a["use"], a["period"])] = float(a["cases"])
+                production[k] = float(a["cases"])
             elif a["use_kind"] == "pack" and a.get("cases") is not None:
-                k = (a["plant_code"], a["use"], a["period"]); production[k] = production.get(k, 0.0) + float(a["cases"])
+                production[k] = production.get(k, 0.0) + float(a["cases"])
         detail = G.figures(q, version, rows, {"bills_in_use": bills_in_use, "alloc": alloc, "production": production, "original": original})
     else:
-        bills_in_use, alloc = q("select * from plan.bill_in_use_act where version_id = ?", version), []
+        bills_in_use, alloc = q("select * from plan.bill_in_use_act where version_id = ?", version), q("select * from plan.allocation_act where version_id = ?", version)
         freight = q("select input_code, from_plant, to_plant, period, amount from plan.transfer_freight where version_id = ?", version)
         kinds = {f: k for k, f in _kind_fact().items()}
         detail = [{**r, "kind": kinds[r["fact"]]} for r in q("select * from plan.gap where version_id = ?", version) if r["fact"] in kinds]

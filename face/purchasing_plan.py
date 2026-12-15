@@ -84,10 +84,13 @@ ESTIMATE_COLUMNS = ["act_id", "element_code", "recorded_on", "quantity", "shift_
 ESTIMATES = LogLanding("plan", "reg_supply_estimate", ESTIMATE_COLUMNS)   # expected supply, dated, never rewritten (#299, #304)
 OWN_ESTIMATE_COLUMNS = ["element_code", "quantity", "shift_periods", "reason", "entered_by", "entered_at"]
 ESTIMATE_FACT = "expected_supply"
-# the allocation of supply, held in the plan and never sent (ambiguity #302, #307, #308 (c)): use_kind make (a making bill),
-# pack (a product packed beyond demand), share (a product's share in a shortage) or sell; `cases` what a pack or a share is
-# in the product's cases, worked when it was entered
+# the allocation of supply, held in the plan (ambiguity #302, #307, #308 (c)): use_kind make (a making bill), pack (a product
+# packed beyond demand), share (a product's share in a shortage) or sell; `cases` what a pack or a share is in the product's
+# cases, worked when it was entered. Pushed as a fact of its own by whoever prepares it, and read by the main plan from the
+# register below (#302 (e), #377 (c))
 ALLOCATION_COLUMNS = ["input_code", "plant_code", "period", "use_kind", "use", "quantity", "cases", "entered_by", "entered_at"]
+ALLOCATION_REGISTER = ["act_id", "version_id", *ALLOCATION_COLUMNS]
+ALLOCATIONS = LogLanding("plan", "reg_allocation", ALLOCATION_REGISTER)     # the allocation standing in an IBP plan (#302 (e))
 RECEIPT_COLUMNS = ["input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 # a source of the plan's own (ambiguity #298 (e)): one the planner added, or a price changed on one of the register's
 SOURCE_COLUMNS = ["contract_code", "contract_name", "supplier", "input_code", "plants", "kind", "price", "lead_periods", "reason", "entered_by", "entered_at"]
@@ -310,6 +313,11 @@ def make(who: str, name: str, source: str, plants: list[str], start_from: str | 
                                   if t["from_plant"] in plants and t["to_plant"] in plants and p["actuals_to"] < t["period"] <= p["through"]])
         _save_bills(p["id"], [{**b, "entered_by": who, "entered_at": _now()} for b in (standing(source) or {}).get("bills", [])
                               if b["plant_code"] in plants and b["to_period"] > p["actuals_to"] and b["from_period"] <= p["through"]])
+        al = [{**a, "entered_by": who, "entered_at": _now()} for a in (standing(source) or {}).get("allocations", [])
+              if a["plant_code"] in plants and p["actuals_to"] < a["period"] <= p["through"]]
+        if al:                                          # the allocation standing there, as the plan's own (#302 (e))
+            (_plans_dir() / p["id"]).mkdir(parents=True, exist_ok=True)
+            _write_csv(_plans_dir() / p["id"] / "allocation.csv", al, ALLOCATION_COLUMNS)
     elif start_from:
         src = plan(start_from)
         if src and src["owner"] == who:
@@ -975,8 +983,14 @@ def _tables(p: dict, pl: str, meta: dict, con=None):
             adj = [a for a in allocation(p["id"]) if a["plant_code"] == pl and a["use_kind"] in ("pack", "share") and a.get("cases") not in (None, "")]
             if adj:
                 vals = " union all ".join(f"select {lit(a['use'])} m, {lit(a['period'])} per, {lit(a['use_kind'])} k, {float(a['cases'])} c" for a in adj)
+                # a demand on production (#302 (e)): added to what the flow proposes, or in a shortage in place of it; a figure
+                # the plant typed stands over it, as over any proposal — production stays its preparer's fact
+                # (a copy holding the main plan's own allocation is read before it: this plan's allocation is applied in its place)
+                hd = _header(cd / (t + ".csv"))
+                typed = "b.typed" if "typed" in hd else "false"
+                base = "coalesce(try_cast(b.before_allocation as double), b.quantity)" if "before_allocation" in hd else "b.quantity"
                 return (f"(select b.version_id, b.material_code, b.plant_code, b.period, "
-                        f"coalesce(s.c, b.quantity + coalesce(k.c, 0)) as quantity from {csvf(cd, t)} b "
+                        f"case when coalesce(try_cast({typed} as boolean), false) then b.quantity else coalesce(s.c, {base} + coalesce(k.c, 0)) end as quantity from {csvf(cd, t)} b "
                         f"left join (select m, per, sum(c) c from ({vals}) where k = 'share' group by 1, 2) s on s.m = b.material_code and s.per = b.period "
                         f"left join (select m, per, sum(c) c from ({vals}) where k = 'pack' group by 1, 2) k on k.m = b.material_code and k.per = b.period)")
         if t == "dims.ref_bill" and "is_standard" in _header(st / (t + ".csv")) and "is_primary" not in _header(st / (t + ".csv")):
@@ -1039,9 +1053,10 @@ def balance(p: dict) -> list[dict]:
 # what stood for that fact at that place, and nothing else. A piece is shared/standing/purchasing/<IBP plan>/<fact>--<place>.json
 # (place `all` for the whole), with its file of the register beside it. A copy of the older form — <IBP plan>.json, the
 # whole of purchasing at once — is read as it stands, and cut into pieces the first time a push meets it (`_cut_old`).
-PIECE_FACTS = ("purchases_under_contract", "purchases_open_market", "material_transfers", "bills_in_use")
+PIECE_FACTS = ("purchases_under_contract", "purchases_open_market", "material_transfers", "bills_in_use", "supply_allocation")
 PIECE_SAID = {"purchases_under_contract": "planned purchases under contract", "purchases_open_market": "planned purchases on the open market",
-              "material_transfers": "transfers between plants", "bills_in_use": "bills in use"}
+              "material_transfers": "transfers between plants", "bills_in_use": "bills in use", "supply_allocation": "the allocation of supply"}
+PIECE_LISTS = ("receipts", "transfers", "bills", "allocations")      # what a piece carries, one list a kind of row
 
 
 def _pieces_dir(version: str) -> pathlib.Path:
@@ -1066,7 +1081,8 @@ def _whole(version: str, old: dict | None, ps: list[dict]) -> dict | None:
     return {"version": version, "submitter": SUBMITTER, "plan": last.get("plan"), "source": last.get("source"), "note": last.get("note", ""),
             "owner": last.get("owner"), "by": last.get("by"), "at": last["at"], "dropped": [],
             "receipts": [r for x in ps for r in x.get("receipts", [])], "transfers": [t for x in ps for t in x.get("transfers", [])],
-            "bills": [b for x in ps for b in x.get("bills", [])], "made_against": last.get("made_against"),
+            "bills": [b for x in ps for b in x.get("bills", [])], "allocations": [a for x in ps for a in x.get("allocations", [])],
+            "made_against": last.get("made_against"),
             "replaced": None, "carried": next((x["carried"] for x in ps if x.get("carried")), None),
             "pieces": [{k: x.get(k) for k in ("fact", "place", "source", "by", "at", "owner", "note")} for x in ps]}
 
@@ -1104,13 +1120,15 @@ def split(copy: dict, reg: dict | None = None) -> dict[tuple[str, str], dict]:
     out: dict[tuple[str, str], dict] = {}
 
     def put(fact: str, plant: str, what: str, row: dict) -> None:
-        out.setdefault((fact, plant if bound[fact] else ""), {"receipts": [], "transfers": [], "bills": []})[what].append(row)
+        out.setdefault((fact, plant if bound[fact] else ""), {w: [] for w in PIECE_LISTS})[what].append(row)
     for r in copy.get("receipts") or []:
         put(_receipt_fact(r, reg), r["plant_code"], "receipts", r)
     for t in copy.get("transfers") or []:
         put("material_transfers", t["from_plant"], "transfers", t)
     for b in copy.get("bills") or []:
         put("bills_in_use", b["plant_code"], "bills", b)
+    for a in copy.get("allocations") or []:
+        put("supply_allocation", a["plant_code"], "allocations", a)
     return out
 
 
@@ -1227,6 +1245,10 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             unheld.append(f"{where}: no period planned there")
         else:
             held.append({k: b.get(k) for k in BILL_COLUMNS})
+    given = []                                              # the plan's allocation of supply, a fact of its own (#302 (e)): its planned periods
+    for a in (allocation(p["id"]) if p else []):
+        if a["period"] in plan_periods and (a["input_code"], a["plant_code"]) in keys:
+            given.append({k: a.get(k) for k in ALLOCATION_COLUMNS if k not in ("entered_by", "entered_at")})
     # pushed at the grain of ownership (ambiguity #377 (c)): each fact at each place the sender prepares it goes whole and
     # replaces whole what stood for it there; a figure that is another role's is not carried by this push
     mine = held_by(who)
@@ -1234,11 +1256,11 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         mine = [x for x in mine if x in pick]
     if not p:                                               # a spreadsheet carries receipts and nothing else
         mine = [x for x in mine if x[0] in ("purchases_under_contract", "purchases_open_market")]
-    cut = split({"receipts": taken, "transfers": moved, "bills": held}, reg)
+    cut = split({"receipts": taken, "transfers": moved, "bills": held, "allocations": given}, reg)
     others = {k: v for k, v in cut.items() if k not in mine}
     not_mine = [f"{sum(len(v[w]) for w in v)} of {PIECE_SAID[k[0]]}{' at ' + k[1] if k[1] else ''} — {reads.fact_preparer(k[0]).get('type_name') or 'nobody yet'}'s"
                 for k, v in sorted(others.items()) if any(v.values())]
-    go = {k: cut.get(k, {"receipts": [], "transfers": [], "bills": []}) for k in mine}
+    go = {k: cut.get(k, {w: [] for w in PIECE_LISTS}) for k in mine}
     was = standing(version)
     name = reads.plan_codes().get(version, (version, version))[1]
     lock = stage_lock(version)
@@ -1289,7 +1311,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             carry_freight(p["id"])                      # freight the plan kept before it left there, onto what now stands (#377 (c))
         if p:
             (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": meta["at"], "receipts": taken, "transfers": moved, "bills": held,
-                                                                          "pieces": [list(k) for k in sorted(go)]}, indent=1))
+                                                                          "allocations": given, "pieces": [list(k) for k in sorted(go)]}, indent=1))
     copy = standing(version) if placed else {"version": version, "receipts": [r for k, x in go.items() for r in x["receipts"]], **meta}
     return checks, placed, copy
 
@@ -1309,7 +1331,7 @@ def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stam
     that fact and place removed; a marker row naming the fact and the place, so an empty piece still stands) and its record
     under shared/standing/purchasing/<IBP plan>/."""
     tag = f"standing-{SUBMITTER}-{version}-{fact}-{place or 'all'}-"
-    folder = BILLS.folder if fact == "bills_in_use" else ACTS.folder
+    folder = BILLS.folder if fact == "bills_in_use" else ALLOCATIONS.folder if fact == "supply_allocation" else ACTS.folder
     for old in folder.glob(tag + "*.csv") if folder.is_dir() else []:
         old.unlink()
     folder.mkdir(parents=True, exist_ok=True)
@@ -1317,6 +1339,11 @@ def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stam
     if fact == "bills_in_use":
         _write_csv(folder / f"{tag}{stamp}.csv", [{"act_id": f"STD-{stamp}-{fact[:3]}{place}-B{i:03d}", "version_id": version, **b}
                                                for i, b in enumerate(copy.get("bills") or [], start=1)], BILL_REGISTER)
+    elif fact == "supply_allocation":                    # a marker row naming the version, so an empty piece still stands (#302 (e))
+        _write_csv(folder / f"{tag}{stamp}.csv", [{"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-000", "version_id": version, "plant_code": place,
+                                                   "entered_by": who, "entered_at": at}]
+                   + [{"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-{i:03d}", "version_id": version, **a, "entered_by": who, "entered_at": at}
+                      for i, a in enumerate(copy.get("allocations") or [], start=1)], ALLOCATION_REGISTER)
     else:
         marker = {"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-000", "action": "stand", "version_id": version, "source_code": fact, "plant_code": place,
                   "reason": copy.get("source") or "", "entered_by": who, "entered_at": at}
@@ -1328,7 +1355,7 @@ def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stam
     (_pieces_dir(version) / f"{_piece_name(fact, place)}.json").write_text(json.dumps(
         {"version": version, "submitter": SUBMITTER, "fact": fact, "place": place, **{k: copy.get(k) for k in ("plan", "source", "note", "owner", "made_against", "carried")},
          "by": copy.get("by") or who, "at": at, "receipts": copy.get("receipts") or [], "transfers": copy.get("transfers") or [], "bills": copy.get("bills") or [],
-         "dropped": copy.get("dropped") or []}, indent=1))
+         "allocations": copy.get("allocations") or [], "dropped": copy.get("dropped") or []}, indent=1))
 
 
 # ── supply's sign-offs: what a lock refuses, what publication moves ──────────────────────────────────────────────────────
@@ -1437,7 +1464,8 @@ def carried(base: str, actuals_to: str, plan_periods: list[str]) -> dict | None:
             for r in held if r["period"] not in ps]
     return {"from": base, "was": was, "receipts": keep, "left_behind": left,
             "transfers": [{k: t.get(k) for k in TRANSFER_SHEET} for t in was.get("transfers", []) if t["period"] in ps],
-            "bills": [b for b in was.get("bills", []) if any(b["from_period"] <= x <= b["to_period"] for x in ps)]}
+            "bills": [b for b in was.get("bills", []) if any(b["from_period"] <= x <= b["to_period"] for x in ps)],
+            "allocations": [a for a in was.get("allocations", []) if a["period"] in ps]}
 
 
 def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: str) -> dict | None:
@@ -1451,7 +1479,8 @@ def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: st
     origin = was.get("carried") or {}                   # carried again: it still came from whoever first sent it
     now = dt.datetime.now()
     copy = {"version": new, "submitter": SUBMITTER, "plan": None, "source": was["source"], "owner": was.get("owner"),
-            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": c["receipts"], "transfers": c["transfers"], "bills": c["bills"], "dropped": [],
+            "by": who, "at": now.isoformat(timespec="seconds"), "receipts": c["receipts"], "transfers": c["transfers"], "bills": c["bills"],
+            "allocations": c["allocations"], "dropped": [],
             "made_against": was.get("made_against"), "replaced": None,
             "carried": {"from": base, "source": was["source"], "by": origin.get("by") or was.get("by"), "at": origin.get("at") or was.get("at"),
                         "plan": origin.get("plan") or was.get("plan"), "owner": was.get("owner"),

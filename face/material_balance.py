@@ -393,13 +393,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def unit_price(unit: str) -> str:
         return f"$ a {unit}" if unit else "Price"
 
-    NOT_SENT = ("<p class='small'><b>Held in this plan only.</b> The main plan does not read the allocation of supply yet, and a push does not carry it: "
-                "what it packs, shares, makes and sells moves this plan's balances and nothing else.</p>")
+    NOT_SENT = ("<p class='small'><b>Pushed as a piece of its own</b>, by whoever prepares the allocation of supply. In the main plan what it makes and "
+                "sells moves the balances, and what it packs or shares is a demand on production: added to what the plant is asked to make, "
+                "or in a shortage in its place — a figure the plant typed stands over it. What is packed beyond demand is not yet held as "
+                "finished stock.</p>")
 
     def allocation_panel(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, periods: list[str], hidden: str) -> str:
         """The allocation of supply behind its rows (#302, #307, #308): the excess — what this material is made into, packed as,
         sold, or written off; the shortage — what each product that takes it gets; an intermediate's own production and its
-        sales. Typed by anyone in their own plan; held in the plan only."""
+        sales. Typed by anyone in their own plan; pushed by whoever prepares it (#302 (e))."""
         al = [a for a in W.allocation(p["id"]) if a["plant_code"] == plant]
         mk = W.structures(p, "dims.ref_making_bill")
         mnames = {r["material_code"]: r.get("material_name") or r["material_code"] for r in q("select material_code, material_name from dims.dim_material")}
@@ -809,7 +811,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     bad.append(f"{per(period)}: shares of {x:,.0f} where there is {there:,.0f}")
         checks = [reads.entering(who, AFACT, plant),
                   {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
-                  {"check": "the allocation of supply", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} figure{'s' if len(cells) != 1 else ''} — held in this plan, not read by the main plan yet" if cells else "nothing differs")}]
+                  {"check": "the allocation of supply", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} figure{'s' if len(cells) != 1 else ''} — in this plan; the main plan reads it once it is pushed" if cells else "nothing differs")}]
         kept = receipts.judge(checks)
         if kept:
             W.set_allocation(p["id"], cells, who)

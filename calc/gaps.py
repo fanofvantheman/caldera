@@ -182,12 +182,16 @@ def demand_lines(w: dict, plant: str, material: str, periods: list[str], product
 
 
 def own_of_ibp(read, version: str) -> dict:
-    """What the IBP plan holds of its own that a gap reads: the bills in use as entered, production by product at each plant,
-    no allocation (a share is a material plan's)."""
-    production = {(r["plant_code"], r["material_code"], r["period"]): float(r["quantity"] or 0)
-                  for r in read("select plant_code, material_code, period, quantity from plan.production_requirement where version_id = ?", version)}
-    return {"bills_in_use": read("select * from plan.bill_in_use_act where version_id = ?", version), "alloc": [],
-            "production": production, "original": production}
+    """What the IBP plan holds of its own that a gap reads: the bills in use as entered, production by product at each plant
+    with the allocation standing in it applied, and what it was before (ambiguity #302 (e)), and that allocation."""
+    production, original = {}, {}
+    for r in read("select * from plan.production_requirement where version_id = ?", version):
+        k = (r["plant_code"], r["material_code"], r["period"])
+        production[k] = float(r["quantity"] or 0)
+        original[k] = float(r["before_allocation"] if r.get("before_allocation") is not None else r["quantity"] or 0)
+    return {"bills_in_use": read("select * from plan.bill_in_use_act where version_id = ?", version),
+            "alloc": read("select * from plan.allocation_act where version_id = ?", version),
+            "production": production, "original": original}
 
 
 def figures(read, version: str, balance: list[dict], own: dict | None = None) -> list[dict]:

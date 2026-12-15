@@ -27,7 +27,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     kind="FULL",
     grain=["version_id", "input_code", "plant_code", "period"],
     depends_on=["plan.material_requirement", "plan.input_price_in_force", "plan.purchase_act", "plan.transfer_act", "dims.ref_key_material", "dims.dim_input_material", "dims.supply_contract", "dims.supply_contract_line",
-                "dims.provisional_succession", "dims.ref_open_order", "dims.ref_stock_layer", "dims.contract_element", "plan.supply_estimate", "dims.ref_currency", "dims.ref_making_bill",
+                "dims.provisional_succession", "dims.ref_open_order", "dims.ref_stock_layer", "dims.contract_element", "plan.supply_estimate", "dims.ref_currency", "dims.ref_making_bill", "plan.allocation_act",
                 "dims.dim_period", "dims.ctl_version", "plan.assumption_in_force"],
     columns={c: TYPES[c] for c in COLUMNS},
     description="Key raw materials: the material balance — opening, consumption, contracted and additional receipts, transfers, closing — by version, plant and period.",
@@ -36,4 +36,5 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     T = context.resolve_table
     fetch = lambda sql: _records(context.fetchdf(sql))
     moves = fetch(f"select version_id, input_code, from_plant, to_plant, period, quantity from {T('plan.transfer_act')}")
-    return pd.DataFrame(compute_all(fetch, T, moves=moves), columns=COLUMNS)
+    alloc = fetch(f"select * from {T('plan.allocation_act')}")          # the allocation standing in each plan (ambiguity #302 (e))
+    return pd.DataFrame(compute_all(fetch, T, moves=moves, allocations=alloc), columns=COLUMNS)
