@@ -23,9 +23,14 @@
    Where a fact's figures are held is dims.ref_fact_figure; what it is held by, and the grain in words worked from that,
    dims.ref_fact_dimension (ambiguity #373 (a), (c)). The review a fact belongs to (`review`, dims.ref_review) is read from
    its part of the chain (ambiguity #377 (a)): Demand's the demand review; Distribution's, Supply's and Materials' the supply
-   review; financial planning's finance's review. */
+   review; financial planning's finance's review.
+   A fact held by no plan (`no_plan`; ambiguity #386 (e)) is one register across every plan — the freight rates between the
+   plants, the sources of supply — not a figure each plan holds its own of: an act on it carries no plan, its state is read in
+   every plan from the one record, and its save is refused while its review is closed in any plan still open. It is the third
+   list below; only a standing fact can be on it. Where its figures are tied, the tables they are held in say the same — no
+   plan on any of them; and a fact whose tied figures are all in tables with no plan is on the list (macros/facts.py). */
 MODEL (name dims.ref_fact, kind FULL, grain (fact), depends_on (dims.ref_review),  -- its audit reads the reviews
-       audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known));
+       audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known, fact_no_plan_known));
 WITH t AS (SELECT * FROM (VALUES
   ('demand_forecast',          'Sales demand forecast', 'calculated', NULL, 1, 'ibp', 'Demand'),
   ('production_quantities',    'Production quantities',    'calculated', NULL, 7, 'ibp', 'Supply'),
@@ -126,7 +131,12 @@ s AS (SELECT * FROM (VALUES
   ('ibp_review_reopen',        'set_up', 'none', 'none', NULL, NULL, 'Who reopens a closed review of integrated business planning, and every review resting on it.'),
   ('financial_review_close',   'set_up', 'none', 'none', NULL, NULL, 'Who closes the finance review, which approves everything in it.'),
   ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.')
-) AS s (fact, fact_role, physical, financial, valued_in, gap_kind, says))
+) AS s (fact, fact_role, physical, financial, valued_in, gap_kind, says)),
+-- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,
+-- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
+-- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes
+n AS (SELECT * FROM (VALUES ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
+  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class')) AS n (fact))
 SELECT t.fact, t.fact_name,
        -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)); no longer typed
        (SELECT string_agg(d.level, ' × ' ORDER BY d.ord) FROM dims.ref_fact_dimension d WHERE d.fact = t.fact) AS grain,
@@ -139,5 +149,7 @@ SELECT t.fact, t.fact_name,
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'physical'), s.physical) AS physical,
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'financial'), s.financial) AS financial,
        s.valued_in, s.gap_kind,
+       CASE WHEN t.kind = 'administrative' THEN NULL ELSE t.fact IN (SELECT fact FROM n) END AS no_plan,
+       (SELECT COUNT(*) FROM n WHERE n.fact NOT IN (SELECT fact FROM t)) = 0 AS no_plan_listed_known,
        s.fact IS NOT NULL AS shaped, (s.valued_in IS NULL OR s.valued_in IN (SELECT measure FROM dims.ref_gap_measure)) AS valued_known
 FROM t LEFT JOIN s USING (fact)

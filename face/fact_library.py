@@ -284,6 +284,9 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
     define = [
         _attr("What it is", [_item(ROLE_NAME[f["fact_role"]], note=next(s for k, _, s in ROLES if k == f["fact_role"]))] if f.get("fact_role") else None),
         _attr("How it comes to be", [_item(f["kind"], note=KIND_SAYS.get(f["kind"]))]),
+        _attr("In each plan", [_item("no — one register across every plan" if f.get("no_plan") else "yes — each plan holds its own",
+                                     note="pushed into no plan, and not saved while its review is closed in any plan still open" if f.get("no_plan") else None)]
+              if f.get("no_plan") is not None else None, optional=setup, none="none — set-up is no plan's"),      # ambiguity #386 (e)
         _attr("Held by", [_item(x["level"], note=f"carried by {x['column_name']}" if x["column_name"] else ("carried by no column of its figures yet" if figs else None)) for x in dims],
               says="Its dimensions, each at the level it is held at."),
         _attr("Physical", [_item(f["physical"])] if f.get("physical") not in (None, "none") else None, optional=f.get("physical") == "none",

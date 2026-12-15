@@ -98,9 +98,15 @@ SELECT f.fact, f.review FROM @this_model f
 WHERE (f.kind <> 'administrative' AND (f.review IS NULL OR f.review NOT IN (SELECT r.review FROM dims.ref_review r WHERE r.process = f.process)))
    OR (f.kind = 'administrative' AND f.review IS NOT NULL);
 
+AUDIT (name fact_no_plan_known);
+/* blocking: a fact said to be held by no plan that the list does not have, or one that is not standing — a calculated fact is
+   worked in each plan (ambiguity #386 (e)). That its tied figures carry no plan is asked after the run (macros/facts.py) */
+SELECT fact FROM @this_model WHERE NOT no_plan_listed_known OR (no_plan AND kind <> 'standing');
+
 AUDIT (name fact_act_known);
-/* blocking: an act on a fact the plan does not have, or an act that is none the workflow knows — push, so far (ambiguity #377 (b)) */
-SELECT act_id, fact, act FROM @this_model WHERE NOT fact_known OR act NOT IN ('push');
+/* blocking: an act on a fact the plan does not have, or an act that is none the workflow knows — push, so far (ambiguity #377 (b));
+   an act carrying no plan on a fact each plan holds its own of (ambiguity #386 (e)) */
+SELECT act_id, fact, act FROM @this_model WHERE NOT fact_known OR act NOT IN ('push') OR (version_id = '' AND NOT fact_no_plan);
 
 AUDIT (name review_act_known);
 /* blocking: a review closed or reopened by an act that is neither (ambiguity #377 (f)) */

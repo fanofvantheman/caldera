@@ -17,6 +17,10 @@ reopen no. The face acts for a person, so every act it writes says no agent made
 
 What a movement puts in doubt (ambiguity #378 (g) to (i)) is read in plan.fact_state and shown in a column here.
 
+A fact held by no plan — one register across every plan, the freight rates and the sources of supply among them (ambiguity
+#386 (e)) — is no one plan's: its act carries no plan, and its save is refused while its review is closed in any plan still
+open, saying which. A closed plan is fact and no longer reads it.
+
 Registered on the plan's blueprint by `register(...)`, called once from `face/__main__.py`."""
 from __future__ import annotations
 
@@ -50,8 +54,25 @@ def review_of(fact: str) -> dict:
     return (_safe("select f.review, r.review_name, r.process from dims.ref_fact f join dims.ref_review r using (review) where f.fact = ?", fact) or [{}])[0]
 
 
+def no_plan(fact: str) -> bool:
+    """Whether the fact is held by no plan — one register across every plan (#386 (e))."""
+    return bool((_safe("select no_plan from dims.ref_fact where fact = ?", fact) or [{}])[0].get("no_plan"))
+
+
 def closed_says(version: str, fact: str) -> str | None:
-    """Why nothing more of the fact is taken in this plan — its review is closed — or None."""
+    """Why nothing more of the fact is taken in this plan — its review is closed — or None. A fact held by no plan is shut
+    while its review is closed in any plan still open, whichever plan is in context (#386 (e))."""
+    if no_plan(fact):
+        shut = _safe("""select s.version_id, s.review_name, s.closed_by, s.closed_at from plan.review_state s join dims.ref_fact f on f.review = s.review
+                        join dims.ctl_version v on v.version_id = s.version_id
+                        where f.fact = ? and s.state = 'closed' and v.status = 'open' order by s.closed_at, s.version_id""", fact)
+        if not shut:
+            return None
+        from . import reads
+        codes = reads.plan_codes()
+        each = "; ".join(f"the {r['review_name'][0].lower() + r['review_name'][1:]} of {(codes.get(r['version_id']) or (r['version_id'],))[0]} — closed by {r['closed_by']}, "
+                         f"{str(r['closed_at'] or '')[:16].replace('T', ' ')}" for r in shut)
+        return f"this is one register across every plan, and its review is closed in a plan still open: {each}; nothing in it changes until that is reopened"
     r = (_safe("""select s.review_name, s.closed_by, s.closed_at from plan.review_state s join dims.ref_fact f on f.review = s.review
                   where s.version_id = ? and f.fact = ? and s.state = 'closed'""", version, fact) or [None])[0]
     if not r:
@@ -68,9 +89,12 @@ def check_open(version: str, facts: str | tuple[str, ...]) -> dict:
 
 
 def pushed(version: str, fact: str, place: str, who: str, reason: str = "", stamp: str | None = None, by_agent: bool = False) -> None:
-    """A push recorded: what the role owns of the fact, at its place, put into the main plan."""
+    """A push recorded: what the role owns of the fact, at its place, put into the main plan. A fact held by no plan is pushed
+    into none: its act carries no plan, and is read in every plan (#386 (e))."""
     if by_agent and not AGENT_MAY["push"]:
         raise ValueError("an agent may not push")
+    if no_plan(fact):
+        version = ""
     now = dt.datetime.now()
     FACT_ACTS.place([{"act_id": f"PSH-{stamp or now.strftime('%Y%m%d-%H%M%S-%f')}-{fact}-{place or 'all'}", "version_id": version, "fact": fact,
                       "place": place or "", "act": "push", "reason": reason, "entered_by": who, "entered_at": now.isoformat(timespec="seconds"),
@@ -95,7 +119,7 @@ def saved(who: str, version: str, fact: str, member: str | None = None, reason: 
 
 
 PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what each owner has pushed, and each review closed</small></h1>
-<p class="hint">Each fact stands in the plan as its owner last pushed it, at the grain of ownership — all of what a role owns of it goes together. <b>Published</b>: pushed, read and worked against by everyone. <b>Approved</b>: its review is closed, which approves everything in it as it stands, pushed or not. A closed review is final — nothing in it is pushed or saved again — until it is reopened, whole. A fact worked from others has no acts of its own and shows the lowest state of what it is worked from.</p>
+<p class="hint">Each fact stands in the plan as its owner last pushed it, at the grain of ownership — all of what a role owns of it goes together. <b>Published</b>: pushed, read and worked against by everyone. <b>Approved</b>: its review is closed, which approves everything in it as it stands, pushed or not. A closed review is final — nothing in it is pushed or saved again — until it is reopened, whole. A fact worked from others has no acts of its own and shows the lowest state of what it is worked from. A register that is one across every plan is pushed into none: it reads published in each plan named before its last push, and approved where that plan's review is closed — and while it is closed in any open plan, it is not saved.</p>
 {% if chosen %}<div class="card" id="act"><b>{{ chosen.review_name }}</b> — {% if chosen.state == 'closed' %}<span class="state">closed</span> {{ when(chosen.closed_at) }} by {{ chosen.closed_by }}{% else %}open{% if chosen.reopened_at %} · reopened {{ when(chosen.reopened_at) }} by {{ chosen.reopened_by }} — “{{ chosen.reopened_why }}”{% endif %}{% endif %} · {{ chosen.n_pushed }} of {{ chosen.n_acted }} pushed in this plan{% if chosen.rests_name %} · rests on the {{ chosen.rests_name|lower }}, {{ chosen.rests_state }}{% endif %}
 {% if is_open and chosen.state == 'open' and may_close %} <a class="button act" href="{{ url_for('plan.reviews', review=chosen.review, confirm='close', via=via) }}#act">Close…</a>{% endif %}
 {% if is_open and chosen.state == 'closed' and may_reopen %} <a class="button act" href="{{ url_for('plan.reviews', review=chosen.review, confirm='reopen', via=via) }}#act">Reopen…</a>{% endif %}
@@ -110,7 +134,7 @@ PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what eac
 <p class="hint">{% for r in reviews %}{{ r.review_name }}: <b>{{ r.state }}</b>{{ ' · ' if not loop.last }}{% endfor %}. Closing and reopening a review: {{ closers or 'nobody yet' }} and {{ reopeners or 'nobody yet' }} — set under Admin → Planning roles.</p>
 """ + BAR + """
 <table><thead><tr><th>Review</th><th>Fact</th><th>Owned by</th><th>Place</th><th>State</th><th>Last pushed</th><th class="n">Pushes</th><th>In doubt</th></tr></thead><tbody>
-{% for r in rows %}<tr><td class="small">{{ r.review_name }}</td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}">{{ r.fact_name }}</a>{% if r.worked == 'calculated' %}<div class="small muted">worked from others</div>{% endif %}</td>
+{% for r in rows %}<tr><td class="small">{{ r.review_name }}</td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}">{{ r.fact_name }}</a>{% if r.worked == 'calculated' %}<div class="small muted">worked from others</div>{% elif r.no_plan %}<div class="small muted">one register across every plan</div>{% endif %}</td>
 <td class="small">{{ r.owner or '' }}</td><td class="small">{{ r.place_name }}</td><td><span class="state {{ r.state|replace(' ', '-') }}">{{ r.state }}</span></td>
 <td class="small">{% if r.pushed_at %}{{ when(r.pushed_at) }} by {{ r.pushed_by }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="n">{{ r.pushes or '' }}</td>
 <td class="small">{% if r.doubt_since %}<b>since {{ when(r.doubt_since) }}</b> — {{ r.doubt_because }} moved{% else %}<span class="muted">—</span>{% endif %}</td></tr>
@@ -144,8 +168,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             process = process_of(via)
             proc = (_safe("select * from dims.ref_process where process = ?", process) or [{}])[0]
             revs = chain(version, process)
-            facts = _safe("""select s.*, r.review_name, t.type_name from plan.fact_state s join dims.ref_review r on r.review = s.review
-                             left join dims.planning_role_type t on t.type_code = s.type_code
+            facts = _safe("""select s.*, r.review_name, t.type_name, coalesce(f.no_plan, false) as no_plan from plan.fact_state s join dims.ref_review r on r.review = s.review
+                             left join dims.planning_role_type t on t.type_code = s.type_code left join dims.ref_fact f on f.fact = s.fact
                              where s.version_id = ? and r.process = ? order by r.ord, s.fact, s.place""", version, process)
             nodes = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             rows = [{**r, "owner": r["role_name"] or (r["type_name"] if r["worked"] == "pushed" else None) or ("nobody yet" if r["worked"] == "pushed" else ""),

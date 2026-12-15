@@ -12,7 +12,11 @@ from (`worked_from`, followed up), and one row for the whole of it.
 What a movement puts in doubt (ambiguity #378 (g), (h)): when a fact is pushed, every fact *decided in light of* it — or of
 anything worked from it, followed down worked from — is in doubt at each place whose own last push is earlier than that
 push. The entry stands and nothing is worked again; its owner pushing again clears it. It is read from the times of the acts
-and nothing else, at the grain of ownership, never by line; a fact only reconciled with another is never put in doubt."""
+and nothing else, at the grain of ownership, never by line; a fact only reconciled with another is never put in doubt.
+
+A fact held by no plan (dims.ref_fact.no_plan; ambiguity #386 (e)) is one register across every plan, and its acts carry no
+plan: it is read in every plan from the one record — approved where that plan's review is closed; published where it has been
+pushed since that plan was named; else not yet pushed, which is what the plan was started with."""
 from __future__ import annotations
 
 import typing as t
@@ -38,7 +42,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     kind="FULL",
     grain=["version_id", "fact", "place"],
     depends_on=["dims.ref_fact", "dims.ref_fact_relation", "dims.planning_entitlement", "dims.planning_role", "dims.ctl_version",
-                "plan.fact_act", "plan.review_state"],
+                "plan.fact_act", "plan.review_state", "plan.version_act"],
     columns=COLUMNS,
     description="What each role owns of each fact, in each plan: not yet pushed, published or approved; and in doubt since a fact it rests on moved.",
 )
@@ -48,7 +52,12 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     rel = _records(context.fetchdf(f"select fact, way, other_fact from {T('dims.ref_fact_relation')} where relation = 'uses'"))
     prep = {r["fact"]: r["type_code"] for r in _records(context.fetchdf(f"select fact, type_code from {T('dims.planning_entitlement')} where level = 'prepare'"))}
     roles = _records(context.fetchdf(f"select role_no, role_name, type_code, site, customer, cost_centre from {T('dims.planning_role')} where live"))
-    versions = [r["version_id"] for r in _records(context.fetchdf(f"select version_id from {T('dims.ctl_version')} where version_kind <> 'actual'"))]
+    # when each plan was named: its naming act where the build named it, else the day the business named it
+    named = {r["version_id"]: r["named_at"] for r in _records(context.fetchdf(
+        f"""select v.version_id, coalesce((select min(a.entered_on) from {T('plan.version_act')} a where a.version_id = v.version_id and a.act = 'name'),
+                                         strftime(v.named_on, '%Y-%m-%d'), '') as named_at
+            from {T('dims.ctl_version')} v where v.version_kind <> 'actual'"""))}
+    versions = list(named)
     acts = _records(context.fetchdf(f"select version_id, fact, place, act, entered_by, entered_at from {T('plan.fact_act')} where act = 'push' order by entered_at"))
     reviews = {(r["version_id"], r["review"]): r["state"] for r in _records(context.fetchdf(f"select version_id, review, state from {T('plan.review_state')}"))}
 
@@ -74,7 +83,8 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
 
     out = []
     for v in versions:
-        pushes = [a for a in acts if a["version_id"] == v]
+        # a plan's own pushes, and those of a fact held by no plan made since the plan was named (#386 (e))
+        pushes = [a for a in acts if a["version_id"] == v or (a["version_id"] == "" and str(a["entered_at"] or "") >= str(named[v] or ""))]
         last: dict[tuple, dict] = {}
         count: dict[tuple, int] = {}
         for a in pushes:

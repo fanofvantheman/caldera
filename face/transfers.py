@@ -49,6 +49,7 @@ PAGE = """<h1 title="{% if may %}You keep the freight on transfers between plant
 """ + "{RECEIPT}" + """</div><div class="stands quiet">
 <form method="post" action="{{ url_for('plan.transfer_rates_save') }}">
 <h2 title="A declared assumption: what each lane can carry in a period, and its freight rate, dated. No loads or carriers are planned here.">Lanes between the plants<span class="count">{{ lanes|length }} · tonnes a period</span></h2>
+{% if rates_shut %}<p class="warn small">The rates: {{ rates_shut }}.</p>{% endif %}
 {% if lanes %}<div class="scroll"><table><thead><tr><th>Lane</th><th class="n" title="The rate in force at the plan's first transfer period, and the period it runs from.">$ a pallet</th>{% if may_rate %}<th title="A new rate, from a period: it stands from then until a later one.">New rate · from</th>{% endif %}{% for x in periods %}<th class="n">{{ x }}</th>{% endfor %}</tr></thead><tbody>
 {% for l in lanes %}<tr><td title="{{ l.note }}">{{ l.from_name }} to {{ l.to_name }} · {{ l.mode }} · {{ q0(l.capacity_tonnes) }} t</td>
 <td class="n" title="{% for r in l.rates %}${{ '%g' % r.rate_per_pallet }} from {{ r.rate_from }}{{ '; ' if not loop.last }}{% endfor %}">{% if l.rate %}${{ '%g' % l.rate.rate_per_pallet }} <span class="small muted">from {{ l.rate.rate_from }}</span>{% else %}<span class="muted">none</span>{% endif %}</td>
@@ -131,8 +132,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 now = [r for r in mine if r["rate_from"] <= first]
                 shown.append({**l, "from_name": plants.get(l["from_plant"], l["from_plant"]), "to_name": plants.get(l["to_plant"], l["to_plant"]),
                               "by": by_lane.get((l["from_plant"], l["to_plant"]), {}), "rates": mine, "rate": now[-1] if now else (mine[0] if mine else None)})
+            rates_shut = reviews.closed_says(version, RATES) if reads.prepares(who, RATES) else None    # one register: shut by any open plan (#386 (e))
             return page(body, title="Transfers", active="transfers", version=version, rows=rows, lanes=shown, periods=periods,
-                        uncounted=sorted(uncounted), total=sum(r["freight"] or 0 for r in rows if r["freight"]), may=bool(reads.prepares(who, FACT)), may_rate=bool(reads.prepares(who, RATES)),
+                        uncounted=sorted(uncounted), total=sum(r["freight"] or 0 for r in rows if r["freight"]), may=bool(reads.prepares(who, FACT)), may_rate=bool(reads.prepares(who, RATES)) and not rates_shut, rates_shut=rates_shut,
                         owner=reads.fact_preparer(FACT) or {}, last=session.last, shut=reviews.closed_says(version, FACT),
                         q0=lambda x: "" if x is None else f"{x:,.0f}", money=lambda x: f"${x:,.0f}")
         except Busy as e:

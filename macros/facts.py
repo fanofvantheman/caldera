@@ -1,6 +1,7 @@
 """After a run: every figure a fact names is there (ambiguity #373 (a), (c)) — the table and the column of each reading in
 dims.ref_fact_figure, and each column dims.ref_fact_dimension says carries a dimension, in every table of the fact's
-figures. Asked once the run has made every table, as a model's audit cannot be: a table made in the same run is not there
+figures; and that a fact held by no plan is held in tables with no plan, and the other way round (ambiguity #386 (e)). Asked
+once the run has made every table, as a model's audit cannot be: a table made in the same run is not there
 when an earlier model is audited. A figure named that is not there stops the run and is said."""
 from sqlmesh import macro
 
@@ -23,6 +24,14 @@ def facts_tied(evaluator):
     bad += [f"{f}: its {lv} is carried by {c}, which {', '.join(sorted(t for t in held.get(f, ()) if (t, c) not in have)) or 'no table of its figures'} does not have"
             for f, lv, c in fetch("SELECT fact, level, column_name FROM dims.ref_fact_dimension WHERE column_name IS NOT NULL")
             if not held.get(f) or any((t, c) not in have for t in held[f])]
+    # a fact held by no plan is held in tables with no plan, and one whose tied figures carry no plan anywhere is held by none (#386 (e))
+    planned = {t for t, c in have if c == "version_id"}
+    for f, no_plan in fetch("SELECT fact, no_plan FROM dims.ref_fact WHERE no_plan IS NOT NULL"):
+        ts = held.get(f, set()) & tables
+        if no_plan and ts & planned:
+            bad.append(f"{f} is held by no plan, but {', '.join(sorted(ts & planned))} holds it by plan")
+        elif not no_plan and ts and not ts & planned:
+            bad.append(f"{f} is held in each plan, but {', '.join(sorted(ts))} holds it by none — it is one register across every plan")
     if bad:
         raise RuntimeError("a fact names figures the build does not hold: " + "; ".join(bad))
     return None
