@@ -33,5 +33,7 @@ SELECT * FROM (VALUES
   ('excess_material_write_off', 'physical',  'plan.gap',                    'quantity',                 'fact', 'the material''s unit'),
   ('excess_material_write_off', 'financial', 'plan.gap',                    'amount',                   'fact', '$ of gross profit'),
   ('stock_above_cover',         'physical',  'plan.gap',                    'quantity',                 'fact', 'the material''s unit'),
-  ('stock_above_cover',         'financial', 'plan.gap',                    'amount',                   'fact', '$ of working capital')
+  ('stock_above_cover',         'financial', 'plan.gap',                    'amount',                   'fact', '$ of working capital'),
+  ('finished_stock_past_life',  'physical',  'plan.gap',                    'quantity',                 'fact', 'cases'),
+  ('finished_stock_past_life',  'financial', 'plan.gap',                    'amount',                   'fact', '$ of gross profit')
 ) AS t (fact, reading, held_in, column_name, keyed_by, unit)

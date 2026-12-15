@@ -57,14 +57,16 @@ def object_facts() -> list[str]:
 
 
 def _kind_fact() -> dict[str, str]:
-    """Each kind of gap → the outcome it is a figure of (dims.ref_fact.gap_kind)."""
-    return {r["gap_kind"]: r["fact"] for r in q("select fact, gap_kind from dims.ref_fact where gap_kind is not null")}
+    """Each kind of gap on the Material balance → the outcome it is a figure of (dims.ref_fact.gap_kind). Finished stock passing
+    its life (ambiguity #384 (e)) has a kind of its own on no object of the graph (#384 (g)): its rows of plan.gap are passed
+    over here — read on the Supply plan and in the Fact library."""
+    return {r["gap_kind"]: r["fact"] for r in q("select fact, gap_kind from dims.ref_fact where gap_kind is not null") if r["gap_kind"] in G.KINDS}
 
 
 def facts() -> list[dict]:
-    """The facts the Material balance's badge offers (#382 (a)): the outcomes the register gives a kind of gap, in its order."""
+    """The facts the Material balance's badge offers (#382 (a)): the outcomes the register gives one of its kinds of gap, in its order."""
     return [{"fact": r["fact"], "name": r["fact_name"], "kind": r["gap_kind"], "measure": r["valued_in"]}
-            for r in q("select fact, fact_name, gap_kind, valued_in from dims.ref_fact where gap_kind is not null order by ord, fact")]
+            for r in q("select fact, fact_name, gap_kind, valued_in from dims.ref_fact where gap_kind is not null order by ord, fact") if r["gap_kind"] in G.KINDS]
 
 
 def _sizes(rows: list[dict], periods: list[str]) -> dict[tuple, dict[tuple, float]]:
@@ -120,22 +122,11 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
     if plan:
         bills_in_use, alloc = W.bills(plan["id"]), W.allocation(plan["id"])
         freight = list(W.freight_worked(plan["id"]).values())          # what stands: typed over worked (#375)
-        production, original, typed_at = {}, {}, set()
-        for pl, cid in plan["reads"]["consumption"].items():
-            for r in W._read_csv(W._plans_dir() / plan["id"] / "copies" / cid / "plan.production_requirement.csv"):
-                if r.get("plant_code") == pl:       # before the main plan's own allocation, where the copy holds one (#302 (e))
-                    original[(pl, r["material_code"], r["period"])] = float(r.get("before_allocation") or r.get("quantity") or 0)
-                    if str(r.get("typed") or "").lower() == "true":
-                        typed_at.add((pl, r["material_code"], r["period"]))
-        production = dict(original)
-        for a in alloc:                             # a typed production figure stands over the allocation, as in the plan's copy
-            k = (a["plant_code"], a["use"], a["period"])
-            if k in typed_at:
-                continue
-            if a["use_kind"] == "share" and a.get("cases") is not None:
-                production[k] = float(a["cases"])
-            elif a["use_kind"] == "pack" and a.get("cases") is not None:
-                production[k] = production.get(k, 0.0) + float(a["cases"])
+        production, original = {}, {}
+        for pl, made in W.production(plan).items():     # worked with the plan's own allocation, as the run works the main plan's (#384 (b))
+            for (m, per), r in made.items():
+                production[(pl, m, per)] = float(r["quantity"] or 0)
+                original[(pl, m, per)] = float(r["without_allocation"] if r.get("without_allocation") is not None else r["quantity"] or 0)
         detail = G.figures(q, version, rows, {"bills_in_use": bills_in_use, "alloc": alloc, "production": production, "original": original})
     else:
         bills_in_use, alloc = q("select * from plan.bill_in_use_act where version_id = ?", version), q("select * from plan.allocation_act where version_id = ?", version)

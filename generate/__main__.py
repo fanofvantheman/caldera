@@ -11,7 +11,7 @@ import random
 from pathlib import Path
 
 from . import calendar as cal
-from .structures import (USEFUL_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
+from .structures import (USEFUL_LIFE, PRODUCT_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
 from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, PRIOR_CYCLE, strategic_plan, strategic_growth, version_kinds, step_horizons
@@ -53,7 +53,8 @@ def main() -> None:
         "ref_step_horizon": step_horizons(),          # a step's own shorter window, never longer than the version's
         "dim_category": [{"category_code": c, "category_name": n, "trend": t} for c, (n, t) in CATEGORIES.items()],
         "dim_product": [{"product_code": p[0], "product_name": p[1], "category_code": p[2], "segment": p[3], "brand": p[4],
-                         "sub_brand": p[5], "price_tier": p[6], "branded": p[7], "seasonal_flag": p[8], "campaign_input": p[9]} for p in PRODUCTS],
+                         "sub_brand": p[5], "price_tier": p[6], "branded": p[7], "seasonal_flag": p[8], "campaign_input": p[9],
+                         "useful_life": PRODUCT_LIFE.get(p[0], "")} for p in PRODUCTS],
         "dim_format": [{"format_code": k, "format_name": v[0], "container": v[1], "size_g": v[2], "units_per_case": v[3], "case_net_kg": v[4]} for k, v in FORMATS.items()],
         "dim_material": dataclass_rows(materials),
         "dim_input_material": [{"material_code": r[0], "material_name": r[1], "material_type": r[2], "base_uom": r[3],

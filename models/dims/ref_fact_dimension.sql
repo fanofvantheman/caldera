@@ -106,6 +106,11 @@ WITH t AS (SELECT * FROM (VALUES
   ('stock_above_cover',         'material',         'material',         'input_code',     'add'),
   ('stock_above_cover',         'site',             'plant',            'plant_code',     'add'),
   ('stock_above_cover',         'period',           'period',           'period',         'balance'),
+  -- counted once, in the period its life ends, at the point it stands: the members add (ambiguity #384 (e)); a stocking point
+  -- is a plant or a centre, held in plan.gap's plant_code
+  ('finished_stock_past_life',  'product',          'product',          'material_code',  'add'),
+  ('finished_stock_past_life',  'site',             'node',             'plant_code',     'add'),
+  ('finished_stock_past_life',  'period',           'period',           'period',         'add'),
   -- lost sales, whose reasons are facts of their own (ambiguity #373 (e)): they overlap, a case lost counted once in the whole
   ('lost_sales',                'product',          'product',          NULL,             'add'),
   ('lost_sales',                'customer',         'customer',         NULL,             'add'),

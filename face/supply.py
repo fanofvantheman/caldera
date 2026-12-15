@@ -6,6 +6,9 @@
   it ships to each DC and its finished stock; the supply plan's owner types a quantity in its cell over the proposal
   with a reason, the proposal kept beside it (DEC-20261118-04 point 3).
 
+On both, under a point's finished stock, what of it passes its life unsold in the period (ambiguity #384 (f)): counted
+once, in the period its life ends, and left in the stock's figures — nothing is written off.
+
 Both read plan.inventory_flow, made by calc.inventory. Registered on the plan's blueprint by `register(...)`."""
 from __future__ import annotations
 
@@ -32,11 +35,12 @@ INVENTORY = """<h1>Inventory<small>{{ version|plan }} · {{ node_name }} · repl
 <div class="seg toolbar"><span class="small muted">node</span>{% for n in nodes %}{% if n.code == node %}<b>{{ n.name }}</b>{% else %}<a href="{{ url_for('plan.inventory', location=n.code, material=material) }}">{{ n.name }}</a>{% endif %}{% endfor %}</div>
 {{ grid_choice(g) }}
 {{ grid_table(g) }}
-<p class="hint">A row is a material at {{ node_name }}; its name's line says its class and fill rate and what it shipped a week (σ). Cases of different materials add, so the first row totals the cases. The year is its plan periods: demand and {{ 'production' if is_plant else 'receipts' }} summed, the stock, target and safety stock its last period's; a peak is not added. {% if not is_plant %}The opening is the stock on hand when the plan opens; what a plant had already sent and was still on the road is not in it, and arrives as its own row. {% endif %}A typed production quantity is boxed.</p>
+<p class="hint">A row is a material at {{ node_name }}; its name's line says its class and fill rate and what it shipped a week (σ). Cases of different materials add, so the first row totals the cases. The year is its plan periods: demand and {{ 'production' if is_plant else 'receipts' }} summed, the stock, target and safety stock its last period's; a peak is not added. {% if not is_plant %}The opening is the stock on hand when the plan opens; what a plant had already sent and was still on the road is not in it, and arrives as its own row. {% endif %}A typed production quantity is boxed. {{ past_said }}</p>
 {{ grid_style() }}<style>.seg{display:flex;gap:.6rem;flex-wrap:wrap;margin:.4rem 0}</style>"""
 
 SUPPLY = """<h1 title="{% filter striptags %}Each plant's requirement is its replenishment of the DCs it supplies, less its own finished stock, on its own order-up-to target. Whether the lines can make it is the capacity reading's question, not this page's. {% if may and is_open %}You plan production at the plants your roles cover: type a quantity in a period's cell over the proposal and save it with a reason — the proposal stays beside it, and materials read what stands after the next run.{% else %}Typed over by {{ holders|join(', ') or 'nobody yet' }}.{% endif %} A row is a material at the plant that makes it, in cases: the first row totals them. A row opens to the proposal, what it ships to each DC and its finished stock at period end. The year is its plan periods; the stock its last period's. A typed quantity is boxed with the proposal beneath it.{% endfilter %}">Supply plan<small>{{ version|plan }} · what each plant is asked to make</small></h1>
 {% if not (may and is_open) %}<p class="hint">Typed over by {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}
+<p class="hint">{{ past_said }}</p>
 {{ grid_choice(g) }}
 {% if g.editable %}<form method="post" action="{{ url_for('plan.production_type') }}" id="type">{% for k in ('version', 'location', 'material') %}{% if request.args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ request.args.get(k) }}">{% endif %}{% endfor %}{% endif %}
 {{ grid_table(g) }}
@@ -48,10 +52,15 @@ SUPPLY = """<h1 title="{% filter striptags %}Each plant's requirement is its rep
 <td>{% if may and is_open %}<form class="inline" method="post" action="{{ url_for('plan.production_withdraw') }}"><input type="hidden" name="act_id" value="{{ t.act_id }}"><input name="reason" required placeholder="why" size="10"> <button class="act">Withdraw</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {{ grid_style() }}<style>.form-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.form-row .grow{flex:1;display:flex;flex-direction:column}</style>"""
 
-INV_MEASURES = [Measure("closing", "projected stock", year="last"), Measure("opening", "opening on hand", year="first"),
+INV_MEASURES = [Measure("closing", "projected stock", year="last"), Measure("past_life", "of it, passing its life unsold"), Measure("opening", "opening on hand", year="first"),
                 Measure("in_transit", "arriving from transit"), Measure("demand", "demand"),
                 Measure("receipt", "receipts", typed="typed"), Measure("target", "target at period end", year="last"),
                 Measure("peak", "peak in the period", year=None, total=False), Measure("safety_stock", "safety stock", year="last")]
+# said on both pages (ambiguity #384 (d), (f)): what the row is, and that the stock past its life stays in the flow's figures
+PAST_SAID = ("Of the finished stock, passing its life unsold: the cases whose life ends in the period while they are still held here — "
+             "the oldest are shipped first, and each product's life is counted from the week it is made, inside the plan's periods only. "
+             "They are not written off: they stay in the stock and are shipped later, so what is made afterwards is less than "
+             "would replace them.")
 
 
 def _categories(q) -> dict:
@@ -100,7 +109,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             node_name = next(n["name"] for n in nodes if n["code"] == node)
             g = figures.table("inv", list(rows.values()), measures, "closing", figures.columns(vp, actuals=False, quarters=False), row_head=f"Materials at {node_name}",
                               filters=filters, total=f"Every material at {node_name}", year_says="plan periods", empty=f"Nothing stocked at {node_name} on {version}.")
-            return page(figures.MACROS + INVENTORY, title="Inventory", active="inventory", width="none", version=version, nodes=nodes, node=node,
+            return page(figures.MACROS + INVENTORY, title="Inventory", active="inventory", width="none", version=version, nodes=nodes, node=node, past_said=PAST_SAID,
                         node_name=node_name, is_plant=is_plant, material=mat or "ALL", g=g, levels=q("select * from dims.ref_service_level order by service_class"))
         except Busy as e:
             return busy("Inventory", e)
@@ -131,7 +140,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                           "typed_title": "typed over the proposal — listed under Typed"}
             measures = [Measure("quantity", "to make", typed="typed", note="proposed_note", input=True), Measure("proposed", "proposed"),
                         Measure("shipped_to_dcs", "to the DCs")] + [Measure(f"src_{n}", f"for {names.get(n, n)}") for n in dcs] + \
-                       [Measure("finished_stock", "finished stock at period end", year="last")]
+                       [Measure("finished_stock", "finished stock at period end", year="last"), Measure("past_life", "of it, passing its life unsold")]
             cats = sorted({r["attrs"]["category"] for r in rows.values() if r["attrs"]["category"]})
             filters = [Filter("plant", "plant", tuple((p, names.get(p, p)) for p in sorted({r["attrs"]["plant"] for r in rows.values()}))),
                        Filter("category", "category", tuple((x, reads.node_label("material", x) or x) for x in cats))]
@@ -146,7 +155,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                               empty="No production requirement on this plan.")
             typed = q("""select a.*, r.proposed from plan.production_act a left join plan.production_requirement r using (version_id, material_code, plant_code, period)
                          where a.version_id = ? order by a.material_code, a.period""", version)
-            return page(figures.MACROS + MACRO + SUPPLY, title="Supply plan", active="supply", width="none", version=version, g=g, typed=typed,
+            return page(figures.MACROS + MACRO + SUPPLY, title="Supply plan", active="supply", width="none", version=version, g=g, typed=typed, past_said=PAST_SAID,
                         may=may, holders=[reads.fact_preparer(FACT).get("type_name") or "nobody yet"], is_open=is_open, who_=who, last=session.last, receipt_acts=("production",))
         except Busy as e:
             return busy("Supply plan", e)

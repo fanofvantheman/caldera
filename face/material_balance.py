@@ -393,10 +393,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def unit_price(unit: str) -> str:
         return f"$ a {unit}" if unit else "Price"
 
-    NOT_SENT = ("<p class='small'><b>Pushed as a piece of its own</b>, by whoever prepares the allocation of supply. In the main plan what it makes and "
-                "sells moves the balances, and what it packs or shares is a demand on production: added to what the plant is asked to make, "
-                "or in a shortage in its place — a figure the plant typed stands over it. What is packed beyond demand is not yet held as "
-                "finished stock.</p>")
+    NOT_SENT = ("<p class='small'><b>Pushed as a piece of its own</b>, by whoever prepares the allocation of supply. What it makes and sells "
+                "moves the balances; what it packs or shares is a term of production at the plant, here and in the main plan alike: a pack is "
+                "made in its period and held as finished stock, so the weeks after it ask the plant for less; a share takes the plant's "
+                "proposal's place and the weeks after ask again. A figure the plant typed stands over both.</p>")
 
     def allocation_panel(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, periods: list[str], hidden: str) -> str:
         """The allocation of supply behind its rows (#302, #307, #308): the excess — what this material is made into, packed as,
@@ -419,7 +419,12 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             ex = [_f(r.get("excess_before_making", r.get("excess_quantity"))) for r in rows]   # before making takes its share (#367 (e))
             makes = [b for b in mk if b["input_code"] == mat and b["plant_code"] == plant]
             body = "".join(f'<tr><td>Make {escape(names.get(b["output_code"], b["output_code"]))}</td><td class="small muted">{escape(b["bill_name"])}, yield {_f(b["yield_pct"]):.0f}%; arrives on that material\'s balance</td>{inputs("make", b["bill_code"])}</tr>' for b in makes)
-            body += "".join(f'<tr><td>Pack more {escape(mnames.get(m, m))}</td><td class="small muted">beyond the demand plan: its production rises, and every material it takes</td>{inputs("pack", m)}</tr>' for m in products)
+            made = W.production(p).get(plant) or {}
+            packed = {a["use"] for a in al if a["use_kind"] == "pack" and a["input_code"] == mat}
+            body += "".join(f'<tr><td>Pack more {escape(mnames.get(m, m))}</td><td class="small muted">beyond the demand plan: its production rises, and every material it takes</td>{inputs("pack", m)}</tr>'
+                            + (f'<tr><td></td><td class="small muted">its finished stock at the plant, period end — what the pack holds ahead of demand</td>'
+                               f'{_cells([(made.get((m, r["period"])) or {}).get("finished_stock") or 0.0 for r in rows])}</tr>' if m in packed else "")
+                            for m in products)
             body += f'<tr><td>Sell</td><td class="small muted">at an indicative price; leaves the balance as a sale</td>{inputs("sell", mat)}</tr>'
             body += f'<tr><td>Write off</td><td class="small muted">calculated: whatever is left, at cost: the excess perishable stock row</td>{_cells(left)}</tr>'
             return (f'<h2>Behind: excess perishable stock — the allocation of supply<span class="count">{q0(sum(ex))} {escape(unit)} more than production uses in time</span></h2>'

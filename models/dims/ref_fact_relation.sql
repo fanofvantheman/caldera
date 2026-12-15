@@ -71,6 +71,12 @@ WITH r AS (SELECT * FROM (VALUES
   ('stock_above_cover',           'uses',            'worked_from',          'raw_material_requirements'),
   ('stock_above_cover',           'uses',            'worked_from',          'purchases_under_contract'),
   ('stock_above_cover',           'uses',            'worked_from',          'purchases_open_market'),
+  -- finished stock read by age off the flow (ambiguity #384 (e)): each a term of the flow it is read off. It names the allocation
+  -- itself, which is true of the flow; production quantities worked from the allocation is left undeclared (#384 (g))
+  ('finished_stock_past_life',    'uses',            'worked_from',          'production_quantities'),
+  ('finished_stock_past_life',    'uses',            'worked_from',          'demand_forecast'),
+  ('finished_stock_past_life',    'uses',            'worked_from',          'inventory_targets'),
+  ('finished_stock_past_life',    'uses',            'worked_from',          'supply_allocation'),
   ('lost_sales_production',       'uses',            'worked_from',          'production_quantities'),
   ('lost_sales_production',       'uses',            'worked_from',          'demand_forecast'),
   -- the two reasons a sale is lost, each a fact of its own, as members of lost sales (ambiguity #373 (e))
@@ -83,6 +89,8 @@ WITH r AS (SELECT * FROM (VALUES
   ('purchases_open_market',       'valued_at',       NULL,                   'purchase_prices'),
   -- an input with a stock balance at its average cost, one without at the price in force (#366, #369)
   ('bills_in_use',                'valued_at',       NULL,                   'raw_material_average_cost'),
-  ('bills_in_use',                'valued_at',       NULL,                   'purchase_prices')
+  ('bills_in_use',                'valued_at',       NULL,                   'purchase_prices'),
+  -- finished stock passing its life, at what a case is expected to cost (ambiguity #384 (e))
+  ('finished_stock_past_life',    'valued_at',       NULL,                   'standard_cost')
 ) AS t (fact, relation, way, other_fact))
 SELECT r.*, r.fact IN (SELECT fact FROM dims.ref_fact) AND r.other_fact IN (SELECT fact FROM dims.ref_fact) AS facts_known FROM r

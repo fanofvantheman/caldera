@@ -345,6 +345,9 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "excess_material_write_off": {"PURCHASING_MANAGER": "prepare"},
     "stock_above_cover": {"PURCHASING_MANAGER": "prepare"},
     "lost_sales_production": {"PLANT_MANAGER": "prepare"},
+    # finished stock passing its life unsold (ambiguity #384 (e)): the supply planner's, who answers for the inventory targets and
+    # the storage — the storyline's to say otherwise
+    "finished_stock_past_life": {"SUPPLY_PLANNER": "prepare"},
 }
 
 

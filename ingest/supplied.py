@@ -117,6 +117,11 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     say("every material declares a useful life — a number of periods, 0 or unlimited", "required",
         sorted(c for c, r in inputs.items() if not ((r.get("useful_life") or "").strip().lower() == "unlimited"
                                                     or (r.get("useful_life") or "").strip().replace(".", "", 1).isdigit())), f"{len(inputs)} materials")
+    # a finished good's life, as a material's (ambiguity #384 (c)): on the product, days, 0 or unlimited
+    products = R("dim_product")
+    say("every finished good declares a useful life — a number of days, 0 or unlimited", "required",
+        sorted(r["product_code"] for r in products if not ((r.get("useful_life") or "").strip().lower() == "unlimited"
+                                                         or (r.get("useful_life") or "").strip().replace(".", "", 1).isdigit())), f"{len(products)} products")
     making = R("ref_making_bill")
     say("every bill that makes an intermediate takes and makes a material, with a yield above zero", "required",
         sorted(b["bill_code"] for b in making if b["input_code"] not in inputs or b["output_code"] not in inputs or not float(b.get("yield_pct") or 0) > 0),
@@ -199,7 +204,10 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     # the facts a gap is judged on (ambiguity #383 (e)): every outcome a kind of gap is worked as, and every fact a response to
     # a gap commits money in — read from the build's registers (models/dims/ref_fact.sql, ref_response.sql)
     dims_dir = BUILD / "models" / "dims"
-    judged = sorted(set(re.findall(r"^\s*\('([a-z_]+)',\s*'outcome',\s*(?:NULL|'[^']*'),\s*(?:NULL|'[^']*'),\s*'[a-z_]+',\s*'[a-z_]+',", (dims_dir / "ref_fact.sql").read_text(), flags=re.M))
+    # finished stock passing its life (#384 (e)) is an outcome with a kind of its own that no object of the graph judges: no
+    # limits until the world supplies them, so it is not asked for any
+    from calc.gaps import KINDS
+    judged = sorted(set(f for f, k in re.findall(r"^\s*\('([a-z_]+)',\s*'outcome',\s*(?:NULL|'[^']*'),\s*(?:NULL|'[^']*'),\s*'[a-z_]+',\s*'([a-z_]+)',", (dims_dir / "ref_fact.sql").read_text(), flags=re.M) if k in KINDS)
                     | set(re.findall(r",\s*\d+,\s*'([a-z_]+)'\)", (dims_dir / "ref_response.sql").read_text())))
     say("every fact a gap is judged on has its limits, its review's above its owner's", "required",
         [f for f in judged if f not in lim or _n(lim[f].get("owner_up_to")) is None or _n(lim[f].get("review_up_to")) is None

@@ -3,7 +3,7 @@ measure period by period, and whose decision it is. One calculation: the run wor
 ambiguity #373 (b)), and the face works a person's own plan by it as the page opens (`face/gaps.py`). What it reads comes
 through the `read` it is given; nothing here opens the warehouse.
 
-A gap is one of three kinds, for one material at one plant:
+A gap on the Material balance is one of three kinds, for one material at one plant:
   short         less than is asked of it — costed by the shares of the shortage where they are entered, and by the
                 default cut over the demand lines that draw on it where they are not (`cut`)
   excess        more than can be used within its life — written off at cost (the balance's own excess value)
@@ -11,12 +11,18 @@ A gap is one of three kinds, for one material at one plant:
 
 Every figure is read from the plan as it stands, so it is net of what the plan already holds; it is the local reading
 (#343 (g2)): what the gap costs settled at its own object, nothing else in the plan moved. Figures overlap across objects
-and are not added. Costs are below zero, working capital held above zero."""
+and are not added. Costs are below zero, working capital held above zero.
+
+A fourth kind is on no object of the graph (ambiguity #384 (e), (g)): `past_life`, finished stock passing its life unsold
+— cases of a product at a stocking point in the period its life ends, read off the flow by age (calc/inventory.py
+`aged`), valued at the standard cost, in gross profit (`past_life`). Its rows have a product and a stocking point and no
+input material; `plant_code` carries the stocking point, a plant or a centre. Nothing on the Material balance reads it."""
 from __future__ import annotations
 
 import math
 
-KINDS = ("short", "excess", "above_cover")
+KINDS = ("short", "excess", "above_cover")             # the Material balance's; `past_life` is on no object (#384 (g))
+PAST_LIFE = "past_life"
 LEVELS = ("local decision", "function review", "business review")       # said only where a fact's own names are not to hand (#383 (b))
 COVER_AHEAD = 3                    # the periods ahead whose average requirement a cover is read in (as calc.purchases)
 CLASS_RANK = {"D": 0, "C": 1, "B": 2, "A": 3}
@@ -183,12 +189,13 @@ def demand_lines(w: dict, plant: str, material: str, periods: list[str], product
 
 def own_of_ibp(read, version: str) -> dict:
     """What the IBP plan holds of its own that a gap reads: the bills in use as entered, production by product at each plant
-    with the allocation standing in it applied, and what it was before (ambiguity #302 (e)), and that allocation."""
+    as it stands — the allocation a term of the flow (ambiguity #384 (a)) — and what the flow alone would propose, which a
+    share is read against, and that allocation."""
     production, original = {}, {}
     for r in read("select * from plan.production_requirement where version_id = ?", version):
         k = (r["plant_code"], r["material_code"], r["period"])
         production[k] = float(r["quantity"] or 0)
-        original[k] = float(r["before_allocation"] if r.get("before_allocation") is not None else r["quantity"] or 0)
+        original[k] = float(r["without_allocation"] if r.get("without_allocation") is not None else r["quantity"] or 0)
     return {"bills_in_use": read("select * from plan.bill_in_use_act where version_id = ?", version),
             "alloc": read("select * from plan.allocation_act where version_id = ?", version),
             "production": production, "original": original}
@@ -247,4 +254,32 @@ def figures(read, version: str, balance: list[dict], own: dict | None = None) ->
                 q = float(r.get("closing_quantity") or 0.0)
                 cost = (float(r["closing_value"]) / q) if q > 1e-9 and r.get("closing_value") is not None else 0.0
                 row("above_cover", mat, pl, r["period"], wc[i] / cost if cost else None, "working_capital", wc[i])
+    return out
+
+
+def past_life(read, version: str) -> list[dict]:
+    """Finished stock passing its life unsold (#384 (e)): a row a product, stocking point and period — the cases, and their
+    standard cost in gross profit, below zero. The standard is the one the business plan of the period's fiscal year set for
+    the product at its primary plant (or, where none is set there, at any plant); a year with none set reads the latest set
+    before it, else the earliest. Nothing is written off: the cases stay in the flow."""
+    rows = read("select node_code, material_code, period, fiscal_year, past_life from plan.inventory_flow where version_id = ? and past_life > 0", version)
+    if not rows:
+        return []
+    std: dict[str, dict[int, dict[str, float]]] = {}
+    for r in read("select material_code, plant_code, fiscal_year, std_cost from plan.standard_cost where std_cost is not null"):
+        std.setdefault(r["material_code"], {}).setdefault(int(r["fiscal_year"]), {})[r["plant_code"]] = float(r["std_cost"])
+    home = {r["material_code"]: r["plant_code"] for r in read("select material_code, plant_code from dims.ref_route where is_primary")}
+
+    def cost(m: str, fy: int) -> float | None:
+        years = std.get(m) or {}
+        if not years:
+            return None
+        y = max((x for x in years if x <= fy), default=min(years))
+        at = years[y]
+        return at.get(home.get(m)) if home.get(m) in at else next(iter(at.values()))
+    out = []
+    for r in rows:
+        c, q = cost(r["material_code"], int(r["fiscal_year"])), float(r["past_life"])
+        out.append({"kind": PAST_LIFE, "input_code": None, "plant_code": r["node_code"], "material_code": r["material_code"], "account_code": None,
+                    "period": r["period"], "quantity": q, "measure": "gross_profit", "amount": -q * c if c is not None else None})
     return out

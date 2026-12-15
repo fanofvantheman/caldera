@@ -19,7 +19,8 @@
                 rate a quantity's value is worked at is no word here but a relation, valued_at (dims.ref_fact_relation, #374);
                 'none': it has no reading in money; null: not said yet — read from its figure where one is tied, as physical
      valued_in  the measure it is valued in (dims.ref_gap_measure); null: not valued, or not said yet
-     gap_kind   for an outcome, the kind of gap calc/gaps.py works it as (its figures: plan.gap)
+     gap_kind   for an outcome, the kind of gap calc/gaps.py works it as (its figures: plan.gap); the Material balance judges
+                three of them, and `past_life` (finished stock passing its life, ambiguity #384 (e)) is on no object of the graph
    Where a fact's figures are held is dims.ref_fact_figure; what it is held by, and the grain in words worked from that,
    dims.ref_fact_dimension (ambiguity #373 (a), (c)). The review a fact belongs to (`review`, dims.ref_review) is read from
    its part of the chain (ambiguity #377 (a)): Demand's the demand review; Distribution's, Supply's and Materials' the supply
@@ -45,6 +46,8 @@ WITH t AS (SELECT * FROM (VALUES
   -- what overflow storage costs: a rate of its own, where the capacity's tiers are held (ambiguity #374 (e))
   ('overflow_storage_rates',   'Overflow storage rates',          'standing',   NULL, 6, 'ibp', 'Distribution'),
   ('storage_capacity',         'Storage capacity',         'standing',   NULL, 6, 'ibp', 'Distribution'),
+  -- what finished stock will not sell within its life (ambiguity #384 (e)): an outcome on no object of the graph (#384 (g))
+  ('finished_stock_past_life', 'Finished stock passing its life unsold', 'calculated', NULL, 6, 'ibp', 'Distribution'),
   ('shrinkage_volume',         'Inventory shrinkage volume',     'standing',   NULL, 5, 'ibp', 'Distribution'),
   ('shrinkage_expense',        'Inventory shrinkage expense',              'calculated', NULL, 31, 'financial', 'Financial'),
   ('factory_headcount',        'Factory headcount',        'standing',   NULL, 9, 'ibp', 'Supply'),
@@ -99,6 +102,7 @@ s AS (SELECT * FROM (VALUES
   ('purchase_prices',          'given', 'none', '$ a unit of the material', NULL, NULL, 'The price paid for a key raw material at a plant in a period.'),
   ('overflow_storage_rates',   'given', 'none', NULL, NULL, NULL, 'What a pallet a week of storage costs at each site in each class of storage, where stock overflows what the site holds of its own.'),
   ('storage_capacity',         'given', NULL, 'none', NULL, NULL, 'The pallet positions each site has in each class of storage.'),
+  ('finished_stock_past_life', 'outcome', NULL, NULL, 'gross_profit', 'past_life', 'Finished goods at each stocking point whose life ends before they are sold, counted in the period it ends. Shown, never written off: the cases stay in the stock and are shipped later.'),
   ('shrinkage_volume',         'given', NULL, 'none', NULL, NULL, 'The stock expected to be lost in store, by material, site and period.'),
   ('shrinkage_expense',        NULL, 'none', '$', NULL, NULL, 'The cost of the stock lost in store, by entity and period.'),
   ('factory_headcount',        'given', NULL, 'none', NULL, NULL, 'The positions each plant runs with, by role and period.'),

@@ -114,6 +114,12 @@ PRODUCTS = [
 ]
 
 
+# A finished good's useful life, in days from the week it is made (ambiguity #384 (c)): a number of days, 0 or "unlimited",
+# declared on every product. A stand-in by category until the storyline says otherwise: two years for a can, a year for a
+# fruit cup, eighteen months for a jar.
+PRODUCT_LIFE_BY_CATEGORY = {"CANNED_FRUIT": 730, "SNACK_CUPS": 365, "TOMATOES": 730, "BEANS_SPAG": 730, "SPREADS": 540, "PASTA_SAUCE": 540}
+PRODUCT_LIFE = {p[0]: PRODUCT_LIFE_BY_CATEGORY[p[2]] for p in PRODUCTS}
+
 def _fmt(name: str, container: str, piece_g: int, pieces: int, upc: int) -> tuple:
     """A format: container × piece size × pieces per selling unit, and selling units per case."""
     return (name, container, piece_g * pieces, upc, round(upc * piece_g * pieces / 1000, 2), piece_g, pieces)

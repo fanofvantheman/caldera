@@ -74,6 +74,7 @@ from chassis.landing import LogLanding
 from chassis.warehouse import q
 
 from calc import bills as B
+from calc import inventory as I
 from calc import purchases as P
 
 ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
@@ -111,11 +112,14 @@ CONSUMPTION = {
                                  "union select yield_assumption from dims.supply_contract where yield_assumption is not null "
                                  "union select 'USAGE_' || plant_code from dims.ref_key_material) "
                                  "order by assumption_code, period", False),
-    "plan.production_requirement": ("select version_id, material_code, plant_code, period, quantity from plan.production_requirement "
+    "plan.production_requirement": ("select version_id, material_code, plant_code, period, quantity, typed from plan.production_requirement "
                                     "where version_id = ? and plant_code = ? order by material_code, period", True),
+    # what the plant's walk is made from, week by week: the plan works its own production from it (ambiguity #384 (b))
+    "plan.plant_demand": ("select version_id, plant_code, material_code, week_id, period, demand, safety_stock, opening, review_weeks from plan.plant_demand "
+                          "where version_id = ? and plant_code = ? order by material_code, week_id", True),
 }
 # the tables a copy takes only where the warehouse holds them — before its first run with the bills, a copy is as it was
-NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_requirement": "ref_bill",
+NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_requirement": "ref_bill", "plan.plant_demand": "plant_demand",
          "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill",
          "dims.supply_contract": "provisional_succession", "dims.supply_contract_line": "provisional_succession", "dims.provisional_succession": "provisional_succession",
          "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer",
@@ -146,7 +150,8 @@ STRUCTURES = {
 COLUMNS = {"plan.material_requirement": ["version_id", "input_code", "plant_code", "period", "quantity"],
            "plan.input_price_in_force": ["version_id", "input_code", "period", "price"],
            "plan.assumption_in_force": ["version_id", "assumption_code", "period", "value"],
-           "plan.production_requirement": ["version_id", "material_code", "plant_code", "period", "quantity"]}
+           "plan.production_requirement": ["version_id", "material_code", "plant_code", "period", "quantity", "typed"],
+           "plan.plant_demand": ["version_id", "plant_code", "material_code", "week_id", "period", "demand", "safety_stock", "opening", "review_weeks"]}
 BILL_COLUMNS = B.ACT_COLUMNS
 
 
@@ -461,7 +466,7 @@ SAID = {"dims.ref_key_material": "the key materials", "dims.dim_input_material":
         "dims.supply_contract": "sources of supply", "dims.supply_contract_line": "sources of supply", "dims.provisional_succession": "sources of supply",
         "dims.contract_element": "fields", "dims.ref_variety": "varieties", "dims.ref_label": "names", "plan.supply_estimate": "expected supply",
         "dims.ref_open_order": "open orders", "dims.ref_stock_layer": "the age of stock on hand",
-        "plan.input_price_in_force": "prices", "plan.assumption_in_force": "rates in force"}
+        "plan.input_price_in_force": "prices", "plan.assumption_in_force": "rates in force", "plan.plant_demand": "what the centres ask of the plant"}
 
 
 def _as_written(rows: list[dict], cols: list[str] | None) -> set[tuple]:
@@ -958,6 +963,68 @@ def effects(p: dict) -> list[dict]:
     return out
 
 
+_PRODUCTION: dict = {}                              # what a plant's production was worked to, by its copy and the allocation it was worked with
+
+
+def production(p: dict) -> dict[str, dict[tuple, dict]]:
+    """The plan's production, plant by plant: {plant: {(material, period): {quantity, proposed, without_allocation, allocated,
+    typed, finished_stock}}}. The plant's walk (`calc.inventory.plant`, the run's own) over its copy of what the centres ask of
+    the plant, with this plan's own allocation in place of the main plan's (ambiguity #384 (b)) — a pack made in its period and
+    carried as finished stock, so the weeks after propose less; a share in place of the proposal — and a figure the plant typed
+    in the IBP plan standing over both. A copy taken before the plant's walk was copied has no `plan.plant_demand`: its
+    production is read as copied, this plan's allocation laid over it as before — a later copy is asked for again."""
+    out: dict[str, dict[tuple, dict]] = {}
+    alloc = allocation(p["id"])
+    for pl, cid in (p.get("reads") or {}).get("consumption", {}).items():
+        if not cid:
+            continue
+        cd = _plans_dir() / p["id"] / "copies" / cid
+        mine = tuple(sorted((a["use"], a["period"], a["use_kind"], float(a["cases"])) for a in alloc
+                            if a["plant_code"] == pl and a["use_kind"] in ("pack", "share") and a.get("cases") is not None))
+        f = cd / "plan.plant_demand.csv"
+        key = (str(cd), f.stat().st_mtime if f.exists() else None, mine)
+        if key in _PRODUCTION:
+            out[pl] = _PRODUCTION[key]
+            continue
+        req = _read_csv(cd / "plan.production_requirement.csv")
+        typed = {(r["material_code"], r["period"]): float(r["quantity"] or 0) for r in req
+                 if r.get("plant_code") == pl and str(r.get("typed") or "").lower() == "true"}
+        pack: dict = {}
+        share: dict = {}
+        for m, per, k, c in mine:
+            d = pack if k == "pack" else share
+            d.setdefault(m, {})[per] = d.get(m, {}).get(per, 0.0) + c
+        rows: dict[tuple, dict] = {}
+        dem = _read_csv(f)
+        if dem:
+            by_m: dict[str, list[dict]] = {}
+            for r in dem:
+                if r.get("plant_code") == pl:
+                    by_m.setdefault(r["material_code"], []).append(r)
+            for m, rs in by_m.items():
+                rs.sort(key=lambda r: r["week_id"])
+                weeks = [r["week_id"] for r in rs]
+                period_of = {r["week_id"]: r["period"] for r in rs}
+                walked = I.plant([float(r["demand"] or 0) for r in rs], float(rs[0]["safety_stock"] or 0), int(float(rs[0]["review_weeks"] or 1)), weeks, period_of,
+                                 typed={per: x for (mm, per), x in typed.items() if mm == m}, pack=pack.get(m), share=share.get(m),
+                                 opening=float(rs[0]["opening"] or 0))
+                for r in I.by_period(walked, weeks, period_of):
+                    rows[(m, r["period"])] = {"quantity": r["receipt"], "proposed": r["proposed"], "without_allocation": r["without_allocation"],
+                                              "allocated": r["allocated"], "typed": r["typed"], "finished_stock": r["closing"]}
+        else:
+            for r in req:
+                if r.get("plant_code") != pl:
+                    continue
+                k = (r["material_code"], r["period"])
+                was = float(r["quantity"] or 0)
+                x = was if k in typed else share.get(k[0], {}).get(k[1], was + pack.get(k[0], {}).get(k[1], 0.0))
+                rows[k] = {"quantity": x, "proposed": x, "without_allocation": was, "allocated": None, "typed": k in typed, "finished_stock": None}
+        if len(_PRODUCTION) > 64:
+            _PRODUCTION.clear()
+        _PRODUCTION[key] = out[pl] = rows
+    return out
+
+
 def _tables(p: dict, pl: str, meta: dict, con=None):
     """How a plant's calculation names its tables in the plan: the structures copy, the plant's consumption copy, the
     plan's own bills in use — and the requirement worked through them where the copies allow (`worked`)."""
@@ -979,20 +1046,12 @@ def _tables(p: dict, pl: str, meta: dict, con=None):
             return _bills_table([b for b in bills(p["id"]) if b["plant_code"] == pl], src)
         if t == "plan.material_requirement" and worked(p, cd):
             return f"({B.requirement_sql(T)})"
-        if t == "plan.production_requirement":            # the plan's production, with what its allocation packs or shares (#308 (d))
-            adj = [a for a in allocation(p["id"]) if a["plant_code"] == pl and a["use_kind"] in ("pack", "share") and a.get("cases") not in (None, "")]
-            if adj:
-                vals = " union all ".join(f"select {lit(a['use'])} m, {lit(a['period'])} per, {lit(a['use_kind'])} k, {float(a['cases'])} c" for a in adj)
-                # a demand on production (#302 (e)): added to what the flow proposes, or in a shortage in place of it; a figure
-                # the plant typed stands over it, as over any proposal — production stays its preparer's fact
-                # (a copy holding the main plan's own allocation is read before it: this plan's allocation is applied in its place)
-                hd = _header(cd / (t + ".csv"))
-                typed = "b.typed" if "typed" in hd else "false"
-                base = "coalesce(try_cast(b.before_allocation as double), b.quantity)" if "before_allocation" in hd else "b.quantity"
-                return (f"(select b.version_id, b.material_code, b.plant_code, b.period, "
-                        f"case when coalesce(try_cast({typed} as boolean), false) then b.quantity else coalesce(s.c, {base} + coalesce(k.c, 0)) end as quantity from {csvf(cd, t)} b "
-                        f"left join (select m, per, sum(c) c from ({vals}) where k = 'share' group by 1, 2) s on s.m = b.material_code and s.per = b.period "
-                        f"left join (select m, per, sum(c) c from ({vals}) where k = 'pack' group by 1, 2) k on k.m = b.material_code and k.per = b.period)")
+        if t == "plan.production_requirement":            # the plan's production, worked with its own allocation (#384 (b))
+            rows = production(p).get(pl) or {}
+            if not rows:
+                return csvf(cd, t)
+            vals = ", ".join(f"({lit(src)}, {lit(m)}, {lit(pl)}, {lit(per)}, {float(r['quantity'])})" for (m, per), r in sorted(rows.items()))
+            return f"(select * from (values {vals}) as t (version_id, material_code, plant_code, period, quantity))"
         if t == "dims.ref_bill" and "is_standard" in _header(st / (t + ".csv")) and "is_primary" not in _header(st / (t + ".csv")):
             return f"(select *, is_standard as is_primary from {csvf(st, t)})"   # a copy taken before the bills named it (#367 (d))
         if t in STRUCTURES:
@@ -1585,7 +1644,8 @@ def take_shared(pid: str, rid: str, who: str) -> dict:
     c, d = _new_copy(p, "consumption", who, plant=r["plant"], source=r["answer"]["shared"], how="by request", request=rid,
                      shared_by=r["answer"]["by"], shared_at=r["answer"]["at"])
     for t in CONSUMPTION:
-        (d / f"{t}.csv").write_bytes((_requests_dir() / rid / "copy" / f"{t}.csv").read_bytes())
+        if (_requests_dir() / rid / "copy" / f"{t}.csv").exists():        # a copy shared before a table was taken has none of it
+            (d / f"{t}.csv").write_bytes((_requests_dir() / rid / "copy" / f"{t}.csv").read_bytes())
     (d / "copy.json").write_text(json.dumps(c, indent=1))
     p["reads"]["consumption"][r["plant"]] = c["copy"]
     _save_plan(p)

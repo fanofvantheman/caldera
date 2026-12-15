@@ -23,6 +23,10 @@ WHERE NOT from_not_after_closed OR NOT horizon_inside_reach OR horizon_periods <
 AUDIT (name material_product_exists);
 SELECT material_code FROM @this_model WHERE NOT product_exists;
 
+AUDIT (name material_life_declared);
+/* blocking: a finished material whose product declares no useful life — a number of days, 0 or unlimited (ambiguity #384 (c)) */
+SELECT material_code, useful_life FROM @this_model WHERE product_exists AND life_days IS NULL AND NOT life_unlimited;
+
 AUDIT (name bom_component_known);
 SELECT parent_material, component_material FROM @this_model WHERE NOT component_known;
 
