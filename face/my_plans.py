@@ -12,12 +12,13 @@ from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
 from . import overrides, purchasing_plan as W, reviews
+from . import supply_requests as SR
 from .purchases import VERB, per, when
 from .words import said
 
 PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
 
-PAGE = """<h1>My plans<small>the material plans you keep · what each depends on · what you have pushed to the main plan</small></h1>
+PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each depends on · what you have pushed to the main plan</small></h1>
 <div class="cards">
 <div class="card stat"><span>Plans</span><b>{{ rows|length }}</b><div class="small muted">yours</div></div>
 <div class="card stat"><span>Changed since pushed</span><b>{{ n_changed }}</b><div class="small muted">receipts, in {{ n_changed_plans }} plan{{ '' if n_changed_plans == 1 else 's' }}</div></div>
@@ -64,6 +65,10 @@ PAGE = """<h1>My plans<small>the material plans you keep · what each depends on
 </tbody></table>{% endif %}
 </div>
 
+{% if tie_rows is not none %}<div class="card" id="orders" style="margin-top:1.4rem"><h3>Orders and requests to the ERP <span class="small muted" style="font-weight:400">— each order tied back to the plan; requests go from {{ working|planfull if working else 'the plan everyone works in' }}, as pushed there, never from this plan</span></h3>
+{{ tie_table(tie_shown, tie_rows, tie_f, True, 'orders', tie_keep) }}
+<p class="hint">Planned, not yet sent: what is pushed on the open market in {{ working|planfull if working else 'the main plan' }}, less what is sent and has no order yet — push a change first, then send it. Sending writes the request for the ERP and moves no figure. Nothing is netted for you: where an order takes the place of a planned amount, lower the amount here and push; until then the balance counts both. What an order answers comes with its reference; say it yourself where it has none or is wrong, and it goes into the main plan with the orders. A refresh of the orders never changes what you said. Contract orders need nothing from you: they show one line for each contract, plant and period.</p></div>{% endif %}
+
 <div class="card" id="send" style="margin-top:1.4rem"><h3>Push to the main plan</h3>
 <form class="row" method="get" action="{{ url_for('plan.purchasing_plans') }}#send"><input type="hidden" name="purchasing" value="{{ chosen.id }}"><label>into the plan or its scenario <select name="into" onchange="this.form.submit()">{% for g in groups %}<optgroup label="{{ g.plan|planfull }}">{% for v in g.versions %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == into }} {{ 'disabled' if v.status != 'open' }}{{ v.label if not v.n else 'scenario ' ~ v.n ~ ' · ' ~ v.label }}{{ ' · locked' if v.status != 'open' else (' · supply signed off' if locks.get(v.version_id) else '') }}</option>{% endfor %}</optgroup>{% endfor %}</select></label></form>
 {% if preview %}<table><thead><tr><th>Material</th><th>Plant</th><th>Period</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th></tr></thead><tbody>
@@ -71,13 +76,6 @@ PAGE = """<h1>My plans<small>the material plans you keep · what each depends on
 {% if preview|length > 6 %}<tr><td colspan="6" class="small muted">and {{ preview|length - 6 }} more</td></tr>{% endif %}
 </tbody></table>{% else %}<p class="hint">Nothing typed in this plan: pushing it clears what stands for purchasing in the main plan.</p>{% endif %}
 <p class="hint">The plan as it stands now: {{ preview|length }} receipt{{ '' if preview|length == 1 else 's' }}, {{ n_new }} of them new or different from {% if there and there.carried %}the copy standing there — “{{ there.source }}”, carried across from {{ there.carried.from|planfull }} — which this one replaces{% elif there %}the copy of {{ when(there.at) }} standing there — “{{ there.source }}” — which this one replaces{% else %}anything standing there: nothing stands there yet{% endif %}. Made against {% for pl, c in cur.reads.consumption.items() if c %}consumption of {{ when(c.taken_at) }} at {{ plants.get(pl, pl) }}{{ ', ' if not loop.last }}{% endfor %} and actuals to {{ per(chosen.actuals_to) }}.{% if left_out %} Periods {{ into|plan }} does not plan are left out: {{ left_out|join(', ') }}.{% endif %}</p>
-{% if pulled %}<h3 style="margin-top:1rem">Orders pulled, not yet in the main plan <span class="small muted" style="font-weight:400">— {{ pulled|length }} order line{{ '' if pulled|length == 1 else 's' }} new or different from what stands there, each beside what this plan plans on the same source in the same period</span></h3>
-<table><thead><tr><th>Order</th><th>Material</th><th>Plant</th><th>Source</th><th>Period</th><th class="n">Ordered</th><th>In the main plan</th><th class="n">Planned on that source</th><th></th></tr></thead><tbody>
-{% for o in pulled %}<tr><td>{{ o.order_no }}/{{ o.line_no }}{% if o.delivered %}<div class="small muted">delivered {{ o.delivered_on }}</div>{% endif %}</td><td>{{ names.get(o.input_code, o.input_code) }}</td><td>{{ plants.get(o.plant_code, o.plant_code) }}</td><td class="small">{{ o.supplier or '' }}<div class="muted">{{ o.source_code or '' }}{% if not o.held_source %} · not a source this plan holds: at the price in force{% endif %}</div></td><td>{{ per(o.period) }}</td><td class="n">{{ '{:,.0f}'.format(o.quantity) }}</td>
-<td class="small">{% if o.was %}{{ '{:,.0f}'.format(o.was.quantity) }} in {{ per(o.was.period) }}{% else %}<b>new</b>{% endif %}</td>
-<td class="n">{% if o.planned is not none and o.typed %}{{ '{:,.0f}'.format(o.planned) }}{% elif o.held_source %}<span class="muted" title="no quantity typed: the contract's call-off gives way to the order in its period">{{ '{:,.0f}'.format(o.planned or 0) }} · call-off gives way</span>{% else %}–{% endif %}</td>
-<td class="acts"><a class="button act" href="{{ url_for('plan.material_purchases', purchasing=chosen.id, material=o.input_code, plant=o.plant_code, row='sources') }}#behind">Lower</a></td></tr>{% endfor %}
-</tbody></table><p class="hint">Nothing is netted for you: lower the planned amount where the order takes its place, or leave it. The orders go into the main plan only with the planned purchases at the same plant, ticked together below.</p>{% endif %}
 {% if since %}<p class="warn small"><b>Typed in the IBP plan since:</b> {{ since|length }} change{{ '' if since|length == 1 else 's' }} typed in {{ into|planfull }} since the copy standing there was placed — pushing replaces {{ 'it' if since|length == 1 else 'them' }}. Take {{ 'it' if since|length == 1 else 'them' }} into this plan first by making a plan from what stands there.</p>{% endif %}
 {% if gone %}<p class="warn small"><b>Fewer plants:</b> the copy standing there has receipts at {{ pn(gone, ', ') }}, and this one none — pushing leaves nothing standing for {{ 'it' if gone|length == 1 else 'them' }}.</p>{% endif %}
 {% if may %}<form class="row" method="post" action="{{ url_for('plan.purchasing_send') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="into" value="{{ into or '' }}"><input type="hidden" name="picking" value="1">
@@ -156,8 +154,110 @@ def _pull_doubt(pid: str, plant: str) -> str:
     return ", ".join(out)
 
 
+def _tie(chosen: dict, who: str, into: str | None, kept_o: list[str]) -> dict:
+    """The list of orders and requests on My plans (ambiguity #391): the orders the plan pulled at the plants its owner keeps them
+    at, every request sent at those plants and the ones they send at, and what can be sent from the main plan's working scenario."""
+    from . import reads
+    send_pl = {pl for pl in chosen["plants"] if reads.may_enter(who, SR.FACT, pl)}
+    view = set(kept_o) | send_pl
+    if not view:
+        return {"tie_rows": None}
+    reqs, pushed = SR.requests_all(), W.pushed_links()
+    said = W.links_said(chosen, pushed)
+    orders = [{**o, "plant_code": pl} for pl in kept_o for o in W.orders_held(chosen, pl)]
+    try:
+        bal = {(r["input_code"], r["plant_code"], r["period"]): r for r in W.balance(chosen)}
+    except Busy:
+        raise
+    except Exception:                                    # noqa: BLE001 — a plan not yet worked: no planned amount to show
+        bal = {}
+
+    def planned_now(cell):
+        r = bal.get((cell[0], cell[1], cell[3]))
+        line = next((x for x in (r or {}).get("sources") or [] if (x.get("contract_code") or "") == cell[2]), None)
+        if not line:
+            return None
+        return {"quantity": float(line.get("quantity") or 0.0), "said": "typed" if line.get("typed") else "call-off" if line.get("default") else ""}
+    main = {}
+    for pl in kept_o:
+        try:
+            main |= {(r["order_no"], r["line_no"]): r for r in q("select * from plan.scheduled_receipt where version_id = ? and plant_code = ?", into, pl)} if into else {}
+        except Busy:
+            raise
+        except Exception:                                # noqa: BLE001 — a warehouse before the orders stood by plan
+            pass
+    working = SR.working_scenario()
+    to_send = [{**x, "version": working} for x in SR.sendable(working, reqs, pushed, send_pl)] if working else []
+    rows = SR.tie_out(orders, said, reqs, view, planned_now, to_send, main)
+    for r in rows:
+        r["may_send"] = r["plant_code"] in send_pl
+        r["may_link"] = r["plant_code"] in kept_o
+        r["choices"] = [x for x in reqs.values() if x["input_code"] == r["input_code"] and x["plant_code"] == r["plant_code"] and not x["not_coming"]]
+        if r["kind"] in ("order", "request"):
+            r["lower"] = url_for("plan.material_purchases", purchasing=chosen["id"], material=r["input_code"], plant=r["plant_code"], row="sources") + "#behind"
+        if r["kind"] == "order":
+            k = (r["order_no"], r["line_no"])
+            own = W.own_links(chosen["id"]).get(k)
+            r["link_pushed"] = bool(own) and all(str((pushed.get(k) or {}).get(c) or "") == str(own.get(c) or "") for c in ("link", "link_reason"))
+    shown, f = SR.filtered(rows, request.args)
+    return {"tie_rows": rows, "tie_shown": shown, "tie_f": f, "working": working, "back": url_for("plan.purchasing_plans", purchasing=chosen["id"], into=into),
+            "tie_keep": {"purchasing": chosen["id"], **({"into": into} if into else {})}}
+
+
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     from . import reads
+
+    def _back() -> str:
+        b = request.form.get("back") or ""
+        return (b if b.startswith("/") else url_for("plan.purchasing_plans")) + "#orders"
+
+    @bp.post("/purchasing/request/send")
+    def supply_request_send():
+        """A request to buy sent to the ERP from the main plan's working scenario, on one cell (ambiguity #391)."""
+        who = who_fn()
+        cell = tuple((request.form.get("cell") or "").split("|"))
+        if len(cell) != 4:
+            session.say("refused: no planned purchase named", False)
+            return redirect(_back())
+        checks, placed, row = SR.send(who, SR.working_scenario() or "", cell, request.form.get("reason") or "")
+        session.last = receipts.write("supply.request.send", who, row["reference"] if row else "|".join(cell), checks, placed)
+        session.say(f"{row['reference']} written for the ERP: {row['quantity']} {row['unit']} of {row['material_name']} at {row['plant_name']} — no figure moved" if placed
+                    else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), placed)
+        return redirect(_back())
+
+    @bp.post("/purchasing/request/not_coming")
+    def supply_request_not_coming():
+        who = who_fn(); ref = request.form.get("ref") or ""
+        checks, placed = SR.not_coming(who, ref)
+        session.last = receipts.write("supply.request.not_coming", who, ref, checks, placed)
+        session.say(f"{ref} marked not coming — what was sent on it may be asked for again" if placed else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), placed)
+        return redirect(_back())
+
+    @bp.post("/purchasing/link")
+    def supply_order_link():
+        """The owner says what an order line answers: a request, or none and why it was bought. Kept in the plan, pushed with the orders."""
+        who = who_fn(); p = _mine(who); f = request.form
+        order, _, line = (f.get("order") or "").partition("|")
+        link, reason = f.get("link") or "", f.get("reason") or ""
+        o = None
+        if p:
+            o = next((x for pl in p["plants"] for x in W.structures(p, "dims.ref_open_order") if str(x.get("order_no")) == order and str(x.get("line_no")) == line and x.get("plant_code") == pl), None)
+        reqs = SR.requests_all()
+        r = reqs.get(link)
+        checks = [{"check": "an order line in your plan", "ok": bool(o), "says": f"{order}/{line}" if o else f"{order}/{line} is not in a plan of yours"}]
+        if o:
+            checks.append(reads.entering(who, W.ORD_FACT, o["plant_code"]))
+            checks.append({"check": "what it answers", "ok": link == W.NO_REQUEST or bool(r and r["input_code"] == o["input_code"] and r["plant_code"] == o["plant_code"]),
+                           "says": "no request" if link == W.NO_REQUEST else f"{link}" if r and r["input_code"] == o["input_code"] and r["plant_code"] == o["plant_code"] else f"{link} is not a request on that material at that plant"})
+            if link == W.NO_REQUEST:
+                checks.append({"check": "why it was bought", "ok": reason in SR.REASONS, "says": SR.REASONS.get(reason, "an order that answers no request says why it was bought")})
+        placed = receipts.judge(checks)
+        if placed:
+            W.set_link(p, order, line, link, reason if link == W.NO_REQUEST else "", who)
+        session.last = receipts.write("supply.order.link", who, f"{order}/{line}", checks, placed)
+        session.say(f"{order}/{line}: {'answers no request — ' + SR.REASONS[reason] if link == W.NO_REQUEST else 'answers ' + link}; goes into the main plan with your next push of the orders"
+                    if placed else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), placed)
+        return redirect(_back())
 
     def _view():
         who = who_fn()
@@ -218,7 +318,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             pull_doubt = {pl: _pull_doubt(chosen["id"], pl) for pl, why in cur["moved"]["consumption"].items() if why}
             kept_o = [pl for pl in chosen["plants"] if W.keeps_orders(chosen, pl)]
             ctx = dict(pull_doubt=pull_doubt, orders_kept=kept_o, orders_other=[pl for pl in chosen["plants"] if pl not in kept_o],
-                       pulled=W.pulled_not_pushed(chosen, into) if kept_o else [], mine_pieces=mine_pieces, piece_said=W.PIECE_SAID, there_pieces={(x["fact"], x["place"] or ""): x for x in (there or {}).get("pieces") or []},
+                       **_tie(chosen, who, into, kept_o), mine_pieces=mine_pieces, piece_said=W.PIECE_SAID, there_pieces={(x["fact"], x["place"] or ""): x for x in (there or {}).get("pieces") or []},
                        not_mine=[f"{W.PIECE_SAID[k[0]]}{' at ' + plants.get(k[1], k[1]) if k[1] else ''} — {(reads.fact_preparer(k[0]) or {}).get('type_name') or 'nobody yet'}'s"
                                  for k, x in sorted(cut.items()) if k not in mine_pieces and any(x.values())],
                        into_shut=reviews.closed_says(into, "purchases_under_contract") if into else None,
@@ -236,6 +336,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         open_sources = [v for v in targets if v["status"] == "open"]
         start = request.args.get("start") if any(r["p"]["id"] == request.args.get("start") for r in rows) else None
         start_name = next((r["p"]["name"] for r in rows if r["p"]["id"] == start), None)
+        ctx.setdefault("tie_rows", None)
+        if ctx.get("tie_rows") is not None:
+            ctx.update(tie_said=SR.TIE, reasons=SR.REASONS)
         return page(PAGE, title="My plans", active="my_plans", width="1240px", rows=rows, chosen=chosen, plants=plants, names=names, targets=targets,
                     pv=pv, groups=groups, locks=locks, stage_of=stage_of, pubs=pubs, waits={k: W.unpublished(k) for k in pubs},
                     stage_said={"open": "open", "handed over": "signed off — locked", "published": "published"},

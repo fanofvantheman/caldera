@@ -150,6 +150,8 @@ PROCESSES = [
             Section("transfers", "Transfers", "plan.transfers", uses=("version",), verbs=facts("transfer_freight", "material_transfers") + seen("transfers")),
             # the alternate bills of materials in use in the Plan, with the hours and the store they take (ambiguity #289, #293)
             Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use", "bills_of_materials") + seen("bills_in_use")),
+            # each order tied back to the plan, and each request sent to the ERP, as the main plan reads them (ambiguity #391); read only
+            Section("orders_against_plan", "Orders against plan", "plan.orders_against_plan", uses=("version",), verbs=facts("scheduled_receipts", "purchases_open_market", "purchases_under_contract") + seen("orders_against_plan")),
         ]),
         Area("innovation", "Innovation", [
             Section("launches", "Launches", "plan.launches", verbs=["layer.7.enter", "structure.material.maintain", "read.drill"], uses=("version",), tabs=[

@@ -2207,11 +2207,27 @@ def _order_seen(a: dict, by: str) -> None:
     if not order:
         return
     last = next(iter(q("select * from dims.ref_open_order where order_no = ? and line_no = ? order by seen_on desc limit 1", order, line)), {})
+    ch = dict(ch)
+    if ch.get("request") == "open":                  # the order the ERP raises on the oldest request with no order yet at the material and plant (#391 (h))
+        from . import supply_requests as SR
+        has = SR.answered(purchasing_plan.pushed_links())
+        open_ = sorted((r for r in SR.requests_all().values() if r["input_code"] == ch.get("material") and r["plant_code"] == ch.get("plant")
+                        and not r["not_coming"] and not has.get(r["request_ref"])), key=lambda r: str(r["entered_at"]))
+        if not open_:
+            return
+        r = open_[0]
+        ch["request"] = r["request_ref"]
+        if ch.get("quantity") is None:
+            ch["quantity"] = round(r["quantity"] * float(ch.get("share") or 1.0), 3)
+        ch.setdefault("source", r.get("source_code") or None)
+        if not ch.get("due"):
+            st = q("select period_start from dims.dim_period where period = ?", r["period"])
+            ch["due"] = (dt.date.fromisoformat(str(st[0]["period_start"])[:10]) + dt.timedelta(days=7)).isoformat() if st else None
     at = dt.datetime.now()
     row = {c: ("" if last.get(c) is None else str(last.get(c))[:10] if c.endswith(("_on", "_date")) else last.get(c)) for c in purchasing_plan.P.ORDER_COLUMNS}
     given = {"supplier": ch.get("supplier"), "source_code": ch.get("source"), "input_code": ch.get("material"), "plant_code": ch.get("plant"),
              "quantity": ch.get("quantity"), "ordered_on": ch.get("ordered_on"), "due_date": ch.get("due"), "delivered_on": ch.get("delivered_on"),
-             "delivered_quantity": ch.get("delivered_quantity")}
+             "delivered_quantity": ch.get("delivered_quantity"), "request_ref": ch.get("request")}
     row.update({k: v for k, v in given.items() if v is not None})
     row.update({"order_no": order, "line_no": line, "seen_on": at.date().isoformat(), "ordered_on": row.get("ordered_on") or at.date().isoformat()})
     purchasing_plan.SEEN.place([{"act_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}", **row}], by)

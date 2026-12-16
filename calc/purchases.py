@@ -258,8 +258,10 @@ def _day(x):
     return x if isinstance(x, _dt.date) else _dt.date.fromisoformat(str(x)[:10])
 
 
+# `request_ref`: the reference of the request to buy the order answers, where it carries one (ambiguity #391 (c)) — the ERP's
+# word on the order line, as the other columns are; what the plan says the line answers is the link, kept apart from it
 ORDER_COLUMNS = ["order_no", "line_no", "supplier", "source_code", "input_code", "plant_code", "quantity", "ordered_on", "delivered_on",
-                 "delivered_quantity", "due_date", "seen_on"]
+                 "delivered_quantity", "due_date", "seen_on", "request_ref"]
 
 
 def standing_orders(sightings: list[dict], close, period_of) -> list[dict]:

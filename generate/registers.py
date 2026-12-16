@@ -203,7 +203,7 @@ EXTRA_VERBS = ["mapping.propose", "capex.approve"]   # held by no person: the ma
 # The right to see a screen without entering on it (ambiguity #356, #357): one for each screen the menu lists by its facts,
 # in the register whether or not a role holds it yet, so it can be given. Who enters is asked of who prepares the fact.
 SCREENS = ["my_plans", "material_balance", "sources_of_supply", "supplier_performance", "material_exposure", "supply_plan", "inventory", "storage",
-           "transfers", "bills_in_use"]
+           "transfers", "bills_in_use", "orders_against_plan"]
 SCREEN_VERBS = [f"read.screen.{k}" for k in SCREENS]
 GROUPS = [("layer.", "Layers"), ("demand.", "Submissions"), ("delta.", "Constrained plan"), ("shaping.", "Constrained plan"),
           ("overlay.finance.", "Finance's plan"), ("register.", "Registers"), ("structure.", "Structures"), ("bom.", "Structures"),

@@ -37,7 +37,7 @@ FACT_ACT_COLUMNS = ["act_id", "version_id", "fact", "place", "act", "reason", "e
 FACT_ACTS = LogLanding("plan", "reg_fact_act", FACT_ACT_COLUMNS)
 REVIEW_ACT_COLUMNS = ["act_id", "version_id", "review", "act", "reason", "entered_by", "entered_at", "by_agent"]
 REVIEW_ACTS = LogLanding("plan", "reg_review_act", REVIEW_ACT_COLUMNS)
-AGENT_MAY = {"push": True, "close": False, "reopen": False}          # the setting on each act, as first set (#377 (j))
+AGENT_MAY = {"push": True, "close": False, "reopen": False, "send": False}   # the setting on each act, as first set (#377 (j)); sending a request to the ERP, #391
 STATE_SAID = {"not yet pushed": "not yet pushed", "published": "published", "approved": "approved"}
 
 

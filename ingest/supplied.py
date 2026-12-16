@@ -22,7 +22,7 @@ from pathlib import Path
 
 BUILD = Path(__file__).resolve().parents[1]
 SOURCES = ("contract", "spot", "campaign")
-ARRIVAL_KINDS = ("baseline", "adjustment", "service", "estimate")
+ARRIVAL_KINDS = ("baseline", "adjustment", "service", "estimate", "order")
 
 
 def _rows(root: Path, landing: Path, sub: str, name: str) -> list[dict]:

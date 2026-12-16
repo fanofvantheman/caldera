@@ -6,6 +6,10 @@
 #                           change does not say is the line's as last seen. It is in no plan until whoever plans with the
 #                           orders at the plant pulls them on My plans and pushes them with the planned purchases they bear
 #                           on. Reset on the page takes the demonstration's sightings away again; a run restores what stood.
+#                           request: a reference — the order answers that request to buy, and carries it on the line; or
+#                           `open` — the ERP raises it on the oldest request sent at the material and plant that has no order
+#                           yet, at `share` of what was sent unless a quantity is given, due a week into the period it was
+#                           needed in unless a date is given, from its source unless one is given (ambiguity #391 (h)).
 #               baseline, adjustment, service, estimate — as in demo/plan_on_a_page.yaml and demo/short_crop.yaml
 #
 # The figures are placeholders, declared, until the demonstration is rehearsed: which orders, how much, and when.
@@ -23,6 +27,17 @@ arrivals:
     from: the ERP
     change: {kind: order, order: "4500302", line: "10", supplier: Murray Valley Sugar, source: SUGAR-A, material: SUGAR, plant: LOX,
              quantity: 30, due: "2027-02-05"}
+  - key: requested-order
+    label: The ERP raises an order on Loxton's sugar request, for less than was asked
+    object: g_receipts
+    from: the ERP
+    change: {kind: order, order: "4500304", line: "10", supplier: Riverland Sugar Brokers, material: SUGAR, plant: LOX, request: open, share: 0.75}
+  - key: second-call-off
+    label: Loxton calls off more of February's sugar under the supply agreement
+    object: g_receipts
+    from: the ERP
+    change: {kind: order, order: "4500303", line: "10", supplier: Murray Valley Sugar, source: SUGAR-A, material: SUGAR, plant: LOX,
+             quantity: 25, due: "2027-02-19"}
   - key: delivered
     label: October's sugar for Loxton is delivered a week late
     object: g_receipts

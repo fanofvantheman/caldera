@@ -104,7 +104,10 @@ REQUIREMENT_COLUMNS = ["input_code", "plant_code", "period", "quantity", "calcul
 REQUIREMENT_REGISTER = ["act_id", "version_id", *REQUIREMENT_COLUMNS]
 REQUIREMENTS = LogLanding("plan", "reg_planned_requirement", REQUIREMENT_REGISTER)   # the planned requirement standing in an IBP plan (#387 (f))
 ORD_FACT = "scheduled_receipts"                                      # the ERP's orders, pulled by their owner (ambiguity #388)
-ORDER_REGISTER = ["act_id", "version_id", *P.ORDER_COLUMNS, "entered_by", "entered_at"]
+# what the owner says an order line answers, carried on it when the orders are pushed (ambiguity #391 (d)): a request's
+# reference, or `none` — it answers no request — and why it was bought; said on the order line, a part of scheduled receipts
+LINK_COLUMNS = ["link", "link_reason", "linked_by", "linked_at"]
+ORDER_REGISTER = ["act_id", "version_id", *P.ORDER_COLUMNS, *LINK_COLUMNS, "entered_by", "entered_at"]
 ORDERS = LogLanding("plan", "reg_scheduled_receipt", ORDER_REGISTER)  # the orders standing in an IBP plan, a plant at a time (#388 (e))
 SEEN = LogLanding("plan", "reg_open_order", ["act_id", *P.ORDER_COLUMNS])   # the ERP's orders as seen during the cycle (#388 (d))
 RECEIPT_COLUMNS = ["input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
@@ -1342,6 +1345,51 @@ def pulled_not_pushed(p: dict, version: str | None = None) -> list[dict]:
     return out
 
 
+# ── the link: what an order line answers, said by whoever keeps the scheduled receipts at its plant (ambiguity #391 (d)) ──
+# Kept in the plan the owner pulls the orders into (links.csv, one row a line), pushed on the order line with the orders, and
+# read from then on from every push of the orders, in any plan: so a refresh, which replaces the plan's copy of the orders,
+# never replaces a link, and a link pushed holds in every plan after. Where nobody has said, the reference the order came
+# with gives it.
+LINK_FILE = ["order_no", "line_no", "link", "link_reason", "linked_by", "linked_at"]
+NO_REQUEST = "none"
+
+
+def own_links(pid: str) -> dict[tuple[str, str], dict]:
+    return {(r["order_no"], r["line_no"]): r for r in _read_csv(_plans_dir() / pid / "links.csv")}
+
+
+def set_link(p: dict, order: str, line: str, link: str, reason: str, who: str) -> None:
+    """The owner says what an order line answers: a request's reference, or none and why it was bought."""
+    rows = own_links(p["id"])
+    rows[(order, line)] = {"order_no": order, "line_no": line, "link": link, "link_reason": reason, "linked_by": who, "linked_at": _now()}
+    _write_csv(_plans_dir() / p["id"] / "links.csv", [rows[k] for k in sorted(rows)], LINK_FILE)
+
+
+def pushed_links() -> dict[tuple[str, str], dict]:
+    """The link last pushed on each order line, in any plan — held by no plan, so it stands in every plan after."""
+    out: dict[tuple[str, str], dict] = {}
+    for version in standing_all():
+        for x in pieces(version):
+            if x.get("fact") != ORD_FACT:
+                continue
+            for o in x.get("orders") or []:
+                if o.get("link") in (None, ""):
+                    continue
+                k = (str(o.get("order_no")), str(o.get("line_no")))
+                if k not in out or str(o.get("linked_at") or "") > str(out[k].get("linked_at") or ""):
+                    out[k] = {c: o.get(c) for c in LINK_COLUMNS}
+    return out
+
+
+def links_said(p: dict | None, pushed: dict | None = None) -> dict[tuple[str, str], dict]:
+    """What has been said of each order line: the plan's own, over the last pushed. A reference alone is not said."""
+    out = dict(pushed_links() if pushed is None else pushed)
+    if p:
+        for k, r in own_links(p["id"]).items():
+            out[k] = {c: r.get(c) for c in LINK_COLUMNS} | {"own": True}
+    return out
+
+
 # ── what stands in each IBP plan ─────────────────────────────────────────────────────────────────────────────────────────
 
 # What stands for purchasing in an IBP plan is kept a piece a fact and place (ambiguity #377 (c)): a push replaces whole
@@ -1576,10 +1624,13 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             if r["period"] in plan_periods and (r["input_code"], r["plant_code"]) in keys:
                 needs.append({k: r.get(k) for k in REQUIREMENT_COLUMNS if k not in ("entered_by", "entered_at")})
     seen_o = []                                             # the orders the plan pulled, every sighting of each line, at each plant it pulls them at (#388 (e))
-    if p:
+    if p:                                                   # each line with what its owner said it answers, where one has said (#391 (d))
+        said = links_said(p)
         for pl in p["plants"]:
             if keeps_orders(p, pl):
-                seen_o += [{**{c: r.get(c) for c in P.ORDER_COLUMNS}, "plant_code": pl} for r in structures(p, "dims.ref_open_order") if r.get("plant_code") == pl]
+                seen_o += [{**{c: r.get(c) for c in P.ORDER_COLUMNS}, "plant_code": pl,
+                            **{c: (said.get((str(r.get("order_no")), str(r.get("line_no")))) or {}).get(c) for c in LINK_COLUMNS}}
+                           for r in structures(p, "dims.ref_open_order") if r.get("plant_code") == pl]
     given = []                                              # the plan's allocation of supply, a fact of its own (#302 (e)): its planned periods
     for a in (allocation(p["id"]) if p else []):
         if a["period"] in plan_periods and (a["input_code"], a["plant_code"]) in keys:

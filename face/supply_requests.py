@@ -1,0 +1,435 @@
+"""Requests to buy, sent to the ERP from the main plan, and the orders tied back to the plan (ambiguity #391).
+
+**Sending.** What can be sent is a planned purchase on the open market as it stands pushed in the main plan's working
+scenario — the plan every page opens on — less what is already sent on it and has no order yet; never a figure in a plan of
+one's own. Sending is an act of its own and moves no figure: it writes the request into the build's outbox (`data/outbox/erp/`,
+the stage before an ERP; nothing leaves the machine) and one row of the record of requests. Whoever prepares the planned
+purchases on the open market at the plant sends, and marks a request *not coming* when the ERP refuses or drops it.
+
+**The record of requests** is a record of acts around *Planned purchases on the open market* (landing/plan/reg_supply_request,
+read here directly, loaded nowhere), held by no plan: a request sent in one plan is there when the next is opened. It keeps the
+quantity as sent, the cell it was sent on, when, by whom and from which plan. No status comes back: what is said of a request
+is its orders, and *not coming*.
+
+**The link** is said on the order line, a part of the scheduled receipts (`purchasing_plan.links_said`): the request it answers,
+or none and why it was bought. Where nobody has said, the reference the order came with gives it.
+
+**The tie-out** is one list (`tie_out`): a line for each open-market order, a line for each contract, plant and period its
+orders fall in, a line for each request with no order, and on My plans a line for what can be sent. How each ties out is a
+column and a filter. Nothing is netted: the planned amount is the planner's, and until it is lowered the balance counts the
+order and the plan both.
+
+Registered on the plan's blueprint by `register(...)`, called once from `face/__main__.py`: the reading from the main plan
+under Supply. The acts are on My plans (`face/my_plans.py`)."""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import pathlib
+
+from chassis import receipts
+from chassis.landing import LogLanding
+from chassis.warehouse import Busy, q
+from flask import request
+
+from . import purchasing_plan as W
+
+FACT = "purchases_open_market"                       # what is sent is a step of process around this fact (#391 (a))
+REQUEST_COLUMNS = ["act_id", "act", "request_ref", "version_id", "input_code", "plant_code", "source_code", "period", "quantity", "price",
+                   "place_by", "reason", "entered_by", "entered_at", "by_agent"]
+REQUESTS = LogLanding("plan", "reg_supply_request", REQUEST_COLUMNS)
+REASONS = {"base_need": "base need", "building_cover": "building cover", "shortage": "a shortage", "promotion": "a promotion",
+           "buying_ahead": "buying ahead of a price"}
+# how a line ties out, in the order the filter lists them
+TIE = {"to_send": "planned, not yet sent", "sent": "sent, no order yet", "as_sent": "ordered as sent", "differently": "ordered differently",
+       "never_sent": "ordered, never sent", "drawn": "drawn against plan", "not_coming": "not coming"}
+# what the file sent carries, a column each, in the ERP's order of reading
+FILE_COLUMNS = ["reference", "material", "material_name", "plant", "plant_name", "quantity", "unit", "needed_in", "needed_from", "needed_to",
+                "place_by", "source", "supplier", "price", "reason", "requested_by", "requested_at", "position_at"]
+EPS = 1e-9
+
+
+def _outbox() -> pathlib.Path:
+    return W._data() / "outbox" / "erp"
+
+
+def _num(x) -> float:
+    try:
+        return float(x) if x not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# ── the record of requests ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def requests_all() -> dict[str, dict]:
+    """Every request sent, by its reference, with whether its owner has marked it not coming."""
+    out: dict[str, dict] = {}
+    for r in REQUESTS.rows():
+        ref = r.get("request_ref") or ""
+        if r.get("act") == "send":
+            out[ref] = {**{k: r.get(k) for k in REQUEST_COLUMNS}, "quantity": _num(r.get("quantity")),
+                        "price": _num(r.get("price")) if r.get("price") not in (None, "") else None, "not_coming": None}
+        elif r.get("act") == "not_coming" and ref in out:
+            out[ref]["not_coming"] = {"by": r.get("entered_by"), "at": r.get("entered_at")}
+    return out
+
+
+def working_scenario() -> str | None:
+    """The main plan's working scenario, as the build holds one: the plan every page opens on (#391 (a))."""
+    from . import reads
+    return reads.default_version()
+
+
+def _cell(r: dict) -> tuple[str, str, str, str]:
+    return (r["input_code"], r["plant_code"], r.get("source_code") or "", r["period"])
+
+
+def planned_in(version: str | None, fact: str | None = FACT) -> dict[tuple, float]:
+    """The planned purchases pushed in a plan, by material, plant, source and period — of one fact, or both (None)."""
+    if not version:
+        return {}
+    s = W.standing(version) or {}
+    reg = W.register_sources()
+    out: dict[tuple, float] = {}
+    for r in s.get("receipts") or []:
+        if fact and W._receipt_fact(r, reg) != fact:
+            continue
+        k = _cell(r)
+        out[k] = out.get(k, 0.0) + _num(r.get("quantity"))
+    return out
+
+
+def order_lines() -> list[dict]:
+    """Every order line the ERP is seen to hold, at its latest sighting, cancellations left out."""
+    try:
+        rows = q("select * from dims.ref_open_order where stands")
+    except Busy:
+        raise
+    except Exception:                                 # noqa: BLE001 — a warehouse not yet built with the orders
+        return []
+    return [r for r in rows if _num(r.get("quantity")) > EPS]
+
+
+def link_of(o: dict, said: dict) -> dict:
+    """What an order line answers: what its owner said, else the reference it came with, else nothing yet."""
+    k = (str(o.get("order_no")), str(o.get("line_no")))
+    s = said.get(k)
+    if s and s.get("link"):
+        return {**s, "by_reference": False}
+    if o.get("request_ref"):
+        return {"link": o["request_ref"], "link_reason": "", "linked_by": None, "linked_at": None, "by_reference": True}
+    return {"link": None, "by_reference": False}
+
+
+def answered(said: dict, lines: list[dict] | None = None) -> dict[str, list[dict]]:
+    """The order lines each request has, by the link on each line."""
+    out: dict[str, list[dict]] = {}
+    for o in order_lines() if lines is None else lines:
+        ln = link_of(o, said)
+        if ln.get("link") and ln["link"] != W.NO_REQUEST:
+            out.setdefault(ln["link"], []).append(o)
+    return out
+
+
+def open_sent(reqs: dict[str, dict], has: dict[str, list]) -> dict[tuple, float]:
+    """What is sent on each cell and has no order yet — not marked not coming."""
+    out: dict[tuple, float] = {}
+    for ref, r in reqs.items():
+        if r["not_coming"] or has.get(ref):
+            continue
+        k = _cell(r)
+        out[k] = out.get(k, 0.0) + r["quantity"]
+    return out
+
+
+def sendable(version: str | None, reqs: dict | None = None, said: dict | None = None, plants: set[str] | None = None) -> list[dict]:
+    """What can be sent from a plan: the planned purchase on the open market pushed there, less what is sent on it and has no
+    order yet, so the same amount is not asked for twice. Read only from the main plan; a plan of one's own sends nothing."""
+    reqs = requests_all() if reqs is None else reqs
+    said = W.pushed_links() if said is None else said
+    has = answered(said)
+    sent = open_sent(reqs, has)
+    answered_here = {_cell(r) for ref, r in reqs.items() if has.get(ref)}
+    out = []
+    for k, x in sorted(planned_in(version).items()):
+        if plants is not None and k[1] not in plants:
+            continue
+        left = x - sent.get(k, 0.0)
+        if left > EPS:
+            out.append({"input_code": k[0], "plant_code": k[1], "source_code": k[2], "period": k[3], "planned": x, "sent_open": sent.get(k, 0.0),
+                        "quantity": left, "ordered_before": k in answered_here})
+    return out
+
+
+def _sources() -> dict[str, dict]:
+    """Each source of supply by code, with its supplier and lead time."""
+    try:
+        return {r["contract_code"]: r for r in q("select * from dims.supply_contract")}
+    except Busy:
+        raise
+    except Exception:                                 # noqa: BLE001 — a warehouse not yet built with sources
+        return {}
+
+
+def _periods() -> list[dict]:
+    return q("select period, period_start, period_end from dims.dim_period order by period")
+
+
+def place_by(period: str, lead: int, cal: list[dict] | None = None) -> str | None:
+    """The day a quantity needed in a period must be placed by: the start of the period its lead time reaches back to (#298 (c))."""
+    cal = cal or _periods()
+    ps = [c["period"] for c in cal]
+    if period not in ps:
+        return None
+    at = cal[max(0, ps.index(period) - max(0, int(lead or 0)))]
+    return str(at["period_start"])[:10]
+
+
+def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, by_agent: bool = False) -> tuple[list[dict], bool, dict | None]:
+    """One request sent from the main plan's working scenario, on one cell: checked, and if it holds, the file written to the
+    outbox and the act recorded. Moves no figure in any plan."""
+    from . import reads, reviews
+    i, pl, src, per = cell
+    working = working_scenario()
+    v = reads.version(version) or {}
+    reqs = requests_all()
+    offer = next((x for x in sendable(version, reqs) if (x["input_code"], x["plant_code"], x["source_code"], x["period"]) == cell), None) if version == working else None
+    name = reads.plan_codes().get(version, (version, version))[1] if version else "no plan"
+    checks = [
+        reads.entering(who, FACT, pl),
+        {"check": "sent by a person", "ok": not by_agent or reviews.AGENT_MAY.get("send", False),
+         "says": "an agent may not send a request" if by_agent else f"sent by {who}"},
+        {"check": "from the main plan", "ok": bool(version) and version == working and v.get("status") == "open",
+         "says": f"from {name}, the plan everyone works in" if version == working else f"{name} is not the plan everyone works in — a request goes from that plan only"},
+        {"check": "pushed there", "ok": cell in planned_in(version),
+         "says": "a planned purchase on the open market pushed there" if cell in planned_in(version) else "nothing on the open market is pushed there on that material, plant, source and period — push it first"},
+        {"check": "not yet asked for", "ok": bool(offer),
+         "says": f"{offer['quantity']:,.0f} to ask for" if offer else "everything planned there is already sent and has no order yet"},
+        {"check": "why it is bought", "ok": reason in REASONS, "says": REASONS.get(reason, "choose a reason from the list")},
+    ]
+    placed = receipts.judge(checks)
+    if not placed:
+        return checks, False, None
+    s = _sources().get(src) or {}
+    receipt = next((r for r in (W.standing(version) or {}).get("receipts") or [] if _cell(r) == cell), {})
+    price = s.get("price") if s.get("price") not in (None, "") else receipt.get("price")
+    if price in (None, ""):
+        r = q("select price from plan.input_price_in_force where version_id = ? and input_code = ? and period = ?", version, i, per)
+        price = r[0]["price"] if r else None
+    cal = _periods()
+    span = next((c for c in cal if c["period"] == per), {})
+    at = dt.datetime.now()
+    day = at.strftime("%y%m%d")
+    n = 1 + sum(1 for ref in reqs if ref.startswith(f"RQ-{day}-"))
+    ref = f"RQ-{day}-{n:03d}"
+    by = place_by(per, int(s.get("lead_periods") or 0), cal)
+    mat = (q("select material_name, base_uom from dims.dim_input_material where material_code = ?", i) or [{}])[0]
+    plant = (q("select node_name from dims.dim_node where node_code = ?", pl) or [{}])[0]
+    close = next((c["period_end"] for c in cal if c["period"] == v.get("from_period")), None)
+    row = {"reference": ref, "material": i, "material_name": mat.get("material_name") or i, "plant": pl, "plant_name": plant.get("node_name") or pl,
+           "quantity": f"{offer['quantity']:g}", "unit": mat.get("base_uom") or "", "needed_in": per.replace("P", " P", 1),
+           "needed_from": str(span.get("period_start") or "")[:10], "needed_to": str(span.get("period_end") or "")[:10], "place_by": by or "",
+           "source": src, "supplier": s.get("supplier") or "", "price": "" if price in (None, "") else f"{float(price):g}", "reason": REASONS[reason],
+           "requested_by": who, "requested_at": at.isoformat(timespec="seconds"), "position_at": str(close or "")[:10]}
+    _outbox().mkdir(parents=True, exist_ok=True)
+    path = _outbox() / f"{ref}.csv"
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FILE_COLUMNS)
+        w.writeheader()
+        w.writerow(row)
+    REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "send", "request_ref": ref, "version_id": version, "input_code": i,
+                     "plant_code": pl, "source_code": src, "period": per, "quantity": offer["quantity"], "price": row["price"], "place_by": by or "",
+                     "reason": reason, "entered_by": who, "entered_at": row["requested_at"], "by_agent": "false"}], who)
+    checks.append({"check": "written for the ERP", "ok": True, "says": f"{ref}: {offer['quantity']:,.0f} {row['unit']} of {row['material_name']} at {row['plant_name']}, "
+                                                                     f"needed in {row['needed_in']}, place by {by or '—'} — {path.name}"})
+    return checks, True, {**row, "file": str(path)}
+
+
+def not_coming(who: str, ref: str) -> tuple[list[dict], bool]:
+    """Its owner marks a request refused or dropped: what is sent on it may be asked for again."""
+    from . import reads
+    r = requests_all().get(ref)
+    checks = [{"check": "a request sent", "ok": bool(r), "says": ref if r else f"no request {ref}"}]
+    if r:
+        checks += [reads.entering(who, FACT, r["plant_code"]),
+                   {"check": "not marked already", "ok": not r["not_coming"], "says": "marked not coming before" if r["not_coming"] else "sent, no order yet" if not answered(W.pushed_links()).get(ref) else "it has an order"}]
+    placed = receipts.judge(checks)
+    if placed:
+        at = dt.datetime.now()
+        REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "not_coming", "request_ref": ref, "version_id": r["version_id"],
+                         "input_code": r["input_code"], "plant_code": r["plant_code"], "source_code": r["source_code"], "period": r["period"],
+                         "entered_by": who, "entered_at": at.isoformat(timespec="seconds"), "by_agent": "false"}], who)
+    return checks, placed
+
+
+# ── the tie-out: one list ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def tie_out(orders: list[dict], said: dict, reqs: dict[str, dict], plants: set[str], planned_now, to_send: list[dict] | None = None,
+            main: dict | None = None) -> list[dict]:
+    """The list, one table. `orders` — the order lines standing in the plan read, at `plants`; `said` — the links said;
+    `planned_now(cell)` — the planned amount now on a material, plant, source and period, with how it stands; `to_send` — what
+    can be sent, where the reader may; `main` — each order line as it stands in the main plan, where the reader pushes them."""
+    reg = _sources()
+    market = lambda src: not src or (reg.get(src) or {}).get("kind") == "market"
+    has = answered(said)
+    for o in orders:                                  # the lines in the plan read, whatever the warehouse holds yet
+        ln = link_of(o, said)
+        if ln.get("link") and ln["link"] != W.NO_REQUEST and not any(x["order_no"] == o["order_no"] and x["line_no"] == o["line_no"] for x in has.get(ln["link"], [])):
+            has.setdefault(ln["link"], []).append(o)
+    rows: list[dict] = []
+
+    def in_main(o: dict) -> str | None:
+        if main is None:
+            return None
+        t = main.get((o["order_no"], o["line_no"]))
+        return "new" if not t else "as pushed" if abs(_num(t["quantity"]) - _num(o["quantity"])) < EPS and t["period"] == o["period"] else "changed"
+
+    groups: dict[tuple, list[dict]] = {}
+    for o in orders:
+        if o["plant_code"] not in plants:
+            continue
+        if not market(o.get("source_code")):
+            groups.setdefault((o.get("source_code") or "", o["plant_code"], o["period"]), []).append(o)
+            continue
+        ln = link_of(o, said)
+        cell = (o["input_code"], o["plant_code"], o.get("source_code") or "", o["period"])
+        pn = planned_now(cell)
+        r = reqs.get(ln.get("link") or "")
+        row = {"kind": "order", "order_no": o["order_no"], "line_no": o["line_no"], "orders": [o], "input_code": o["input_code"], "plant_code": o["plant_code"],
+               "source_code": o.get("source_code") or "", "supplier": o.get("supplier"), "period": o["period"], "ordered": _num(o["quantity"]),
+               "delivered": o.get("delivered"), "planned": pn, "link": ln, "request": r, "in_main": in_main(o), "diff": [],
+               "counts_both": bool(pn and _num(pn.get("quantity")) > EPS)}
+        if r:
+            total = sum(_num(x["quantity"]) for x in has.get(r["request_ref"], []))
+            if abs(total - r["quantity"]) > EPS:
+                row["diff"].append(f"{total - r['quantity']:+,.0f} on what was sent" + (" (with its other orders)" if len(has.get(r['request_ref'], [])) > 1 else ""))
+            if o["period"] != r["period"]:
+                row["diff"].append(f"period {r['period'].replace('P', ' P', 1)} → {o['period'].replace('P', ' P', 1)}")
+            if (o.get("source_code") or "") != (r.get("source_code") or ""):
+                row["diff"].append(f"source {r.get('source_code') or 'none'} → {o.get('source_code') or 'none'}")
+            row["tie"] = "differently" if row["diff"] else "as_sent"
+            row["reason"] = r.get("reason")
+        else:
+            row["tie"] = "never_sent"
+            row["reason"] = ln.get("link_reason") if ln.get("link") == W.NO_REQUEST else None
+            if ln.get("link") and ln["link"] != W.NO_REQUEST:
+                row["diff"].append(f"answers {ln['link']}, which is not on record")
+        rows.append(row)
+    for (src, pl, per), os_ in sorted(groups.items()):
+        ins = {in_main(o) for o in os_} - {None}
+        rows.append({"kind": "contract", "orders": os_, "input_code": os_[0]["input_code"], "plant_code": pl, "source_code": src, "supplier": os_[0].get("supplier"),
+                     "period": per, "ordered": sum(_num(o["quantity"]) for o in os_), "planned": planned_now((os_[0]["input_code"], pl, src, per)),
+                     "tie": "drawn", "diff": [], "reason": None, "link": None, "request": None, "counts_both": False,
+                     "in_main": None if not ins else "as pushed" if ins == {"as pushed"} else "new" if ins == {"new"} else "changed"})
+    for ref, r in sorted(reqs.items()):
+        if r["plant_code"] not in plants or has.get(ref):
+            continue
+        cell = _cell(r)
+        pn = planned_now(cell)
+        diff = []
+        if pn is not None and abs(_num(pn.get("quantity")) - r["quantity"]) > EPS:
+            diff.append(f"planned now {_num(pn.get('quantity')) - r['quantity']:+,.0f} on what was sent")
+        rows.append({"kind": "request", "orders": [], "input_code": r["input_code"], "plant_code": r["plant_code"], "source_code": r.get("source_code") or "",
+                     "supplier": (reg.get(r.get("source_code") or "") or {}).get("supplier"), "period": r["period"], "ordered": None, "planned": pn,
+                     "request": r, "tie": "not_coming" if r["not_coming"] else "sent", "diff": diff, "reason": r.get("reason"), "link": None,
+                     "in_main": None, "counts_both": False})
+    for x in to_send or []:
+        cell = (x["input_code"], x["plant_code"], x["source_code"], x["period"])
+        rows.append({"kind": "to_send", "orders": [], "input_code": x["input_code"], "plant_code": x["plant_code"], "source_code": x["source_code"],
+                     "supplier": (reg.get(x["source_code"]) or {}).get("supplier"), "period": x["period"], "ordered": None, "planned": planned_now(cell),
+                     "to_send": x, "request": None, "tie": "to_send", "diff": [], "reason": None, "link": None, "in_main": None, "counts_both": False})
+    order = list(TIE)
+    rows.sort(key=lambda r: (order.index(r["tie"]), r["input_code"], r["plant_code"], r["period"], r.get("order_no") or ""))
+    return rows
+
+
+def filtered(rows: list[dict], args) -> tuple[list[dict], dict]:
+    """The list under its filters — how it ties out, the material, the plant — each a filter of its own."""
+    f = {"tie": args.get("tie") or "", "material": args.get("material") or "", "plant": args.get("plant") or ""}
+    out = [r for r in rows if (not f["tie"] or r["tie"] == f["tie"]) and (not f["material"] or r["input_code"] == f["material"])
+           and (not f["plant"] or r["plant_code"] == f["plant"])]
+    return out, f
+
+
+# One table for both pages: actions first where the reader may act (My plans), none on the reading from the main plan.
+TABLE = """{% macro tie_table(rows, all_rows, f, acts, anchor, keep) %}
+<form class="row filters" method="get" action="{{ request.path }}#{{ anchor }}">{% for k, v in keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<label class="small">How it ties out <select name="tie" onchange="this.form.submit()"><option value="">all</option>{% for k, w in tie_said.items() %}<option value="{{ k }}" {{ 'selected' if f.tie == k }}>{{ w }} ({{ all_rows|selectattr('tie', 'equalto', k)|list|length }})</option>{% endfor %}</select></label>
+<label class="small">Material <select name="material" onchange="this.form.submit()"><option value="">all</option>{% for m in all_rows|map(attribute='input_code')|unique|sort %}<option value="{{ m }}" {{ 'selected' if f.material == m }}>{{ names.get(m, m) }}</option>{% endfor %}</select></label>
+<label class="small">Plant <select name="plant" onchange="this.form.submit()"><option value="">all</option>{% for pl in all_rows|map(attribute='plant_code')|unique|sort %}<option value="{{ pl }}" {{ 'selected' if f.plant == pl }}>{{ plants.get(pl, pl) }}</option>{% endfor %}</select></label>
+<noscript><button class="act">Show</button></noscript></form>
+<table class="tie"><thead><tr>{% if acts %}<th></th>{% endif %}<th>How it ties out</th><th>Order</th><th>Material</th><th>Plant</th><th>Source</th><th>Period</th><th class="n">Sent</th><th class="n">Ordered</th><th class="n">Planned now</th><th>Difference</th><th>Why bought</th>{% if keep.purchasing is defined %}<th>In the main plan</th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr>
+{% if acts %}<td class="acts">{% if r.kind == 'to_send' and r.may_send %}<form class="inline" method="post" action="{{ url_for('plan.supply_request_send') }}"><input type="hidden" name="cell" value="{{ r.input_code }}|{{ r.plant_code }}|{{ r.source_code }}|{{ r.period }}"><input type="hidden" name="back" value="{{ back }}"><select name="reason" required><option value="">why…</option>{% for k, w in reasons.items() %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select> <button class="act">Send</button></form>
+{% elif r.kind == 'order' %}{% if r.may_link %}<details><summary class="button act">Link</summary><form method="post" action="{{ url_for('plan.supply_order_link') }}"><input type="hidden" name="order" value="{{ r.order_no }}|{{ r.line_no }}"><input type="hidden" name="back" value="{{ back }}">
+<select name="link">{% for x in r.choices %}<option value="{{ x.request_ref }}" {{ 'selected' if r.link.link == x.request_ref }}>answers {{ x.request_ref }} — {{ '{:,.0f}'.format(x.quantity) }} in {{ per(x.period) }}</option>{% endfor %}<option value="none" {{ 'selected' if r.link.link == 'none' }}>answers no request</option></select>
+<select name="reason"><option value="">why bought, if no request…</option>{% for k, w in reasons.items() %}<option value="{{ k }}" {{ 'selected' if r.link.link_reason == k }}>{{ w }}</option>{% endfor %}</select> <button class="act">Say</button></form></details>{% endif %}{% if r.lower %}<a class="button act" href="{{ r.lower }}">Lower</a>{% endif %}
+{% elif r.kind == 'request' and r.tie == 'sent' and r.may_send %}<form class="inline" method="post" action="{{ url_for('plan.supply_request_not_coming') }}"><input type="hidden" name="ref" value="{{ r.request.request_ref }}"><input type="hidden" name="back" value="{{ back }}"><button class="act" title="the ERP refused or dropped it: what was sent may be asked for again">Not coming</button></form>{% if r.lower %} <a class="button act" href="{{ r.lower }}">Lower</a>{% endif %}{% endif %}</td>{% endif %}
+<td><b>{{ tie_said[r.tie] }}</b>{% if r.kind == 'order' and r.link.link %}<div class="small muted">{% if r.link.by_reference %}by the reference on the order{% elif r.link.own %}said by you{% if not r.link_pushed %} — goes with the next push{% endif %}{% else %}said by {{ r.link.linked_by }}{% endif %}</div>{% endif %}</td>
+<td class="small">{% if r.kind == 'contract' %}{% for o in r.orders %}{{ o.order_no }}/{{ o.line_no }}{{ ', ' if not loop.last }}{% endfor %}<div class="muted">{{ r.orders|length }} call-off{{ '' if r.orders|length == 1 else 's' }}</div>{% elif r.orders %}{{ r.order_no }}/{{ r.line_no }}{% if r.delivered %}<div class="muted">delivered</div>{% endif %}{% elif r.request %}<span class="muted">none</span>{% endif %}</td>
+<td>{{ names.get(r.input_code, r.input_code) }}</td><td>{{ plants.get(r.plant_code, r.plant_code) }}</td>
+<td class="small">{{ r.supplier or '' }}<div class="muted">{{ r.source_code or 'open market' }}</div></td><td>{{ per(r.period) }}</td>
+<td class="n">{% if r.request %}{{ '{:,.0f}'.format(r.request.quantity) }}<div class="small muted">{{ r.request.request_ref }} · {{ when(r.request.entered_at) }} by {{ r.request.entered_by }} · from {{ r.request.version_id|plan }}{% if r.request.period != r.period %} · for {{ per(r.request.period) }}{% endif %}{% if r.request.not_coming %} · marked not coming by {{ r.request.not_coming.by }}{% endif %}</div>{% elif r.to_send %}<span class="muted">to send</span> {{ '{:,.0f}'.format(r.to_send.quantity) }}<div class="small muted">pushed in {{ r.to_send.version|plan }}: {{ '{:,.0f}'.format(r.to_send.planned) }}{% if r.to_send.sent_open %}, {{ '{:,.0f}'.format(r.to_send.sent_open) }} sent with no order yet{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
+<td class="n">{{ '{:,.0f}'.format(r.ordered) if r.ordered is not none else '' }}</td>
+<td class="n">{% if r.planned %}{{ '{:,.0f}'.format(r.planned.quantity) }}{% if r.planned.said %}<div class="small muted">{{ r.planned.said }}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+<td class="small">{{ r.diff|join('; ') }}{% if r.counts_both %}<div class="warn-text">the balance counts this order and the planned amount both until you lower it</div>{% endif %}{% if r.to_send and r.to_send.ordered_before %}<div class="muted">an order answers an earlier request here; lower the plan first if it covers this</div>{% endif %}</td>
+<td class="small">{{ reasons.get(r.reason, r.reason or '') }}</td>
+{% if keep.purchasing is defined %}<td class="small">{% if r.in_main == 'new' %}<b>new</b>{% elif r.in_main == 'changed' %}<b>changed</b>{% elif r.in_main %}{{ r.in_main }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+</tr>{% else %}<tr><td colspan="13" class="muted">Nothing under these filters.</td></tr>{% endfor %}
+</tbody></table>
+<style>table.tie td{vertical-align:top} table.tie details summary{list-style:none;cursor:pointer;display:inline-block} table.tie details[open] form{margin-top:.4rem;display:flex;flex-wrap:wrap;gap:.3rem}
+table.tie td.acts{white-space:nowrap} .warn-text{font-weight:600} form.filters{gap:1rem;margin:.4rem 0 .6rem}</style>
+{% endmacro %}"""
+
+
+def common() -> dict:
+    """What both pages give the table."""
+    from .purchases import per, when
+    return {"tie_said": TIE, "reasons": REASONS, "per": per, "when": when,
+            "plants": {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")},
+            "names": {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_input_material")}}
+
+
+def main_plan_rows(version: str) -> list[dict]:
+    """The list as the main plan reads it: the orders standing there, the links pushed, every request, and what can be sent
+    from it if it is the plan everyone works in. Read only."""
+    try:
+        orders = q("select * from plan.scheduled_receipt where version_id = ?", version)
+    except Busy:
+        raise
+    except Exception:                                 # noqa: BLE001 — a warehouse before the orders stood by plan
+        orders = []
+    said = W.pushed_links()
+    reqs = requests_all()
+    both = planned_in(version, None)
+    plants = {r["plant_code"] for r in q("select distinct plant_code from dims.ref_key_material")}
+
+    def planned_now(cell):
+        x = both.get(cell)
+        return None if x is None else {"quantity": x, "said": "pushed"}
+    to_send = [{**x, "version": version} for x in sendable(version, reqs, said)] if version == working_scenario() else []
+    return tie_out(orders, said, reqs, plants, planned_now, to_send)
+
+
+PAGE = TABLE + """<h1>Orders against plan<small>{{ version|planfull }} · each order tied back to the plan, and each request sent to the ERP · read only</small></h1>
+<div class="cards">{% for k, w in tie_said.items() %}<div class="card stat"><span>{{ w|capitalize }}</span><b>{{ all_rows|selectattr('tie', 'equalto', k)|list|length }}</b></div>{% endfor %}</div>
+{% if not working %}<p class="hint">Requests go to the ERP from {{ working_id|planfull if working_id else 'the plan everyone works in' }} only; this plan shows what was sent from any plan, and nothing to send.</p>{% endif %}
+{{ tie_table(rows, all_rows, f, False, 'list', keep) }}
+<p class="hint" id="list">Open-market orders show a line each; orders on a contract show one line for each contract, plant and period, and need nothing from the planner. A request is kept as it was sent — the quantity, the period, when, by whom and from which plan — whichever plan is open now. What an order answers is said by whoever plans with the orders at its plant, and goes into the plan when they push the orders; until someone says, the reference the order came with says it. Nothing is netted: the planned amount stays as the planner left it, and until they lower it the balance counts the order and the plan both. Requests are sent and orders linked on My plans.</p>"""
+
+
+def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
+    from . import reads
+
+    @bp.get("/supply/orders")
+    def orders_against_plan():
+        try:
+            version = ctx_fn().get("version") or reads.default_version()
+            rows = main_plan_rows(version) if version else []
+            shown, f = filtered(rows, request.args)
+            w = working_scenario()
+            return page(PAGE, title="Orders against plan", active="orders_against_plan", width="1280px", version=version, rows=shown, all_rows=rows, f=f,
+                        keep={}, back="", working=version == w, working_id=w, **common())
+        except Busy as e:
+            return busy("Orders against plan", e)

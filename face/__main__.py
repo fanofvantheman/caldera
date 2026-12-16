@@ -23,6 +23,7 @@ from chassis.warehouse import Busy, q
 from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, controlled_refused, held_of, roles, session, setup_refused
 from . import reads
 from . import my_plans
+from . import supply_requests
 from . import planning_roles
 from . import graph
 from . import plan_list
@@ -2947,6 +2948,7 @@ stages.register(plan, _page, _who, _ctx, _busy, session, roles)
 overrides.register(plan, _page, _who, _ctx, _busy, session, roles, _run_plan, SCOPED)
 supersession.register(plan, _page, _who, _ctx, _busy, session, roles)
 reviews.register(plan, _page, _who, _ctx, _busy, session, roles)
+supply_requests.register(plan, _page, _who, _ctx, _busy, session, roles)
 
 
 def main() -> None:
