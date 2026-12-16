@@ -76,6 +76,8 @@ WITH t AS (SELECT * FROM (VALUES
   ('bills_in_use',             'Bills of materials in use',    'calculated', NULL, 13, 'ibp', 'Materials'),
   ('expected_supply',          'Supply expected against contract',      'standing',   NULL, 25, 'ibp', 'Materials'),
   ('bills_of_materials',       'Bills of materials',      'standing',   NULL, 12, 'ibp', 'Supply'),
+  -- whether a bill may be run, answered for apart from the bill being right (ambiguity #390)
+  ('bill_approvals',           'Approval of bills of materials', 'standing', NULL, 12, 'ibp', 'Supply'),
   ('supply_allocation',        'Allocation of supply to production', 'calculated', NULL, 19, 'ibp', 'Materials'),
   -- what the default cut of a shortage runs through (ambiguity #343 (d)): declared, A to D, standing
   ('customer_class',           'Customer class',                     'standing',   NULL, 2, 'ibp', 'Demand'),
@@ -133,6 +135,7 @@ s AS (SELECT * FROM (VALUES
   ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or an approved alternate.'),
   ('expected_supply',          'given', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
   ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a case of each product takes of each key component at each plant, by bill.'),
+  ('bill_approvals',           'given', 'none', 'none', NULL, NULL, 'Whether each bill of materials is approved to be run at its plant, by whom and when.'),
   ('supply_allocation',        'managed', NULL, 'none', NULL, NULL, 'What a key raw material at a plant is given to in a period: made into another material, packed beyond demand, shared among the products that take it where there is not enough for all, or sold.'),
   ('customer_class',           'given', 'none', 'none', NULL, NULL, 'The class of each customer, A to D: the order a shortage is cut in.'),
   ('product_class',            'given', 'none', 'none', NULL, NULL, 'The class of each product, A to D: the order a shortage is cut in.'),
@@ -151,9 +154,9 @@ s AS (SELECT * FROM (VALUES
 ) AS s (fact, fact_role, physical, financial, valued_in, gap_kind, says)),
 -- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
--- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes
+-- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it), the approval of bills and the two classes
 n AS (SELECT * FROM (VALUES ('raw_material_cover'), ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
-  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class')) AS n (fact))
+  ('labour_rates'), ('bills_of_materials'), ('bill_approvals'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class')) AS n (fact))
 SELECT t.fact, t.fact_name,
        -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)); no longer typed
        (SELECT string_agg(d.level, ' × ' ORDER BY d.ord) FROM dims.ref_fact_dimension d WHERE d.fact = t.fact) AS grain,
