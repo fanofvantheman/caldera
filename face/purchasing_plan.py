@@ -1295,8 +1295,9 @@ def keeps_orders(p: dict, plant: str) -> bool:
 
 
 def close_date(p: dict):
-    """The day the plan's actuals close: the end of its last actual period, from its copy of the calendar."""
-    return next((r["period_end"] for r in structures(p, "dims.dim_period") if r["period"] == p["actuals_to"]), None)
+    """The day the plan's actuals close: the end of its last actual period, from its copy of the calendar — none where the copy
+    was taken before the calendar carried its days, and the plan then holds no orders of its own until it is refreshed."""
+    return next((r.get("period_end") for r in structures(p, "dims.dim_period") if r["period"] == p["actuals_to"]), None)
 
 
 def orders_held(p: dict, plant: str) -> list[dict]:
