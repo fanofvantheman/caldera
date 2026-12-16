@@ -197,6 +197,10 @@ def main() -> None:
     # the allocation of supply standing in an IBP plan, pushed from a purchasing plan (ambiguity #302 (e)): none until one is
     header_only(Path(args.out) / "plan" / "reg_allocation.csv", ["act_id", "version_id", "input_code", "plant_code", "period", "use_kind", "use", "quantity",
                                                                  "cases", "entered_by", "entered_at"])
+    # the planned requirement standing in an IBP plan, pushed whole from a purchasing plan a plant at a time (ambiguity #387 (f)):
+    # none until one is; until then the main plan reads the calculation
+    header_only(Path(args.out) / "plan" / "reg_planned_requirement.csv", ["act_id", "version_id", "input_code", "plant_code", "period", "quantity", "calculated",
+                                                                          "adjusted", "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_sourcing.csv", ["act_id", "node_code", "material_code", "plant_code", "share", "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_production_act.csv", ["act_id", "action", "withdraws", "version_id", "material_code", "plant_code", "period",
                                                                      "quantity", "reason", "entered_by", "entered_at"])

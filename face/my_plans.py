@@ -15,7 +15,7 @@ from . import overrides, purchasing_plan as W, reviews
 from .purchases import VERB, per, when
 from .words import said
 
-PLAN_FACTS = ("purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
+PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
 
 PAGE = """<h1>My plans<small>the material plans you keep · what each depends on · what you have pushed to the main plan</small></h1>
 <div class="cards">
@@ -142,6 +142,10 @@ def _pull_doubt(pid: str, plant: str) -> str:
     n["supply_allocation"] = sum(1 for a in W.allocation(pid) if a["plant_code"] == plant)
     said = {**W.PIECE_SAID, "supply_allocation": "allocation lines"}
     out = [f"{said.get(f, f)} ({k})" for f, k in n.items() if f in doubted and k]
+    p = W.plan(pid)
+    if W.REQ_FACT in doubted and p and any(r["plant_code"] == plant for r in W.planned(pid)):     # the planned amount was filled from the copy held (#387)
+        k = len(W.adjusted(pid, plant))
+        out.insert(0, said[W.REQ_FACT] + (f" ({k} adjusted)" if k else ""))
     return ", ".join(out)
 
 

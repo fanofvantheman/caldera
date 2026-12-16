@@ -36,6 +36,8 @@ WITH t AS (SELECT * FROM (VALUES
   ('demand_forecast',          'Sales demand forecast', 'calculated', NULL, 1, 'ibp', 'Demand'),
   ('production_quantities',    'Production quantities',    'calculated', NULL, 7, 'ibp', 'Supply'),
   ('raw_material_requirements','Raw material requirements',    'calculated', NULL, 14, 'ibp', 'Materials'),
+  -- the requirement as its owner holds it, beside the calculated one (ambiguity #387): what is adjusted and pushed
+  ('planned_requirement',      'Planned raw material requirements', 'calculated', NULL, 14, 'ibp', 'Materials'),
   ('inventory_targets',        'Inventory target levels',              'standing',   NULL, 4, 'ibp', 'Distribution'),
   -- what is bought, as two facts (ambiguity #372): the planner's call-off of what is agreed, and the buy beyond it — the source says which
   ('purchases_under_contract', 'Planned purchases under contract', 'calculated', 'register.supply_plan.maintain', 15, 'ibp', 'Materials'),
@@ -95,6 +97,7 @@ s AS (SELECT * FROM (VALUES
   ('demand_forecast',          'managed', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
   ('production_quantities',    'managed', NULL, 'none', NULL, NULL, 'The cases each plant is to make of each product in each period.'),
   ('raw_material_requirements','step', NULL, '$', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
+  ('planned_requirement',      'managed', NULL, NULL, NULL, NULL, 'What production is planned to draw of each key raw material at each plant in each period, as its owner holds it: filled from the calculated requirement, adjusted by its owner with a reason, and pushed whole. The material balance is worked from it; the calculated requirement is shown beside it, at policy.'),
   ('inventory_targets',        'given', NULL, 'none', NULL, NULL, 'The stock each stocking point is to hold of each material.'),
   ('purchases_under_contract', 'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned against a supply contract, at each plant in each period: what is to be called off of what has been agreed.'),
   ('purchases_open_market',    'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned from the open market, at each plant in each period: what is to be bought beyond what has been agreed.'),

@@ -12,6 +12,10 @@ grades of certainty (#300). Another plan — one of the person's own, or what st
 chosen to compare with: each row then shows its difference beneath it (#287's standard, amount or percent held for the
 person in the browser, the same setting as every other table carrying it).
 
+Usage in production is the planned requirement (ambiguity #387): the materials planner's at their plant, filled from the
+plan's calculation, adjusted behind the row with a reason and refreshed by choice; the calculation itself is shown beneath it
+and beneath the projected closing, *at policy*, for reference.
+
 The calculation is `calc.purchases`, the warehouse's, over the plan's copies (face/purchasing_plan.py)."""
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from . import bills, purchasing_plan as W
 from .figures import LIST_STYLE
 
 CFACT, MFACT, TFACT, AFACT = "purchases_under_contract", "purchases_open_market", "material_transfers", "supply_allocation"
+RFACT = "planned_requirement"
 
 
 def fact_of(source: dict | None) -> str:
@@ -46,6 +51,7 @@ BAL_STYLE = """<style>
 table.bal tr.sum td{font-weight:600;border-top:1px solid var(--ink)}td.short,b.shortmark{font-weight:700;box-shadow:inset 0 -2px 0 var(--ink)}
 .soft-mark{border-bottom:1px dashed var(--ink)}
 tr.sub td{font-size:.72rem;color:var(--muted);background:rgba(0,0,0,.025)}tr.sub td:first-child{padding-left:1.4rem;font-style:italic}
+tr.ref td{color:var(--muted);font-size:.8rem}tr.ref td:first-child{padding-left:1.4rem}.adj-mark{border-bottom:2px dotted var(--ink);cursor:help}
 td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line,#ccc) 5px 6px)}tr.reg td{background:var(--soft);font-weight:600}
 .barrow{display:flex;gap:1.2rem;align-items:center;flex-wrap:wrap;margin-top:.9rem}.barrow input,.barrow select{font:inherit;padding:.2rem .4rem}
 .cbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:.3rem 0 .4rem;font-size:.72rem}.cbar .lab{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.62rem;margin-right:3px}.cbar a,.cbar b{font-weight:400;padding:1px 7px;border:1px solid var(--rule,#ccc);border-radius:999px;color:var(--muted);cursor:pointer;text-decoration:none}.cbar .on{color:var(--ink);border-color:var(--ink)}.cbar .seg{margin-left:6px;display:inline-flex}.cbar .seg a{border-radius:0}.cbar .seg a:first-child{border-radius:999px 0 0 999px}.cbar .seg a:last-child{border-radius:0 999px 999px 0;margin-left:-1px}
@@ -63,12 +69,12 @@ PAGE = """<h1 title="{% filter striptags %}The balance of one key material at on
 {% if grades %}<p class="small muted">The closing at {{ per(last) }} rests on: {% for g, x in grades %}<b>{{ q0(x) }}</b> {{ g }}{{ ' · ' if not loop.last }}{% endfor %}.</p>{% endif %}
 {% if cmp %}<p class="cbar"><span class="lab">Compared with</span><b class="on fx">{{ cmp_name }}</b><span class="seg"><a data-cpct="0">Amount</a><a data-cpct="1">%</a></span>{% if cmp_says %}<span class="small muted">&nbsp;{{ cmp_says }}</span>{% endif %}</p>{% endif %}
 <div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
-{% for r in table %}<tr class="{{ 'pick' if r.pick }}{{ ' chosen' if r.pick and r.pick == row }}{{ ' sum' if r.sum }}">
+{% for r in table %}<tr class="{{ 'pick' if r.pick }}{{ ' chosen' if r.pick and r.pick == row }}{{ ' sum' if r.sum }}{{ ' ref' if r.ref }}">
 <td>{% if r.pick %}<a class="rowpick" href="{{ here(row=None if r.pick == row else r.pick) }}"><span class="caret">{{ '▾' if r.pick == row else '▸' }}</span>{{ r.name }}</a>{% else %}<span class="caret"></span>{{ r.name }}{% endif %}<span class="from">{{ r.src }}</span></td>
-{% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
+{% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.adj and r.adj[loop.index0] is not none %}<span class="adj-mark" title="adjusted by its owner{{ ': ' ~ r.adj[loop.index0] if r.adj[loop.index0] }}">{{ q0(v) if v else '0' }}</span>{% elif r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
 {% if cmp and r.c %}<tr class="sub"><td>{{ cmp_short }}</td>{% for x in periods %}{% set a = r.v[loop.index0] %}{% set b = r.c[loop.index0] %}{% if b is none %}<td class="cv none"></td>{% elif (a - b)|abs < 0.5 %}<td class="cv none" title="{{ cmp_name }}: {{ q0(b) }}">·</td>{% else %}<td class="cv" data-amt="{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}" data-pct="{{ (('+' if a > b else '−') ~ '%.1f'|format(((a - b) / b * 100)|abs) ~ '%') if b > 0 else '' }}" title="{{ cmp_name }}: {{ q0(b) }}">{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}</td>{% endif %}{% endfor %}</tr>{% endif %}
 {% endfor %}</tbody></table></div>
-<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }}</p>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference</p>
 <div class="behind" id="behind">{{ behind|safe }}</div>
 {% endif %}
 {% if last_receipt %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
@@ -92,10 +98,10 @@ IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stan
 {% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan.</p>
 {% else %}
 <div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
-{% for r in table %}<tr class="{{ ' sum' if r.sum }}"><td><span class="caret"></span>{{ r.name }}<span class="from">{{ r.src }}</span></td>
-{% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
+{% for r in table %}<tr class="{{ ' sum' if r.sum }}{{ ' ref' if r.ref }}"><td><span class="caret"></span>{{ r.name }}<span class="from">{{ r.src }}</span></td>
+{% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.adj and r.adj[loop.index0] is not none %}<span class="adj-mark" title="adjusted by its owner{{ ': ' ~ r.adj[loop.index0] if r.adj[loop.index0] }}">{{ q0(v) if v else '0' }}</span>{% elif r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
-<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }}</p>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference</p>
 {% endif %}""" + LIST_STYLE + BAL_STYLE
 
 
@@ -155,7 +161,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return {r["period"]: r for r in rows}, f"as it stands in {name}", "at the last run; rows the warehouse does not yet split are blank until its rebuild"
         return None, "", ""
 
-    def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False, takes_here: bool = False) -> list[dict]:
+    def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False, takes_here: bool = False, adj: list | None = None) -> list[dict]:
         g = lambda k, sign=1: [sign * _f(r.get(k)) for r in rows]
         t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": None if fresh else "life"},
              {"key": "transit_quantity", "name": "Receipts in transit", "src": "ERP", "v": g("transit_quantity")},
@@ -169,7 +175,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
               {"key": "transfer_quantity", "name": "Transfers in and out", "src": "typed", "v": g("transfer_quantity"), "pick": "transfers"}]
         if made_here or any(_f(r.get("made_quantity")) for r in rows):       # an intermediate: what the allocation makes of another material (#308 (d))
             t.insert(3, {"key": "made_quantity", "name": "Receipts from own production", "src": "calculated", "v": g("made_quantity"), "pick": "made", "soft": [True] * len(rows)})
-        t.append({"key": "consumption_quantity", "name": "Usage in production", "src": "calculated", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1})
+        t.append({"key": "consumption_quantity", "name": "Usage in production", "src": "planned", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1, "adj": adj})
+        t.append({"key": "policy_requirement", "name": "Usage at policy", "src": "production through the bill in use", "v": g("policy_requirement", -1), "sign": -1, "ref": True})
         if made_here or any(_f(r.get("sold_quantity")) for r in rows):
             t.append({"key": "sold_quantity", "name": "Sales", "src": "typed", "v": g("sold_quantity", -1), "pick": "sales", "sign": -1})
         if takes_here or any(_f(r.get("taken_quantity")) for r in rows):     # what the allocation gives a making bill: leaves as a sale does (#367 (e))
@@ -178,6 +185,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             t.append({"key": "excess_quantity", "name": "Excess perishable stock", "src": "calculated", "v": g("excess_quantity", -1), "pick": "excess", "sign": -1})
         t.append({"key": "closing_quantity", "name": "Short of requirement" if fresh else "Projected closing", "src": "calculated", "v": g("closing_quantity"), "sum": True,
                   "mark": [bool(r.get("short") or r.get("below_cover")) for r in rows], "pick": "short" if any(r.get("short") for r in rows) else None})
+        t.append({"key": "policy_closing_quantity", "name": "Short of requirement at policy" if fresh else "Projected closing at policy", "src": "worked from usage at policy",
+                  "v": g("policy_closing_quantity"), "ref": True})
         return t
 
     def behind(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, plants: dict, periods: list[str], life) -> str:
@@ -336,8 +345,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             body = "".join(f"<tr><td>{escape(names_m.get(m, m))}</td><td class='small'>{escape(bills_names.get((plant, m, b), b))}</td>{_cells([v.get(r['period'], 0.0) for r in rows])}</tr>"
                            for (m, b), v in sorted(by.items(), key=lambda kv: -sum(kv[1].values())))
             return (f'<h2>Behind: usage in production<span class="count">{len({m for m, _ in by})} products consume this material here</span></h2>'
-                    '<p class="hint">Calculated from the production plan through the bill each product is on, nothing typed. An approved other bill may be put in use for chosen periods, below.</p>'
-                    + (f'<table class="bal">{_thead(["Product", "Bill in use"], periods)}<tbody>{body}<tr class="sum"><td colspan="2">Total — the row above</td>{_cells([_f(r.get("consumption_quantity")) for r in rows])}</tr></tbody></table>'
+                    + requirement_panel(p, rows, mat, plant, who, unit, periods, hidden)
+                    + '<p class="hint">Usage at policy is worked from the production plan through the bill each product is on, nothing typed. An approved other bill may be put in use for chosen periods, below: it moves usage at policy at once, and the planned amount only when it is refreshed.</p>'
+                    + (f'<table class="bal">{_thead(["Product", "Bill in use"], periods)}<tbody>{body}<tr class="sum"><td colspan="2">Total — usage at policy</td>{_cells([_f(r.get("policy_requirement")) for r in rows])}</tr></tbody></table>'
                        if body else "<p class='muted'>The split by product needs this plan's copies to hold production and the bills; take a new copy on My plans.</p>")
                     + bills.panel(p, who, plant))
         if row == "life":                                # stock by days of life left (#336)
@@ -385,6 +395,48 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 items.append(f"<li><b>Order {escape(no)} has moved to {escape(str(tr[-1]['due_date'])[:10])}</b>, first promised {escape(str(tr[0]['due_date'])[:10])}.</li>")
         return ('<h2>What needs attention</h2><p class="hint">Nothing is selected. Click a row of the balance to see and change what is behind it.</p>'
                 f'<ul class="todo">{"".join(items)}</ul>')
+
+    def requirement_panel(p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, periods: list[str], hidden: str) -> str:
+        """The planned requirement behind usage (ambiguity #387 (d)): the planned amount a period, typed over by whoever prepares it
+        at the plant, with a reason; and the refresh, at the plant, the whole fact — which lists the adjustments it would
+        overwrite and asks once whether to keep them."""
+        keeps = W.keeps_requirement(p, plant)
+        owner = (reads.fact_preparer(RFACT).get("type_name") or "nobody yet").lower()
+        if not keeps:
+            return (f'<p class="hint">The planned amount here is the main plan\'s, as its consumption copy holds it: it is held by the {escape(owner)} at this plant, '
+                    'who adjusts and pushes it. Pull the consumption on My plans to take it again.</p>')
+        may = reads.may_enter(who, RFACT, plant)
+        mine = {(r["input_code"], r["period"]): r for r in W.planned(p["id"]) if r["plant_code"] == plant}
+        cells = []
+        for r in rows:
+            c = mine.get((mat, r["period"])) or {}
+            is_adj = str(c.get("adjusted") or "").lower() == "true"
+            val = q0(_f(c.get("quantity"))).replace(",", "").replace("−", "-") if is_adj else ""
+            ph = q0(_f(r.get("policy_requirement"))).replace(",", "")
+            cells.append(f'<td class="n"><input class="cell" name="u|{r["period"]}" value="{val}" placeholder="{ph}" inputmode="decimal" title="{escape(c.get("reason") or "")}"></td>'
+                         if may else f'<td class="n">{q0(_f(r.get("consumption_quantity")))}</td>')
+        why = sorted({c.get("reason") or "" for c in mine.values() if str(c.get("adjusted") or "").lower() == "true" and c["input_code"] == mat} - {""})
+        adj = W.adjusted(p["id"], plant)
+        names = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(p, "dims.dim_input_material")}
+        listed = "".join(f"<tr><td>{escape(names.get(a['input_code'], a['input_code']))}</td><td>{per(a['period'])}</td><td class='n'>{q0(_f(a['quantity']))}</td>"
+                         f"<td class='n'>{q0(_f(a.get('calculated')))}</td><td class='small'>{escape(a.get('reason') or '')}</td></tr>" for a in adj)
+        refresh = (f'<form class="barrow" method="post" action="{url_for("plan.balance_requirement_refresh")}">{hidden}'
+                   + (f'<div style="flex-basis:100%"><b class="small">Refresh the planned requirement at this plant</b> — takes the plant\'s production again and sets every '
+                      f'material and period to usage at policy as it then stands. You have adjusted {len(adj)} cell{"s" if len(adj) != 1 else ""} here:</div>'
+                      f'<table class="bal"><thead><tr><th>Material</th><th>Period</th><th class="n">Planned</th><th class="n">At policy when filled</th><th>Reason</th></tr></thead><tbody>{listed}</tbody></table>'
+                      '<button class="act" name="keep" value="1">Refresh, keeping my adjustments</button><button class="act" name="keep" value="0">Refresh, overwriting them</button>'
+                      if adj else '<b class="small">Refresh the planned requirement at this plant</b><button class="act" name="keep" value="0">Refresh</button>'
+                      '<span class="small muted">takes the plant\'s production again and sets the planned amount to usage at policy as it then stands</span>')
+                   + '</form>') if may else ""
+        return (f'<h3>Planned requirement</h3><p class="hint">Usage in production is the planned amount, held by the {escape(owner)} at this plant: it was filled from usage at policy '
+                'and stands still while production moves, until it is refreshed. Type a figure to adjust a period, with a reason; empty it to take usage at policy as last filled. '
+                'Nothing in the main plan changes until you push from My plans.' + (f' Adjusted here: {escape("; ".join(why))}.' if why else "") + '</p>'
+                + (f'<form method="post" action="{url_for("plan.balance_requirement")}">{hidden}' if may else "")
+                + f'<div class="scroll"><table class="bal">{_thead(["Planned amount"], periods)}<tbody><tr><td></td>{"".join(cells)}</tr>'
+                f'<tr class="ref"><td>Usage at policy</td>{_cells([_f(r.get("policy_requirement")) for r in rows])}</tr></tbody></table></div>'
+                + (f'<div class="barrow"><label class="small">Reason <input name="reason" size="40" placeholder="why the planned amount differs"></label>'
+                   '<button class="act">Save in this plan</button></div></form>' if may else "")
+                + refresh)
 
     def season_says(rows: list[dict]) -> str:
         s_ = rows[0].get("season") or []
@@ -518,8 +570,14 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         head = " · ".join(x for x in [unit, "fresh, used in the period it arrives" if fresh else (f"cover {cover:g} period{'s' if cover != 1 else ''}" if cover else ""),
                                       f"{life} days of life when new" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
         whose = "You are looking at the main plan, not a material plan of yours" if W.plans(who) else "You keep no material plan reading it"
+        try:
+            pushed = {r["period"]: r for r in q("select period, adjusted, reason from plan.planned_requirement where version_id = ? and input_code = ? and plant_code = ?",
+                                                version, mat, plant)}
+        except Exception:            # noqa: BLE001 — a warehouse before the planned requirement
+            pushed = {}
+        adj = [((pushed[r["period"]].get("reason") or "") if (pushed.get(r["period"]) or {}).get("adjusted") else None) for r in rows]
         return page(IBP_PAGE, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
-                    mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table_of(rows, fresh, life) if rows else [],
+                    mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table_of(rows, fresh, life, adj=adj) if rows else [],
                     head=head, whose=whose, fresh=fresh, per=per, q0=q0)
 
     def view():
@@ -550,7 +608,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the main plan this plan reads")]
         made_here = any(b["output_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
         takes_here = any(b["input_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
-        table = table_of(rows, fresh, life, made_here, takes_here) if rows else []
+        mine_req = {r["period"]: r for r in W.planned(p["id"]) if r["plant_code"] == plant and r["input_code"] == mat} if W.keeps_requirement(p, plant) else {}
+        adj = [(mine_req[x].get("reason") or "") if str((mine_req.get(x) or {}).get("adjusted") or "").lower() == "true" else None for x in periods]
+        table = table_of(rows, fresh, life, made_here, takes_here, adj) if rows else []
         cmp, cmp_name, cmp_says = (compared(p, mat, plant, against, len(rows), periods) if against and rows else (None, "", ""))
         if cmp is not None:
             for t in table:
@@ -568,7 +628,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",
                     head=head, fresh=fresh, grades=grades, last=rows[-1]["period"] if rows else None, cmp=cmp is not None, cmp_name=cmp_name, cmp_says=cmp_says,
                     cmp_short=("vs " + cmp_name) if cmp_name else "", against=against, againsts=againsts, per=per, q0=q0, here=here,
-                    last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer", "balance.estimate", "balance.allocate") else None)
+                    last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer", "balance.estimate", "balance.allocate", "balance.requirement") else None)
 
     @bp.get("/purchasing/balance")
     def material_purchases():
@@ -639,6 +699,73 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         session.last = receipts.write("balance.plan", who, f"{len(cells)} cells", checks, kept)
         session.say(f"{len(cells)} planned purchase{'s' if len(cells) != 1 else ''} kept in {p['name']} — push from My plans to put them into the main plan" if kept
                     else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
+        return redirect(_back())
+
+    @bp.post("/purchasing/balance/requirement")
+    def balance_requirement():
+        """The planned requirement adjusted behind usage (#387 (d)): a figure typed a period, kept as typed, with a reason; a
+        figure emptied takes usage at policy as last filled. Only whoever prepares the planned requirement at the plant."""
+        f = request.form; who = who_fn(); p = _mine(who)
+        mat, plant = f.get("material") or "", f.get("plant") or ""
+        reason = (f.get("reason") or "").strip()
+        cells, bad = {}, []
+        if p and W.keeps_requirement(p, plant):
+            have = {r["period"]: r for r in W.planned(p["id"]) if r["plant_code"] == plant and r["input_code"] == mat}
+            for name, raw in f.items():
+                tag, _, period = name.partition("|")
+                if tag != "u" or period not in have:
+                    continue
+                raw = raw.strip().replace(",", "").replace("−", "-")
+                was = have[period]
+                is_adj = str(was.get("adjusted") or "").lower() == "true"
+                if raw == "":
+                    if is_adj:
+                        cells[(mat, plant, period)] = None
+                    continue
+                try:
+                    x = float(raw)
+                except ValueError:
+                    bad.append(f"{raw!r} in {per(period)}"); continue
+                if x < 0:
+                    bad.append(f"{per(period)}: a quantity not below zero"); continue
+                if is_adj and abs(_f(was.get("quantity")) - x) < 1e-9 and (was.get("reason") or "") == reason:
+                    continue
+                cells[(mat, plant, period)] = x
+        if any(v is not None for v in cells.values()) and not reason:
+            bad.append("an adjustment carries a reason")
+        checks = [reads.entering(who, RFACT, plant),
+                  {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
+                  {"check": "the planned requirement", "ok": bool(cells) and not bad,
+                   "says": "; ".join(bad) if bad else (f"{len(cells)} period{'s' if len(cells) != 1 else ''}" if cells else "nothing typed differs from what was shown")}]
+        kept = receipts.judge(checks)
+        if kept:
+            W.adjust(p["id"], cells, reason, who)
+        session.last = receipts.write("balance.requirement", who, f"{len(cells)} periods", checks, kept)
+        session.say(f"the planned requirement kept in {p['name']} — push from My plans to put it into the main plan" if kept
+                    else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
+        return redirect(_back())
+
+    @bp.post("/purchasing/balance/requirement/refresh")
+    def balance_requirement_refresh():
+        """A refresh of the planned requirement at a plant, the whole fact (#387 (d)): what was adjusted kept or overwritten, as
+        the owner chose on the list shown."""
+        f = request.form; who = who_fn(); p = _mine(who)
+        plant = f.get("plant") or ""
+        ok, says = False, ""
+        if p and reads.may_enter(who, RFACT, plant):
+            try:
+                got = W.refresh_requirement(p["id"], plant, who, keep=f.get("keep") == "1")
+                ok = True
+                says = (f"{got['moved']} cell{'s' if got['moved'] != 1 else ''} moved to usage at policy"
+                        + (f"; {got['kept']} adjustment{'s' if got['kept'] != 1 else ''} kept" if got["kept"] else "")
+                        + (f"; {got['overwritten']} adjustment{'s' if got['overwritten'] != 1 else ''} overwritten" if got["overwritten"] else ""))
+            except ValueError as e:
+                says = str(e)
+        else:
+            says = "not a plan of yours, or you do not prepare the planned requirement at this plant"
+        checks = [{"check": "the planned requirement refreshed", "ok": ok, "says": says}]
+        session.last = receipts.write("balance.requirement", who, says, checks, ok)
+        session.say(says if ok else "refused: " + says, ok)
         return redirect(_back())
 
     @bp.post("/purchasing/balance/source")

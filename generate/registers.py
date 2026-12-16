@@ -306,6 +306,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "demand_forecast": {"DEMAND_PLANNER": "prepare"},
     "production_quantities": {"PLANT_MANAGER": "prepare"},
     "raw_material_requirements": {"SUPPLY_PLANNER": "prepare"},
+    "planned_requirement": {"PURCHASING_MANAGER": "prepare"},      # the plant's materials planner holds the requirement as planned (ambiguity #387 (a))
     "inventory_targets": {"SUPPLY_PLANNER": "prepare"},
     "purchases_under_contract": {"PURCHASING_MANAGER": "prepare"},      # the plant's materials planner calls off what is agreed (ambiguity #372)
     "purchases_open_market": {"PROCUREMENT_MANAGER": "prepare"},        # the buy beyond it is procurement's

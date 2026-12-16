@@ -1,6 +1,7 @@
 """The material balance (DEC-20261116-04, DEC-20261120-02 point 7): each key raw material at each plant on each plan, period
 by period — opening, consumption, contracted receipts, additional receipts, transfers between plants, closing, in volume,
-value and cost basis.
+value and cost basis. Consumption is the planned requirement as it stands in the plan (plan.planned_requirement, ambiguity
+#387), and the closing is worked a second time from the calculated requirement for one reading, the closing at policy.
 Made by `calc.purchases`, the function the face's pages also call. Python because each period opens on the one before's
 closing (charter, scope default 2). Consumption is valued at the opening cost basis, and the costing reads that and
 nothing else (DEC-20261116-04 point 5). The additional receipts are the typed ones and nothing else (DEC-20261124-02); only a typed one is
@@ -26,7 +27,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     "plan.material_stock",
     kind="FULL",
     grain=["version_id", "input_code", "plant_code", "period"],
-    depends_on=["plan.material_requirement", "plan.input_price_in_force", "plan.purchase_act", "plan.transfer_act", "dims.ref_key_material", "dims.dim_input_material", "dims.supply_contract", "dims.supply_contract_line",
+    depends_on=["plan.material_requirement", "plan.planned_requirement", "plan.input_price_in_force", "plan.purchase_act", "plan.transfer_act", "dims.ref_key_material", "dims.dim_input_material", "dims.supply_contract", "dims.supply_contract_line",
                 "dims.provisional_succession", "dims.ref_open_order", "dims.ref_stock_layer", "dims.contract_element", "plan.supply_estimate", "dims.ref_currency", "dims.ref_making_bill", "plan.allocation_act",
                 "dims.dim_period", "dims.ctl_version", "plan.assumption_in_force"],
     columns={c: TYPES[c] for c in COLUMNS},

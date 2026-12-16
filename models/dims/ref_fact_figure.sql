@@ -11,6 +11,7 @@ SELECT * FROM (VALUES
   ('demand_forecast',           'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net sales'),
   ('production_quantities',     'physical',  'plan.production_requirement', 'quantity',                 NULL,   'cases'),
   ('raw_material_requirements', 'physical',  'plan.material_requirement',   'quantity',                 NULL,   'the material''s unit'),
+  ('planned_requirement',       'physical',  'plan.planned_requirement',    'quantity',                 NULL,   'the material''s unit'),
   ('purchases_under_contract',  'physical',  'plan.material_stock',         'planned_contract_quantity', NULL,  'the material''s unit'),
   ('purchases_under_contract',  'financial', 'plan.material_stock',         'planned_contract_value',   NULL,   '$'),
   ('purchases_open_market',     'physical',  'plan.material_stock',         'planned_market_quantity',  NULL,   'the material''s unit'),

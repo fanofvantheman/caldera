@@ -6,8 +6,11 @@ the run never disagree.
 Each row has one source (DEC-20261120-02 point 1):
   opening              the ERP at the actuals cutoff in the first plan period (a declared stand-in here); after it, the
                        period before's closing
-  consumption          the production plan through the bill (plan.material_requirement), valued at the opening cost
-                       basis — the opening value ÷ the opening volume
+  consumption          the planned requirement (plan.planned_requirement, ambiguity #387): what production is planned to
+                       draw, as its owner holds it — the production plan through the bill (plan.material_requirement) until
+                       its owner adjusts or pushes it — valued at the opening cost basis, the opening value ÷ the opening volume
+  at policy            the same balance worked a second time from the calculated requirement, for one reading only: the
+                       closing at policy, shown beside the planned closing for reference (#387 (h))
   contracted receipts  the ERP's contracted receipts (a declared stand-in here), at the contract's price
   additional receipts  procurement's: what a buyer typed and nothing else (DEC-20261124-02) — the balance buys nothing
                        of its own; at the price in force unless a price is typed
@@ -194,7 +197,7 @@ def _aged(lay: list[list[float]], inflow: float, out: float, pre: float, full: f
 
 
 COLUMNS = ["version_id", "input_code", "plant_code", "period", "fiscal_year", "source", "requirement", "opening_quantity", "opening_value",
-           "opening_cost", "transit_quantity", "transit_value", "consumption_quantity", "consumption_value", "average_cost", "contracted_quantity", "contracted_price",
+           "opening_cost", "transit_quantity", "transit_value", "policy_requirement", "policy_closing_quantity", "consumption_quantity", "consumption_value", "average_cost", "contracted_quantity", "contracted_price",
            "contracted_value", "scheduled_quantity", "scheduled_value", "intake_quantity", "intake_value", "planned_contract_quantity", "planned_contract_value",
            "planned_market_quantity", "planned_market_value", "additional_quantity", "additional_price", "additional_value",
            "transfer_in_quantity", "transfer_out_quantity", "transfer_quantity", "transfer_value", "transfer_cost", "cover_target",
@@ -299,6 +302,13 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     keys = fetch(f"""select k.*, i.campaign_window from {T('dims.ref_key_material')} k
                      join {T('dims.dim_input_material')} i on i.material_code = k.input_code order by k.input_code, k.plant_code""")
     req = {(r["version_id"], r["input_code"], r["plant_code"], r["period"]): r["quantity"] for r in fetch(f"select * from {T('plan.material_requirement')}{' where ' + where[5:] if version else ''}")}
+    # the planned requirement (ambiguity #387): where a plan holds it at a plant, the balance there is worked from it, a cell it
+    # does not hold being nothing; where it holds none there, from the calculation, which is what it then reads
+    planned_req: dict[tuple, float] = {}
+    planned_at: set[tuple] = set()
+    for r in _maybe(fetch, f"select version_id, input_code, plant_code, period, quantity from {T('plan.planned_requirement')}{' where ' + where[5:] if version else ''}"):
+        planned_req[(r["version_id"], r["input_code"], r["plant_code"], r["period"])] = r["quantity"]
+        planned_at.add((r["version_id"], r["plant_code"]))
     price = {(r["version_id"], r["input_code"], r["period"]): r["price"] for r in fetch(f"select * from {T('plan.input_price_in_force')}{' where ' + where[5:] if version else ''}")}
     idx = {(r["version_id"], r["assumption_code"], r["period"]): r["value"] for r in fetch(f"select version_id, assumption_code, period, value from {T('plan.assumption_in_force')}")}
     cal = fetch(f"select period, fiscal_year, fiscal_period from {T('dims.dim_period')} order by period")
@@ -362,7 +372,9 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             def pr(p: str):                              # the price in force
                 x = price.get((v["version_id"], k["input_code"], p))
                 return None if x is None else float(x)
-            rq = {p: float(req.get((v["version_id"], k["input_code"], k["plant_code"], p)) or 0.0) for p in periods}
+            at_policy = {p: float(req.get((v["version_id"], k["input_code"], k["plant_code"], p)) or 0.0) for p in periods}
+            rq = ({p: float(planned_req.get((v["version_id"], k["input_code"], k["plant_code"], p)) or 0.0) for p in periods}
+                  if (v["version_id"], k["plant_code"]) in planned_at else dict(at_policy))
             season = window_periods(k["campaign_window"], fp)       # the material's season: every source closed outside it (#298 (f))
             window = season if k["source"] == "campaign" else set()
             lf0 = life.get(k["input_code"])
@@ -370,13 +382,14 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                 oq = 0.0
             elif window:                                       # last season's intake: what is needed until the window opens, and a margin
                 until = next((i for i, p in enumerate(periods) if p in window), len(periods))
-                oq = sum(rq[p] for p in periods[:until]) * (1.0 + OPENING_MARGIN)
+                oq = sum(at_policy[p] for p in periods[:until]) * (1.0 + OPENING_MARGIN)
             elif k.get("opening_quantity") not in (None, ""):   # declared as a quantity (ambiguity #293)
                 oq = float(k["opening_quantity"])
             else:                                            # periods of requirement on hand
-                head = [rq[p] for p in periods[:3]]
+                head = [at_policy[p] for p in periods[:3]]
                 oq = float(k["opening_periods"] or 0.0) * (sum(head) / len(head) if head else 0.0)
-            xq = float(k.get("transit_periods") or 0.0) * (sum(rq[p] for p in periods[:3]) / len(periods[:3]))
+            # the opening's stand-ins are the stock at the cut, read off the calculation: an adjustment to the planned amount moves none
+            xq = float(k.get("transit_periods") or 0.0) * (sum(at_policy[p] for p in periods[:3]) / len(periods[:3]))
             lands = periods[min(max(int(k.get("transit_arrives") or 1), 1), len(periods)) - 1]
             oc = float(price.get((v["version_id"], k["input_code"], periods[0])) or 0.0) * float(k["opening_cost_factor"] or 1.0)
             mine = [a for a in typed if a["version_id"] == v["version_id"] and a["input_code"] == k["input_code"] and a["plant_code"] == k["plant_code"]]
@@ -576,10 +589,16 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                         t_["made"] += q_ * y_; t_["made_value"] += q_ * y_ * made_at
                 elif a_.get("use_kind") == "sell" and a_.get("input_code") == k["input_code"]:
                     sold[a_["period"]] = sold.get(a_["period"], 0.0) + q_
-            rows = plan(periods, rq, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
-                        window, {p: a for p, a in loose.items() if not (season and p not in season)}, con, mv, {lands: xq} if xq else None,
-                        intake=intake, planned=planned, life=int(lf) if lf not in (None, "") else None, layers=layered.get((k["input_code"], k["plant_code"])),
-                        made=made, sold=sold, days=span, taken=taken)
+            def worked(r_: dict) -> list[dict]:
+                return plan(periods, r_, {p: pr(p) for p in periods}, k["source"], float(k["cover_periods"] or 0.0), oq, oc,
+                            window, {p: a for p, a in loose.items() if not (season and p not in season)}, con, mv, {lands: xq} if xq else None,
+                            intake=intake, planned=planned, life=int(lf) if lf not in (None, "") else None, layers=layered.get((k["input_code"], k["plant_code"])),
+                            made=made, sold=sold, days=span, taken=taken)
+            rows = worked(rq)
+            # the closing at policy: the same balance worked from the calculated requirement, read for its closing alone (#387 (h))
+            policy = rows if all(abs(rq[p] - at_policy[p]) < 1e-12 for p in periods) else worked(at_policy)
+            for r, r2 in zip(rows, policy):
+                r["policy_requirement"], r["policy_closing_quantity"] = at_policy[r["period"]], r2["closing_quantity"]
             for r in rows:
                 left_at[(k["input_code"], k["plant_code"], r["period"])] = r["opening_cost"]
                 out.append({**r, "version_id": v["version_id"], "input_code": k["input_code"], "plant_code": k["plant_code"],
