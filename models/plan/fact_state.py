@@ -11,7 +11,9 @@ from (`worked_from`, followed up), and one row for the whole of it.
 
 What a movement puts in doubt (ambiguity #378 (g), (h)): when a fact is pushed, every fact *decided in light of* it — or of
 anything worked from it, followed down worked from — is in doubt at each place whose own last push is earlier than that
-push. The entry stands and nothing is worked again; its owner pushing again clears it. It is read from the times of the acts
+push. The entry stands and nothing is worked again; its owner pushing again clears it. A place never pushed in a plan that
+*follows* what it is decided in light of (dims.ref_fact_relation.until_pushed) reads it, so a push moving only that puts it
+in no doubt (ambiguity #387 (g), (q)). It is read from the times of the acts
 and nothing else, at the grain of ownership, never by line; a fact only reconciled with another is never put in doubt.
 
 A fact held by no plan (dims.ref_fact.no_plan; ambiguity #386 (e)) is one register across every plan, and its acts carry no
@@ -49,7 +51,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
 def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> t.Iterator[pd.DataFrame]:
     T = context.resolve_table
     facts = _records(context.fetchdf(f"select fact, fact_name, kind, fact_role, review from {T('dims.ref_fact')} where kind <> 'administrative'"))
-    rel = _records(context.fetchdf(f"select fact, way, other_fact from {T('dims.ref_fact_relation')} where relation = 'uses'"))
+    rel = _records(context.fetchdf(f"select fact, way, other_fact, until_pushed from {T('dims.ref_fact_relation')} where relation = 'uses'"))
     prep = {r["fact"]: r["type_code"] for r in _records(context.fetchdf(f"select fact, type_code from {T('dims.planning_entitlement')} where level = 'prepare'"))}
     roles = _records(context.fetchdf(f"select role_no, role_name, type_code, site, customer, cost_centre from {T('dims.planning_role')} where live"))
     # when each plan was named: its naming act where the build named it, else the day the business named it
@@ -63,8 +65,11 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
 
     worked_from: dict[str, set[str]] = {}
     in_light_of: dict[str, set[str]] = {}
+    follows: set[tuple[str, str]] = set()                 # (fact, what it reads at a place until first pushed there)
     for r in rel:
         (worked_from if r["way"] == "worked_from" else in_light_of).setdefault(r["fact"], set()).add(r["other_fact"])
+        if r.get("until_pushed") == "follows":
+            follows.add((r["fact"], r["other_fact"]))
     feeds: dict[str, set[str]] = {}                       # the facts worked from each fact, one step down
     for f, ins in worked_from.items():
         for i in ins:
@@ -91,12 +96,12 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
             k = (a["fact"], a["place"] or "")
             last[k] = a; count[k] = count.get(k, 0) + 1
         # a push of one fact puts in doubt what is decided in light of it or of anything worked from it
-        moved_by: dict[str, list[dict]] = {}
+        moved_by: dict[str, list[tuple[dict, str]]] = {}     # each push, with what it moved that the fact is decided in light of
         for a in pushes:
             for d in below(a["fact"]):
                 for f, lights in in_light_of.items():
                     if d in lights:
-                        moved_by.setdefault(f, []).append(a)
+                        moved_by.setdefault(f, []).append((a, d))
         state_of: dict[str, list[str]] = {}
         rows_v = []
         for f in facts:
@@ -111,7 +116,9 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
                 st = "approved" if closed else "published" if a else "not yet pushed"
                 state_of.setdefault(fact, []).append(st)
                 own = a["entered_at"] if a else ""
-                later = [m for m in moved_by.get(fact, []) if m["entered_at"] > own and m["fact"] != fact]
+                later = [m for m, d in moved_by.get(fact, []) if m["entered_at"] > own and m["fact"] != fact
+                         and not (a is None and (fact, d) in follows)]         # never pushed here, it follows: nothing to doubt
+                later = list({id(m): m for m in later}.values())
                 rows_v.append({"version_id": v, "fact": fact, "fact_name": f["fact_name"], "review": f["review"], "review_state": "closed" if closed else "open",
                                "worked": "pushed", "place": place, "role_no": r["role_no"] if r else None, "role_name": r["role_name"] if r else None,
                                "type_code": prep.get(fact), "state": st, "pushed_by": a["entered_by"] if a else None, "pushed_at": own or None,
