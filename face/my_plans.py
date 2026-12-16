@@ -193,7 +193,7 @@ def _tie(chosen: dict, who: str, into: str | None, kept_o: list[str]) -> dict:
         r["may_send"] = r["plant_code"] in send_pl
         r["may_link"] = r["plant_code"] in kept_o
         r["choices"] = [x for x in reqs.values() if x["input_code"] == r["input_code"] and x["plant_code"] == r["plant_code"] and not x["not_coming"]]
-        if r["kind"] in ("order", "request"):
+        if r["kind"] in ("order", "request", "to_send"):
             r["lower"] = url_for("plan.material_purchases", purchasing=chosen["id"], material=r["input_code"], plant=r["plant_code"], row="sources") + "#behind"
         if r["kind"] == "order":
             k = (r["order_no"], r["line_no"])
@@ -231,6 +231,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         checks, placed = SR.not_coming(who, ref)
         session.last = receipts.write("supply.request.not_coming", who, ref, checks, placed)
         session.say(f"{ref} marked not coming — what was sent on it may be asked for again" if placed else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), placed)
+        return redirect(_back())
+
+    @bp.post("/purchasing/request/take_back")
+    def supply_request_take_back():
+        """Not coming taken back: the ERP holds the request after all (ambiguity #391, corrected (ii))."""
+        who = who_fn(); ref = request.form.get("ref") or ""
+        checks, placed = SR.take_back(who, ref)
+        session.last = receipts.write("supply.request.take_back", who, ref, checks, placed)
+        session.say(f"{ref} counts as sent again — not coming taken back" if placed else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), placed)
         return redirect(_back())
 
     @bp.post("/purchasing/link")

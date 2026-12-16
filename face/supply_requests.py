@@ -38,10 +38,14 @@ FACT = "purchases_open_market"                       # what is sent is a step of
 REQUEST_COLUMNS = ["act_id", "act", "request_ref", "version_id", "input_code", "plant_code", "source_code", "period", "quantity", "price",
                    "place_by", "reason", "entered_by", "entered_at", "by_agent"]
 REQUESTS = LogLanding("plan", "reg_supply_request", REQUEST_COLUMNS)
+# each change a push makes to an amount on the open market in a plan, before and after — a record of acts around the fact,
+# read here only, so that an amount can be told to have changed since an order came in (ambiguity #391, corrected (i))
+CHANGE_COLUMNS = ["act_id", "version_id", "input_code", "plant_code", "source_code", "period", "was", "now", "entered_by", "entered_at"]
+CHANGES = LogLanding("plan", "reg_open_market_pushed", CHANGE_COLUMNS)
 REASONS = {"base_need": "base need", "building_cover": "building cover", "shortage": "a shortage", "promotion": "a promotion",
            "buying_ahead": "buying ahead of a price"}
 # how a line ties out, in the order the filter lists them
-TIE = {"to_send": "planned, not yet sent", "sent": "sent, no order yet", "as_sent": "ordered as sent", "differently": "ordered differently",
+TIE = {"to_send": "planned, not yet sent", "held": "ordered, plan not yet lowered", "sent": "sent, no order yet", "as_sent": "ordered as sent", "differently": "ordered differently",
        "never_sent": "ordered, never sent", "drawn": "drawn against plan", "not_coming": "not coming"}
 # what the file sent carries, a column each, in the ERP's order of reading
 FILE_COLUMNS = ["reference", "material", "material_name", "plant", "plant_name", "quantity", "unit", "needed_in", "needed_from", "needed_to",
@@ -72,6 +76,9 @@ def requests_all() -> dict[str, dict]:
                         "price": _num(r.get("price")) if r.get("price") not in (None, "") else None, "not_coming": None}
         elif r.get("act") == "not_coming" and ref in out:
             out[ref]["not_coming"] = {"by": r.get("entered_by"), "at": r.get("entered_at")}
+        elif r.get("act") == "take_back" and ref in out:            # not coming taken back: open again, the mark kept as history
+            out[ref]["taken_back"] = {"by": r.get("entered_by"), "at": r.get("entered_at"), "was": out[ref]["not_coming"]}
+            out[ref]["not_coming"] = None
     return out
 
 
@@ -143,22 +150,117 @@ def open_sent(reqs: dict[str, dict], has: dict[str, list]) -> dict[tuple, float]
     return out
 
 
+def _when(x) -> dt.datetime | None:
+    """A moment as the records write it — an ISO time, or a file's stamp (yyyymmdd-hhmmss-ffffff) — or a day, at its start."""
+    x = str(x or "").strip()
+    for f in ("%Y%m%d-%H%M%S-%f", "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(x[:26] if "%f" in f else x[:19] if "%S" in f else x[:10], f)
+        except ValueError:
+            continue
+    return None
+
+
+def record_changes(version: str, before: dict[tuple, float], who: str) -> int:
+    """After a push: each amount on the open market the push changed in the plan, kept with what it was (#391, corrected (i)).
+    A push that leaves an amount as it was records nothing for it — a push alone is no sign of a change."""
+    after = planned_in(version)
+    at = dt.datetime.now()
+    rows = [{"act_id": f"OMP-{at.strftime('%Y%m%d-%H%M%S-%f')}-{i:04d}", "version_id": version, "input_code": k[0], "plant_code": k[1], "source_code": k[2],
+             "period": k[3], "was": f"{before.get(k, 0.0):g}", "now": f"{after.get(k, 0.0):g}", "entered_by": who, "entered_at": at.isoformat(timespec="microseconds")}
+            for i, k in enumerate(sorted(set(before) | set(after))) if abs(before.get(k, 0.0) - after.get(k, 0.0)) > EPS]
+    if rows:
+        CHANGES.place(rows, who)
+    return len(rows)
+
+
+def amount_then(version: str, cell: tuple, at: dt.datetime | None, now: float, changes: list[dict] | None = None) -> float:
+    """The amount pushed on a cell as it stood at a moment: what the first change after it says it was; with none after it,
+    what stands now. Before the first change recorded, what stands now is what stood."""
+    rows = CHANGES.rows() if changes is None else changes
+    after = sorted((w, r) for r in rows if r.get("version_id") == version and _cell(r) == cell and (w := _when(r.get("entered_at"))) and (at is None or w > at))
+    return _num(after[0][1].get("was")) if after else now
+
+
+def answered_at(ref: str, lines: list[dict], said: dict, seen: dict | None = None) -> dt.datetime | None:
+    """The moment a request was first seen to have an order: the first sighting of a line carrying its reference, or the link
+    said on a line and pushed, whichever came first."""
+    seen = _sightings() if seen is None else seen
+    ts = []
+    for o in lines:
+        k = (str(o.get("order_no")), str(o.get("line_no")))
+        if (o.get("request_ref") or "") == ref:
+            ts.append(seen.get((k, ref)) or _when(o.get("seen_on")))
+        s = said.get(k) or {}
+        if s.get("link") == ref:
+            ts.append(_when(s.get("linked_at")))
+    ts = [t for t in ts if t]
+    return min(ts) if ts else None
+
+
+def _sightings() -> dict[tuple, dt.datetime]:
+    """The first moment each order line was seen carrying each reference, from the record of the ERP's orders seen during the cycle."""
+    out: dict[tuple, dt.datetime] = {}
+    for r in W.SEEN.rows():
+        ref = r.get("request_ref") or ""
+        if not ref:
+            continue
+        t = _when(str(r.get("source_file") or "")[:22]) or _when(r.get("seen_on"))
+        k = ((str(r.get("order_no")), str(r.get("line_no"))), ref)
+        if t and (k not in out or t < out[k]):
+            out[k] = t
+    return out
+
+
+def _position(version: str | None) -> str | None:
+    """The day a plan's position stands at: the end of its last actual period."""
+    from . import reads
+    v = reads.version(version) or {} if version else {}
+    r = q("select period_end from dims.dim_period where period = ?", v.get("from_period")) if v.get("from_period") else []
+    return str(r[0]["period_end"])[:10] if r else None
+
+
 def sendable(version: str | None, reqs: dict | None = None, said: dict | None = None, plants: set[str] | None = None) -> list[dict]:
     """What can be sent from a plan: the planned purchase on the open market pushed there, less what is sent on it and has no
-    order yet, so the same amount is not asked for twice. Read only from the main plan; a plan of one's own sends nothing."""
+    order yet, so the same amount is not asked for twice. Read only from the main plan; a plan of one's own sends nothing.
+
+    Two things hold an amount back, and each line says which (`held`): an order has come in on a request sent on the cell and
+    the planned amount pushed there is what it was when the order came in — lower it and push first (#391, corrected (i)); or
+    the period is inside the source's lead time, its place-by day on or before the plan's position (corrected (iii))."""
     reqs = requests_all() if reqs is None else reqs
     said = W.pushed_links() if said is None else said
-    has = answered(said)
+    lines = order_lines()
+    has = answered(said, lines)
     sent = open_sent(reqs, has)
-    answered_here = {_cell(r) for ref, r in reqs.items() if has.get(ref)}
+    changes, seen = CHANGES.rows(), _sightings()
+    srcs, cal, pos = _sources(), None, None
     out = []
     for k, x in sorted(planned_in(version).items()):
         if plants is not None and k[1] not in plants:
             continue
         left = x - sent.get(k, 0.0)
-        if left > EPS:
-            out.append({"input_code": k[0], "plant_code": k[1], "source_code": k[2], "period": k[3], "planned": x, "sent_open": sent.get(k, 0.0),
-                        "quantity": left, "ordered_before": k in answered_here})
+        if left <= EPS:
+            continue
+        row = {"input_code": k[0], "plant_code": k[1], "source_code": k[2], "period": k[3], "planned": x, "sent_open": sent.get(k, 0.0),
+               "quantity": left, "held": None}
+        done = [ref for ref, r in reqs.items() if _cell(r) == k and has.get(ref)]
+        if done:
+            ats = [answered_at(ref, has[ref], said, seen) for ref in done]
+            at = max((t for t in ats if t), default=None)
+            then = amount_then(version, k, at, x, changes)
+            if abs(then - x) <= EPS:
+                row["held"] = "ordered"
+                row["ordered_on"] = ", ".join(done)
+                row["then"] = then
+        if not row["held"]:
+            if cal is None:
+                cal, pos = _periods(), _position(version)
+            by = place_by(k[3], int((srcs.get(k[2]) or {}).get("lead_periods") or 0), cal)
+            row["place_by"] = by
+            if by and pos and by <= pos:
+                row["held"] = "late"
+                row["position_at"] = pos
+        out.append(row)
     return out
 
 
@@ -194,7 +296,8 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
     working = working_scenario()
     v = reads.version(version) or {}
     reqs = requests_all()
-    offer = next((x for x in sendable(version, reqs) if (x["input_code"], x["plant_code"], x["source_code"], x["period"]) == cell), None) if version == working else None
+    line = next((x for x in sendable(version, reqs) if (x["input_code"], x["plant_code"], x["source_code"], x["period"]) == cell), None) if version == working else None
+    offer = line if line and not line["held"] else None
     name = reads.plan_codes().get(version, (version, version))[1] if version else "no plan"
     checks = [
         reads.entering(who, FACT, pl),
@@ -205,7 +308,12 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
         {"check": "pushed there", "ok": cell in planned_in(version),
          "says": "a planned purchase on the open market pushed there" if cell in planned_in(version) else "nothing on the open market is pushed there on that material, plant, source and period — push it first"},
         {"check": "not yet asked for", "ok": bool(offer),
-         "says": f"{offer['quantity']:,.0f} to ask for" if offer else "everything planned there is already sent and has no order yet"},
+         "says": f"{offer['quantity']:,.0f} to ask for" if offer
+                 else (f"an order has come in on {line['ordered_on']}, sent on this, and the planned amount is still {line['then']:,.0f} as it was then — lower the planned amount and push before more is asked for")
+                 if line and line["held"] == "ordered"
+                 else (f"inside the source's lead time: it would have to be placed by {line['place_by']}, on or before the day the plan stands at ({line['position_at']})")
+                 if line and line["held"] == "late"
+                 else "everything planned there is already sent and has no order yet"},
         {"check": "why it is bought", "ok": reason in REASONS, "says": REASONS.get(reason, "choose a reason from the list")},
     ]
     placed = receipts.judge(checks)
@@ -258,6 +366,30 @@ def not_coming(who: str, ref: str) -> tuple[list[dict], bool]:
     if placed:
         at = dt.datetime.now()
         REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "not_coming", "request_ref": ref, "version_id": r["version_id"],
+                         "input_code": r["input_code"], "plant_code": r["plant_code"], "source_code": r["source_code"], "period": r["period"],
+                         "entered_by": who, "entered_at": at.isoformat(timespec="seconds"), "by_agent": "false"}], who)
+    return checks, placed
+
+
+def take_back(who: str, ref: str) -> tuple[list[dict], bool]:
+    """Whoever may mark a request not coming takes that back — the ERP holds it after all: a further act on the record, and
+    the request counts as open again. Nothing is removed."""
+    from . import reads
+    reqs = requests_all()
+    r = reqs.get(ref)
+    checks = [{"check": "a request sent", "ok": bool(r), "says": ref if r else f"no request {ref}"}]
+    if r:
+        twin = [x for k, x in reqs.items() if k != ref and _cell(x) == _cell(r) and not x["not_coming"] and not answered(W.pushed_links()).get(k)]
+        checks += [reads.entering(who, FACT, r["plant_code"]),
+                   {"check": "marked not coming", "ok": bool(r["not_coming"]), "says": f"marked not coming by {r['not_coming']['by']}" if r["not_coming"] else "it is not marked not coming"}]
+        if twin:
+            checks.append({"check": "asked for again since", "ok": True, "flag": True,
+                           "says": "also open on the same material, plant, source and period: " + ", ".join(f"{x['request_ref']} ({x['quantity']:,.0f})" for x in twin)
+                                   + " — if the ERP holds only one, mark the other not coming"})
+    placed = receipts.judge(checks)
+    if placed:
+        at = dt.datetime.now()
+        REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "take_back", "request_ref": ref, "version_id": r["version_id"],
                          "input_code": r["input_code"], "plant_code": r["plant_code"], "source_code": r["source_code"], "period": r["period"],
                          "entered_by": who, "entered_at": at.isoformat(timespec="seconds"), "by_agent": "false"}], who)
     return checks, placed
@@ -338,7 +470,8 @@ def tie_out(orders: list[dict], said: dict, reqs: dict[str, dict], plants: set[s
         cell = (x["input_code"], x["plant_code"], x["source_code"], x["period"])
         rows.append({"kind": "to_send", "orders": [], "input_code": x["input_code"], "plant_code": x["plant_code"], "source_code": x["source_code"],
                      "supplier": (reg.get(x["source_code"]) or {}).get("supplier"), "period": x["period"], "ordered": None, "planned": planned_now(cell),
-                     "to_send": x, "request": None, "tie": "to_send", "diff": [], "reason": None, "link": None, "in_main": None, "counts_both": False})
+                     "to_send": x, "request": None, "tie": "held" if x.get("held") == "ordered" else "to_send", "diff": [], "reason": None, "link": None,
+                     "in_main": None, "counts_both": False})
     order = list(TIE)
     rows.sort(key=lambda r: (order.index(r["tie"]), r["input_code"], r["plant_code"], r["period"], r.get("order_no") or ""))
     return rows
@@ -361,19 +494,21 @@ TABLE = """{% macro tie_table(rows, all_rows, f, acts, anchor, keep) %}
 <noscript><button class="act">Show</button></noscript></form>
 <table class="tie"><thead><tr>{% if acts %}<th></th>{% endif %}<th>How it ties out</th><th>Order</th><th>Material</th><th>Plant</th><th>Source</th><th>Period</th><th class="n">Sent</th><th class="n">Ordered</th><th class="n">Planned now</th><th>Difference</th><th>Why bought</th>{% if keep.purchasing is defined %}<th>In the main plan</th>{% endif %}</tr></thead><tbody>
 {% for r in rows %}<tr>
-{% if acts %}<td class="acts">{% if r.kind == 'to_send' and r.may_send %}<form class="inline" method="post" action="{{ url_for('plan.supply_request_send') }}"><input type="hidden" name="cell" value="{{ r.input_code }}|{{ r.plant_code }}|{{ r.source_code }}|{{ r.period }}"><input type="hidden" name="back" value="{{ back }}"><select name="reason" required><option value="">why…</option>{% for k, w in reasons.items() %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select> <button class="act">Send</button></form>
+{% if acts %}<td class="acts">{% if r.kind == 'to_send' and r.to_send.held %}{% if r.lower %}<a class="button act" href="{{ r.lower }}">Lower</a>{% endif %}
+{% elif r.kind == 'to_send' and r.may_send %}<form class="inline" method="post" action="{{ url_for('plan.supply_request_send') }}"><input type="hidden" name="cell" value="{{ r.input_code }}|{{ r.plant_code }}|{{ r.source_code }}|{{ r.period }}"><input type="hidden" name="back" value="{{ back }}"><select name="reason" required><option value="">why…</option>{% for k, w in reasons.items() %}<option value="{{ k }}">{{ w }}</option>{% endfor %}</select> <button class="act">Send</button></form>
 {% elif r.kind == 'order' %}{% if r.may_link %}<details><summary class="button act">Link</summary><form method="post" action="{{ url_for('plan.supply_order_link') }}"><input type="hidden" name="order" value="{{ r.order_no }}|{{ r.line_no }}"><input type="hidden" name="back" value="{{ back }}">
 <select name="link">{% for x in r.choices %}<option value="{{ x.request_ref }}" {{ 'selected' if r.link.link == x.request_ref }}>answers {{ x.request_ref }} — {{ '{:,.0f}'.format(x.quantity) }} in {{ per(x.period) }}</option>{% endfor %}<option value="none" {{ 'selected' if r.link.link == 'none' }}>answers no request</option></select>
 <select name="reason"><option value="">why bought, if no request…</option>{% for k, w in reasons.items() %}<option value="{{ k }}" {{ 'selected' if r.link.link_reason == k }}>{{ w }}</option>{% endfor %}</select> <button class="act">Say</button></form></details>{% endif %}{% if r.lower %}<a class="button act" href="{{ r.lower }}">Lower</a>{% endif %}
-{% elif r.kind == 'request' and r.tie == 'sent' and r.may_send %}<form class="inline" method="post" action="{{ url_for('plan.supply_request_not_coming') }}"><input type="hidden" name="ref" value="{{ r.request.request_ref }}"><input type="hidden" name="back" value="{{ back }}"><button class="act" title="the ERP refused or dropped it: what was sent may be asked for again">Not coming</button></form>{% if r.lower %} <a class="button act" href="{{ r.lower }}">Lower</a>{% endif %}{% endif %}</td>{% endif %}
+{% elif r.kind == 'request' and r.tie == 'sent' and r.may_send %}<form class="inline" method="post" action="{{ url_for('plan.supply_request_not_coming') }}"><input type="hidden" name="ref" value="{{ r.request.request_ref }}"><input type="hidden" name="back" value="{{ back }}"><button class="act" title="the ERP refused or dropped it: what was sent may be asked for again">Not coming</button></form>{% if r.lower %} <a class="button act" href="{{ r.lower }}">Lower</a>{% endif %}
+{% elif r.kind == 'request' and r.tie == 'not_coming' and r.may_send %}<form class="inline" method="post" action="{{ url_for('plan.supply_request_take_back') }}"><input type="hidden" name="ref" value="{{ r.request.request_ref }}"><input type="hidden" name="back" value="{{ back }}"><button class="act" title="the ERP holds it after all: it counts as sent again">Take back</button></form>{% endif %}</td>{% endif %}
 <td><b>{{ tie_said[r.tie] }}</b>{% if r.kind == 'order' and r.link.link %}<div class="small muted">{% if r.link.by_reference %}by the reference on the order{% elif r.link.own %}said by you{% if not r.link_pushed %} — goes with the next push{% endif %}{% else %}said by {{ r.link.linked_by }}{% endif %}</div>{% endif %}</td>
 <td class="small">{% if r.kind == 'contract' %}{% for o in r.orders %}{{ o.order_no }}/{{ o.line_no }}{{ ', ' if not loop.last }}{% endfor %}<div class="muted">{{ r.orders|length }} call-off{{ '' if r.orders|length == 1 else 's' }}</div>{% elif r.orders %}{{ r.order_no }}/{{ r.line_no }}{% if r.delivered %}<div class="muted">delivered</div>{% endif %}{% elif r.request %}<span class="muted">none</span>{% endif %}</td>
 <td>{{ names.get(r.input_code, r.input_code) }}</td><td>{{ plants.get(r.plant_code, r.plant_code) }}</td>
 <td class="small">{{ r.supplier or '' }}<div class="muted">{{ r.source_code or 'open market' }}</div></td><td>{{ per(r.period) }}</td>
-<td class="n">{% if r.request %}{{ '{:,.0f}'.format(r.request.quantity) }}<div class="small muted">{{ r.request.request_ref }} · {{ when(r.request.entered_at) }} by {{ r.request.entered_by }} · from {{ r.request.version_id|plan }}{% if r.request.period != r.period %} · for {{ per(r.request.period) }}{% endif %}{% if r.request.not_coming %} · marked not coming by {{ r.request.not_coming.by }}{% endif %}</div>{% elif r.to_send %}<span class="muted">to send</span> {{ '{:,.0f}'.format(r.to_send.quantity) }}<div class="small muted">pushed in {{ r.to_send.version|plan }}: {{ '{:,.0f}'.format(r.to_send.planned) }}{% if r.to_send.sent_open %}, {{ '{:,.0f}'.format(r.to_send.sent_open) }} sent with no order yet{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
+<td class="n">{% if r.request %}{{ '{:,.0f}'.format(r.request.quantity) }}<div class="small muted">{{ r.request.request_ref }} · {{ when(r.request.entered_at) }} by {{ r.request.entered_by }} · from {{ r.request.version_id|plan }}{% if r.request.period != r.period %} · for {{ per(r.request.period) }}{% endif %}{% if r.request.not_coming %} · marked not coming by {{ r.request.not_coming.by }}{% elif r.request.taken_back %} · not coming taken back by {{ r.request.taken_back.by }}{% endif %}</div>{% elif r.to_send %}<span class="muted">{{ 'held' if r.to_send.held else 'to send' }}</span> {{ '{:,.0f}'.format(r.to_send.quantity) }}<div class="small muted">pushed in {{ r.to_send.version|plan }}: {{ '{:,.0f}'.format(r.to_send.planned) }}{% if r.to_send.sent_open %}, {{ '{:,.0f}'.format(r.to_send.sent_open) }} sent with no order yet{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>
 <td class="n">{{ '{:,.0f}'.format(r.ordered) if r.ordered is not none else '' }}</td>
 <td class="n">{% if r.planned %}{{ '{:,.0f}'.format(r.planned.quantity) }}{% if r.planned.said %}<div class="small muted">{{ r.planned.said }}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-<td class="small">{{ r.diff|join('; ') }}{% if r.counts_both %}<div class="warn-text">the balance counts this order and the planned amount both until you lower it</div>{% endif %}{% if r.to_send and r.to_send.ordered_before %}<div class="muted">an order answers an earlier request here; lower the plan first if it covers this</div>{% endif %}</td>
+<td class="small">{{ r.diff|join('; ') }}{% if r.counts_both %}<div class="warn-text">the balance counts this order and the planned amount both until you lower it</div>{% endif %}{% if r.to_send and r.to_send.held == 'ordered' %}<div class="warn-text">an order has come in on {{ r.to_send.ordered_on }}, sent on this; the planned amount is as it was then — lower it and push before more is asked for</div>{% elif r.to_send and r.to_send.held == 'late' %}<div class="warn-text">inside the source's lead time — it would have to be placed by {{ r.to_send.place_by }}, and the plan stands at {{ r.to_send.position_at }}</div>{% elif r.to_send and r.to_send.place_by %}<div class="muted">place by {{ r.to_send.place_by }}</div>{% endif %}</td>
 <td class="small">{{ reasons.get(r.reason, r.reason or '') }}</td>
 {% if keep.purchasing is defined %}<td class="small">{% if r.in_main == 'new' %}<b>new</b>{% elif r.in_main == 'changed' %}<b>changed</b>{% elif r.in_main %}{{ r.in_main }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
 </tr>{% else %}<tr><td colspan="13" class="muted">Nothing under these filters.</td></tr>{% endfor %}

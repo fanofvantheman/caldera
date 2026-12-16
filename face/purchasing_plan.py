@@ -1705,9 +1705,13 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         for f in {f for f, pl in go if pl}:
             _cut_whole(version, f, who)                  # a fact now held a plant at a time, standing for the whole from before (#388 (b))
         stamp = now.strftime("%Y%m%d-%H%M%S-%f")
+        from . import supply_requests as SR
+        market_before = SR.planned_in(version) if any(f == "purchases_open_market" for f, _ in go) else None
         for (fact, place), rows in sorted(go.items(), key=lambda kv: (PIECE_FACTS.index(kv[0][0]), kv[0][1])):
             _place_piece(version, fact, place, {**meta, **rows, "dropped": dropped}, who, stamp)
             reviews.pushed(version, fact, place, who, f"from {source}" + (f" — {note}" if note else ""), stamp)
+        if market_before is not None:                    # each open-market amount the push changed, kept with what it was (#391, corrected (i))
+            SR.record_changes(version, market_before, who)
         if p and any(f == "material_transfers" for f, _ in go):
             carry_freight(p["id"])                      # freight the plan kept before it left there, onto what now stands (#377 (c))
         if p:
