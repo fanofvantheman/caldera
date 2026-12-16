@@ -307,9 +307,14 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "production_quantities": {"PLANT_MANAGER": "prepare"},
     "raw_material_requirements": {"SUPPLY_PLANNER": "prepare"},
     "planned_requirement": {"PURCHASING_MANAGER": "prepare"},      # the plant's materials planner holds the requirement as planned (ambiguity #387 (a))
+    # what the material balance rests on (ambiguity #388 (b)): owners provisional, a row of the world each — the build reads only that one holds each
+    "scheduled_receipts": {"PURCHASING_MANAGER": "prepare"},
+    "raw_material_opening_stock": {"PURCHASING_MANAGER": "prepare"},
+    "raw_material_in_transit": {"PURCHASING_MANAGER": "prepare"},
+    "raw_material_cover": {"SUPPLY_PLANNER": "prepare"},
     "inventory_targets": {"SUPPLY_PLANNER": "prepare"},
     "purchases_under_contract": {"PURCHASING_MANAGER": "prepare"},      # the plant's materials planner calls off what is agreed (ambiguity #372)
-    "purchases_open_market": {"PROCUREMENT_MANAGER": "prepare"},        # the buy beyond it is procurement's
+    "purchases_open_market": {"PURCHASING_MANAGER": "prepare"},         # the plant's materials planner too: they hold the amount until the order shows (ambiguity #388 (b); was procurement's, #372 (c))
     "material_transfers": {"CENTRAL_MATERIALS_PLANNER": "prepare"},
     "transfer_freight": {"LOGISTICS_PLANNER": "prepare"},
     "freight_rates": {"LOGISTICS_PLANNER": "prepare"},      # the rate on each lane between the plants (ambiguity #375 (a))

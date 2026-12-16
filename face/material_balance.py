@@ -271,10 +271,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 moved = len(trail) - 1
                 says = (f"<b>moved {'once' if moved == 1 else str(moved) + ' times'}</b> · " + " → ".join(f"{escape(str(x['due_date'])[:10])} <span class='muted'>{escape(str(x['seen_on'])[:10])}</span>" for x in trail)
                         if moved else f"<span class='muted'>as first promised, {escape(str(trail[0]['seen_on'])[:10])}</span>")
+                held_src = {x["contract_code"] for x in rows[0].get("sources") or []} if rows else set()
+                if o.get("delivered") in (True, "True", "true"):
+                    says += f" · <b>delivered {escape(str(o.get('delivered_on'))[:10])}</b>, counted in the period it arrived"
+                if o.get("source_code") and o["source_code"] not in held_src:
+                    says += " · <b>at the price in force</b>: its contract is not one this plan holds"
                 vals = [_f(o["quantity"]) if r["period"] == o["period"] else 0 for r in rows]
                 body.append(f"<tr><td>{escape(o['order_no'])}</td><td>{escape(o.get('supplier') or '')}</td><td class='attr'>{escape(str(o['due_date'])[:10])}</td><td class='small'>{says}</td>{_cells(vals)}</tr>")
             return (f'<h2>Behind: scheduled receipts<span class="count">{len(seen)} order{"s" if len(seen) != 1 else ""} placed with suppliers</span></h2>'
-                    '<p class="hint">Placed with the supplier and not yet shipped. Read from the ERP; nothing is typed here. The ERP holds only the date as it stands, so planning keeps each date it has seen — the grey date is the day it was seen.</p>'
+                    '<p class="hint">Placed with the supplier and not received when the plan opened. Read from the ERP; nothing is typed here. Whoever plans with them at the plant pulls them on My plans when they choose, and pushes them with the planned purchases they bear on; everyone else reads them from the main plan. The ERP holds only the date as it stands, so planning keeps each date it has seen — the grey date is the day it was seen.</p>'
                     + (f'<table class="bal">{_thead(["Order", "Supplier", "Due", "How the date has moved"], periods)}<tbody>{"".join(body)}'
                        f'<tr class="sum"><td colspan="4">Total — the row above</td>{_cells([_f(r.get("scheduled_quantity")) for r in rows])}</tr></tbody></table>' if body else '<p class="muted">No open order for this material here.</p>'))
         if row == "intake":

@@ -2196,12 +2196,33 @@ def _crop_update(version: str | None, a: dict, by: str) -> None:
                                       "entered_at": at.isoformat(timespec="seconds")} for i, e in enumerate(els, start=1)], by)
 
 
+def _order_seen(a: dict, by: str) -> None:
+    """An order seen in the ERP during the cycle (ambiguity #388 (d)): a sighting placed in the landing as the ERP's extract would
+    give it, seen today — a new order, a date moved, a delivery, or a cancellation (a quantity of nothing). What the change does
+    not say is the line's as last seen. In no plan until whoever plans with the orders at the plant pulls them and pushes."""
+    import datetime as dt
+    from . import purchasing_plan
+    ch = a["change"]
+    order, line = str(ch.get("order") or ""), str(ch.get("line") or "10")
+    if not order:
+        return
+    last = next(iter(q("select * from dims.ref_open_order where order_no = ? and line_no = ? order by seen_on desc limit 1", order, line)), {})
+    at = dt.datetime.now()
+    row = {c: ("" if last.get(c) is None else str(last.get(c))[:10] if c.endswith(("_on", "_date")) else last.get(c)) for c in purchasing_plan.P.ORDER_COLUMNS}
+    given = {"supplier": ch.get("supplier"), "source_code": ch.get("source"), "input_code": ch.get("material"), "plant_code": ch.get("plant"),
+             "quantity": ch.get("quantity"), "ordered_on": ch.get("ordered_on"), "due_date": ch.get("due"), "delivered_on": ch.get("delivered_on"),
+             "delivered_quantity": ch.get("delivered_quantity")}
+    row.update({k: v for k, v in given.items() if v is not None})
+    row.update({"order_no": order, "line_no": line, "seen_on": at.date().isoformat(), "ordered_on": row.get("ordered_on") or at.date().isoformat()})
+    purchasing_plan.SEEN.place([{"act_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}", **row}], by)
+
+
 def _crop_updates_removed() -> int:
     """The demonstration's own estimates (and any amendment of the build before them) taken out of the landing again; the
     next run restores what they moved."""
     from . import assumptions, purchasing_plan
     n = 0
-    for land in (assumptions.LANDING, purchasing_plan.ESTIMATES):
+    for land in (assumptions.LANDING, purchasing_plan.ESTIMATES, purchasing_plan.SEEN):
         for f in sorted(land.folder.glob("*.csv")) if land.folder.is_dir() else []:
             with open(f, encoding="utf-8") as fh:
                 if DEMO_AMEND in fh.read():
@@ -2440,6 +2461,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 ch, by = a["change"], str(a.get("from") or "another planner")
                 if ch.get("kind") == "estimate":
                     _crop_update(version, a, by)
+                    return committed
+                if ch.get("kind") == "order":                 # an order seen in the ERP: in no plan until its owner pulls it (#388 (d))
+                    _order_seen(a, by)
                     return committed
                 contents = {k: st.rows(committed, k) for k in st.facts(committed)}
                 for k in list(contents):

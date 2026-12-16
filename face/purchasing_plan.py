@@ -103,6 +103,10 @@ REQ_FACT = "planned_requirement"                                      # the requ
 REQUIREMENT_COLUMNS = ["input_code", "plant_code", "period", "quantity", "calculated", "adjusted", "reason", "entered_by", "entered_at"]
 REQUIREMENT_REGISTER = ["act_id", "version_id", *REQUIREMENT_COLUMNS]
 REQUIREMENTS = LogLanding("plan", "reg_planned_requirement", REQUIREMENT_REGISTER)   # the planned requirement standing in an IBP plan (#387 (f))
+ORD_FACT = "scheduled_receipts"                                      # the ERP's orders, pulled by their owner (ambiguity #388)
+ORDER_REGISTER = ["act_id", "version_id", *P.ORDER_COLUMNS, "entered_by", "entered_at"]
+ORDERS = LogLanding("plan", "reg_scheduled_receipt", ORDER_REGISTER)  # the orders standing in an IBP plan, a plant at a time (#388 (e))
+SEEN = LogLanding("plan", "reg_open_order", ["act_id", *P.ORDER_COLUMNS])   # the ERP's orders as seen during the cycle (#388 (d))
 RECEIPT_COLUMNS = ["input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 # a source of the plan's own (ambiguity #298 (e)): one the planner added, or a price changed on one of the register's
 SOURCE_COLUMNS = ["contract_code", "contract_name", "supplier", "input_code", "plants", "kind", "price", "lead_periods", "reason", "entered_by", "entered_at"]
@@ -128,6 +132,8 @@ CONSUMPTION = {
     # what the plant's walk is made from, week by week: the plan works its own production from it (ambiguity #384 (b))
     "plan.plant_demand": ("select version_id, plant_code, material_code, week_id, period, demand, safety_stock, opening, review_weeks from plan.plant_demand "
                           "where version_id = ? and plant_code = ? order by material_code, week_id", True),
+    # the orders standing there: what a plan reads at a plant its owner does not keep them at (ambiguity #388 (e))
+    "plan.scheduled_receipt": ("select * from plan.scheduled_receipt where version_id = ? and plant_code = ? order by order_no, line_no", True),
     # the planned requirement as it stands there: what a plan reads at a plant its owner does not keep it at (ambiguity #387 (e))
     "plan.planned_requirement": ("select version_id, input_code, plant_code, period, quantity from plan.planned_requirement "
                                  "where version_id = ? and plant_code = ? order by input_code, period", True),
@@ -138,7 +144,7 @@ NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_require
          "dims.supply_contract": "provisional_succession", "dims.supply_contract_line": "provisional_succession", "dims.provisional_succession": "provisional_succession",
          "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer",
          "dims.contract_element": "contract_element", "dims.ref_variety": "ref_variety", "dims.ref_label": "ref_label", "plan.supply_estimate": "supply_estimate", "dims.ref_making_bill": "ref_making_bill",
-         "plan.planned_requirement": "planned_requirement"}
+         "plan.planned_requirement": "planned_requirement", "plan.scheduled_receipt": "scheduled_receipt"}
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from
 STRUCTURES = {
     "dims.ref_key_material": "select * from dims.ref_key_material order by input_code, plant_code",
@@ -167,7 +173,8 @@ COLUMNS = {"plan.material_requirement": ["version_id", "input_code", "plant_code
            "plan.assumption_in_force": ["version_id", "assumption_code", "period", "value"],
            "plan.production_requirement": ["version_id", "material_code", "plant_code", "period", "quantity", "typed"],
            "plan.plant_demand": ["version_id", "plant_code", "material_code", "week_id", "period", "demand", "safety_stock", "opening", "review_weeks"],
-           "plan.planned_requirement": ["version_id", "input_code", "plant_code", "period", "quantity"]}
+           "plan.planned_requirement": ["version_id", "input_code", "plant_code", "period", "quantity"],
+           "plan.scheduled_receipt": ["version_id", *P.ORDER_COLUMNS, "ordered_quantity", "period", "first_due", "times_moved", "delivered", "pushed"]}
 BILL_COLUMNS = B.ACT_COLUMNS
 
 
@@ -468,6 +475,8 @@ def refresh_one(pid: str, what: str, who: str, plant: str | None = None) -> str:
     elif what in PARTS:
         if not p["reads"]["structures"]:
             raise ValueError("the plan holds no copy of the structures yet")
+        if what == "contracted" and not any(keeps_orders(p, pl) for pl in p["plants"]):
+            raise ValueError("the orders are pulled only by whoever plans with them at the plant; this plan takes them from the main plan, with its consumption")
         take_structures(p, who, part=what)
         said = PARTS[what]
     else:
@@ -530,6 +539,8 @@ def changed_since(p: dict, memo: dict | None = None) -> dict:
                 continue                                   # not taken, or (the rates) read as the indices alone: not compared
             if t == "plan.planned_requirement" and keeps_requirement(p, pl):
                 continue                                   # kept in the plan itself at this plant, not read from the main plan (#387 (d))
+            if t == "plan.scheduled_receipt" and keeps_orders(p, pl):
+                continue                                   # pulled from the ERP at this plant by the plan's owner (#388 (f))
             diff, gone, new = _differs(base / c["copy"] / f"{t}.csv", now(sql, c["source"], pl) if by_plant else now(sql, c["source"]), COLUMNS[t])
             if not diff:
                 continue
@@ -541,6 +552,8 @@ def changed_since(p: dict, memo: dict | None = None) -> dict:
                 said.append(f"production of {n} product{'' if n == 1 else 's'}")
             elif t == "plan.planned_requirement":
                 said.append("the planned requirement")
+            elif t == "plan.scheduled_receipt":
+                said.append("the orders as pushed")
             else:
                 said.append(SAID.get(t, "figures"))
         if said:
@@ -549,8 +562,15 @@ def changed_since(p: dict, memo: dict | None = None) -> dict:
     st = reads_of(p)["structures"]
     if st:
         by_row: dict[str, list[str]] = {"structures": [], "opening": [], "contracted": []}
+        kept = {pl for pl in p["plants"] if keeps_orders(p, pl)}
         for t, sql in STRUCTURES.items():
             if not holds(t):
+                continue
+            if t == "dims.ref_open_order":                 # the orders: at the plants the plan's owner pulls them at, and only there (#388 (f))
+                held_o = [r for r in _read_csv(base / st["copy"] / f"{t}.csv") if r.get("plant_code") in kept]
+                cols = list(held_o[0]) if held_o else None
+                if kept and _as_written(held_o, cols or P.ORDER_COLUMNS) != _as_written([r for r in now(sql) if r.get("plant_code") in kept], cols or P.ORDER_COLUMNS):
+                    by_row["contracted"].append(SAID[t])
                 continue
             if _differs(base / st["copy"] / f"{t}.csv", now(sql), None)[0]:
                 row = next((k for k, ts in AT_CLOSE.items() if t in ts), "structures")
@@ -1065,6 +1085,10 @@ def _tables(p: dict, pl: str, meta: dict, con=None):
             return f"(select * from {csvf(st, t)} where plant_code = {lit(pl)})"
         if t == "plan.bill_in_use_act":
             return _bills_table([b for b in bills(p["id"]) if b["plant_code"] == pl], src)
+        if t == "plan.scheduled_receipt":                  # pulled here at a plant its owner keeps them at, else the main plan's copy (#388 (e))
+            if not keeps_orders(p, pl) and (cd / f"{t}.csv").exists():
+                return csvf(cd, t)
+            return _orders_table(orders_held(p, pl), src)
         if t == "plan.planned_requirement":                # kept here at a plant its owner keeps it at, else the main plan's copy (#387)
             if keeps_requirement(p, pl):
                 return _requirement_table([r for r in planned(p["id"]) if r["plant_code"] == pl], src)
@@ -1254,17 +1278,81 @@ def refresh_requirement(pid: str, plant: str, who: str, keep: bool) -> dict:
     return {"moved": moved, "kept": kept, "overwritten": over}
 
 
+# ── the scheduled receipts: the ERP's orders, pulled by whoever plans with them (ambiguity #388) ──────────────────────────────
+
+def keeps_orders(p: dict, plant: str) -> bool:
+    """Whether the plan pulls the orders at a plant itself: its owner prepares the scheduled receipts there (#388 (e), (f))."""
+    from . import reads
+    try:
+        return reads.may_enter(p["owner"], ORD_FACT, plant)
+    except Exception:            # noqa: BLE001 — a warehouse before the fact was declared
+        return False
+
+
+def close_date(p: dict):
+    """The day the plan's actuals close: the end of its last actual period, from its copy of the calendar."""
+    return next((r["period_end"] for r in structures(p, "dims.dim_period") if r["period"] == p["actuals_to"]), None)
+
+
+def orders_held(p: dict, plant: str) -> list[dict]:
+    """The orders standing in the plan at a plant, from its own copy of the ERP's (`calc.purchases.standing_orders`, the one rule)."""
+    close = close_date(p)
+    if not close:
+        return []
+    rows = [r for r in structures(p, "dims.ref_open_order") if r.get("plant_code") == plant]
+    return P.standing_orders(rows, close, P.period_finder(structures(p, "dims.dim_period")))
+
+
+def _orders_table(rows: list[dict], version: str) -> str:
+    """Orders standing as a table the calculation reads, under the plan's version."""
+    cols = ["version_id", *P.ORDER_COLUMNS, "period", "delivered"]
+    if not rows:
+        return "(select " + ", ".join(f"null::{'double' if c == 'quantity' else 'varchar'} {c}" for c in cols) + " where false)"
+    lit = lambda x: "null" if x in (None, "") else "'" + str(x).replace("'", "''") + "'"
+    vals = ", ".join("(" + ", ".join([lit(version)] + [(repr(float(r[c])) if c == "quantity" else lit("true" if r.get(c) else "") if c == "delivered" else lit(r.get(c))) for c in cols[1:]]) + ")" for r in rows)
+    return f"(select * from (values {vals}) as t ({', '.join(cols)}))"
+
+
+def pulled_not_pushed(p: dict, version: str | None = None) -> list[dict]:
+    """The list beside the pull (#388 (g), the brief's default 6): every order line standing in the plan, at a plant its owner pulls
+    the orders at, that is new or different from what stands in the main plan there — each beside what the plan plans on the same
+    source in the same period. Nothing is netted for the owner."""
+    kept = [pl for pl in p["plants"] if keeps_orders(p, pl)]
+    if not kept:
+        return []
+    src = {pl: (copy_meta(p, p["reads"]["consumption"].get(pl)) or {}).get("source") for pl in kept}
+    out = []
+    bal = None
+    for pl in kept:
+        v = version or src.get(pl)
+        try:
+            there = {(r["order_no"], r["line_no"]): r for r in q("select * from plan.scheduled_receipt where version_id = ? and plant_code = ?", v, pl)} if v else {}
+        except Exception:        # noqa: BLE001 — a warehouse before the orders stood by plan
+            there = {}
+        for o in orders_held(p, pl):
+            t = there.get((o["order_no"], o["line_no"]))
+            if t and abs(float(t["quantity"] or 0) - float(o["quantity"])) < 1e-9 and t["period"] == o["period"]:
+                continue
+            if bal is None:
+                bal = {(r["input_code"], r["plant_code"], r["period"]): r for r in balance(p)}
+            r = bal.get((o["input_code"], pl, o["period"])) or {}
+            line = next((x for x in r.get("sources") or [] if x["contract_code"] == o.get("source_code")), {})
+            out.append({**o, "plant_code": pl, "was": t, "planned": line.get("quantity"), "typed": line.get("typed"), "default": line.get("default"),
+                        "held_source": bool(line)})
+    return out
+
+
 # ── what stands in each IBP plan ─────────────────────────────────────────────────────────────────────────────────────────
 
 # What stands for purchasing in an IBP plan is kept a piece a fact and place (ambiguity #377 (c)): a push replaces whole
 # what stood for that fact at that place, and nothing else. A piece is shared/standing/purchasing/<IBP plan>/<fact>--<place>.json
 # (place `all` for the whole), with its file of the register beside it. A copy of the older form — <IBP plan>.json, the
 # whole of purchasing at once — is read as it stands, and cut into pieces the first time a push meets it (`_cut_old`).
-PIECE_FACTS = (REQ_FACT, "purchases_under_contract", "purchases_open_market", "material_transfers", "bills_in_use", "supply_allocation")   # the planned requirement first: what is decided in light of it goes after it
+PIECE_FACTS = (ORD_FACT, REQ_FACT, "purchases_under_contract", "purchases_open_market", "material_transfers", "bills_in_use", "supply_allocation")   # the planned requirement first: what is decided in light of it goes after it
 PIECE_SAID = {"purchases_under_contract": "planned purchases under contract", "purchases_open_market": "planned purchases on the open market",
               "material_transfers": "transfers between plants", "bills_in_use": "bills in use", "supply_allocation": "the allocation of supply",
-              REQ_FACT: "the planned requirement"}
-PIECE_LISTS = ("receipts", "transfers", "bills", "allocations", "requirements")      # what a piece carries, one list a kind of row
+              REQ_FACT: "the planned requirement", ORD_FACT: "the scheduled receipts"}
+PIECE_LISTS = ("receipts", "transfers", "bills", "allocations", "requirements", "orders")      # what a piece carries, one list a kind of row
 
 
 def _pieces_dir(version: str) -> pathlib.Path:
@@ -1290,7 +1378,7 @@ def _whole(version: str, old: dict | None, ps: list[dict]) -> dict | None:
             "owner": last.get("owner"), "by": last.get("by"), "at": last["at"], "dropped": [],
             "receipts": [r for x in ps for r in x.get("receipts", [])], "transfers": [t for x in ps for t in x.get("transfers", [])],
             "bills": [b for x in ps for b in x.get("bills", [])], "allocations": [a for x in ps for a in x.get("allocations", [])],
-            "requirements": [r for x in ps for r in x.get("requirements", [])],
+            "requirements": [r for x in ps for r in x.get("requirements", [])], "orders": [o for x in ps for o in x.get("orders", [])],
             "made_against": last.get("made_against"),
             "replaced": None, "carried": next((x["carried"] for x in ps if x.get("carried")), None),
             "pieces": [{k: x.get(k) for k in ("fact", "place", "source", "by", "at", "owner", "note")} for x in ps]}
@@ -1340,6 +1428,8 @@ def split(copy: dict, reg: dict | None = None) -> dict[tuple[str, str], dict]:
         put("supply_allocation", a["plant_code"], "allocations", a)
     for r in copy.get("requirements") or []:
         put(REQ_FACT, r["plant_code"], "requirements", r)
+    for o in copy.get("orders") or []:
+        put(ORD_FACT, o["plant_code"], "orders", o)
     return out
 
 
@@ -1361,6 +1451,29 @@ def _cut_old(version: str, who: str) -> None:
         if re.fullmatch(rf"standing-{SUBMITTER}-{re.escape(version)}-\d{{8}}-.*\.csv", x.name):
             x.unlink()
     f.unlink()
+
+
+def _cut_whole(version: str, fact: str, who: str) -> None:
+    """A piece standing for the whole of a fact that is now held a plant at a time — the open market, once procurement's — cut
+    once into a piece a plant, each kept as from whoever pushed the whole, and the whole taken away. Nothing of it is lost."""
+    whole = next((x for x in pieces(version) if x["fact"] == fact and not x.get("place")), None)
+    if not whole:
+        return
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    by_plant: dict[str, dict] = {}
+    for what in PIECE_LISTS:
+        for r in whole.get(what) or []:
+            pl = r.get("plant_code") or r.get("from_plant") or ""
+            by_plant.setdefault(pl, {w: [] for w in PIECE_LISTS})[what].append(r)
+    for pl, rows in by_plant.items():
+        if pl:
+            _place_piece(version, fact, pl, {**{k: whole.get(k) for k in ("plan", "source", "note", "owner", "by", "at", "made_against", "carried")}, **rows},
+                         whole.get("by") or who, stamp)
+    tag = f"standing-{SUBMITTER}-{version}-{fact}-all-"
+    for folder in (ACTS.folder, BILLS.folder, ALLOCATIONS.folder):
+        for x in folder.glob(tag + "*.csv") if folder.is_dir() else []:
+            x.unlink()
+    (_pieces_dir(version) / f"{_piece_name(fact, '')}.json").unlink(missing_ok=True)
 
 
 def held_by(who: str, version: str | None = None) -> list[tuple[str, str]]:
@@ -1462,6 +1575,11 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         for r in planned(p["id"]):
             if r["period"] in plan_periods and (r["input_code"], r["plant_code"]) in keys:
                 needs.append({k: r.get(k) for k in REQUIREMENT_COLUMNS if k not in ("entered_by", "entered_at")})
+    seen_o = []                                             # the orders the plan pulled, every sighting of each line, at each plant it pulls them at (#388 (e))
+    if p:
+        for pl in p["plants"]:
+            if keeps_orders(p, pl):
+                seen_o += [{**{c: r.get(c) for c in P.ORDER_COLUMNS}, "plant_code": pl} for r in structures(p, "dims.ref_open_order") if r.get("plant_code") == pl]
     given = []                                              # the plan's allocation of supply, a fact of its own (#302 (e)): its planned periods
     for a in (allocation(p["id"]) if p else []):
         if a["period"] in plan_periods and (a["input_code"], a["plant_code"]) in keys:
@@ -1473,10 +1591,17 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         mine = [x for x in mine if x in pick]
     if not p:                                               # a spreadsheet carries receipts and nothing else
         mine = [x for x in mine if x[0] in ("purchases_under_contract", "purchases_open_market")]
-    cut = split({"receipts": taken, "transfers": moved, "bills": held, "allocations": given, "requirements": needs}, reg)
+    cut = split({"receipts": taken, "transfers": moved, "bills": held, "allocations": given, "requirements": needs, "orders": seen_o}, reg)
+    # a plant's orders go only with the planned purchases they bear on (#388 (h)): every piece of the two purchase facts the sender
+    # prepares at that plant goes with them, so the main plan never holds the one without the other
+    alone = []
+    for f, pl in [x for x in mine if x[0] == ORD_FACT]:
+        bear = [x for x in held_by(who) if x[0] in ("purchases_under_contract", "purchases_open_market") and x[1] in (pl, "")]
+        if p and any(x not in mine for x in bear):
+            alone.append(pl)
     # a plant whose planned requirement the plan does not hold (its consumption not received) is not pushed empty
     mine = [x for x in mine if x[0] != REQ_FACT or (cut.get(x) or {}).get("requirements")]
-    others = {k: v for k, v in cut.items() if k not in mine and k[0] != REQ_FACT}
+    others = {k: v for k, v in cut.items() if k not in mine and k[0] not in (REQ_FACT, ORD_FACT)}
     not_mine = [f"{sum(len(v[w]) for w in v)} of {PIECE_SAID[k[0]]}{' at ' + k[1] if k[1] else ''} — {reads.fact_preparer(k[0]).get('type_name') or 'nobody yet'}'s"
                 for k, v in sorted(others.items()) if any(v.values())]
     go = {k: cut.get(k, {w: [] for w in PIECE_LISTS}) for k in mine}
@@ -1498,6 +1623,10 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
                             + (f", replacing what {was_pieces[(f, pl)]['by']} pushed {was_pieces[(f, pl)]['at'][:16].replace('T', ' ')}" if (f, pl) in was_pieces
                                else ", replacing the copy standing whole" if was and not was.get("pieces") else ", nothing stood there")
                             for f, pl in sorted(go)) if go else "nothing of this plan is yours to push — each fact goes by whoever prepares it")},
+        {"check": "the orders with the purchases they bear on", "ok": not alone,
+         "says": ("the scheduled receipts at " + ", ".join(alone) + " go only with the planned purchases you prepare there — tick both") if alone
+                 else ("the scheduled receipts go with the planned purchases at " + ", ".join(sorted(pl for f, pl in go if f == ORD_FACT)) if any(f == ORD_FACT for f, _ in go)
+                       else "no orders pushed")},
         {"check": "planned purchases on the register's sources", "ok": not refused, "says": "; ".join(refused) if refused else f"{len(taken)} planned purchase{'s' if len(taken) != 1 else ''} from {source}"},
         {"check": "rests only on what procurement holds", "ok": not rests,
          "says": ("the plan rests on what is not yet the register's — match it there first: " + "; ".join(rests)) if rests else "every source named is the register's, at its price"},
@@ -1522,6 +1651,8 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         if not published(version):          # the stages after supply keep what stood until supply is published (point 13)
             publish(version, who, "as it stood before the first push")
         _cut_old(version, who)
+        for f in {f for f, pl in go if pl}:
+            _cut_whole(version, f, who)                  # a fact now held a plant at a time, standing for the whole from before (#388 (b))
         stamp = now.strftime("%Y%m%d-%H%M%S-%f")
         for (fact, place), rows in sorted(go.items(), key=lambda kv: (PIECE_FACTS.index(kv[0][0]), kv[0][1])):
             _place_piece(version, fact, place, {**meta, **rows, "dropped": dropped}, who, stamp)
@@ -1556,7 +1687,16 @@ def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stam
         old.unlink()
     folder.mkdir(parents=True, exist_ok=True)
     at = copy.get("at") or _now()
-    if fact == REQ_FACT:                                 # a marker row naming the plan and the plant, so the piece stands whole (#387 (f))
+    if fact == ORD_FACT:                                 # every sighting of each line, a marker row first naming the plan and the plant (#388 (e))
+        folder = ORDERS.folder
+        for old in folder.glob(tag + "*.csv") if folder.is_dir() else []:
+            old.unlink()
+        folder.mkdir(parents=True, exist_ok=True)
+        _write_csv(folder / f"{tag}{stamp}.csv", [{"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-000", "version_id": version, "plant_code": place,
+                                                   "entered_by": who, "entered_at": at}]
+                   + [{"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-{i:05d}", "version_id": version, **o, "entered_by": who, "entered_at": at}
+                      for i, o in enumerate(copy.get("orders") or [], start=1)], ORDER_REGISTER)
+    elif fact == REQ_FACT:                               # a marker row naming the plan and the plant, so the piece stands whole (#387 (f))
         folder = REQUIREMENTS.folder
         for old in folder.glob(tag + "*.csv") if folder.is_dir() else []:
             old.unlink()
@@ -1584,7 +1724,8 @@ def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stam
     (_pieces_dir(version) / f"{_piece_name(fact, place)}.json").write_text(json.dumps(
         {"version": version, "submitter": SUBMITTER, "fact": fact, "place": place, **{k: copy.get(k) for k in ("plan", "source", "note", "owner", "made_against", "carried")},
          "by": copy.get("by") or who, "at": at, "receipts": copy.get("receipts") or [], "transfers": copy.get("transfers") or [], "bills": copy.get("bills") or [],
-         "allocations": copy.get("allocations") or [], "requirements": copy.get("requirements") or [], "dropped": copy.get("dropped") or []}, indent=1))
+         "allocations": copy.get("allocations") or [], "requirements": copy.get("requirements") or [], "orders": copy.get("orders") or [],
+         "dropped": copy.get("dropped") or []}, indent=1))
 
 
 # ── supply's sign-offs: what a lock refuses, what publication moves ──────────────────────────────────────────────────────
@@ -1695,6 +1836,7 @@ def carried(base: str, actuals_to: str, plan_periods: list[str]) -> dict | None:
     same_close = (reads.version(base) or {}).get("from_period") == actuals_to
     return {"from": base, "was": was, "receipts": keep, "left_behind": left,
             "requirements": [r for r in was.get("requirements", []) if r["period"] in ps] if same_close else [],
+            "orders": was.get("orders", []) if same_close else [],         # a later plan takes the orders with its own cut
             "transfers": [{k: t.get(k) for k in TRANSFER_SHEET} for t in was.get("transfers", []) if t["period"] in ps],
             "bills": [b for b in was.get("bills", []) if any(b["from_period"] <= x <= b["to_period"] for x in ps)],
             "allocations": [a for a in was.get("allocations", []) if a["period"] in ps]}
@@ -1712,7 +1854,7 @@ def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: st
     now = dt.datetime.now()
     copy = {"version": new, "submitter": SUBMITTER, "plan": None, "source": was["source"], "owner": was.get("owner"),
             "by": who, "at": now.isoformat(timespec="seconds"), "receipts": c["receipts"], "transfers": c["transfers"], "bills": c["bills"],
-            "allocations": c["allocations"], "requirements": c["requirements"], "dropped": [],
+            "allocations": c["allocations"], "requirements": c["requirements"], "orders": c["orders"], "dropped": [],
             "made_against": was.get("made_against"), "replaced": None,
             "carried": {"from": base, "source": was["source"], "by": origin.get("by") or was.get("by"), "at": origin.get("at") or was.get("at"),
                         "plan": origin.get("plan") or was.get("plan"), "owner": was.get("owner"),

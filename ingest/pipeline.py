@@ -154,6 +154,8 @@ PLAN = {
     "reg_transfer_freight": ("amount",),                             # freight typed against a transfer in the main plan (ambiguity #377 (c))
     "reg_allocation": ("quantity", "cases"),                         # the allocation of supply standing in an IBP plan (ambiguity #302 (e))
     "reg_planned_requirement": ("quantity", "calculated"),           # the planned requirement standing in an IBP plan (ambiguity #387 (f))
+    "reg_open_order": ("quantity", "delivered_quantity"),            # the ERP's orders seen during the cycle (ambiguity #388 (d))
+    "reg_scheduled_receipt": ("quantity", "delivered_quantity"),     # the orders standing in an IBP plan, pushed by their owner (#388 (e))
 }
 # The models that first read each register the face writes — the one map every run's scope is read from
 # (DEC-20261119-06 point 2). A run loads the registers waiting and evaluates these and everything after them.
@@ -207,6 +209,8 @@ READ_BY = {
     "reg_transfer_freight": ("plan.transfer_freight_act",),
     "reg_allocation": ("plan.allocation_act",),
     "reg_planned_requirement": ("plan.planned_requirement",),
+    "reg_open_order": ("dims.ref_open_order",),
+    "reg_scheduled_receipt": ("plan.scheduled_receipt_act",),
     "price_list": ("history.price_list",),
 }
 # a run's scope is read from the landing by ingest/scope.py; tests/run_scope.py checks this map against the models

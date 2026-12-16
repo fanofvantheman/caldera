@@ -201,6 +201,10 @@ def main() -> None:
     # none until one is; until then the main plan reads the calculation
     header_only(Path(args.out) / "plan" / "reg_planned_requirement.csv", ["act_id", "version_id", "input_code", "plant_code", "period", "quantity", "calculated",
                                                                           "adjusted", "reason", "entered_by", "entered_at"])
+    # the ERP's orders as seen during the cycle, after the extract the world loads (ambiguity #388 (d)): none until one is seen; and
+    # the orders standing in an IBP plan, pushed by their owner a plant at a time (#388 (e))
+    header_only(Path(args.out) / "plan" / "reg_open_order.csv", ["act_id", "order_no", "line_no", "supplier", "source_code", "input_code", "plant_code", "quantity", "ordered_on", "delivered_on", "delivered_quantity", "due_date", "seen_on"])
+    header_only(Path(args.out) / "plan" / "reg_scheduled_receipt.csv", ["act_id", "version_id", "order_no", "line_no", "supplier", "source_code", "input_code", "plant_code", "quantity", "ordered_on", "delivered_on", "delivered_quantity", "due_date", "seen_on", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_sourcing.csv", ["act_id", "node_code", "material_code", "plant_code", "share", "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_production_act.csv", ["act_id", "action", "withdraws", "version_id", "material_code", "plant_code", "period",
                                                                      "quantity", "reason", "entered_by", "entered_at"])

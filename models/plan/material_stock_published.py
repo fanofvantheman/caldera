@@ -22,7 +22,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     "plan.material_stock_published",
     kind="FULL",
     grain=["version_id", "input_code", "plant_code", "period"],
-    depends_on=["plan.material_requirement", "plan.planned_requirement", "plan.input_price_in_force", "plan.purchase_published", "plan.purchase_published_version", "plan.transfer_published",
+    depends_on=["plan.material_requirement", "plan.planned_requirement", "plan.scheduled_receipt", "plan.input_price_in_force", "plan.purchase_published", "plan.purchase_published_version", "plan.transfer_published",
                 "dims.ref_key_material", "dims.dim_input_material", "dims.supply_contract", "dims.supply_contract_line",
                 "dims.provisional_succession", "dims.ref_open_order", "dims.ref_stock_layer", "dims.contract_element", "plan.supply_estimate", "dims.ref_currency", "dims.ref_making_bill", "plan.allocation_act", "dims.dim_period", "dims.ctl_version", "plan.assumption_in_force"],
     columns={c: TYPES[c] for c in COLUMNS},

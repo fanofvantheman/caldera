@@ -258,6 +258,54 @@ def _day(x):
     return x if isinstance(x, _dt.date) else _dt.date.fromisoformat(str(x)[:10])
 
 
+ORDER_COLUMNS = ["order_no", "line_no", "supplier", "source_code", "input_code", "plant_code", "quantity", "ordered_on", "delivered_on",
+                 "delivered_quantity", "due_date", "seen_on"]
+
+
+def standing_orders(sightings: list[dict], close, period_of) -> list[dict]:
+    """The orders that stand in a plan, from the sightings of them it holds (ambiguity #388 (e)) — the one rule the main plan, a
+    plan of one's own and a push all read by. Each order line at its latest sighting: a line whose latest quantity is nothing is
+    cancelled and leaves; one delivered on or before the plan's close (`close`, a date) is in the opening stock and is not read;
+    one delivered after it stays, in the period it arrived and at what was delivered; else it counts at its quantity in the
+    period its due date falls in. `period_of(date)` gives a date's period. Each line returned carries `quantity` and `period`
+    as it counts, its first due date and how often its date has moved."""
+    lines: dict[tuple, list[dict]] = {}
+    for o in sightings:
+        lines.setdefault((str(o["order_no"]), str(o["line_no"])), []).append(o)
+    out = []
+    for k, xs in sorted(lines.items()):
+        xs = sorted(xs, key=lambda o: str(o.get("seen_on") or ""))
+        o = xs[-1]
+        qty = float(o.get("quantity") or 0.0) if o.get("quantity") not in (None, "") else 0.0
+        if qty <= 1e-12:
+            continue                                         # cancelled: it leaves
+        dues = [str(x.get("due_date"))[:10] for x in xs if x.get("due_date") not in (None, "")]
+        moved = sum(1 for a, b in zip(dues, dues[1:]) if a != b)
+        if o.get("delivered_on") not in (None, ""):
+            d = _day(o["delivered_on"])
+            if d <= _day(close):
+                continue                                     # received by the close: it is in the opening stock
+            got = o.get("delivered_quantity")
+            at, q = period_of(d), float(got) if got not in (None, "") else qty
+        else:
+            at, q = (period_of(_day(o["due_date"])) if o.get("due_date") not in (None, "") else None), qty
+        if at is None:
+            continue
+        out.append({**{c: o.get(c) for c in ORDER_COLUMNS}, "order_no": k[0], "line_no": k[1], "quantity": q, "period": at,
+                    "ordered_quantity": qty, "first_due": dues[0] if dues else None, "times_moved": moved, "delivered": o.get("delivered_on") not in (None, "")})
+    return out
+
+
+def period_finder(calendar: list[dict]):
+    """A date's period, over rows of the calendar each with its start and end."""
+    spans = sorted((_day(c["period_start"]), _day(c["period_end"]), c["period"]) for c in calendar if c.get("period_start") not in (None, ""))
+
+    def of(d) -> str | None:
+        d = _day(d)
+        return next((p for a, b, p in spans if a <= d <= b), None)
+    return of
+
+
 def _maybe(fetch, sql: str) -> list[dict]:
     """A table the calculation reads where it is held — a purchasing plan's copy older than sources, or a warehouse before
     its rebuild, does not hold it, and the balance is worked without it."""
@@ -316,9 +364,15 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     srcs = sources_of(fetch, T, own)
     from calc import provisional as PV                 # a source succeeded by the ERP's reads as its successors (ambiguity #329 (b), #334 (c))
     succ = PV.succession(fetch, T)
+    # the scheduled receipts: the orders standing in each plan as the plan holds them (plan.scheduled_receipt, ambiguity #388 (e)); a
+    # copy or a warehouse from before it, the ERP's open orders as they were read
     orders: dict[tuple, list[dict]] = {}
-    for o in _maybe(fetch, f"select * from {T('dims.ref_open_order')} where stands and delivered_on is null and period is not null"):
-        orders.setdefault((o["input_code"], o["plant_code"]), []).append(o)
+    try:
+        held = fetch(f"select * from {T('plan.scheduled_receipt')}{' where ' + where[5:] if version else ''}")
+    except Exception:            # noqa: BLE001 — not held: a copy or a warehouse from before it
+        held = None
+    for o in held if held is not None else [{**o, "version_id": None} for o in _maybe(fetch, f"select * from {T('dims.ref_open_order')} where stands and delivered_on is null and period is not null")]:
+        orders.setdefault((o.get("version_id"), o["input_code"], o["plant_code"]), []).append(o)
     layered: dict[tuple, list] = {}
     for r in _maybe(fetch, f"select input_code, plant_code, days_left, share from {T('dims.ref_stock_layer')}"):
         layered.setdefault((r["input_code"], r["plant_code"]), []).append((int(r["days_left"] or 0), float(r["share"] or 0.0)))
@@ -406,7 +460,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                     else:
                         named[k_] = {**a, "source_code": to, "quantity": qa}
             # the scheduled receipts: the ERP's open orders, at their source's price (#303 (e))
-            here = [o for o in orders.get((k["input_code"], k["plant_code"]), []) if o["period"] in fp]
+            here = [o for o in orders.get((v["version_id"], k["input_code"], k["plant_code"]), orders.get((None, k["input_code"], k["plant_code"]), [])) if o["period"] in fp]
             at = [s_ for s_ in srcs if s_["input_code"] == k["input_code"] and s_["plant_code"] == k["plant_code"]]
             if not srcs and k["source"] == "contract" and k.get("contract_code") and k.get("contract_quantity"):
                 # a copy or a warehouse from before sources: the material's contract read as its one agreed source, as it was

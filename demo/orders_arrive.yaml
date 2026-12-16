@@ -1,0 +1,30 @@
+# Orders arrive in the ERP while the planners work. Chosen with the environment variable
+# CALDERA_DEMO_SCENARIO=demo/orders_arrive.yaml (from build/); the default file is demo/plan_on_a_page.yaml.
+#
+# change.kind:  order       an order line as the ERP is seen to hold it today (ambiguity #388 (d)): a new order, a due date
+#                           moved, a delivery (delivered_on, delivered_quantity) or a cancellation (quantity 0). What the
+#                           change does not say is the line's as last seen. It is in no plan until whoever plans with the
+#                           orders at the plant pulls them on My plans and pushes them with the planned purchases they bear
+#                           on. Reset on the page takes the demonstration's sightings away again; a run restores what stood.
+#               baseline, adjustment, service, estimate — as in demo/plan_on_a_page.yaml and demo/short_crop.yaml
+#
+# The figures are placeholders, declared, until the demonstration is rehearsed: which orders, how much, and when.
+name: Orders placed during the cycle
+arrivals:
+  - key: market-order
+    label: Sugar for Loxton is bought on the open market for January
+    object: g_receipts
+    from: the ERP
+    change: {kind: order, order: "4500301", line: "10", supplier: Riverland Sugar Brokers, source: MKT-SUGAR, material: SUGAR, plant: LOX,
+             quantity: 20, due: "2027-01-15"}
+  - key: contract-order
+    label: Loxton calls off February's sugar under the supply agreement
+    object: g_receipts
+    from: the ERP
+    change: {kind: order, order: "4500302", line: "10", supplier: Murray Valley Sugar, source: SUGAR-A, material: SUGAR, plant: LOX,
+             quantity: 30, due: "2027-02-05"}
+  - key: delivered
+    label: October's sugar for Loxton is delivered a week late
+    object: g_receipts
+    from: the ERP
+    change: {kind: order, order: "4500202", line: "10", delivered_on: "2026-11-03", delivered_quantity: 30}

@@ -38,6 +38,12 @@ WITH t AS (SELECT * FROM (VALUES
   ('raw_material_requirements','Raw material requirements',    'calculated', NULL, 14, 'ibp', 'Materials'),
   -- the requirement as its owner holds it, beside the calculated one (ambiguity #387): what is adjusted and pushed
   ('planned_requirement',      'Planned raw material requirements', 'calculated', NULL, 14, 'ibp', 'Materials'),
+  -- what the material balance rests on (ambiguity #388 (a)): the orders placed, a movement pulled by its owner; the position at the
+  -- cut and what is on its way then; and the cover each material is held at, one fact holding the least and the most
+  ('scheduled_receipts',       'Scheduled receipts',               'calculated', NULL, 15, 'ibp', 'Materials'),
+  ('raw_material_opening_stock','Raw material opening stock',      'standing',   NULL, 25, 'ibp', 'Materials'),
+  ('raw_material_in_transit',  'Raw material in transit',          'standing',   NULL, 25, 'ibp', 'Materials'),
+  ('raw_material_cover',       'Raw material cover',               'standing',   NULL, 26, 'ibp', 'Materials'),
   ('inventory_targets',        'Inventory target levels',              'standing',   NULL, 4, 'ibp', 'Distribution'),
   -- what is bought, as two facts (ambiguity #372): the planner's call-off of what is agreed, and the buy beyond it — the source says which
   ('purchases_under_contract', 'Planned purchases under contract', 'calculated', 'register.supply_plan.maintain', 15, 'ibp', 'Materials'),
@@ -98,6 +104,10 @@ s AS (SELECT * FROM (VALUES
   ('production_quantities',    'managed', NULL, 'none', NULL, NULL, 'The cases each plant is to make of each product in each period.'),
   ('raw_material_requirements','step', NULL, '$', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
   ('planned_requirement',      'managed', NULL, NULL, NULL, NULL, 'What production is planned to draw of each key raw material at each plant in each period, as its owner holds it: filled from the calculated requirement, adjusted by its owner with a reason, and pushed whole. The material balance is worked from it; the calculated requirement is shown beside it, at policy.'),
+  ('scheduled_receipts',       'managed', NULL, NULL, NULL, NULL, 'What has been ordered of each key raw material and had not shipped at the cut, at each plant, by the period it is due: the ERP''s orders, taken into the plan when its owner chooses. An order delivered since the cut stays, in the period it arrived.'),
+  ('raw_material_opening_stock','given', 'the material''s unit', '$', NULL, NULL, 'What is on hand of each key raw material at each plant at the cut: its quantity, its cost and its days of life left.'),
+  ('raw_material_in_transit',  'given', NULL, NULL, NULL, NULL, 'What is owned and on its way to each plant at the cut, by the period it arrives.'),
+  ('raw_material_cover',       'given', 'periods of use', 'none', NULL, NULL, 'The cover each key raw material is to be held at, at each plant: the least, below which its closing is marked, and the most, above which stock is held above cover.'),
   ('inventory_targets',        'given', NULL, 'none', NULL, NULL, 'The stock each stocking point is to hold of each material.'),
   ('purchases_under_contract', 'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned against a supply contract, at each plant in each period: what is to be called off of what has been agreed.'),
   ('purchases_open_market',    'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned from the open market, at each plant in each period: what is to be bought beyond what has been agreed.'),
@@ -123,7 +133,7 @@ s AS (SELECT * FROM (VALUES
   ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or an approved alternate.'),
   ('expected_supply',          'given', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
   ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a case of each product takes of each key component at each plant, by bill.'),
-  ('supply_allocation',        'managed', NULL, 'none', NULL, NULL, 'Which products a material goes to at a plant in a period, where there is not enough for all.'),
+  ('supply_allocation',        'managed', NULL, 'none', NULL, NULL, 'What a key raw material at a plant is given to in a period: made into another material, packed beyond demand, shared among the products that take it where there is not enough for all, or sold.'),
   ('customer_class',           'given', 'none', 'none', NULL, NULL, 'The class of each customer, A to D: the order a shortage is cut in.'),
   ('product_class',            'given', 'none', 'none', NULL, NULL, 'The class of each product, A to D: the order a shortage is cut in.'),
   ('lost_sales_material',      'outcome', NULL, NULL, 'gross_profit', 'short',       'The sales lost because a key raw material is not at the plant when production needs it.'),
@@ -142,7 +152,7 @@ s AS (SELECT * FROM (VALUES
 -- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
 -- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes
-n AS (SELECT * FROM (VALUES ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
+n AS (SELECT * FROM (VALUES ('raw_material_cover'), ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
   ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class')) AS n (fact))
 SELECT t.fact, t.fact_name,
        -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)); no longer typed
