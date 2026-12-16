@@ -1,5 +1,5 @@
 /* The bills in use a Plan takes as fixed (ambiguity #289, #293): each a product at a plant from one period to another
-   on an approved alternate bill — the central materials planner's choice, made in a purchasing plan of their own and
+   on another bill of the product — the central materials planner's choice, made in a purchasing plan of their own and
    carried into the Plan by a push, written as the standing-purchasing-<plan>-bills_in_use-<place>-… file of this register,
    a piece a place (ambiguity #377 (c)); a file of the older form, standing-purchasing-<plan>-…, is the whole. Every file
    standing is read: a bill in use absent from its piece is gone. None is typed in a Plan itself.

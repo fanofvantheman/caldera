@@ -49,6 +49,7 @@ from . import pools
 from . import contracts
 from . import transfers
 from . import bills
+from . import bill_register
 from . import material_balance
 from . import supplier_performance
 from . import purchases
@@ -2933,6 +2934,7 @@ purchases.register(plan, _page, _who, _ctx, _busy, session, roles)
 contracts.register(plan, _page, _who, _ctx, _busy, session, roles)
 transfers.register(plan, _page, _who, _ctx, _busy, session, roles)
 bills.register(plan, _page, _who, _ctx, _busy, session, roles)
+bill_register.register(plan, _page, _who, _ctx, _busy, session, roles)
 material_balance.register(plan, _page, _who, _ctx, _busy, session, roles)
 supplier_performance.register(plan, _page, _who, _ctx, _busy, session, roles)
 my_plans.register(plan, _page, _who, _ctx, _busy, session, roles)

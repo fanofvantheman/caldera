@@ -6,7 +6,7 @@
    is a key raw material's consumption cost in the period — its opening cost basis — read as given from the material
    balance (plan.material_stock, DEC-20261116-04 point 5, DEC-20261120-02 point 7), and any other input's price in force (price × index ÷ 100); the utility
    in the bill is the schedule's energy, an overhead pool, and is not priced here. The bill is the one in use for the
-   material at its plant in the period — its primary bill, or an approved alternate (plan.bill_in_use; ambiguity #289, #293). */
+   material at its plant in the period — its primary bill, or another bill in use (plan.bill_in_use; ambiguity #289, #293, #392). */
 MODEL (name plan.planned_material_input, kind FULL, grain (version_id, material_code, period, input_code));
 WITH mats AS (SELECT version_id, material_code, period, plant_code FROM plan.planned_labour),
 avg AS (                                              -- a key raw material: what its consumption is valued at in the period (DEC-20261120-02 point 7)

@@ -149,7 +149,9 @@ PROCESSES = [
             # transfers between plants, logistics' side: the freight on each, and the lanes against what is planned on them (ambiguity #288)
             Section("transfers", "Transfers", "plan.transfers", uses=("version",), verbs=facts("transfer_freight", "material_transfers") + seen("transfers")),
             # the alternate bills of materials in use in the Plan, with the hours and the store they take (ambiguity #289, #293)
-            Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use", "bills_of_materials") + seen("bills_in_use")),
+            Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use") + seen("bills_in_use")),
+            # what each product is made of at each plant: the ERP's bills and the bills planning holds before the ERP does (ambiguity #389, #392)
+            Section("bills_of_materials", "Bills of materials", "plan.bills_of_materials", verbs=facts("bills_of_materials") + seen("bills_of_materials")),
             # each order tied back to the plan, and each request sent to the ERP, as the main plan reads them (ambiguity #391); read only
             Section("orders_against_plan", "Orders against plan", "plan.orders_against_plan", uses=("version",), verbs=facts("scheduled_receipts", "purchases_open_market", "purchases_under_contract") + seen("orders_against_plan")),
         ]),

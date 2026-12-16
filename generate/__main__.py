@@ -11,7 +11,7 @@ import random
 from pathlib import Path
 
 from . import calendar as cal
-from .structures import (USEFUL_LIFE, PRODUCT_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
+from .structures import (USEFUL_LIFE, PRODUCT_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, split_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
 from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, reports, capacity_register, assumptions, assumption_amendments, version_acts, PRIOR_CYCLE, strategic_plan, strategic_growth, version_kinds, step_horizons
@@ -166,6 +166,10 @@ def main() -> None:
     history["cost_actual"] += costs.material_actuals(shipments, tables["ref_route"], primary_lines(tables), INPUT_MATERIALS, periods, LATEST_CLOSED, args.seed)   # a stream of its own
     tables.update(loads.structure_loads(tables))        # the load before, and one member the client has not finished; draws nothing
     tables["ref_product_class"] = product_classes(tables["dim_material"])      # every product the load holds, classed (ambiguity #343 (d))
+    # the bills cut by where each lives (ambiguity #392): the ERP's extract, and the bills planning holds before the ERP does
+    cut = split_bills(tables["ref_bill"], tables["ref_bom"])
+    tables["ref_bill"], tables["ref_bom"] = cut["ref_bill"], cut["ref_bom"]
+    plan["reg_bill"], plan["reg_bill_line"] = cut["reg_bill"], cut["reg_bill_line"]
     manifest = emit_all(Path(args.out), tables, history, plan, args.seed, outbox={**waiting, **fcst_waiting})
     # registers with nothing in them yet: the sourcing rules declared over the primary route, production typed over the
     # requirement (DEC-20261117-02 points 3, 8) — their headers alone

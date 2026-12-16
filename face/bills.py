@@ -1,7 +1,8 @@
-"""Bills in use (ambiguity #289, #293): which approved bill of materials a product is made on at a plant, period by period.
+"""Bills in use (ambiguity #289, #293, #392): which bill of materials a product is made on at a plant, period by period.
 
 - **In a purchasing plan** (the Material balance, under the table): whoever prepares the fact `bills_in_use` holds an
-  approved alternate in use for products at a plant from one period to another. The plan works its own requirement
+  bill other than the primary in use for products at a plant from one period to another — any bill of the product, approved
+  or not, in the ERP or not yet (#390, #392 (h)). The plan works its own requirement
   through it at once — the IBP plan's calculation (`calc.bills`) over the plan's copies — so the balance moves as it is
   held; nothing is committed. A snapshot carries the bills in use, and the IBP plan works its requirement, balances and
   cost from them.
@@ -27,6 +28,33 @@ def per(x: str | None) -> str:
     return (x or "").replace("P", " P", 1)
 
 
+NOT_IN_ERP = "not yet in the ERP"
+
+
+def not_in_erp() -> set[tuple[str, str, str]]:
+    """The bills planning holds before the ERP does (ambiguity #392 (b), (g)), each plant, product and code — read from the one
+    register of bills, held by no plan, so every plan reads the same mark whatever its copies hold."""
+    try:
+        return {(r["plant_code"], r["parent_material"], r["bill_code"]) for r in q("select plant_code, parent_material, bill_code from dims.ref_bill where state = 'anticipated'")}
+    except Busy:
+        raise
+    except Exception:                                 # noqa: BLE001 — a warehouse from before the bills said where they live
+        return set()
+
+
+def marked_usage(version: str, mat: str, plant: str) -> list[dict]:
+    """What production draws of a material at a plant through a bill not yet in the ERP, in the main plan: a row a product and
+    bill with its total — the mark followed down from the bill to the usage worked from it (#392 (g)). A reading."""
+    marks = not_in_erp()
+    if not marks or not version:
+        return []
+    rows = q(f"select u.material_code, coalesce(m.material_name, u.material_code) product, u.bill_code, coalesce(h.bill_name, u.bill_code) bill_name, sum(u.quantity) quantity "
+             f"from ({B.usage_sql(lambda t: t)}) u left join dims.dim_material m on m.material_code = u.material_code "
+             "left join dims.ref_bill h on h.plant_code = u.plant_code and h.parent_material = u.material_code and h.bill_code = u.bill_code "
+             "where u.version_id = ? and u.input_code = ? and u.plant_code = ? group by all order by quantity desc", version, mat, plant)
+    return [r for r in rows if (plant, r["material_code"], r["bill_code"]) in marks and float(r["quantity"] or 0) > 0]
+
+
 def _ready() -> bool:
     """Whether the warehouse holds the bills (its first run with them done)."""
     return bool(q("select 1 from information_schema.tables where table_name = 'bill_in_use' limit 1"))
@@ -47,18 +75,18 @@ def _summary(rows: list[dict]) -> list[dict]:
 
 
 PANEL = """<h2 id="bills">Bills in use<span class="count">{{ held|length }} in this plan · a snapshot carries them</span></h2>
-{% if not ready %}<p class="hint">This plan's copies were taken before the bills could be read. Refresh it from My plans to choose an approved alternate bill here.</p>
+{% if not ready %}<p class="hint">This plan's copies were taken before the bills could be read. Refresh it from My plans to choose another bill here.</p>
 {% else %}{% if may and choices %}<form class="card lead form-row" method="post" action="{{ url_for('plan.bill_hold') }}"><input type="hidden" name="back" value="{{ back }}#bills">
 <label class="grow">products<select name="product" multiple size="{{ [choices|length, 6]|min }}" required>{% for c in choices %}<option value="{{ c.value }}">{{ c.label }}</option>{% endfor %}</select></label>
 <label>from<select name="from">{% for x in periods %}<option value="{{ x }}">{{ per(x) }}</option>{% endfor %}</select></label>
 <label>to<select name="to">{% for x in periods %}<option value="{{ x }}"{{ ' selected' if loop.last }}>{{ per(x) }}</option>{% endfor %}</select></label>
 <label class="grow">note<input name="reason" placeholder="why"></label>
 <button class="primary">Use this bill</button></form>
-<p class="hint">Only bills Quality has approved for the product at the plant are offered. The products are made on the bill chosen in the periods chosen; this plan's requirement and balance move at once, and nothing in an IBP plan until you send a snapshot. The hours a bill adds are counted with the product's hours on its line.</p>
+<p class="hint">Every bill of the product at the plant is offered; one not yet in the ERP says so. The products are made on the bill chosen in the periods chosen; this plan's requirement and balance move at once, and nothing in an IBP plan until you send a snapshot. The hours a bill adds are counted with the product's hours on its line.</p>
 {% elif not may %}<p class="hint">Bills in use are chosen by {{ owner.type_name or 'nobody yet' }}{{ ' — at a plant your roles do not cover' if scope else '' }}.</p>
-{% elif not choices %}<p class="hint">No product at the plants this plan buys for has an approved alternate bill.</p>{% endif %}
+{% elif not choices %}<p class="hint">No product at the plants this plan buys for has a bill besides its primary.</p>{% endif %}
 {% if held %}<table><thead><tr><th>Product</th><th>Plant</th><th>Periods</th><th>Bill</th><th class="n">Cases</th><th class="n">Line hours</th><th class="n">Hours added</th><th>Note</th><th>By</th><th></th></tr></thead><tbody>
-{% for b in held %}<tr><td>{{ b.name }}</td><td>{{ plants.get(b.plant_code, b.plant_code) }}</td><td>{{ per(b.from_period) }} – {{ per(b.to_period) }}</td><td>{{ b.bill_name }}</td>
+{% for b in held %}<tr><td>{{ b.name }}</td><td>{{ plants.get(b.plant_code, b.plant_code) }}</td><td>{{ per(b.from_period) }} – {{ per(b.to_period) }}</td><td>{{ b.bill_name }}{% if b.not_in_erp %}<div class="small"><b>not yet in the ERP</b></div>{% endif %}</td>
 <td class="n">{{ q0(b.cases) }}</td><td class="n">{{ q0(b.line_hours) }}</td><td class="n">{{ q0(b.added_hours) }}{% if b.line_hours %} <span class="small muted">+{{ '%.0f' % (100 * b.added_hours / b.line_hours) }}%</span>{% endif %}</td>
 <td class="small">{{ b.reason }}</td><td class="small">{{ b.entered_by }}</td>
 <td class="acts">{% if b.mine %}<form class="inline" method="post" action="{{ url_for('plan.bill_drop') }}"><input type="hidden" name="back" value="{{ back }}#bills"><input type="hidden" name="bill" value="{{ b.material_code }}|{{ b.plant_code }}|{{ b.from_period }}|{{ b.to_period }}"><button class="act">Remove</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
@@ -77,8 +105,10 @@ def panel(p: dict, who: str, plant: str | None = None) -> str:
     names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
     plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
     alts = [a for a in (purchasing_plan.alternates(p) if ready else []) if plant is None or a["plant_code"] == plant]
+    marks = not_in_erp()
     choices = [{"value": f"{a['parent_material']}~{a['plant_code']}~{a['bill_code']}",
-                "label": f"{names.get(a['parent_material'], a['parent_material'])} · " + (f"{plants.get(a['plant_code'], a['plant_code'])} · " if plant is None else "") + a["bill_name"]}
+                "label": f"{names.get(a['parent_material'], a['parent_material'])} · " + (f"{plants.get(a['plant_code'], a['plant_code'])} · " if plant is None else "") + a["bill_name"]
+                         + (f" — {NOT_IN_ERP}" if (a["plant_code"], a["parent_material"], a["bill_code"]) in marks else "")}
                for a in sorted(alts, key=lambda a: (a["bill_name"], a["plant_code"], names.get(a["parent_material"], ""))) if covers(a["plant_code"])]
     bill_name = {(a["plant_code"], a["parent_material"], a["bill_code"]): a["bill_name"] for a in alts}
     eff = {(s["plant_code"], s["material_code"], s["bill_code"], s["periods"][0], s["periods"][-1]): s for s in _summary(purchasing_plan.effects(p))} if ready else {}
@@ -87,22 +117,23 @@ def panel(p: dict, who: str, plant: str | None = None) -> str:
         s = next((v for (pl, m, bc, a, z), v in eff.items() if (pl, m, bc) == (b["plant_code"], b["material_code"], b["bill_code"])
                   and b["from_period"] <= a and z <= b["to_period"]), {})
         held.append({**b, "name": names.get(b["material_code"], b["material_code"]), "bill_name": bill_name.get((b["plant_code"], b["material_code"], b["bill_code"]), b["bill_code"]),
-                     "cases": s.get("cases"), "line_hours": s.get("line_hours"), "added_hours": s.get("added_hours") or 0.0, "mine": covers(b["plant_code"])})
+                     "cases": s.get("cases"), "line_hours": s.get("line_hours"), "added_hours": s.get("added_hours") or 0.0, "mine": covers(b["plant_code"]),
+                     "not_in_erp": (b["plant_code"], b["material_code"], b["bill_code"]) in marks})
     return render_template_string(PANEL, ready=ready, may=any(covers(pl) for pl in p["plants"]), choices=choices, held=held,
                                   periods=purchasing_plan.periods(p)["plan"], owner=reads.fact_preparer(FACT) or {}, scope=scope, plants=plants,
                                   back=request.full_path.rstrip("?"), per=per, q0=lambda x: "" if x is None else f"{x:,.0f}")
 
 
-PAGE = """<h1 title="The bills of materials the Plan's products are made on, where an approved alternate is in use in place of the primary bill. They come into the Plan with purchasing's snapshot; the requirement, the balances and the cost of a case are worked from them.">Bills in use<small>{{ version|plan }}{{ ' · ' ~ where if where }}</small></h1>
+PAGE = """<h1 title="The bills of materials the Plan's products are made on, where another bill is in use in place of the primary bill. They come into the Plan with purchasing's snapshot; the requirement, the balances and the cost of a case are worked from them.">Bills in use<small>{{ version|plan }}{{ ' · ' ~ where if where }}</small></h1>
 {% if not ready %}<p class="muted">The bills are not in this warehouse yet — they arrive with its next full run.</p>
 {% elif not rows %}<p class="muted">Every product is made on its primary bill in {{ version|plan }}{{ ' at ' ~ where if where }}.</p>
 {% else %}<div class="make"><div>
-<div class="card lead"><h2>Alternate bills in use<span class="count">{{ rows|length }}</span></h2>
+<div class="card lead"><h2>Other bills in use<span class="count">{{ rows|length }}</span></h2>
 <div class="scroll"><table><thead><tr><th>Product</th><th>Plant</th><th>Periods</th><th>Bill</th><th>Line</th><th class="n">Cases</th><th class="n">Line hours</th><th class="n">Hours added</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ plants.get(r.plant_code, r.plant_code) }}</td><td>{{ per(r.periods[0]) }} – {{ per(r.periods[-1]) }}</td><td>{{ r.bill_name }}</td><td class="small">{{ lines.get(r.line_code, r.line_code or '') }}</td>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ plants.get(r.plant_code, r.plant_code) }}</td><td>{{ per(r.periods[0]) }} – {{ per(r.periods[-1]) }}</td><td>{{ r.bill_name }}{% if r.not_in_erp %}<div class="small"><b>not yet in the ERP</b></div>{% endif %}</td><td class="small">{{ lines.get(r.line_code, r.line_code or '') }}</td>
 <td class="n">{{ q0(r.cases) }}</td><td class="n">{{ q0(r.line_hours) }}</td><td class="n">{{ q0(r.added_hours) }}{% if r.line_hours %} <span class="small muted">+{{ '%.0f' % (100 * r.added_hours / r.line_hours) }}%</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="hint">Chosen by {{ owner.type_name or 'nobody yet' }} in a purchasing plan and sent with it. The hours a bill adds are counted with the product's hours on its line.</p></div>
+<p class="hint">Chosen by {{ owner.type_name or 'nobody yet' }} in a purchasing plan and sent with it. The hours a bill adds are counted with the product's hours on its line. A bill not yet in the ERP counts here as any other, and says so; what the ERP holds is on <a href="{{ url_for('plan.bills_of_materials') }}">Bills of materials</a>.</p></div>
 </div><div class="stands quiet">
 <h2 title="Pallet positions at each period's peak in the stores the alternate materials are kept in, against the store's own positions.">Stores the alternates take<span class="count">peak / own positions</span></h2>
 {% if stores %}<div class="scroll"><table><thead><tr><th>Store</th>{% for x in store_periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
@@ -127,7 +158,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 mine = set() if not sites or any(s["site"] is None for s in sites) else {s["site"] for s in sites}
                 names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
                 eff = [r for r in q(f"select * from ({B.effects_sql(lambda t: t)}) where version_id = ?", version) if not mine or r["plant_code"] in mine]
-                rows = [{**s, "name": names.get(s["material_code"], s["material_code"])} for s in _summary(eff)]
+                marks = not_in_erp()
+                rows = [{**s, "name": names.get(s["material_code"], s["material_code"]), "not_in_erp": (s["plant_code"], s["material_code"], s["bill_code"]) in marks}
+                        for s in _summary(eff)]
                 used = q("""select distinct b.plant_code, a.storage_class from dims.ref_bom b join dims.ref_storage_attribute a on a.item_kind = 'input' and a.item_code = b.component_material
                             join dims.ref_bill h on h.plant_code = b.plant_code and h.parent_material = b.parent_material and h.bill_code = b.bill_code and not h.is_primary""")
                 want = {(u["plant_code"], u["storage_class"]) for u in used if u["plant_code"] in {r["plant_code"] for r in rows}}
@@ -155,7 +188,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     @bp.post("/purchasing/balance/bill")
     def bill_hold():
-        """Approved alternates held in use in the planner's own plan, for products at a plant from one period to another."""
+        """Other bills held in use in the planner's own plan, for products at a plant from one period to another."""
         f = request.form; who = who_fn()
         try:
             p = _plan(who)
@@ -167,13 +200,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         picked = [tuple(x.split("~")) for x in f.getlist("product") if x.count("~") == 2]
         start, end = f.get("from") or "", f.get("to") or ""
         ps = purchasing_plan.periods(p)["plan"] if p else []
-        bad = [f"{m} at {pl} on {bc}: not an approved alternate of the product at the plant in this plan's bills" for m, pl, bc in picked if (m, pl, bc) not in alts]
+        bad = [f"{m} at {pl} on {bc}: not another bill of the product at the plant in this plan's bills" for m, pl, bc in picked if (m, pl, bc) not in alts]
         away = sorted({pl for _, pl, _ in picked if not (scope and ("ALL" in scope or pl in scope))})
         checks = [{"check": "who chooses the bill in use", "ok": bool(scope) and not away,
                    "says": (f"{who} prepares bills in use" if scope else f"chosen by {owner.get('type_name') or 'nobody yet'} — set under Admin → Planning roles")
                            + (f"; not at {', '.join(away)}" if away else "")},
                   {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
-                  {"check": "products on an approved alternate", "ok": bool(picked) and not bad, "says": "; ".join(bad) if bad else f"{len(picked)} product{'s' if len(picked) != 1 else ''}" if picked else "no product chosen"},
+                  {"check": "products on another bill", "ok": bool(picked) and not bad, "says": "; ".join(bad) if bad else f"{len(picked)} product{'s' if len(picked) != 1 else ''}" if picked else "no product chosen"},
                   {"check": "periods of the plan", "ok": start in ps and end in ps and start <= end, "says": f"{per(start)} to {per(end)}" if start in ps and end in ps and start <= end else "a from and a to among the plan's periods, in order"},
                   {"check": "one bill a product and plant", "ok": len({(m, pl) for m, pl, _ in picked}) == len(picked), "says": "each product once" if len({(m, pl) for m, pl, _ in picked}) == len(picked) else "a product chosen on two bills at once"}]
         placed = receipts.judge(checks)

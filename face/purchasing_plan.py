@@ -20,7 +20,7 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       planner's plan (#288, #292, #377 (c)): read once, to carry each
                                                       amount onto the main plan's transfer it matches; nothing writes it
   workspaces/purchasing/plans/<plan>/bills.csv        the bills in use held in it (ambiguity #289, #293) — a product at a
-                                                      plant from one period to another on an approved alternate bill;
+                                                      plant from one period to another on another bill of the product;
                                                       the plan's own requirement is worked through them at once
                                                       (`calc.bills`, the warehouse's calculation); a snapshot carries
                                                       them, written as the standing file of the register of bills in use
@@ -943,9 +943,9 @@ def bill_key(b: dict) -> tuple[str, str, str, str]:
 
 
 def alternates(p: dict) -> list[dict]:
-    """The approved alternates in the plan's copy of the bills, at the plants it buys for: a row a product, plant and bill."""
-    return [b for b in structures(p, "dims.ref_bill") if b["plant_code"] in p["plants"] and str(b.get("approved")).lower() in ("true", "1", "y")
-            and str(_primary(b)).lower() not in ("true", "1", "y")]
+    """The other bills in the plan's copy of the bills, at the plants it buys for: a row a product, plant and bill — any bill
+    but the product's primary, approved or not, in the ERP or not yet (ambiguity #390, #392 (h))."""
+    return [b for b in structures(p, "dims.ref_bill") if b["plant_code"] in p["plants"] and str(_primary(b)).lower() not in ("true", "1", "y")]
 
 
 def _primary(b: dict):
@@ -955,7 +955,7 @@ def _primary(b: dict):
 
 
 def hold_bill(pid: str, products: list[str], plant: str, start: str, end: str, bill: str, reason: str, who: str) -> None:
-    """An approved alternate held in use for each product at the plant from one period to another; a bill held before for
+    """Another bill held in use for each product at the plant from one period to another; a bill held before for
     the same product, plant and periods is replaced."""
     rows = {bill_key(b): b for b in bills(pid)}
     for m in products:
@@ -1104,6 +1104,8 @@ def _tables(p: dict, pl: str, meta: dict, con=None):
                 return csvf(cd, t)
             vals = ", ".join(f"({lit(src)}, {lit(m)}, {lit(pl)}, {lit(per)}, {float(r['quantity'])})" for (m, per), r in sorted(rows.items()))
             return f"(select * from (values {vals}) as t (version_id, material_code, plant_code, period, quantity))"
+        if t == "dims.provisional_succession" and "kind" not in _header(st / (t + ".csv")):   # a copy taken before the register, or of none: nothing succeeded
+            return '(select null::text kind, null::text provisional_id, null::text successor_id, null::double "share" where false)'
         if t == "dims.ref_bill" and "is_standard" in _header(st / (t + ".csv")) and "is_primary" not in _header(st / (t + ".csv")):
             return f"(select *, is_standard as is_primary from {csvf(st, t)})"   # a copy taken before the bills named it (#367 (d))
         if t in STRUCTURES:
@@ -1608,11 +1610,11 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             moved.append({k: t.get(k) for k in TRANSFER_SHEET if k != "freight"})
     held, unheld = [], []                                   # the plan's bills in use, a fact of their own (#289, #293)
     approved = {(b["plant_code"], b["parent_material"], b["bill_code"]) for b in q("select plant_code, parent_material, bill_code from dims.ref_bill "
-                                                                                   "where approved and not is_primary")} if _holds("ref_bill") else set()
+                                                                                   "where not is_primary")} if _holds("ref_bill") else set()   # any other bill (#392 (h))
     for b in (bills(p["id"]) if p else []):
         where = f"{b['material_code']} at {b['plant_code']} on {b['bill_code']}, {b['from_period']}–{b['to_period']}"
         if (b["plant_code"], b["material_code"], b["bill_code"]) not in approved:
-            unheld.append(f"{where}: not an approved alternate of the product at the plant")
+            unheld.append(f"{where}: not another bill of the product at the plant")
         elif not any(b["from_period"] <= x <= b["to_period"] for x in plan_periods):
             unheld.append(f"{where}: no period planned there")
         else:

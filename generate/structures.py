@@ -455,6 +455,15 @@ ALTERNATE_BILLS = [
     ("PUREE", "Peach puree", "LOX", "SNACK_CUPS", "PEACH", "PEACH_PUREE_FROZ", 95.0, 0.010, "supply.planner@caldera", "2026-06-29"),
 ]
 PRIMARY_BILL = ("STD", "Primary")
+# Bills planning holds before the ERP does (ambiguity #389, #392): the bills of a product launching, written by product
+# development and not yet sent to the ERP — anticipated. The chia cups' bills at Loxton are planning's: Finance's typed cost
+# already says their bill is not released (generate/costs.py). Their lines are those the world gives them, so nothing moves.
+# plant, product, written by, written on
+ANTICIPATED_BILLS = [("LOX", "CUP_ADULT-CUP_2x170", "product.development@caldera", "2026-11-10T10:00:00")]
+# The ERP's own bill for a product planning holds a bill of, arriving under the ERP's code (ambiguity #392 (i)): plant, product,
+# the ERP's code, its name, whether the ERP holds it as the product's primary, the day it arrives, and the lines it differs on
+# from the anticipated primary — {component: quantity a case}. Before the day it arrives the ERP does not hold it.
+ERP_ARRIVING_BILLS = [("LOX", "CUP_ADULT-CUP_2x170", "CHIA", "Fruit and chia, as released", True, "2026-12-15", {"SUGAR": 0.00008})]
 
 
 def _components(m: Material) -> list[tuple[str, float, str, float | None]]:
@@ -558,6 +567,33 @@ def build_bills(materials: list[Material]) -> list[dict]:
                 rows.append({"plant_code": plant, "parent_material": m.material_code, "bill_code": bill, "bill_name": a[1],
                              "is_primary": "", "approved": "Y", "approved_by": a[8], "approved_on": a[9], "added_hours_per_k": a[7]})
     return rows
+
+
+def split_bills(bills: list[dict], lines: list[dict]) -> dict[str, list[dict]]:
+    """The world's bills cut by where each lives (ambiguity #392 (a), (i)): the ERP's extract (ref_bill, ref_bom, each header
+    with the day it arrives — empty: always held), with the ERP's bills arriving later; and the bills planning holds before
+    the ERP does, as written by product development (reg_bill, reg_bill_line), the same headers and lines as before."""
+    held = {(a[0], a[1]): a for a in ANTICIPATED_BILLS}
+    mine = lambda r: (r["plant_code"], r["parent_material"]) in held
+    erp_bills = [{**b, "arrives_on": ""} for b in bills if not mine(b)]
+    erp_lines = [r for r in lines if not mine(r)]
+    reg, reg_lines = [], []
+    for i, b in enumerate([b for b in bills if mine(b)], start=1):
+        by, on = held[(b["plant_code"], b["parent_material"])][2:]
+        act = f"BIL-W-{i:04d}"
+        reg.append({"act_id": act, "plant_code": b["plant_code"], "parent_material": b["parent_material"], "bill_code": b["bill_code"], "bill_name": b["bill_name"],
+                    "is_primary": b["is_primary"], "approved": b["approved"], "approved_by": b["approved_by"], "approved_on": b["approved_on"],
+                    "added_hours_per_k": b["added_hours_per_k"], "status": "live", "reason": "the launch's bill, not yet sent to the ERP", "set_by": by, "set_on": on})
+        reg_lines += [{"act_id": act, "plant_code": r["plant_code"], "parent_material": r["parent_material"], "bill_code": r["bill_code"],
+                       "component_material": r["component_material"], "quantity_per_case": r["quantity_per_case"], "uom": r["uom"], "yield_pct": r["yield_pct"]}
+                      for r in lines if (r["plant_code"], r["parent_material"], r["bill_code"]) == (b["plant_code"], b["parent_material"], b["bill_code"])]
+    for pl, m, code, name, primary, on, differs in ERP_ARRIVING_BILLS:
+        base = [r for r in lines if (r["plant_code"], r["parent_material"]) == (pl, m)
+                and r["bill_code"] == next(b["bill_code"] for b in bills if (b["plant_code"], b["parent_material"]) == (pl, m) and b["is_primary"] == "Y")]
+        erp_bills.append({"plant_code": pl, "parent_material": m, "bill_code": code, "bill_name": name, "is_primary": "Y" if primary else "", "approved": "Y",
+                          "approved_by": "", "approved_on": on, "added_hours_per_k": 0.0, "arrives_on": on})
+        erp_lines += [{**r, "bill_code": code, "quantity_per_case": differs.get(r["component_material"], r["quantity_per_case"]), "valid_from": on} for r in base]
+    return {"ref_bill": erp_bills, "ref_bom": erp_lines, "reg_bill": reg, "reg_bill_line": reg_lines}
 
 
 # ---------------------------------------------------------------------------------------------

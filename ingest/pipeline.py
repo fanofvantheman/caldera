@@ -145,6 +145,8 @@ PLAN = {
                             "option_notice_periods", "option_last_period", "option_price", "shortfall_charge", "over_max_price"),
     "reg_supply_contract_line": ("call_off_quantity", "area"),
     "reg_provisional": ("share",),                                   # provisional records and their successors (ambiguity #334 (c))
+    "reg_bill": ("added_hours_per_k",),                              # the bills planning holds before the ERP does: each one's header (ambiguity #392 (a))
+    "reg_bill_line": ("quantity_per_case", "yield_pct"),             # and its lines, placed whole with the act that saves them
     "reg_bill_in_use": (),
     "reg_contract_element": ("area",),
     "reg_supply_estimate": ("quantity", "shift_periods"),
@@ -199,6 +201,8 @@ READ_BY = {
     "reg_supersession": ("plan.supersession_link",),
     "reg_supply_contract": ("dims.supply_contract", "dims.supply_contract_line"),
     "reg_provisional": ("dims.provisional_succession",),
+    "reg_bill": ("dims.ref_bill",),
+    "reg_bill_line": ("dims.ref_bom",),
     "reg_supply_contract_line": ("dims.supply_contract_line",),
     "reg_bill_in_use": ("plan.bill_in_use_act",),
     "reg_contract_element": ("dims.contract_element",),

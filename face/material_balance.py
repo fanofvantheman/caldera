@@ -95,6 +95,7 @@ IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stan
 <label class="field small">Plant <select name="plant" onchange="this.form.submit()">{% for code in plant_codes %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
 <noscript><button class="act">Show</button></noscript><span class="small muted">{{ head }}</span></form>
 <p class="small muted">{{ whose }} · <a href="{{ url_for('plan.purchasing_plans') }}">My plans</a></p>
+{% if marked %}<p class="hint"><b>Part of usage in production here is drawn through a bill not yet in the ERP</b>: {% for m in marked %}{{ m.product }} on its bill {{ m.bill_name }} ({{ q0(m.quantity) }} over the plan){{ ', ' if not loop.last }}{% endfor %} It counts as any other until the ERP holds the bill — <a href="{{ url_for('plan.bills_of_materials', plant=plant) }}">Bills of materials</a>.</p>{% endif %}
 {% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan.</p>
 {% else %}
 <div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
@@ -347,12 +348,16 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             by = usage_by_product(p, mat, plant)
             names_m = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
             bills_names = {(b["plant_code"], b["parent_material"], b["bill_code"]): b["bill_name"] for b in W.structures(p, "dims.ref_bill")}
-            body = "".join(f"<tr><td>{escape(names_m.get(m, m))}</td><td class='small'>{escape(bills_names.get((plant, m, b), b))}</td>{_cells([v.get(r['period'], 0.0) for r in rows])}</tr>"
+            marks = bills.not_in_erp()                    # a bill planning holds before the ERP does: the mark follows it down (#392 (g))
+            body = "".join(f"<tr><td>{escape(names_m.get(m, m))}</td><td class='small'>{escape(bills_names.get((plant, m, b), b))}"
+                           + ("<div><b>not yet in the ERP</b></div>" if (plant, m, b) in marks else "") + f"</td>{_cells([v.get(r['period'], 0.0) for r in rows])}</tr>"
                            for (m, b), v in sorted(by.items(), key=lambda kv: -sum(kv[1].values())))
+            n_marked = sum(1 for (m, b), v in by.items() if (plant, m, b) in marks and sum(v.values()) > 0)
             return (f'<h2>Behind: usage in production<span class="count">{len({m for m, _ in by})} products consume this material here</span></h2>'
                     + requirement_panel(p, rows, mat, plant, who, unit, periods, hidden)
-                    + '<p class="hint">Usage at policy is worked from the production plan through the bill each product is on, nothing typed. An approved other bill may be put in use for chosen periods, below: it moves usage at policy at once, and the planned amount only when it is refreshed.</p>'
+                    + '<p class="hint">Usage at policy is worked from the production plan through the bill each product is on, nothing typed. Another bill of a product may be put in use for chosen periods, below: it moves usage at policy at once, and the planned amount only when it is refreshed.</p>'
                     + (f'<table class="bal">{_thead(["Product", "Bill in use"], periods)}<tbody>{body}<tr class="sum"><td colspan="2">Total — usage at policy</td>{_cells([_f(r.get("policy_requirement")) for r in rows])}</tr></tbody></table>'
+                       + (f'<p class="hint"><b>Part of this usage is drawn through a bill not yet in the ERP</b> — {n_marked} product{"s" if n_marked != 1 else ""} above. It counts as any other until the ERP holds the bill.</p>' if n_marked else "")
                        if body else "<p class='muted'>The split by product needs this plan's copies to hold production and the bills; take a new copy on My plans.</p>")
                     + bills.panel(p, who, plant))
         if row == "life":                                # stock by days of life left (#336)
@@ -581,7 +586,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         except Exception:            # noqa: BLE001 — a warehouse before the planned requirement
             pushed = {}
         adj = [((pushed[r["period"]].get("reason") or "") if (pushed.get(r["period"]) or {}).get("adjusted") else None) for r in rows]
-        return page(IBP_PAGE, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
+        try:
+            marked = bills.marked_usage(version, mat, plant)          # usage drawn through a bill not yet in the ERP (#392 (g))
+        except Busy:
+            raise
+        except Exception:                # noqa: BLE001 — a warehouse from before the bills said where they live
+            marked = []
+        return page(IBP_PAGE, marked=marked, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
                     mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table_of(rows, fresh, life, adj=adj) if rows else [],
                     head=head, whose=whose, fresh=fresh, per=per, q0=q0)
 

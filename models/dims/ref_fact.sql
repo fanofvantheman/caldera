@@ -130,7 +130,7 @@ s AS (SELECT * FROM (VALUES
   ('material_write_offs',      'given', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
   ('supply_contracts',         'given', NULL, NULL, NULL, NULL, 'What has been agreed with each supplier of a key raw material, and where it delivers.'),
   ('transfer_freight',         'managed', 'none', NULL, 'opex', NULL, 'What each transfer between plants costs to move: the pallets moved at the lane''s rate, or what logistics typed over it.'),
-  ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or an approved alternate.'),
+  ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or another bill of the product.'),
   ('expected_supply',          'given', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
   ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a case of each product takes of each key component at each plant, by bill.'),
   ('supply_allocation',        'managed', NULL, 'none', NULL, NULL, 'What a key raw material at a plant is given to in a period: made into another material, packed beyond demand, shared among the products that take it where there is not enough for all, or sold.'),

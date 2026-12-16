@@ -46,6 +46,27 @@ def _latest(rows: list[dict], key: tuple[str, ...], when: str) -> dict[tuple, di
     return {k: v[1] for k, v in out.items()}
 
 
+def _bills(R) -> tuple[list[dict], list[dict]]:
+    """The bills as dims.ref_bill and dims.ref_bom read them (ambiguity #392 (b), (d)): the ERP's arrived by today, and the
+    bills planning holds not succeeded and whose code the ERP does not hold; an ERP primary of a product whose anticipated
+    primary stands reads as another bill of it until the match."""
+    import datetime as _dt
+    today = _dt.date.today().isoformat()
+    key = lambda b: (b["plant_code"], b["parent_material"], b.get("bill_code") or "")
+    erp = [b for b in R("ref_bill") if not (b.get("arrives_on") or "") or b["arrives_on"] <= today]
+    held = {key(b) for b in erp}
+    gone = {r["provisional_id"] for r in _latest(R("reg_provisional", "plan"), ("kind", "provisional_id", "successor_id", "plan_id"), "set_on").values()
+            if r.get("kind") == "bill" and r.get("state") == "succeeded" and r.get("successor_id")}
+    mine = [b for b in _latest(R("reg_bill", "plan"), ("plant_code", "parent_material", "bill_code"), "set_on").values()
+            if (b.get("status") or "live") == "live" and key(b) not in held and "|".join(key(b)) not in gone]
+    first = {(b["plant_code"], b["parent_material"]) for b in mine if b.get("is_primary") == "Y"}
+    bills = [{**b, "state": "erp", "is_primary": "" if b.get("is_primary") == "Y" and key(b)[:2] in first else b.get("is_primary")} for b in erp] \
+        + [{**b, "state": "anticipated"} for b in mine]
+    acts = {b["act_id"] for b in mine}
+    lines = [r for r in R("ref_bom") if key(r) in held] + [r for r in R("reg_bill_line", "plan") if r.get("act_id") in acts]
+    return bills, lines
+
+
 def _facts() -> list[str]:
     """The planning facts the build declares (models/dims/ref_fact.sql): the build's own list, not the business's."""
     return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / "ref_fact.sql").read_text(), flags=re.M)
@@ -127,7 +148,7 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
         sorted(b["bill_code"] for b in making if b["input_code"] not in inputs or b["output_code"] not in inputs or not float(b.get("yield_pct") or 0) > 0),
         f"{len(making)} making bills")
     stored = {r["item_code"]: r for r in R("ref_input_storage")}
-    bom = R("ref_bom")
+    bills, bom = _bills(R)
     held = {(b["component_material"], b["plant_code"]) for b in bom if b["component_material"] in key}
     say("every key material held has its storage", "required", sorted({i for i, _ in held if i not in stored}), f"{len({i for i, _ in held})} key materials stored")
     cap = {(r["node_code"], r["storage_class"]) for r in R("ref_storage_capacity")}
@@ -135,7 +156,6 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
         sorted({f"{stored[i]['storage_class']} at {pl} for {i}" for i, pl in held if i in stored and (pl, stored[i]["storage_class"]) not in cap}), "every class declared")
 
     # ── the bills (ambiguity #289, #293) ───────────────────────────────────────────────────────────────────────────────
-    bills = R("ref_bill")
     std = defaultdict(int)
     for b in bills:
         std[(b["plant_code"], b["parent_material"])] += (b.get("is_primary") == "Y")
@@ -143,10 +163,10 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     lines = {(b["plant_code"], b["parent_material"], b.get("bill_code") or "") for b in bom}
     say("every product at a plant it is made at has exactly one primary bill", "required",
         sorted(f"{m} at {pl}: {std.get((pl, m), 0)}" for m, pl in routed if std.get((pl, m), 0) != 1), f"{len(routed)} products at their plants")
-    say("every alternate bill is approved and has lines", "required",
-        sorted(f"{b['parent_material']} at {b['plant_code']} on {b['bill_code']}" for b in bills if b.get("is_primary") != "Y"
-               and (b.get("approved") != "Y" or (b["plant_code"], b["parent_material"], b["bill_code"]) not in lines)),
-        f"{sum(1 for b in bills if b.get('is_primary') != 'Y')} alternates")
+    say("every bill has lines", "required",                  # approval stops nothing (ambiguity #390, #392 (h))
+        sorted(f"{b['parent_material']} at {b['plant_code']} on {b['bill_code']}" for b in bills
+               if (b["plant_code"], b["parent_material"], b["bill_code"]) not in lines),
+        f"{len(bills)} bills, {sum(1 for b in bills if b.get('state') == 'anticipated')} not yet in the ERP")
 
     # ── the contracts and the assumptions (ambiguity #286, #294) ───────────────────────────────────────────────────────
     contracts = [r for r in _latest(R("reg_supply_contract", "plan"), ("contract_code",), "set_on").values() if (r.get("status") or "live") == "live"]

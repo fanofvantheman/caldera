@@ -6,7 +6,7 @@
    The business plan's cases run on the bills it expects (plan.bill_in_use, as every plan's do), so an alternate expected
    in the year is in the standard as its share of the year (ambiguity #367). Beside the usage, the bill's own quantity
    before the plant's usage assumption, as the bill and usage variances read the two apart.
-   Every input an approved bill of the material at the plant takes has a standard price, so a move in its cost reads as
+   Every input a bill of the material at the plant takes has a standard price — approved or not (ambiguity #390, #392 (h)) — so a move in its cost reads as
    price wherever a plan takes it (ambiguity #367 (f)): where the business plan's cases took the input at the plant, the
    price the standard has for it there — its cost over its quantity across the plant's materials where this material did
    not take it; elsewhere what the business plan values the input at over the year — its balance's cost where it has one,
@@ -38,10 +38,10 @@ mats AS (                                             -- the materials with a st
   JOIN cases c ON c.version_id = l.version_id AND c.material_code = l.material_code AND c.period = l.period
   WHERE c.cases > 0 AND l.material_code IN (SELECT material_code FROM taken) GROUP BY ALL
 ),
-approved AS (                                         -- every input an approved bill of the material at its plant takes
+any_bill AS (                                         -- every input a bill of the material at its plant takes
   SELECT DISTINCT m.material_code, m.plant_code, m.fiscal_year, m.set_on, m.bp_cases, bo.component_material AS input_code, pl.pool_code
   FROM mats m
-  JOIN dims.ref_bill bh ON bh.plant_code = m.plant_code AND bh.parent_material = m.material_code AND bh.approved
+  JOIN dims.ref_bill bh ON bh.plant_code = m.plant_code AND bh.parent_material = m.material_code
   JOIN dims.ref_bom bo ON bo.plant_code = m.plant_code AND bo.parent_material = m.material_code AND bo.bill_code = bh.bill_code
   JOIN dims.dim_input_material im ON im.material_code = bo.component_material AND im.material_type <> 'utility'
   JOIN dims.ref_cost_pool pl ON pl.input_type = im.material_type
@@ -56,7 +56,7 @@ stock AS (                                            -- a key raw material: wha
 ),
 valued AS (                                           -- what the business plan values an input at over the year, the mean of its periods
   SELECT x.plant_code, x.fiscal_year, x.input_code, AVG(COALESCE(s.avg_cost, pr.price)) AS price
-  FROM (SELECT DISTINCT plant_code, fiscal_year, set_on, input_code FROM approved) x
+  FROM (SELECT DISTINCT plant_code, fiscal_year, set_on, input_code FROM any_bill) x
   JOIN dims.dim_period p ON p.fiscal_year::INT = x.fiscal_year
   JOIN plan.input_price_in_force pr ON pr.version_id = x.set_on AND pr.period = p.period AND pr.input_code = x.input_code
   LEFT JOIN stock s ON s.version_id = x.set_on AND s.input_code = x.input_code AND s.plant_code = x.plant_code AND s.period = p.period
@@ -69,7 +69,7 @@ FROM taken t JOIN mats m USING (material_code, plant_code, fiscal_year)
 UNION ALL
 SELECT a.material_code, a.plant_code, a.fiscal_year, a.input_code, a.pool_code, a.set_on, 0.0, 0.0,
        COALESCE(ap.price, v.price), a.bp_cases, FALSE
-FROM approved a
+FROM any_bill a
 LEFT JOIN at_plant ap ON ap.plant_code = a.plant_code AND ap.fiscal_year = a.fiscal_year AND ap.input_code = a.input_code
 LEFT JOIN valued v ON v.plant_code = a.plant_code AND v.fiscal_year = a.fiscal_year AND v.input_code = a.input_code
 WHERE NOT EXISTS (SELECT 1 FROM taken t WHERE t.material_code = a.material_code AND t.plant_code = a.plant_code

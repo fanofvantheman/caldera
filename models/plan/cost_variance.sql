@@ -1,7 +1,7 @@
 /* The planned unit cost against the standard, by version × material × period, each line calculated and never entered
    (DEC-20261116-02 point 5; ambiguity #367). A variance is planned − standard: positive is adverse, negative favourable.
    The standard is what was expected when it was set, the bills expected included, so only a departure from it reads.
-   Material, input by input (an input either side lacks has nil quantity there; every input an approved bill takes has a
+   Material, input by input (an input either side lacks has nil quantity there; every input a bill takes has a
    standard price, plan.standard_input):
      material bill    (the quantity the bill in use takes before the plant's usage assumption − the standard's) × the
                       standard price — the bill run other than as the standard expected

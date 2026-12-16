@@ -191,6 +191,7 @@ ROLE_ASSIGNMENTS = [
     ("finance.manager@caldera", "PLAN_ADMINISTRATOR",   "organisation", "CAL", "business_plan"),
     ("admin@caldera",           "ADMINISTRATOR",        "organisation", "CAL"),
     ("board.pack@caldera",      "PLAN_READER",          "organisation", "CAL"),
+    ("product.development@caldera", "PLAN_READER",      "organisation", "CAL"),     # reads the plan; writes the bills through the planning role below (ambiguity #392 (i))
     ("auditor@caldera",         "AUDITOR",              "organisation", "CAL"),
     # a role the client composed for itself, held for one kind of plan: the sales director types the Sales cost centre's
     # months on the budget, and not on the forecast (DEC-20261114-04 point 3)
@@ -203,7 +204,7 @@ EXTRA_VERBS = ["mapping.propose", "capex.approve"]   # held by no person: the ma
 # The right to see a screen without entering on it (ambiguity #356, #357): one for each screen the menu lists by its facts,
 # in the register whether or not a role holds it yet, so it can be given. Who enters is asked of who prepares the fact.
 SCREENS = ["my_plans", "material_balance", "sources_of_supply", "supplier_performance", "material_exposure", "supply_plan", "inventory", "storage",
-           "transfers", "bills_in_use", "orders_against_plan"]
+           "transfers", "bills_in_use", "orders_against_plan", "bills_of_materials"]
 SCREEN_VERBS = [f"read.screen.{k}" for k in SCREENS]
 GROUPS = [("layer.", "Layers"), ("demand.", "Submissions"), ("delta.", "Constrained plan"), ("shaping.", "Constrained plan"),
           ("overlay.finance.", "Finance's plan"), ("register.", "Registers"), ("structure.", "Structures"), ("bom.", "Structures"),
@@ -291,7 +292,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1030", "PLANT_MANAGER", "Plant manager, Echuca", "ECH", "", ""), ("1031", "PLANT_MANAGER", "Plant manager, Loxton", "LOX", "", ""),
     ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1045", "LOGISTICS_PLANNER", "Logistics planner", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
     ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""), ("1070", "IBP_MANAGER", "IBP manager", "", "", ""),
-    ("1080", "PRODUCT_DEVELOPMENT", "Product development", "", "", ""),      # held by nobody until the storyline names a person (ambiguity #389)
+    ("1080", "PRODUCT_DEVELOPMENT", "Product development", "", "", ""),      # the storyline's person (ambiguity #389, #392 (i))
 ]
 PLANNING_ASSIGNMENTS = [
     ("head.demand@caldera", "1000"), ("planner.carters@caldera", "1001"), ("planner.horeca@caldera", "1002"), ("planner.independents@caldera", "1003"),
@@ -303,6 +304,7 @@ PLANNING_ASSIGNMENTS = [
     ("materials.planner@caldera", "1018"), ("materials.planner@caldera", "1020"), ("materials.loxton@caldera", "1021"),
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"), ("ibp.manager@caldera", "1070"),
+    ("product.development@caldera", "1080"),        # who writes what each product is made of (ambiguity #392 (i))
 ]
 PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and it is the only level — a fact carries its owner and nothing else (#363); fact and type of one process; seeing a screen is the screen's right (#357)
     "demand_forecast": {"DEMAND_PLANNER": "prepare"},

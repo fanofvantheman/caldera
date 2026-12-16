@@ -6,10 +6,11 @@ production draws of each key material through it. One calculation, run in two pl
 Each function returns SQL text with every table named through `T` — the warehouse's resolver, or a purchasing plan's
 mapping onto the copies it holds — and nothing else differs between the two.
 
-  bill in use     a product at a plant runs on its primary bill unless a bill in use is held for the period: an
-                  approved alternate of that product at that plant, from one period to another. Where two are held for
-                  the same period, the one entered last stands. A bill not approved, or not the product's at the plant,
-                  is never in use
+  bill in use     a product at a plant runs on its primary bill unless a bill in use is held for the period: any other
+                  bill of that product at that plant, from one period to another — approved or not, in the ERP or not yet
+                  (ambiguity #390, #392 (h)). A bill in use naming a bill planning held that has since been matched to the
+                  ERP's reads the ERP's (#392 (e)). Where two are held for the same period, the one entered last stands. A
+                  bill not the product's at the plant is never in use
   requirement     the cases made at the plant × the bill in use's quantity a case × the plant's usage assumption (% of
                   the bill; 100 until someone moves it), for each key material at the plant
   effects         each bill in use with its cases, the line it runs on, the line's hours for those cases and the hours
@@ -20,10 +21,11 @@ from __future__ import annotations
 def in_use_sql(T) -> str:
     """The bills in use held, one row a period: version × plant × product × period → the bill."""
     return f"""
-SELECT a.version_id, a.plant_code, a.material_code, p.period, a.bill_code
+SELECT a.version_id, a.plant_code, a.material_code, p.period, h.bill_code
 FROM {T('plan.bill_in_use_act')} a
-JOIN {T('dims.ref_bill')} h ON h.plant_code = a.plant_code AND h.parent_material = a.material_code AND h.bill_code = a.bill_code
-                            AND h.approved AND NOT h.is_primary
+LEFT JOIN {T('dims.provisional_succession')} s ON s.kind = 'bill' AND s.provisional_id = a.plant_code || '|' || a.material_code || '|' || a.bill_code
+JOIN {T('dims.ref_bill')} h ON h.plant_code = a.plant_code AND h.parent_material = a.material_code
+                            AND h.bill_code = COALESCE(split_part(s.successor_id, '|', 3), a.bill_code) AND NOT h.is_primary
 JOIN {T('dims.dim_period')} p ON p.period >= a.from_period AND p.period <= a.to_period
 QUALIFY ROW_NUMBER() OVER (PARTITION BY a.version_id, a.plant_code, a.material_code, p.period ORDER BY a.entered_at DESC) = 1"""
 
