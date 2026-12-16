@@ -473,7 +473,7 @@ const OBJ = {
   g_review: {label: "Demand Review", owner: "the head of demand", review: true, meet: true, derived: true, deps: ["g_demand", "g_base", "g_promo", "g_market", "g_pipeline", "g_launch"]},
   production: {label: "Production quantities", owner: "supply planning", may: /supply|plant/, deps: ["g_demand"]},
   prod_assumptions: {label: "Production assumptions", owner: "supply planning", may: /supply|plant/, deps: []},
-  bom: {label: "Bills of materials", owner: "the plant", may: /plant/, deps: []},
+  bom: {label: "Bills of materials", owner: "product development", may: /product/, deps: []},
   opening: {label: "Opening balance", owner: "the IBP supply planning leader", may: /supply/, deps: [], note: "Yours to validate and push: which position the plan opens on. The transactions behind it are not yours."},
   material_assumptions: {label: "Material assumptions", owner: "supply planning", may: /supply/, deps: []},
   g_receipts: {label: "Purchase receipts", derived: true, deps: ["balance"]},

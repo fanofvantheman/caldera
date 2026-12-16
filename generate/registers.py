@@ -270,6 +270,7 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
     ("LOGISTICS_PLANNER", "Logistics planner", "Moves what is sent between sites and keeps what it costs.", "single", "", "", ""),
     ("GROWER_SERVICES", "Grower services", "Keeps what each grower's ground is expected to deliver.", "single", "", "", ""),
     ("PEOPLE", "People and culture", "Keeps what labour costs.", "single", "", "", ""),
+    ("PRODUCT_DEVELOPMENT", "Product development", "Writes what each product is made of and answers for the bill being right.", "single", "", "", ""),      # ambiguity #389
     # financial planning (DEC-20261124-08): its own types, not reconciled with those above
     ("FINANCIAL_PLANNER", "Financial planner", "Values the plan: stock, overhead and shrinkage.", "single", "", "", "", "financial"),
 ]
@@ -290,6 +291,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1030", "PLANT_MANAGER", "Plant manager, Echuca", "ECH", "", ""), ("1031", "PLANT_MANAGER", "Plant manager, Loxton", "LOX", "", ""),
     ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1045", "LOGISTICS_PLANNER", "Logistics planner", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
     ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""), ("1070", "IBP_MANAGER", "IBP manager", "", "", ""),
+    ("1080", "PRODUCT_DEVELOPMENT", "Product development", "", "", ""),      # held by nobody until the storyline names a person (ambiguity #389)
 ]
 PLANNING_ASSIGNMENTS = [
     ("head.demand@caldera", "1000"), ("planner.carters@caldera", "1001"), ("planner.horeca@caldera", "1002"), ("planner.independents@caldera", "1003"),
@@ -320,8 +322,8 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "freight_rates": {"LOGISTICS_PLANNER": "prepare"},      # the rate on each lane between the plants (ambiguity #375 (a))
     "ibp_roles_setup": {"IBP_MANAGER": "prepare"}, "financial_roles_setup": {"FINANCIAL_PLANNER": "prepare"},      # who sets up each process's roles (ambiguity #324)
     "supply_allocation": {"CENTRAL_MATERIALS_PLANNER": "prepare"},
-    "bills_of_materials": {"PLANT_MANAGER": "prepare"},
-    "bills_in_use": {"CENTRAL_MATERIALS_PLANNER": "prepare"},
+    "bills_of_materials": {"PRODUCT_DEVELOPMENT": "prepare"},      # the bill being right (CH, 2026-12-17; ambiguity #389): the plant runs it and owns no part of it
+    "bills_in_use": {"CENTRAL_MATERIALS_PLANNER": "prepare"},      # which bill runs, where and when: a planning decision, apart from the bill being right (#389)
     "material_write_offs": {"CENTRAL_MATERIALS_PLANNER": "prepare"},
     "purchase_prices": {"PROCUREMENT_MANAGER": "prepare"},
     "expected_supply": {"GROWER_SERVICES": "prepare"},
