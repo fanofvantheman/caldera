@@ -59,9 +59,6 @@ WITH r AS (SELECT * FROM (VALUES
   -- a bill's content is read into the requirement itself: the bills in use say which bill, and do not move when one's content does (#365 (d))
   ('raw_material_requirements',   'uses',            'worked_from',          'bills_of_materials'),
   ('bills_in_use',                'uses',            'worked_from',          'bills_of_materials'),
-  -- a bill not approved is never in use (calc/bills.py); an approval is given having read the bill, and wants another look when it changes (ambiguity #390)
-  ('bills_in_use',                'uses',            'worked_from',          'bill_approvals'),
-  ('bill_approvals',              'uses',            'decided_in_light_of',  'bills_of_materials'),
   ('supply_allocation',           'uses',            'decided_in_light_of',  'planned_requirement'),
   ('lost_sales_material',         'uses',            'worked_from',          'planned_requirement'),
   ('lost_sales_material',         'uses',            'worked_from',          'purchases_under_contract'),
