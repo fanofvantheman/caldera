@@ -198,6 +198,24 @@ def answered_at(ref: str, lines: list[dict], said: dict, seen: dict | None = Non
     return min(ts) if ts else None
 
 
+def still_both(r: dict | None, lines: list[dict], said: dict, now: float, held: dict) -> bool:
+    """Whether the balance counts an order and a planned amount for the same need. With no request to go by, while anything is
+    planned there; with one, until the planned amount is lower than it was in the plan it was sent from when its order came in —
+    what is left after lowering is a need of its own. `held` keeps what is read once a list."""
+    if now <= EPS:
+        return False
+    if not r:
+        return True
+    if not held:
+        held.update(changes=CHANGES.rows(), seen=_sightings(), planned={})
+    v, k = r["version_id"], _cell(r)
+    if v not in held["planned"]:
+        held["planned"][v] = planned_in(v)
+    stood = held["planned"][v]
+    then = amount_then(v, k, answered_at(r["request_ref"], lines, said, held["seen"]), stood.get(k, 0.0), held["changes"])
+    return now >= then - EPS
+
+
 def _sightings() -> dict[tuple, dt.datetime]:
     """The first moment each order line was seen carrying each reference, from the record of the ERP's orders seen during the cycle."""
     out: dict[tuple, dt.datetime] = {}
@@ -410,6 +428,7 @@ def tie_out(orders: list[dict], said: dict, reqs: dict[str, dict], plants: set[s
         if ln.get("link") and ln["link"] != W.NO_REQUEST and not any(x["order_no"] == o["order_no"] and x["line_no"] == o["line_no"] for x in has.get(ln["link"], [])):
             has.setdefault(ln["link"], []).append(o)
     rows: list[dict] = []
+    read: dict = {}
 
     def in_main(o: dict) -> str | None:
         if main is None:
@@ -431,7 +450,7 @@ def tie_out(orders: list[dict], said: dict, reqs: dict[str, dict], plants: set[s
         row = {"kind": "order", "order_no": o["order_no"], "line_no": o["line_no"], "orders": [o], "input_code": o["input_code"], "plant_code": o["plant_code"],
                "source_code": o.get("source_code") or "", "supplier": o.get("supplier"), "period": o["period"], "ordered": _num(o["quantity"]),
                "delivered": o.get("delivered"), "planned": pn, "link": ln, "request": r, "in_main": in_main(o), "diff": [],
-               "counts_both": bool(pn and _num(pn.get("quantity")) > EPS)}
+               "counts_both": still_both(r, has.get(r["request_ref"], []) if r else [], said, _num((pn or {}).get("quantity")), read)}
         if r:
             total = sum(_num(x["quantity"]) for x in has.get(r["request_ref"], []))
             if abs(total - r["quantity"]) > EPS:
