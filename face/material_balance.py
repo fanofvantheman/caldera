@@ -96,7 +96,7 @@ PAGE = """<h1 title="{% filter striptags %}The balance of one key material at on
 {% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.adj and r.adj[loop.index0] is not none %}<span class="adj-mark" title="adjusted by its owner{{ ': ' ~ r.adj[loop.index0] if r.adj[loop.index0] }}">{{ q0(v) if v else '0' }}</span>{% elif r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
 {% if cmp and r.c %}<tr class="sub"><td>{{ cmp_short }}</td>{% for x in periods %}{% set a = r.v[loop.index0] %}{% set b = r.c[loop.index0] %}{% if b is none %}<td class="cv none"></td>{% elif (a - b)|abs < 0.5 %}<td class="cv none" title="{{ cmp_name }}: {{ q0(b) }}">·</td>{% else %}<td class="cv" data-amt="{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}" data-pct="{{ (('+' if a > b else '−') ~ '%.1f'|format(((a - b) / b * 100)|abs) ~ '%') if b > 0 else '' }}" title="{{ cmp_name }}: {{ q0(b) }}">{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}</td>{% endif %}{% endfor %}</tr>{% endif %}
 {% endfor %}</tbody></table></div>
-<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference{% if marked_again %} · {{ again_legend }} something this was decided on has changed since it was last pushed{% if again_in %}, in {{ again_in }}{% endif %} — hover or focus the mark to see what{% endif %}</p>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference{% if marked_again %} · {{ again_legend }} upstream change: something this depends on was pushed after it was{% if again_in %}, in {{ again_in }}{% endif %} — hover or focus the mark to see what{% endif %}</p>
 <div class="behind" id="behind">{{ behind|safe }}</div>
 {% endif %}
 {% if last_receipt %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
@@ -124,7 +124,7 @@ IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stan
 {% for r in table %}<tr class="{{ ' sum' if r.sum }}{{ ' ref' if r.ref }}"><td><span class="caret"></span>{{ r.name }}{{ r.again or '' }}<span class="from">{{ r.src }}</span></td>
 {% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.adj and r.adj[loop.index0] is not none %}<span class="adj-mark" title="adjusted by its owner{{ ': ' ~ r.adj[loop.index0] if r.adj[loop.index0] }}">{{ q0(v) if v else '0' }}</span>{% elif r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
-<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference{% if marked_again %} · {{ again_legend }} something this was decided on has changed since it was last pushed{% if again_in %}, in {{ again_in }}{% endif %} — hover or focus the mark to see what{% endif %}</p>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference{% if marked_again %} · {{ again_legend }} upstream change: something this depends on was pushed after it was{% if again_in %}, in {{ again_in }}{% endif %} — hover or focus the mark to see what{% endif %}</p>
 {% endif %}""" + LIST_STYLE + BAL_STYLE
 
 
@@ -616,7 +616,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             marked = []
         table = table_of(rows, fresh, life, adj=adj) if rows else []
         marked_again = look_again(table, version, plant)
-        return page(IBP_PAGE, marked=marked, marked_again=marked_again, again_legend=again.mark("The mark for a figure set before something it was decided on changed"), again_in=None, title="Material balance", active=active, width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
+        return page(IBP_PAGE, marked=marked, marked_again=marked_again, again_legend=again.mark("something this depends on was pushed after it was"), again_in=None, title="Material balance", active=active, width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
                     mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table,
                     head=head, whose=whose, fresh=fresh, per=per, q0=q0)
 
@@ -667,7 +667,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             a = {"material": mat, "plant": plant, "against": against or None, "row": row or None, **kw}
             return url_for("plan.material_purchases", **{x: v for x, v in a.items() if v}) + ("#behind" if kw.get("row") else "")
         return page(PAGE, title="Material balance", active="purchases", width="none", p=p, marked_again=marked_again,
-                    again_legend=again.mark("The mark for a figure set before something it was decided on changed"),
+                    again_legend=again.mark("something this depends on was pushed after it was"),
                     again_in=reads.plan_codes().get(main, (main, main))[1] if main else None, materials=mats, mat=mat, plant=plant, plants=plants, names=names, held_mats=held,
                     rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",
                     head=head, fresh=fresh, grades=grades, last=rows[-1]["period"] if rows else None, cmp=cmp is not None, cmp_name=cmp_name, cmp_says=cmp_says,

@@ -1,4 +1,4 @@
-"""Look again (ambiguity #394; what is read is #378 (g), (h) and #393): a fact at its place whose owner set it having read
+"""The upstream change mark (ambiguity #394; what is read is #378 (g), (h) and #393): a fact at its place whose owner set it having read
 another fact, and that other fact has been pushed since the owner last pushed theirs. The figure stands and nothing is
 worked again; the owner pushing it again, changed or not, takes the mark away.
 
@@ -29,16 +29,16 @@ def _joined(xs: list[str]) -> str:
 
 def says(r: dict) -> str:
     """What moved and when, in plain words, from a row of plan.fact_state."""
-    what = [x.strip() for x in str(r.get("doubt_because") or "").split(",") if x.strip()] or ["something it was decided on"]
+    what = [x.strip() for x in str(r.get("doubt_because") or "").split(",") if x.strip()] or ["something upstream"]
     when = _day(r.get("doubt_since"))
-    moved = f"{_joined(what)} changed on {when}" if len(what) == 1 else f"{_joined(what)} have changed since {when}"
+    moved = f"{_joined(what)} pushed on {when}" if len(what) == 1 else f"{_joined(what)} pushed since {when}"
     return moved + (", after this was last pushed" if r.get("pushed_at") else "; this has not been pushed since")
 
 
 def mark(note: str) -> Markup:
     """The one mark: a ring with a point, its note on hover and on focus, its label for a screen reader."""
     n = escape(note)
-    return Markup(f'<span class="again" tabindex="0" role="img" aria-label="Look again: {n}" data-says="{n}"></span>')
+    return Markup(f'<span class="again" tabindex="0" role="img" aria-label="Upstream change: {n}" data-says="Upstream change: {n}"></span>')
 
 
 def marks(version: str | None) -> dict[tuple[str, str], dict]:

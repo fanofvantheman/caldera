@@ -360,8 +360,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
               optional=not outcome, none="not declared yet — no response names this outcome" if outcome else "not an outcome"),
         _attr("Answers", answers, says="The outcomes a response entered here answers." if answers else None, optional=True, none="no response enters it" if managed else "not a managed number"),
         _attr("Pages that work on it", d["pages"].get(fact), optional=not managed, none="none yet"),
-        *([_attr("Look again", _doubt(fact, version), optional=True, none="nowhere — nothing it is decided on has changed since it was last pushed",
-                 says="Where something it was decided on has changed since its owner last pushed it there: the figure stands and nothing is worked again; pushing it again, changed or not, takes the mark away.")]
+        *([_attr("Upstream change", _doubt(fact, version), optional=True, none="nowhere — nothing it depends on has been pushed since it was",
+                 says="Where something it depends on has been pushed since its owner last pushed it there: the figure stands and nothing is worked again; pushing it again, changed or not, takes the mark away.")]
           if split and decided else []),                                                            # ambiguity #378 (g)–(i)
         _attr("Due and status in the cycle", None, optional=setup or f["kind"] == "standing", none="not declared yet" if not (setup or f["kind"] == "standing") else "not in the cycle"),
     ]
@@ -370,7 +370,7 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
 
 
 def _doubt(fact: str, version: str | None) -> list[dict]:
-    """The places where the fact is marked to look again (ambiguity #378 (g), (h), #393, #394): read from the times of the acts."""
+    """The places where the fact is marked with an upstream change (ambiguity #378 (g), (h), #393, #394): read from the times of the acts."""
     from . import again
     m = again.marks(version)
     return [_item(x["role_name"] or x["place"] or "the whole", url_for("plan.reviews"), x["says"]) | {"mark": x["mark"]}

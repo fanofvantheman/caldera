@@ -139,7 +139,7 @@ PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what eac
 <td class="small">{{ r.owner or '' }}</td><td class="small">{{ r.place_name }}</td><td><span class="state {{ r.state|replace(' ', '-') }}">{{ r.state }}</span></td>
 <td class="small">{% if r.pushed_at %}{{ when(r.pushed_at) }} by {{ r.pushed_by }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="n">{{ r.pushes or '' }}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">nothing to show — the plan has not been run with its reviews yet</td></tr>{% endfor %}</tbody></table>
-<p class="hint">{{ again_legend }} Something this was decided on has changed since it was last pushed here — hover or focus the mark to see what, and when. The figure stands and nothing is worked again; its owner pushing it again, changed or not, takes the mark away.</p>
+<p class="hint">{{ again_legend }} <b>Upstream change</b>: something this depends on was pushed after it was last pushed here — hover or focus the mark to see what, and when. The figure stands and nothing is worked again; its owner pushing it again, changed or not, takes the mark away.</p>
 {% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <style>.state.approved{font-weight:600}.state.not-yet-pushed{color:var(--muted)}</style>"""
@@ -195,7 +195,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         may_reopen=bool(reads.prepares(who, proc.get("reopen_fact") or "")),
                         closers=(reads.fact_preparer(proc.get("close_fact") or "") or {}).get("type_name"),
                         reopeners=(reads.fact_preparer(proc.get("reopen_fact") or "") or {}).get("type_name"),
-                        last=session.last, when=when, again_legend=again.mark("The mark for a figure set before something it was decided on changed"), **kept)
+                        last=session.last, when=when, again_legend=again.mark("something this depends on was pushed after it was"), **kept)
         except Busy as e:
             return busy("Reviews", e)
 
