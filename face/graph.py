@@ -127,6 +127,7 @@ SOURCE_SAYS = {"contract": "bought on contract", "spot": "bought spot", "campaig
 
 PAGE = """<style>
 .shell{display:block}.shell>aside.side{display:none}
+foreignObject.againat{overflow:visible}.againbox{display:flex;align-items:center;justify-content:center;width:22px;height:22px}.againbox .again{margin:0}
 .pg-side[hidden],.pg-crumb[hidden],.pg-tol[hidden]{display:none}
 
 .pg-below[hidden],.pg-menu[hidden]{display:none}
@@ -915,6 +916,9 @@ function ser(m, key, basis){
   return {req: b.req, plan: b.plan.map((x, i) => (x || 0) + (key === "balance" ? (fin ? pr.cumval[i] : pr.cum[i]) : (fin ? pr.val[i] : pr.q[i])))};
 }
 const mem = () => M.find(m => m.key === S.focus) || null;
+// the look-again mark (face/again.py), the one markup every page uses, set on the graph in a foreignObject (ambiguity #394)
+const againAt = (g, k, x, y) => { const h = (D.again || {})[k]; if (!h) return; const fo = el("foreignObject", {class: "againat", x: x - 11, y: y - 11, width: 22, height: 22});
+  fo.innerHTML = "<div xmlns='http://www.w3.org/1999/xhtml' class='againbox'>" + h + "</div>"; g.appendChild(fo); };
 const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const tol = () => 0;                          // no tolerance typed on the graph (ambiguity #343 (j)): below the cover planned is outside
@@ -1218,6 +1222,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
     carried[l.key] = {a: a, z: z, a0: a0, z0: z0}; const g = el("g", {class: "n" + dim(l) + (S.sel === l.key ? " sel" : "")}); g.addEventListener("click", pick(l.key));
     const chg = l.key === "requirements" && D.reqmark, lbl = l.label + (chg ? " !" : "");      // the chain cut here, said with the changed mark (ambiguity #338 (f))
     if (chg) g.appendChild(el("title", {}, D.reqmark));
+    if (!S.big) againAt(g, l.key, (a.x + z.x) / 2 + 60 * Math.min(1, Math.abs(z.x - a.x) / 600) + lbl.length * 2.7 * Math.min(1.4, S.zoom || 1) + 10, a.y - 12);
     g.appendChild(mv(el("line", {class: "link"}), k, [a.x, a.y, z.x, z.y, o], LINE));
     g.appendChild(mv(el("line", {class: "hit"}), k + "h", [a.x, a.y, z.x, z.y, o], LINE));
     if (!S.big) g.appendChild(el("text", {class: "via", x: (a.x + z.x) / 2 + 60 * Math.min(1, Math.abs(z.x - a.x) / 600), y: a.y - 9, "text-anchor": "middle", style: "opacity:" + o.toFixed(3) + ";font-size:" + (9.5 * Math.min(1.4, S.zoom || 1)).toFixed(1) + "px"}, lbl));
@@ -1326,6 +1331,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       else if (st.mod) tok(1, "me", o.derived ? "Calculated here from content you have changed — it follows what it is worked from, and is never pulled or pushed." : "Changed here, and not yours to push — it stays in your plan as a trial until its owner changes the main plan.", fwd);
       // an object holding facts of its own and a calculation: the marks above are the facts'; the calculation's stands lower
       if (cd && OWNS(n.key) && sinceOf(n.key).length) tok(1, "me", "Its calculation is out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since it was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}), true);
+      againAt(g, n.key, n.x - sx, n.y - sy);                    // the look-again mark, lower left on its outline (ambiguity #394)
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
     svg.appendChild(g); });
   // the foot of the canvas names the parts of the plan that lie to each side, in the order they stand; a click goes there.
@@ -2606,6 +2612,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             version = ctx_fn().get("version") or reads.default_version()
             v = reads.version(version) if version else None
             main = v                                  # the plan the graph is open on; its Reference may present instead (#381 (e))
+            vmain = version
             plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             # the person's own plan presents (ambiguity #319): their newest material plan holding consumption copied from the IBP
             # plan the graph is open on gives the material figures; with none, what stands in the IBP plan does, and is named (ambiguity #326)
@@ -2885,6 +2892,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             # the facts each object includes (ambiguity #368), by what each is called, each a way to the Fact library
             placed, fname = included_in(), {r["fact"]: r["fact_name"] for r in q("select fact, fact_name from dims.ref_fact")}
             d["facts"] = {k: [{"name": fname[f], "url": url_for("plan.fact_library_fact", fact=f)} for f in fs if f in placed] for k, fs in INCLUDES.items()}
+            # the look-again mark on an object (ambiguity #394 (d)): any fact it includes marked at any place in the main plan the
+            # graph is open on, each fact and place in its note; an object including no fact shows none
+            from . import again
+            am = again.marks(vmain)
+            d["again"] = {}
+            for k, fs in INCLUDES.items():
+                hit = sorted((fname.get(f, f), pl, x["says"]) for (f, pl), x in am.items() if f in fs)
+                if hit:
+                    d["again"][k] = str(again.mark("; ".join(f"{n}{' at ' + plants.get(pl, pl) if pl else ''}: {w}" for n, pl, w in hit)))
             d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: c for c, name in plants.items() if c in mplan["plants"]}}
                             if mplan and bal else {"url": url_for("plan.material_purchases", ibp=version), "plants": dict((name, c) for c, name in plants.items())}}
             # a controlled fact closes the object that includes it, whichever plan presents (ambiguity #376): held back here

@@ -11,7 +11,7 @@ The wheel sits beside this file and is declared in `pyproject.toml`:
 dependencies = ["chassis", ...]
 
 [tool.uv.sources]
-chassis = { path = "99_core_clones/chassis-0.21.0-py3-none-any.whl" }
+chassis = { path = "99_core_clones/chassis-0.22.0-py3-none-any.whl" }
 ```
 
 `uv sync` installs it. A new wheel version: replace the file, bump the path, `uv lock && uv sync`.
@@ -61,3 +61,5 @@ uv run python -m face                 # PowerShell
 
 Rebuild the wheel in the core repository through its gate, copy it here, bump the path in `pyproject.toml`, lock and
 sync. Both builds consume the same wheel; a change one build needs is made in the chassis and reaches the other.
+
+A mark that carries a note in `data-says` shows the note beside it on hover and on keyboard focus (the shell's script, `.saysbox`), above anything that would clip it. The look-again mark (`.again`, a ring with a point) has a tone of its own, `--again`, set in each scheme and never skinned.

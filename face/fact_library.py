@@ -75,7 +75,7 @@ FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.fact_role, 'a fact
 <p class="lede">{{ f.says }}</p>
 <table class="attr"><thead><tr><th>Group</th><th>Attribute</th><th>Declared</th></tr></thead><tbody>
 {% for title, says, rows in groups %}{% for a in rows %}<tr><td>{% if loop.first %}<b>{{ title }}</b><div class="small muted">{{ says }}</div>{% endif %}</td><td>{{ a.label }}</td>
-<td>{% if a['items'] %}{% for i in a['items'] %}<div>{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{% if i.note %} <span class="small muted">— {{ i.note }}</span>{% endif %}</div>{% endfor %}{% else %}<span class="nd">{{ a.none or 'not declared yet' }}</span>{% endif %}{% if a.says %}<div class="small muted">{{ a.says }}</div>{% endif %}</td></tr>{% endfor %}{% endfor %}
+<td>{% if a['items'] %}{% for i in a['items'] %}<div>{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ i.mark or '' }}{% if i.note %} <span class="small muted">— {{ i.note }}</span>{% endif %}</div>{% endfor %}{% else %}<span class="nd">{{ a.none or 'not declared yet' }}</span>{% endif %}{% if a.says %}<div class="small muted">{{ a.says }}</div>{% endif %}</td></tr>{% endfor %}{% endfor %}
 </tbody></table>
 <p class="hint">{{ missing|length }} of {{ asked }} attributes are not declared yet{% if missing %}: {{ missing|join(' · ') }}{% endif %}.</p>""" + STYLE
 
@@ -360,8 +360,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
               optional=not outcome, none="not declared yet — no response names this outcome" if outcome else "not an outcome"),
         _attr("Answers", answers, says="The outcomes a response entered here answers." if answers else None, optional=True, none="no response enters it" if managed else "not a managed number"),
         _attr("Pages that work on it", d["pages"].get(fact), optional=not managed, none="none yet"),
-        *([_attr("In doubt", _doubt(fact, version), optional=True, none="nothing — no place's entry was made before what it is decided in light of moved",
-                 says="An entry made before a fact it is decided in light of was pushed again: it stands, and its owner may look again. Pushing it again clears it.")]
+        *([_attr("Look again", _doubt(fact, version), optional=True, none="nowhere — nothing it is decided on has changed since it was last pushed",
+                 says="Where something it was decided on has changed since its owner last pushed it there: the figure stands and nothing is worked again; pushing it again, changed or not, takes the mark away.")]
           if split and decided else []),                                                            # ambiguity #378 (g)–(i)
         _attr("Due and status in the cycle", None, optional=setup or f["kind"] == "standing", none="not declared yet" if not (setup or f["kind"] == "standing") else "not in the cycle"),
     ]
@@ -370,14 +370,11 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
 
 
 def _doubt(fact: str, version: str | None) -> list[dict]:
-    """The places where the fact's entry in the plan is in doubt (ambiguity #378 (g), (h)): read from the times of the acts."""
-    try:
-        rows = q("""select place, role_name, doubt_since, doubt_because, doubt_by from plan.fact_state
-                    where version_id = ? and fact = ? and doubt_since is not null order by place""", version, fact)
-    except Exception:                                   # noqa: BLE001 — a warehouse not yet built with the reviews
-        return []
-    return [_item(f"{r['role_name'] or r['place'] or 'the whole'}: since {str(r['doubt_since'])[:16].replace('T', ' ')}",
-                  url_for("plan.reviews"), f"{r['doubt_because']} moved" + (f", pushed by {r['doubt_by']}" if r.get("doubt_by") else "")) for r in rows]
+    """The places where the fact is marked to look again (ambiguity #378 (g), (h), #393, #394): read from the times of the acts."""
+    from . import again
+    m = again.marks(version)
+    return [_item(x["role_name"] or x["place"] or "the whole", url_for("plan.reviews"), x["says"]) | {"mark": x["mark"]}
+            for (f, _), x in sorted(m.items(), key=lambda kv: kv[0][1]) if f == fact]
 
 
 def _missing(groups: list[tuple]) -> tuple[list[str], int]:

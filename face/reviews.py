@@ -15,7 +15,8 @@ reopening loses only the mark, since no figure moves at a close.
 Whether an agent may do an act is a setting on the act (`AGENT_MAY`): for now the build's own list — push yes, close and
 reopen no. The face acts for a person, so every act it writes says no agent made it.
 
-What a movement puts in doubt (ambiguity #378 (g) to (i)) is read in plan.fact_state and shown in a column here.
+What a movement puts in doubt (ambiguity #378 (g) to (i), #393) is read in plan.fact_state and shown by the look-again mark
+beside the fact's name (face/again.py, ambiguity #394).
 
 A fact held by no plan — one register across every plan, the freight rates and the sources of supply among them (ambiguity
 #386 (e)) — is no one plan's: its act carries no plan, and its save is refused while its review is closed in any plan still
@@ -133,13 +134,12 @@ PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what eac
 </div>{% endif %}
 <p class="hint">{% for r in reviews %}{{ r.review_name }}: <b>{{ r.state }}</b>{{ ' · ' if not loop.last }}{% endfor %}. Closing and reopening a review: {{ closers or 'nobody yet' }} and {{ reopeners or 'nobody yet' }} — set under Admin → Planning roles.</p>
 """ + BAR + """
-<table><thead><tr><th>Review</th><th>Fact</th><th>Owned by</th><th>Place</th><th>State</th><th>Last pushed</th><th class="n">Pushes</th><th>In doubt</th></tr></thead><tbody>
-{% for r in rows %}<tr><td class="small">{{ r.review_name }}</td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}">{{ r.fact_name }}</a>{% if r.worked == 'calculated' %}<div class="small muted">worked from others</div>{% elif r.no_plan %}<div class="small muted">one register across every plan</div>{% endif %}</td>
+<table><thead><tr><th>Review</th><th>Fact</th><th>Owned by</th><th>Place</th><th>State</th><th>Last pushed</th><th class="n">Pushes</th></tr></thead><tbody>
+{% for r in rows %}<tr><td class="small">{{ r.review_name }}</td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}">{{ r.fact_name }}</a>{{ r.again or '' }}{% if r.worked == 'calculated' %}<div class="small muted">worked from others</div>{% elif r.no_plan %}<div class="small muted">one register across every plan</div>{% endif %}</td>
 <td class="small">{{ r.owner or '' }}</td><td class="small">{{ r.place_name }}</td><td><span class="state {{ r.state|replace(' ', '-') }}">{{ r.state }}</span></td>
-<td class="small">{% if r.pushed_at %}{{ when(r.pushed_at) }} by {{ r.pushed_by }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="n">{{ r.pushes or '' }}</td>
-<td class="small">{% if r.doubt_since %}<b>since {{ when(r.doubt_since) }}</b> — {{ r.doubt_because }} moved{% else %}<span class="muted">—</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="8" class="muted">nothing to show — the plan has not been run with its reviews yet</td></tr>{% endfor %}</tbody></table>
-<p class="hint"><b>In doubt</b>: an entry pushed before something it was decided in light of moved since — it stands, nothing is worked again, and its owner pushing it again says it has been looked at.</p>
+<td class="small">{% if r.pushed_at %}{{ when(r.pushed_at) }} by {{ r.pushed_by }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="n">{{ r.pushes or '' }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">nothing to show — the plan has not been run with its reviews yet</td></tr>{% endfor %}</tbody></table>
+<p class="hint">{{ again_legend }} Something this was decided on has changed since it was last pushed here — hover or focus the mark to see what, and when. The figure stands and nothing is worked again; its owner pushing it again, changed or not, takes the mark away.</p>
 {% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <style>.state.approved{font-weight:600}.state.not-yet-pushed{color:var(--muted)}</style>"""
@@ -172,7 +172,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                              left join dims.planning_role_type t on t.type_code = s.type_code left join dims.ref_fact f on f.fact = s.fact
                              where s.version_id = ? and r.process = ? order by r.ord, s.fact, s.place""", version, process)
             nodes = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
-            rows = [{**r, "owner": r["role_name"] or (r["type_name"] if r["worked"] == "pushed" else None) or ("nobody yet" if r["worked"] == "pushed" else ""),
+            from . import again
+            m = again.marks(version)
+            rows = [{**r, "again": (m.get((r["fact"], r["place"] or "")) or {}).get("mark"), "owner": r["role_name"] or (r["type_name"] if r["worked"] == "pushed" else None) or ("nobody yet" if r["worked"] == "pushed" else ""),
                      "place_name": nodes.get(r["place"], r["place"]) if r["place"] else "the whole"} for r in facts]
             for x in revs:
                 mine = [r for r in rows if r["review"] == x["review"]]
@@ -193,7 +195,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         may_reopen=bool(reads.prepares(who, proc.get("reopen_fact") or "")),
                         closers=(reads.fact_preparer(proc.get("close_fact") or "") or {}).get("type_name"),
                         reopeners=(reads.fact_preparer(proc.get("reopen_fact") or "") or {}).get("type_name"),
-                        last=session.last, when=when, **kept)
+                        last=session.last, when=when, again_legend=again.mark("The mark for a figure set before something it was decided on changed"), **kept)
         except Busy as e:
             return busy("Reviews", e)
 

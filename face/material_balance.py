@@ -24,11 +24,33 @@ from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 from markupsafe import Markup, escape
 
-from . import bills, purchasing_plan as W
+from . import again, bills, purchasing_plan as W
 from .figures import LIST_STYLE
 
 CFACT, MFACT, TFACT, AFACT = "purchases_under_contract", "purchases_open_market", "material_transfers", "supply_allocation"
 RFACT = "planned_requirement"
+# the fact entered behind a row whose figure the facts' register names on another table (ambiguity #394 (c)); every other row's
+# fact is read from the register, where the row's column is a fact's figure on plan.material_stock
+ENTERED_BEHIND = {"consumption_quantity": RFACT, "transfer_quantity": TFACT, "sold_quantity": AFACT, "taken_quantity": AFACT}
+
+
+def look_again(table: list[dict], version: str | None, plant: str, who: str | None = None) -> bool:
+    """Each row's look-again mark (ambiguity #394), for the fact it holds at the plant, as it stands in the main plan given;
+    for a plan of one's own (`who`), only on the facts its owner prepares here. Whether any row carries one."""
+    from . import reads
+    m = again.marks(version)
+    if not m:
+        return False
+    figs = again.row_facts("plan.material_stock")
+    got = False
+    for t in table:
+        f = figs.get(t["key"]) or ENTERED_BEHIND.get(t["key"])
+        if not f or (who and not reads.may_enter(who, f, plant)):
+            continue
+        x = again.at(m, f, plant)
+        if x:
+            t["again"] = x["mark"]; got = True
+    return got
 
 
 def fact_of(source: dict | None) -> str:
@@ -70,11 +92,11 @@ PAGE = """<h1 title="{% filter striptags %}The balance of one key material at on
 {% if cmp %}<p class="cbar"><span class="lab">Compared with</span><b class="on fx">{{ cmp_name }}</b><span class="seg"><a data-cpct="0">Amount</a><a data-cpct="1">%</a></span>{% if cmp_says %}<span class="small muted">&nbsp;{{ cmp_says }}</span>{% endif %}</p>{% endif %}
 <div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
 {% for r in table %}<tr class="{{ 'pick' if r.pick }}{{ ' chosen' if r.pick and r.pick == row }}{{ ' sum' if r.sum }}{{ ' ref' if r.ref }}">
-<td>{% if r.pick %}<a class="rowpick" href="{{ here(row=None if r.pick == row else r.pick) }}"><span class="caret">{{ '▾' if r.pick == row else '▸' }}</span>{{ r.name }}</a>{% else %}<span class="caret"></span>{{ r.name }}{% endif %}<span class="from">{{ r.src }}</span></td>
+<td>{% if r.pick %}<a class="rowpick" href="{{ here(row=None if r.pick == row else r.pick) }}"><span class="caret">{{ '▾' if r.pick == row else '▸' }}</span>{{ r.name }}</a>{% else %}<span class="caret"></span>{{ r.name }}{% endif %}{{ r.again or '' }}<span class="from">{{ r.src }}</span></td>
 {% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.adj and r.adj[loop.index0] is not none %}<span class="adj-mark" title="adjusted by its owner{{ ': ' ~ r.adj[loop.index0] if r.adj[loop.index0] }}">{{ q0(v) if v else '0' }}</span>{% elif r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
 {% if cmp and r.c %}<tr class="sub"><td>{{ cmp_short }}</td>{% for x in periods %}{% set a = r.v[loop.index0] %}{% set b = r.c[loop.index0] %}{% if b is none %}<td class="cv none"></td>{% elif (a - b)|abs < 0.5 %}<td class="cv none" title="{{ cmp_name }}: {{ q0(b) }}">·</td>{% else %}<td class="cv" data-amt="{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}" data-pct="{{ (('+' if a > b else '−') ~ '%.1f'|format(((a - b) / b * 100)|abs) ~ '%') if b > 0 else '' }}" title="{{ cmp_name }}: {{ q0(b) }}">{{ '+' if a > b else '−' }}{{ q0((a - b)|abs) }}</td>{% endif %}{% endfor %}</tr>{% endif %}
 {% endfor %}</tbody></table></div>
-<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference</p>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference{% if marked_again %} · {{ again_legend }} something this was decided on has changed since it was last pushed{% if again_in %}, in {{ again_in }}{% endif %} — hover or focus the mark to see what{% endif %}</p>
 <div class="behind" id="behind">{{ behind|safe }}</div>
 {% endif %}
 {% if last_receipt %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
@@ -99,10 +121,10 @@ IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stan
 {% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan.</p>
 {% else %}
 <div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
-{% for r in table %}<tr class="{{ ' sum' if r.sum }}{{ ' ref' if r.ref }}"><td><span class="caret"></span>{{ r.name }}<span class="from">{{ r.src }}</span></td>
+{% for r in table %}<tr class="{{ ' sum' if r.sum }}{{ ' ref' if r.ref }}"><td><span class="caret"></span>{{ r.name }}{{ r.again or '' }}<span class="from">{{ r.src }}</span></td>
 {% for x in periods %}{% set v = r.v[loop.index0] %}<td class="n{{ ' short' if r.mark and r.mark[loop.index0] }}">{% if r.adj and r.adj[loop.index0] is not none %}<span class="adj-mark" title="adjusted by its owner{{ ': ' ~ r.adj[loop.index0] if r.adj[loop.index0] }}">{{ q0(v) if v else '0' }}</span>{% elif r.soft and r.soft[loop.index0] and v %}<span class="soft-mark" title="rests on supply that is not yet agreed">{{ q0(v) }}</span>{% else %}{{ q0(v) if v else '–' }}{% endif %}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
-<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference</p>
+<p class="small muted legendline"><span class="soft-mark">123</span> rests on supply that is not yet agreed · <b class="shortmark">123</b> {{ 'short of requirement' if fresh else 'below cover, or short' }} · <span class="adj-mark">123</span> adjusted by its owner · <i>at policy</i>: production as planned through the bill in use, for reference{% if marked_again %} · {{ again_legend }} something this was decided on has changed since it was last pushed{% if again_in %}, in {{ again_in }}{% endif %} — hover or focus the mark to see what{% endif %}</p>
 {% endif %}""" + LIST_STYLE + BAL_STYLE
 
 
@@ -592,8 +614,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             raise
         except Exception:                # noqa: BLE001 — a warehouse from before the bills said where they live
             marked = []
-        return page(IBP_PAGE, marked=marked, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
-                    mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table_of(rows, fresh, life, adj=adj) if rows else [],
+        table = table_of(rows, fresh, life, adj=adj) if rows else []
+        marked_again = look_again(table, version, plant)
+        return page(IBP_PAGE, marked=marked, marked_again=marked_again, again_legend=again.mark("The mark for a figure set before something it was decided on changed"), again_in=None, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
+                    mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table,
                     head=head, whose=whose, fresh=fresh, per=per, q0=q0)
 
     def view():
@@ -627,6 +651,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         mine_req = {r["period"]: r for r in W.planned(p["id"]) if r["plant_code"] == plant and r["input_code"] == mat} if W.keeps_requirement(p, plant) else {}
         adj = [(mine_req[x].get("reason") or "") if str((mine_req.get(x) or {}).get("adjusted") or "").lower() == "true" else None for x in periods]
         table = table_of(rows, fresh, life, made_here, takes_here, adj) if rows else []
+        main = again.main_of(p)                                 # its marks, as the main plan it would be pushed into stands (#394 (e))
+        marked_again = look_again(table, main, plant, who)
         cmp, cmp_name, cmp_says = (compared(p, mat, plant, against, len(rows), periods) if against and rows else (None, "", ""))
         if cmp is not None:
             for t in table:
@@ -640,7 +666,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         def here(**kw):
             a = {"material": mat, "plant": plant, "against": against or None, "row": row or None, **kw}
             return url_for("plan.material_purchases", **{x: v for x, v in a.items() if v}) + ("#behind" if kw.get("row") else "")
-        return page(PAGE, title="Material balance", active="purchases", width="none", p=p, materials=mats, mat=mat, plant=plant, plants=plants, names=names, held_mats=held,
+        return page(PAGE, title="Material balance", active="purchases", width="none", p=p, marked_again=marked_again,
+                    again_legend=again.mark("The mark for a figure set before something it was decided on changed"),
+                    again_in=reads.plan_codes().get(main, (main, main))[1] if main else None, materials=mats, mat=mat, plant=plant, plants=plants, names=names, held_mats=held,
                     rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",
                     head=head, fresh=fresh, grades=grades, last=rows[-1]["period"] if rows else None, cmp=cmp is not None, cmp_name=cmp_name, cmp_says=cmp_says,
                     cmp_short=("vs " + cmp_name) if cmp_name else "", against=against, againsts=againsts, per=per, q0=q0, here=here,
