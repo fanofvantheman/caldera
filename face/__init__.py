@@ -141,6 +141,8 @@ PROCESSES = [
             Section("exposure", "Material exposure", "plan.material_exposure", uses=("version", "location"), verbs=facts("raw_material_requirements", "purchase_prices") + seen("material_exposure")),
             # the production requirement by plant, with the stocking points it comes from; production typed over it (DEC-20261117-02)
             Section("supply", "Supply plan", "plan.supply_plan", uses=("version", "location", "material"), verbs=facts("production_quantities") + seen("supply_plan")),
+            # the main plan's balance, read only, whoever keeps a plan of their own (theirs is under Materials); seen by whoever sees that one
+            Section("main_balance", "Material balance", "plan.main_balance", uses=("version",), verbs=facts("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation") + seen("material_balance")),
             Section("capacity", "Capacity", RUNG, {"slug": "capacity"}, verbs=["register.capacity.machine.maintain", "register.capacity.labour.maintain", "register.capacity.storage.maintain", "register.capacity.logistics.maintain", "schedule.line.enter", "headcount.enter"]),
             # replenishment at each stocking point to an order-up-to target (DEC-20261117-02)
             Section("inventory", "Inventory", "plan.inventory", uses=("version", "location", "material"), verbs=facts("inventory_targets") + seen("inventory")),

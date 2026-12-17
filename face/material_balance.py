@@ -112,7 +112,7 @@ document.addEventListener("click", function(e){ var b = e.target.closest && e.ta
 # what stands in an IBP plan, read only (ambiguity #339): for someone who keeps no material plan, and for anyone the graph
 # sends with the IBP plan presenting. The same rows as a plan's own, from the plan's last run; nothing behind a row, nothing typed
 IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stands in the main plan {{ name }} at its last run. Read only: a balance of your own, with what is behind each row and where purchases are typed, is kept in a material plan of yours.">Material balance<small>the main plan {{ name }} · at its last run · read only</small></h1>
-<form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}"><input type="hidden" name="ibp" value="{{ version }}">
+<form class="pickers" method="get" action="{{ url_for('plan.main_balance') }}"><input type="hidden" name="version" value="{{ version }}">
 <label class="field small">Material <select name="material" onchange="this.form.submit()">{% for code, nm in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ nm }}</option>{% endfor %}</select></label>
 <label class="field small">Plant <select name="plant" onchange="this.form.submit()">{% for code in plant_codes %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
 <noscript><button class="act">Show</button></noscript><span class="small muted">{{ head }}</span></form>
@@ -580,7 +580,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         finally:
             con.close()
 
-    def ibp_view(version: str | None, who: str) -> str:
+    def ibp_view(version: str | None, who: str, active: str = "main_balance") -> str:
         """What stands in an IBP plan, read only (ambiguity #339): its balance at the last run, material and plant two filters."""
         version = version or reads.default_version()
         name = reads.plan_codes().get(version, (version, version))[1] if version else "none"
@@ -616,7 +616,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             marked = []
         table = table_of(rows, fresh, life, adj=adj) if rows else []
         marked_again = look_again(table, version, plant)
-        return page(IBP_PAGE, marked=marked, marked_again=marked_again, again_legend=again.mark("The mark for a figure set before something it was decided on changed"), again_in=None, title="Material balance", active="purchases", width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
+        return page(IBP_PAGE, marked=marked, marked_again=marked_again, again_legend=again.mark("The mark for a figure set before something it was decided on changed"), again_in=None, title="Material balance", active=active, width="none", version=version, name=name, materials=mats, plant_codes=plant_codes,
                     mat=mat, plant=plant, plants=plants, names=names, rows=rows, periods=[r["period"] for r in rows], table=table,
                     head=head, whose=whose, fresh=fresh, per=per, q0=q0)
 
@@ -624,7 +624,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         c = ctx_fn(); who = who_fn()
         p = W.plan(c.get("purchasing"))
         if request.args.get("ibp") or not p or p["owner"] != who:      # what stands in the IBP plan, read only (#339)
-            return ibp_view(request.args.get("ibp") or c.get("version"), who)
+            return ibp_view(request.args.get("ibp") or c.get("version"), who, "main_balance" if request.args.get("ibp") else "purchases")
         names = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(p, "dims.dim_input_material")}
         info = {r["material_code"]: r for r in W.structures(p, "dims.dim_input_material")}
         keys = {(k["input_code"], k["plant_code"]): k for k in W.structures(p, "dims.ref_key_material")}
@@ -678,6 +678,14 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def material_purchases():
         try:
             return view()
+        except Busy as e:
+            return busy("Material balance", e)
+
+    @bp.get("/supply/balance")
+    def main_balance():
+        """The main plan's balance from the main plan's own menu, read only, whether or not the person keeps a plan."""
+        try:
+            return ibp_view(ctx_fn().get("version"), who_fn())
         except Busy as e:
             return busy("Material balance", e)
 
