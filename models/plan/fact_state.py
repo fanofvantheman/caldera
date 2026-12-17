@@ -16,6 +16,13 @@ push. The entry stands and nothing is worked again; its owner pushing again clea
 in no doubt (ambiguity #387 (g), (q)). It is read from the times of the acts
 and nothing else, at the grain of ownership, never by line; a fact only reconciled with another is never put in doubt.
 
+A push marks only the places the movement can reach (ambiguity #393), read from how each fact's place is declared: the push's
+place is a member of the dimension its role's member is declared for (dims.ref_dimension.role_type), at the level the pushed fact
+is held by on it (dims.ref_fact_dimension). Down worked from, the place survives a step only into a fact held by that dimension
+at that level on one column; otherwise the movement spreads to every place. A fact is marked at its place where the movement has
+spread, where the push or the fact is for the whole business, where the two places cannot be compared — another kind of member,
+another level, or a fact joining two places — or where the places are the same.
+
 A fact held by no plan (dims.ref_fact.no_plan; ambiguity #386 (e)) is one register across every plan, and its acts carry no
 plan: it is read in every plan from the one record — approved where that plan's review is closed; published where it has been
 pushed since that plan was named; else not yet pushed, which is what the plan was started with."""
@@ -43,7 +50,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     name="plan.fact_state",
     kind="FULL",
     grain=["version_id", "fact", "place"],
-    depends_on=["dims.ref_fact", "dims.ref_fact_relation", "dims.planning_entitlement", "dims.planning_role", "dims.ctl_version",
+    depends_on=["dims.ref_fact", "dims.ref_fact_relation", "dims.ref_fact_dimension", "dims.ref_dimension", "dims.planning_entitlement", "dims.planning_role", "dims.ctl_version",
                 "plan.fact_act", "plan.review_state", "plan.version_act"],
     columns=COLUMNS,
     description="What each role owns of each fact, in each plan: not yet pushed, published or approved; and in doubt since a fact it rests on moved.",
@@ -61,6 +68,12 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
             from {T('dims.ctl_version')} v where v.version_kind <> 'actual'"""))}
     versions = list(named)
     acts = _records(context.fetchdf(f"select version_id, fact, place, act, entered_by, entered_at from {T('plan.fact_act')} where act = 'push' order by entered_at"))
+    # how each fact is held, a dimension at a time (#393): the levels it is held at, one entry a column
+    held: dict[str, dict[str, list[str]]] = {}
+    for r in _records(context.fetchdf(f"select fact, dimension, level from {T('dims.ref_fact_dimension')}")):
+        held.setdefault(r["fact"], {}).setdefault(r["dimension"], []).append(r["level"])
+    kinds = {r["role_type"]: r["dimension"] for r in _records(context.fetchdf(
+        f"select distinct role_type, dimension from {T('dims.ref_dimension')} where role_type is not null"))}
     reviews = {(r["version_id"], r["review"]): r["state"] for r in _records(context.fetchdf(f"select version_id, review, state from {T('plan.review_state')}"))}
 
     worked_from: dict[str, set[str]] = {}
@@ -76,6 +89,43 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
             feeds.setdefault(i, set()).add(f)
     name = {f["fact"]: f["fact_name"] for f in facts}
     acted = {f["fact"] for f in facts if f["fact_role"] in ACTED or (f["fact_role"] is None and not worked_from.get(f["fact"]))}
+
+    def kind_of(r: dict | None) -> str | None:
+        """The dimension a role's member is a member of: its site, customer or cost centre's (#393 (a))."""
+        return next((kinds.get(k) for k in ("site", "customer", "cost_centre") if r and r.get(k)), None)
+
+    member_kind = {(r["type_code"], r["site"] or r["customer"] or r["cost_centre"]): kind_of(r) for r in roles}
+
+    def at(fact: str, dim: str | None) -> str | None:
+        """The one level a fact is held at on a dimension, or None: not held by it, or held by it twice (two ends)."""
+        lv = (held.get(fact) or {}).get(dim or "") or []
+        return lv[0] if len(lv) == 1 else None
+
+    def reach(a: dict) -> dict[str, tuple | None]:
+        """Each fact worked from the pushed one, followed down, with the place the movement reaches it at — (dimension, level,
+        member) — or None where it has spread to every place (#393 (b))."""
+        place = a["place"] or ""
+        dim = member_kind.get((prep.get(a["fact"]), place)) if place else None
+        lvl = at(a["fact"], dim) if dim else None
+        start = (dim, lvl, place) if dim and lvl else None
+        got: dict[str, set] = {a["fact"]: {start}}
+        todo = [(a["fact"], start)]
+        while todo:
+            x, st = todo.pop()
+            for g in feeds.get(x, ()):
+                nxt = st if st and at(g, st[0]) == st[1] else None
+                if nxt not in got.setdefault(g, set()):
+                    got[g].add(nxt); todo.append((g, nxt))
+        return {g: (None if None in s else next(iter(s))) for g, s in got.items()}
+
+    def reaches(where: tuple | None, fact: str, r: dict | None, place: str) -> bool:
+        """Whether a movement reaching what a fact is decided in light of at `where` reaches the fact at its place (#393 (c))."""
+        if where is None or not place:
+            return True                                    # spread, or the fact is held for the whole business
+        dim, lvl, member = where
+        if kind_of(r) != dim or at(fact, dim) != lvl:
+            return True                                    # places that cannot be compared, or a fact joining two of them
+        return place == member
 
     def below(f: str) -> set[str]:
         """The fact and everything worked from it, followed down."""
@@ -96,12 +146,12 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
             k = (a["fact"], a["place"] or "")
             last[k] = a; count[k] = count.get(k, 0) + 1
         # a push of one fact puts in doubt what is decided in light of it or of anything worked from it
-        moved_by: dict[str, list[tuple[dict, str]]] = {}     # each push, with what it moved that the fact is decided in light of
+        moved_by: dict[str, list[tuple[dict, str, tuple | None]]] = {}   # each push, what it moved that the fact is decided in light of, and where
         for a in pushes:
-            for d in below(a["fact"]):
+            for d, where in reach(a).items():
                 for f, lights in in_light_of.items():
                     if d in lights:
-                        moved_by.setdefault(f, []).append((a, d))
+                        moved_by.setdefault(f, []).append((a, d, where))
         state_of: dict[str, list[str]] = {}
         rows_v = []
         for f in facts:
@@ -116,8 +166,9 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
                 st = "approved" if closed else "published" if a else "not yet pushed"
                 state_of.setdefault(fact, []).append(st)
                 own = a["entered_at"] if a else ""
-                later = [m for m, d in moved_by.get(fact, []) if m["entered_at"] > own and m["fact"] != fact
-                         and not (a is None and (fact, d) in follows)]         # never pushed here, it follows: nothing to doubt
+                later = [m for m, d, where in moved_by.get(fact, []) if m["entered_at"] > own and m["fact"] != fact
+                         and not (a is None and (fact, d) in follows)          # never pushed here, it follows: nothing to doubt
+                         and reaches(where, fact, r, place)]                   # the movement reaches this place (#393)
                 later = list({id(m): m for m in later}.values())
                 rows_v.append({"version_id": v, "fact": fact, "fact_name": f["fact_name"], "review": f["review"], "review_state": "closed" if closed else "open",
                                "worked": "pushed", "place": place, "role_no": r["role_no"] if r else None, "role_name": r["role_name"] if r else None,
