@@ -70,6 +70,7 @@ PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each
 <p class="hint">Planned, not yet sent: what is pushed on the open market in {{ working|planfull if working else 'the main plan' }}, less what is sent and has no order yet — push a change first, then send it. Sending writes the request for the ERP and moves no figure. Nothing is netted for you: where an order takes the place of a planned amount, lower the amount here and push; until then the balance counts both. What an order answers comes with its reference; say it yourself where it has none or is wrong, and it goes into the main plan with the orders. A refresh of the orders never changes what you said. Contract orders need nothing from you: they show one line for each contract, plant and period.</p></div>{% endif %}
 
 <div class="card" id="send" style="margin-top:1.4rem"><h3>Push to the main plan</h3>
+{% if not_pushed %}<p class="warn"><b>Not pushed</b> — {{ not_pushed }}</p>{% endif %}
 <form class="row" method="get" action="{{ url_for('plan.purchasing_plans') }}#send"><input type="hidden" name="purchasing" value="{{ chosen.id }}"><label>into the plan or its scenario <select name="into" onchange="this.form.submit()">{% for g in groups %}<optgroup label="{{ g.plan|planfull }}">{% for v in g.versions %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == into }} {{ 'disabled' if v.status != 'open' }}{{ v.label if not v.n else 'scenario ' ~ v.n ~ ' · ' ~ v.label }}{{ ' · locked' if v.status != 'open' else (' · supply signed off' if locks.get(v.version_id) else '') }}</option>{% endfor %}</optgroup>{% endfor %}</select></label></form>
 {% if preview %}<table><thead><tr><th>Material</th><th>Plant</th><th>Period</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th></tr></thead><tbody>
 {% for t in preview[:6] %}<tr><td>{% if t.since != 'as last sent' %}<b>{{ names.get(t.input_code, t.input_code) }}</b>{% else %}{{ names.get(t.input_code, t.input_code) }}{% endif %}</td><td>{{ plants.get(t.plant_code, t.plant_code) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ '{:,.0f}'.format(t.quantity) if t.quantity is not none }}</td><td class="n">{{ '{:,.2f}'.format(t.price) if t.price is not none }}</td><td class="small">{{ t.reason ~ " · " if t.reason }}{% if t.since != 'as last sent' %}<b>{{ t.since }}</b>{% else %}{{ t.since }}{% endif %}</td></tr>{% endfor %}
@@ -327,7 +328,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             pull_doubt = {pl: _pull_doubt(chosen["id"], pl) for pl, why in cur["moved"]["consumption"].items() if why}
             kept_o = [pl for pl in chosen["plants"] if W.keeps_orders(chosen, pl)]
             from . import again
-            ctx = dict(pull_doubt=pull_doubt, again_of=again.marks(into), orders_kept=kept_o, orders_other=[pl for pl in chosen["plants"] if pl not in kept_o],
+            ctx = dict(not_pushed=_not_pushed(who, chosen), pull_doubt=pull_doubt, again_of=again.marks(into), orders_kept=kept_o, orders_other=[pl for pl in chosen["plants"] if pl not in kept_o],
                        **_tie(chosen, who, into, kept_o), mine_pieces=mine_pieces, piece_said=W.PIECE_SAID, there_pieces={(x["fact"], x["place"] or ""): x for x in (there or {}).get("pieces") or []},
                        not_mine=[f"{W.PIECE_SAID[k[0]]}{' at ' + plants.get(k[1], k[1]) if k[1] else ''} — {(reads.fact_preparer(k[0]) or {}).get('type_name') or 'nobody yet'}'s"
                                  for k, x in sorted(cut.items()) if k not in mine_pieces and any(x.values())],
@@ -474,6 +475,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         except ValueError as e:
             session.say(f"refused: {e}", False)
         return redirect(url_for("plan.purchasing_plans") + "#dependencies")
+
+    def _not_pushed(who: str, p: dict) -> str:
+        """Why the last push of this plan was refused, said where it was pressed: the page opens there, past the message at its head."""
+        x = session.last if isinstance(session.last, dict) else {}
+        if x.get("act") != "purchase.send" or x.get("placed") or x.get("by") != who or not str(x.get("subject") or "").startswith(f"a copy of {p['name']} ("):
+            return ""
+        return "; ".join(c["says"] for c in x.get("checks") or [] if not c["ok"])
 
     def _sent(who: str, into: str, checks: list, placed: bool, copy: dict, what: str):
         checks = [reads.entering(who, PLAN_FACTS)] + checks

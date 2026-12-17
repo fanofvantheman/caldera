@@ -1569,7 +1569,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     v = reads.version(version) or {}
     plan_periods = set(reads.version_periods(version)["plan"]) if v else set()
     keys = {(k["input_code"], k["plant_code"]) for k in q("select input_code, plant_code from dims.ref_key_material")}
-    taken, dropped, refused = [], [], []
+    taken, dropped, refused, quotes = [], [], [], []
     reg = register_sources()
     try:
         lines = {(r["contract_code"], r["plant_code"]) for r in q("select contract_code, plant_code from dims.supply_contract_line")}
@@ -1585,6 +1585,8 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             refused.append(f"{where}: not a number"); continue
         if cell[:2] not in keys:
             refused.append(f"{where}: not a key material at that plant"); continue
+        if p and qty is None and pr is not None and (reg.get(src) or {}).get("state") != "agreed":
+            quotes.append(where); continue                  # a price alone is a quote (`_save_receipts`): it buys nothing, so it is left out and stops nothing
         if src:                                             # a planned purchase: a quantity on a source the register holds (#298 (b), (e))
             if src not in reg or (reg[src].get("input_code") != cell[0]) or (src, cell[1]) not in lines:
                 refused.append(f"{where}: not a source the register holds for that material at that plant"); continue
@@ -1688,6 +1690,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         *([{"check": "another's figures", "ok": True, "flag": True, "says": "not carried, pushed by whoever prepares them: " + "; ".join(not_mine)}] if not_mine else []),
         *([{"check": "transfers between plants", "ok": True, "flag": True, "says": "left out: " + "; ".join(unmoved)}] if unmoved else []),
         *([{"check": "bills in use", "ok": True, "flag": True, "says": "left out: " + "; ".join(unheld)}] if unheld else []),
+        *([{"check": "quotes", "ok": True, "flag": True, "says": "a price with no quantity buys nothing and stays in your plan: " + "; ".join(quotes)}] if quotes else []),
         {"check": "changes typed in the IBP plan", "ok": True, "flag": bool(since),
          "says": (f"replaces {len(since)} change{'s' if len(since) != 1 else ''} typed in {name} since the last push: "
                   + "; ".join(f"{r['input_code']} at {r['plant_code']} in {r['period']} by {r['entered_by']}" for r in since[:6])
