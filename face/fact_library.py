@@ -63,27 +63,28 @@ ACCESS_NAME = {k: n for k, n, _ in ACCESS}
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:12rem}table.lib td:nth-child(2){min-width:18rem}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
 .nd{color:var(--faint);font-style:italic}
+a.plus{display:inline-block;width:1.2rem;height:1.2rem;line-height:1.1rem;margin-right:.4rem;text-align:center;border:1px solid var(--ink);border-radius:.3rem;background:var(--panel);color:var(--ink);text-decoration:none;font-weight:600;font-size:.85rem;letter-spacing:0}a.plus:hover{background:var(--ink);color:var(--paper)}
 .cross{color:var(--muted)}
 .shut{font-weight:700}select.access{font:inherit;font-size:.85rem;border:1px solid var(--line,#ccc);border-radius:.3rem;background:var(--panel);color:inherit;padding:.1rem .3rem}</style>"""
 
 LIST = """<h1>Fact library<small>every planning fact · what explains it, defines it, aggregates it and manages it</small></h1>
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>outcome</b> is what someone is judged on — a call to action. A <b>managed number</b> is what someone sets in the cycle — the basis of a working sheet. A <b>step</b> is worked from others on the way; a <b>given</b> is standing — maintained, not planned in the cycle. Open a fact to see everything declared about it, and what is not declared yet.</p>
-<form class="toolbar" method="get">{{ context_fields() }}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
-<form method="post" action="{{ url_for('plan.fact_library_access') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}
-<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th title="The review stage of its process the fact belongs to: closing it approves the fact.">Review</th><th title="The object on the planning graph that includes the fact.">On the graph</th><th>What it is</th><th>Held by</th>{% for p, n in processes %}<th title="How {{ n }} comes by the fact, the grain it holds it at where that is not the owner's, and who owns it there.">In {{ n }}</th>{% endfor %}<th>Physical</th><th>Financial</th><th title="The tables that hold its figures.">Figures held in</th><th>Answered for by</th><th title="Open: everyone sees it in the main plan. Controlled: a screen that shows it opens only for whoever prepares one of the screen's facts, or has been given the screen.">Seen by</th><th>Not declared yet</th></tr></thead><tbody>
+<form class="toolbar" method="get">{{ context_fields() }}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
+<form method="post" action="{{ url_for('plan.fact_library_access') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}
+<table class="lib"><thead><tr><th>Fact</th><th>Description</th><th>Part of the chain</th><th title="The review stage of its process the fact belongs to: closing it approves the fact.">Review</th><th title="The object on the planning graph that includes the fact.">On the graph</th><th>What it is</th><th>Held by</th>{% for p, n in processes %}<th title="How {{ n }} comes by the fact. The plus opens the grain it holds it at and who owns it there."><a class="plus" href="{{ toggle[p] }}" title="{{ 'Close' if p in opened else 'Open' }} the grain and the owner in {{ n }}">{{ '−' if p in opened else '+' }}</a>In {{ n }}</th>{% if p in opened %}<th>Grain in {{ n }}</th><th>Owner in {{ n }}</th>{% endif %}{% endfor %}<th>Physical</th><th>Financial</th><th title="The tables that hold its figures.">Figures held in</th><th>Answered for by</th><th title="Open: everyone sees it in the main plan. Controlled: a screen that shows it opens only for whoever prepares one of the screen's facts, or has been given the screen.">Seen by</th><th>Not declared yet</th></tr></thead><tbody>
 {% for r in rows %}<tr><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a></td><td class="small">{{ r.says }}</td>
 <td class="small">{{ r.part }}</td>
 <td class="small">{{ r.review_name or '' }}</td>
 <td class="small">{% if r.object %}{{ r.object }}{% elif r.fact_role != 'set_up' %}<span class="nd">not placed yet</span>{% endif %}</td>
 <td>{% if r.fact_role %}{{ role_name[r.fact_role] }}{% else %}<span class="nd">not declared yet</span>{% endif %}<div class="small muted">{{ r.kind }}</div></td>
 <td class="small">{{ r.grain }}</td>
-{% for p, n in processes %}{% set x = r.within.get(p) %}<td class="small">{% if x %}<span title="{{ x.says }}"{% if x.key == 'not_held' %} class="nd"{% endif %}>{{ x.name }}</span>{% if x.grain %}<div class="muted">at {{ x.grain }}</div>{% endif %}{% if x.key != 'not_held' or x.owner %}<div class="muted">{% if x.owner %}{% if x.owner.href %}<a href="{{ x.owner.href }}">{{ x.owner.text }}</a>{% else %}{{ x.owner.text }}{% endif %}{% else %}no owner named{% endif %}</div>{% endif %}{% endif %}</td>{% endfor %}
+{% for p, n in processes %}{% set x = r.within.get(p) %}<td class="small">{% if x %}<span title="{{ x.says }}"{% if x.key == 'not_held' %} class="nd"{% endif %}>{{ x.name }}</span>{% endif %}</td>{% if p in opened %}<td class="small">{% if x and x.grain %}{{ x.grain }}{% endif %}</td><td class="small">{% if x %}{% if x.owner %}{% if x.owner.href %}<a href="{{ x.owner.href }}">{{ x.owner.text }}</a>{% else %}{{ x.owner.text }}{% endif %}{% elif x.key != 'not_held' %}<span class="nd">no owner named</span>{% endif %}{% endif %}</td>{% endif %}{% endfor %}
 <td class="small">{% if r.physical is none %}<span class="nd">not declared yet</span>{% elif r.physical != 'none' %}{{ r.physical }}{% endif %}</td>
 <td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.rates %}{{ r.financial or '$' }}, at {% for x in r.rates %}<a href="{{ url_for('plan.fact_library_fact', fact=x.fact) }}">{{ x.name }}</a>{{ ' and ' if not loop.last }}{% endfor %}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
 <td class="small">{% if r.held_in %}{{ r.held_in }}{% elif r.fact_role != 'set_up' %}<span class="nd">not tied yet</span>{% endif %}</td>
 <td class="small">{% for i in r.answers %}{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% else %}nobody yet{% endfor %}</td>
 <td class="small">{% if r.access is none %}{% elif r.may %}<select name="a|{{ r.fact }}" class="access{{ ' shut' if r.access == 'controlled' }}">{% for k, n, s in access %}<option value="{{ k }}" title="{{ s }}" {{ 'selected' if r.access == k }}>{{ n }}</option>{% endfor %}</select>{% else %}<span class="{{ 'shut' if r.access == 'controlled' }}">{{ access_name[r.access] }}</span>{% endif %}{% if r.closes %}<div class="small muted">closes {{ r.closes|join(', ') }}</div>{% endif %}</td>
-<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="{{ 13 + processes|length }}" class="muted">No fact matches.</td></tr>{% endfor %}
+<td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="{{ 13 + processes|length + 2 * opened|length }}" class="muted">No fact matches.</td></tr>{% endfor %}
 </tbody></table>
 {% if may_any %}<p><button class="primary">Save who sees each fact</button> <span class="hint">saved by {{ who }} — the menu follows when the run that comes after is done</span></p>{% endif %}</form>
 <p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Who sees a fact is the one thing set on this page, by whoever sets up its planning process's roles{% if not may_any %} — {{ setters|join(', ') or 'nobody yet' }}{% endif %}: an <b>open</b> fact is seen by everyone in the main plan, to look at; a screen that shows a <b>controlled</b> fact opens only for whoever prepares one of the screen's facts, or has been given the screen.</p>""" + STYLE
@@ -410,7 +411,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
                  if k == "not_held" else _item("no owner of its own", note="a whole: each of its members has its owner") if x.get("whole")
                  else _item("no owner named", note="one is asked for"))
         also = _item(f"beneath {x['rested_by']}", note="figures worked here rest on it") if x.get("rested_by") and k not in ("rests_on", "not_held") else None
-        integrate.append(_attr(pname, [how, grain, owner, also], optional=True))
+        integrate += [_attr(f"In {pname}", [how], optional=True), _attr(f"Grain in {pname}", [grain], optional=True, none="not held there"),
+                      _attr(f"Owner in {pname}", [owner], optional=True), *([_attr(f"Rested on in {pname}", [also], optional=True)] if also else [])]
     return [("Explain", "what it is and where it stands", explain), ("Define", "what it is made of and where it is held", define),
             ("Aggregate", "how it adds up", aggregate), ("Manage", "who answers for it and what acts on it", manage),
             *([("Integrate", "how each planning process comes by it", integrate)] if integrate else [])]      # one table, the group a column (ambiguity #352)
@@ -437,6 +439,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             d = _load()
             keys = ("process", "part", "review", "object", "access") + tuple(f"in_{p}" for p in d["processes"])
             pick = {k: request.args.get(k) or "" for k in keys}; who = who_fn()
+            # the processes whose plus is opened (a cell holds one field: the grain and the owner are columns of their own)
+            opened = [p for p in (request.args.get("open") or "").split(",") if p in d["processes"]]
+            on = {k: v for k, v in pick.items() if v}
+            toggle = {p: url_for("plan.fact_library", **on, open=",".join(x for x in d["processes"] if (x in opened) != (x == p)) or None) for p in d["processes"]}
             setters = {p: planning_roles.sets_up(p) for p in d["processes"]}
             parts = [p for p in dict.fromkeys((f.get("business_process") or SETUP_PART) for f in d["facts"])]
 
@@ -459,7 +465,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 for p, x in d["within"].get(f["fact"], {}).items() if f["kind"] != "administrative" else ():
                     k = _comes(x)
                     within[p] = {"key": k, "name": COMES_NAME[k], "says": COMES_SAYS[k] + (f": {x['rested_by']}" if k == "rests_on" else ""),
-                                 "grain": x["grain"] if x["grain_differs"] else None,
+                                 "grain": x["grain"] if k not in ("rests_on", "not_held") else None,
                                  "owner": _item(x["owner_name"], d["type_href"].get(x["owner_type"])) if x.get("owner_type")
                                           else _item("its members' owners") if x.get("whole") else None}
                 if any(pick[f"in_{p}"] and within.get(p, {}).get("key") != pick[f"in_{p}"] for p in d["processes"]):
@@ -474,7 +480,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
                              "answers": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ent.get("prepare", [])]})      # one role owns a fact: review is not shown (ambiguity #355)
             rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
-            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows, total=len(d["facts"]), processes=list(d["processes"].items()),
+            return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, rows=rows, total=len(d["facts"]), processes=list(d["processes"].items()), opened=opened, toggle=toggle,
                         access=ACCESS, access_name=ACCESS_NAME, may_any=any(r["may"] and r["access"] for r in rows),
                         setters=list(dict.fromkeys(x for p in setters.values() for x in p)))
         except Busy as e:
@@ -485,7 +491,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         """Who sees each fact, as the list was saved (ambiguity #364): only what differs from what stands is placed. Asked
         of whoever sets up the roles of the fact's planning process — never of the fact's owner."""
         f = request.form; who = who_fn()
-        back = url_for("plan.fact_library", **{k: v for k, v in f.items() if v and (k in ("process", "part", "review", "object", "access") or k.startswith("in_"))})
+        back = url_for("plan.fact_library", **{k: v for k, v in f.items() if v and (k in ("process", "part", "review", "object", "access", "open") or k.startswith("in_"))})
         try:
             facts = {x["fact"]: x for x in q("select fact, fact_name, process, kind from dims.ref_fact")}
             stands = planning_roles.reg_access()
