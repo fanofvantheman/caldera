@@ -28,3 +28,8 @@ again.
   column. A table a heading reads as several things to maintain; one table reads as one list.
 - **Each dimension has a filter of its own.** Material, plant, product, customer and the rest each
   get their own control, never a combined picker.
+- **A cell holds one field.** Never several fields stacked in one cell or column — a state, a grain
+  and an owner as three lines. A list gives each field a column. In a grid of one thing against
+  another, a closed column shows one field and a plus beside it opens the others, each in a column
+  of its own (CH, 2026-12-18: "I don't like tables that include multiple data fields in the same
+  column / cell"; "a plus next to each column that opens the other fields").
