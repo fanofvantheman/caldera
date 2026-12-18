@@ -77,6 +77,13 @@ WITH t AS (SELECT * FROM (VALUES
   ('standard_cost',             'product',          'product',          'material_code',  'apart'),
   ('standard_cost',             'site',             'plant',            'plant_code',     'apart'),
   ('standard_cost',             'period',           'fiscal year',      'fiscal_year',    'apart'),
+  -- a price is read one at a time; revenue adds (ambiguity #395 (g))
+  ('sales_prices',              'customer',         'customer',         NULL,             'apart'),
+  ('sales_prices',              'product',          'product',          NULL,             'apart'),
+  ('sales_prices',              'period',           'period',           NULL,             'apart'),
+  ('revenue',                   'product',          'product',          'material_code',  'add'),
+  ('revenue',                   'customer',         'customer',         'account_code',   'add'),
+  ('revenue',                   'period',           'period',           'period',         'add'),
   ('material_transfers',        'material',         'material',         'input_code',     'add'),
   ('material_transfers',        'site',             'plant',            'from_plant',     'add'),
   ('material_transfers',        'site',             'plant',            'to_plant',       'add'),

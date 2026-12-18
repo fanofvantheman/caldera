@@ -181,7 +181,7 @@ READ_BY = {
     "reg_strategic_growth": ("plan.strategic_growth",),
     "reg_role": ("dims.ctl_role_definition", "dims.ctl_role_action"),
     "reg_role_type": ("dims.planning_role_type",),
-    "reg_planning_entitlement": ("dims.planning_entitlement",),
+    "reg_planning_entitlement": ("dims.planning_entitlement", "dims.fact_owner"),
     "reg_fact_access": ("dims.fact_access",),
     "reg_planning_role": ("dims.planning_role",),
     "reg_planning_assignment": ("dims.planning_assignment",),

@@ -3,7 +3,9 @@
    right the app asks for to enter it, where a page already reads the table (`right_verb`; blank: the page still reads its
    right from the roles). Who prepares each is not here: that is the entitlements, dims.planning_entitlement. The list is the
    example CH gave, a storage capacity beside it. Each fact belongs to one planning process (`process`, dims.ref_process —
-   DEC-20261124-08): finance's three facts to financial planning, the rest to integrated business planning. Each also names
+   DEC-20261124-08): finance's facts to financial planning, the rest to integrated business planning. That process owns the number
+   (DEC-20261218-01 point 2); how another process comes by the fact, at what grain, and who owns it there is
+   dims.ref_fact_process, dims.ref_fact_process_dimension and dims.fact_owner, read together in dims.fact_in_process (ambiguity #395). Each also names
    the part of the chain it belongs to (`business_process` — the parts the planning graph's foot names; ambiguity #322).
    `ord` is where the fact stands on the planning graph — the parts in the graph's order, and within a part left to
    right as its objects stand (ambiguity #354): a new fact is given its place when it is added.
@@ -69,6 +71,10 @@ WITH t AS (SELECT * FROM (VALUES
   ('intercompany_material_sales', 'Intercompany sales of raw material', 'calculated', NULL, 29, 'financial', 'Financial'),
   -- what a case is expected to cost, set on the year's business plan and held: what a plan's cost is read against (ambiguity #371)
   ('standard_cost',            'Standard cost', 'standing',   NULL, 32, 'financial', 'Financial'),
+  -- CH's case of a fact in two processes (DEC-20261218-01; ambiguity #395 (g)): the price is financial planning's — the registers are
+  -- Finance's (DEC-20261111-05) — and revenue is worked from the volume, which is integrated business planning's, and the price
+  ('sales_prices',             'Sales prices', 'standing',   NULL, 33, 'financial', 'Financial'),
+  ('revenue',                  'Revenue', 'calculated', NULL, 34, 'financial', 'Financial'),
   ('material_transfers',       'Material transfers between plants', 'calculated', 'register.supply_plan.maintain', 17, 'ibp', 'Materials'),
   ('material_write_offs',      'Material write-off assumptions',             'standing',   NULL, 26, 'ibp', 'Materials'),
   ('supply_contracts',         'Supply contracts',   'standing',   NULL, 24, 'ibp', 'Materials'),
@@ -125,6 +131,8 @@ s AS (SELECT * FROM (VALUES
   ('raw_material_average_cost','step', 'none', NULL, NULL, NULL, 'What a unit of each key raw material in stock has cost, at each plant in each period: the value held at the opening and of what has been received since, over their quantity. Its standard, the price the standard cost holds for it, is what it came to over the year on the year''s business plan.'),
   ('standard_cost',            'given', 'none', NULL, NULL, NULL, 'What a case of each product is expected to cost at its plant in a fiscal year — its materials, labour and overhead — set on the year''s business plan and held through the year: what every plan of the year is read against.'),
   ('inventory_valuation',      NULL, 'none', NULL, NULL, NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
+  ('sales_prices',             'given', 'none', '$ a case, net of terms', NULL, NULL, 'What a case of each product sells for to each customer in a period, after the terms agreed with them: the price lists and the terms as they stand.'),
+  ('revenue',                  'step', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at their price, by product and period: net sales.'),
   ('material_transfers',       'managed', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
   ('intercompany_material_sales', 'step', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
   ('material_write_offs',      'given', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
@@ -153,7 +161,7 @@ s AS (SELECT * FROM (VALUES
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
 -- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes
 n AS (SELECT * FROM (VALUES ('raw_material_cover'), ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
-  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class')) AS n (fact))
+  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices')) AS n (fact))
 SELECT t.fact, t.fact_name,
        -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)); no longer typed
        (SELECT string_agg(d.level, ' × ' ORDER BY d.ord) FROM dims.ref_fact_dimension d WHERE d.fact = t.fact) AS grain,

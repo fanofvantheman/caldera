@@ -72,6 +72,13 @@ def _facts() -> list[str]:
     return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / "ref_fact.sql").read_text(), flags=re.M)
 
 
+def _fact_process() -> dict[str, str]:
+    """The planning process that owns each fact (models/dims/ref_fact.sql): a role type of another process preparing a fact
+    is that process's owner of it, not a second preparer (ambiguity #395 (a))."""
+    return dict(re.findall(r"^\s*\('([a-z_]+)',\s*'(?:[^']|'')*',\s*'(?:calculated|standing|administrative)',\s*(?:NULL|'[^']*'),\s*\d+,\s*'([a-z_]+)'",
+                           (BUILD / "models" / "dims" / "ref_fact.sql").read_text(), flags=re.M))
+
+
 def _wholes() -> set[str]:
     """The facts whose members are facts (part_of, ambiguity #373 (e)): who answers for one is the organisation's to set, and
     may be nobody yet."""
@@ -97,14 +104,21 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     # ── the organisation (DEC-20261208-01): facts, role types, roles, people ────────────────────────────────────────────
     types = {k[0]: r for k, r in _latest(R("reg_role_type", "plan"), ("type_code",), "set_on").items() if (r.get("cardinality") or "") != "deleted"}
     ents = [r for r in _latest(R("reg_planning_entitlement", "plan"), ("fact", "type_code"), "set_on").values() if r.get("level") == "prepare"]
-    prep = defaultdict(list)
+    prep, elsewhere = defaultdict(list), defaultdict(list)
+    owned_by = _fact_process()
     for e in ents:
-        if e["level"] == "prepare":
+        tp = (types.get(e["type_code"]) or {}).get("process") or "ibp"
+        if tp == owned_by.get(e["fact"], tp):
             prep[e["fact"]].append(e["type_code"])
+        else:                                   # a type of another process owns the fact there (ambiguity #395 (a)): not a second preparer
+            elsewhere[(e["fact"], tp)].append(e["type_code"])
     facts, wholes = _facts(), _wholes()
     say("every planning fact has exactly one preparing role type", "required",
         [f"{f}: {'none' if not prep.get(f) else ', '.join(sorted(prep[f]))}" for f in facts if len(prep.get(f, [])) > 1 or (not prep.get(f) and f not in wholes)],
         f"{len(facts)} facts, each prepared by one type")
+    say("a fact has one owner in each other planning process", "required",
+        [f"{f} in {p}: {', '.join(sorted(ts))}" for (f, p), ts in sorted(elsewhere.items()) if len(ts) > 1],
+        f"{len(elsewhere)} facts owned in a second process, each by one type")
     say("every role type an entitlement names exists", "required",
         sorted({f"{e['fact']} names {e['type_code']}" for e in ents if e["type_code"] not in types}), f"{len(ents)} entitlements, every type known")
     roles = {k[0]: r for k, r in _latest(R("reg_planning_role", "plan"), ("role_no",), "set_on").items() if (r.get("status") or "live") == "live"}

@@ -39,9 +39,49 @@ SELECT role_no FROM @this_model r WHERE live AND (
    OR (SELECT COUNT(*) FROM @this_model x WHERE x.live AND x.type_code = r.type_code
          AND COALESCE(x.site, '') = COALESCE(r.site, '') AND COALESCE(x.customer, '') = COALESCE(r.customer, '') AND COALESCE(x.cost_centre, '') = COALESCE(r.cost_centre, '')) > 1);
 
-AUDIT (name planning_entitlement_one_process);
-/* blocking: an entitlement across a process boundary — a fact of one planning process and a role type of another (DEC-20261124-08 point 5) */
-SELECT fact, type_code, process, type_process FROM @this_model WHERE fact_known AND type_known AND process IS DISTINCT FROM type_process;
+AUDIT (name fact_one_owner_a_process);
+/* blocking: two role types of one planning process owning a fact — it has two owners there (DEC-20261218-01 point 4); or an
+   entry that is set-up, not a fact of the plan, owned outside its own process (ambiguity #395 (a)) */
+SELECT fact, process FROM @this_model GROUP BY fact, process HAVING COUNT(*) > 1
+UNION ALL
+SELECT fact, process FROM @this_model WHERE kind = 'administrative' AND NOT own_process;
+
+AUDIT (name level_total_known);
+/* blocking: a level said to total to one the build's list of dimensions does not hold, or to itself (ambiguity #395 (f)) */
+SELECT dimension, level, to_dimension, to_level FROM @this_model WHERE NOT levels_known OR (dimension = to_dimension AND level = to_level);
+
+AUDIT (name fact_process_row_known);
+/* blocking: how a process comes by a fact said of a fact or a process the plan does not have, of the fact's own process, or of
+   an entry that is set-up; in a word that is none of taken, worked and allocated; a taken fact that does not say whether it is
+   adjusted there, or anything else that does; an allocation naming no basis, one the register does not declare, or itself
+   (ambiguity #395 (c)) */
+SELECT fact, process, comes_by FROM @this_model
+WHERE NOT fact_known OR NOT process_known OR process = owning_process OR kind = 'administrative'
+   OR comes_by NOT IN ('taken', 'worked', 'allocated')
+   OR (comes_by = 'taken') <> (adjusted IS NOT NULL)
+   OR (comes_by = 'allocated') <> (basis_fact IS NOT NULL) OR NOT basis_known OR basis_fact = fact;
+
+AUDIT (name fact_process_dimension_known);
+/* blocking: a second grain at a dimension or level the build's list does not hold, or of a process that does not hold the fact
+   by declaration (ambiguity #395 (f)) */
+SELECT fact, process, dimension, level FROM @this_model WHERE NOT dimension_known OR NOT held_known;
+
+AUDIT (name fact_owner_named);
+/* blocking: a fact a planning process holds, or that its figures rest on, with no role type of that process named as its owner
+   (DEC-20261218-01 point 5) — whoever types revenue answers for the volume and the price beneath it, shown or not. Name one:
+   a cell of the entitlements for a role type of that process. A whole whose members are facts may have none (ambiguity #373 (e)) */
+SELECT fact, process, comes_by, rested_by FROM @this_model WHERE comes_by <> 'not_held' AND owner_type IS NULL AND NOT whole;
+
+AUDIT (name fact_taken_totals);
+/* blocking: a fact taken at a grain the owner's does not total to — a level no level of the owner's reaches, or a dimension
+   left out whose members do not add (DEC-20261218-01 point 6: the finer grain is always the owner's, so a load only totals).
+   A grain totalling does not reach is an allocation, worked from a basis (point 7) */
+SELECT fact, process, grain, totalled_over FROM @this_model WHERE comes_by = 'taken' AND NOT grain_totals;
+
+AUDIT (name fact_allocated_based);
+/* blocking: an allocation with no grain of its own said, or at a grain the owner's totals to — which is the fact taken, not
+   allocated (DEC-20261218-01 point 7) */
+SELECT fact, process, grain FROM @this_model WHERE comes_by = 'allocated' AND (NOT grain_declared OR grain_totals);
 
 AUDIT (name fact_process_known);
 /* blocking: a planning fact of no process, or of one the list does not have */

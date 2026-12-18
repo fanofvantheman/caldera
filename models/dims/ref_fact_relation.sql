@@ -136,6 +136,9 @@ WITH r AS (SELECT * FROM (VALUES
   ('excess_material_write_off',   'uses',            'worked_from',          'supply_allocation'),
   ('stock_above_cover',           'uses',            'worked_from',          'material_transfers'),
   ('stock_above_cover',           'uses',            'worked_from',          'supply_allocation'),
+  -- revenue is the volume at the price (DEC-20261218-01; ambiguity #395 (g))
+  ('revenue',                     'uses',            'worked_from',          'demand_forecast'),
+  ('revenue',                     'uses',            'worked_from',          'sales_prices'),
   ('lost_sales_material',         'part_of',         NULL,                   'lost_sales'),
   ('lost_sales_production',       'part_of',         NULL,                   'lost_sales'),
   -- the rate each quantity's value is worked at (ambiguity #374 (d)); intercompany sales has none: its figure is already money
@@ -148,7 +151,9 @@ WITH r AS (SELECT * FROM (VALUES
   ('bills_in_use',                'valued_at',       NULL,                   'raw_material_average_cost'),
   ('bills_in_use',                'valued_at',       NULL,                   'purchase_prices'),
   -- finished stock passing its life, at what a case is expected to cost (ambiguity #384 (e))
-  ('finished_stock_past_life',    'valued_at',       NULL,                   'standard_cost')
+  ('finished_stock_past_life',    'valued_at',       NULL,                   'standard_cost'),
+  -- the demand forecast's value is its cases at the price (ambiguity #395 (g))
+  ('demand_forecast',             'valued_at',       NULL,                   'sales_prices')
 ) AS t (fact, relation, way, other_fact)),
 -- what a fact reads until its owner first pushes it, a use at a time
 u AS (SELECT * FROM (VALUES

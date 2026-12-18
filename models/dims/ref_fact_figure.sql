@@ -28,6 +28,8 @@ SELECT * FROM (VALUES
   ('raw_material_average_cost', 'financial', 'plan.material_stock',         'average_cost',             NULL,   '$ a unit of the material'),
   ('inventory_valuation',       'financial', 'plan.material_stock',         'closing_value',            NULL,   '$'),
   ('standard_cost',             'financial', 'plan.standard_cost',          'std_cost',                 NULL,   '$ a case'),
+  -- revenue as integrated business planning works it, the demand plan valued (ambiguity #395 (g)); finance's own is not tied yet
+  ('revenue',                   'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net sales'),
   ('material_transfers',        'physical',  'plan.transfer_act',           'quantity',                 NULL,   'the material''s unit'),
   ('supply_allocation',         'physical',  'plan.allocation_act',         'quantity',                 NULL,   'the material''s unit'),
   ('transfer_freight',          'financial', 'plan.transfer_freight',       'amount',                   NULL,   '$'),

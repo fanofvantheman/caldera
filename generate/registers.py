@@ -342,6 +342,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "inventory_valuation": {"FINANCIAL_PLANNER": "prepare"},
     "intercompany_material_sales": {"FINANCIAL_PLANNER": "prepare"},        # ambiguity #362
     "standard_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #371
+    "sales_prices": {"FINANCIAL_PLANNER": "prepare"}, "revenue": {"FINANCIAL_PLANNER": "prepare"},      # CH's case of a fact in two processes (ambiguity #395 (g))
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
     "product_class": {"HEAD_OF_DEMAND": "prepare"},
@@ -359,6 +360,20 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     # the storage — the storyline's to say otherwise
     "finished_stock_past_life": {"SUPPLY_PLANNER": "prepare"},
 }
+# Who owns a fact in the planning process that does not own the number (DEC-20261218-01 point 4; ambiguity #395 (a), (h)):
+# role type: the facts of the other process it owns in its own — it takes each in, adjusts it where its process adjusts it,
+# and answers for it in its own review. Asked for every fact its process holds or its figures rest on (the run refuses one
+# left out); the story's rows, and changed like any other. The same register as above: a cell is of its type's process.
+OWNED_IN_ANOTHER_PROCESS = {
+    # financial planning: what it takes — the volume, the purchases, the bills — and what its costing and its stock rest on
+    "FINANCIAL_PLANNER": ("demand_forecast", "purchases_under_contract", "purchases_open_market", "bills_of_materials",
+                          "shrinkage_volume", "factory_headcount", "labour_rates", "labour_productivity", "production_quantities",
+                          "purchase_prices", "material_transfers", "planned_requirement", "scheduled_receipts",
+                          "raw_material_opening_stock", "raw_material_in_transit", "expected_supply"),
+    # integrated business planning: finance's facts it reads — the price, the standard and the average cost its quantities are valued at
+    "COMMERCIAL_FINANCE": ("sales_prices", "standard_cost", "raw_material_average_cost"),
+    "HEAD_OF_DEMAND": ("revenue",),      # answers for the demand plan valued, and enters nothing of it
+}
 
 
 def planning_roles() -> dict[str, list[dict]]:
@@ -366,7 +381,8 @@ def planning_roles() -> dict[str, list[dict]]:
     return {
         "reg_role_type": [{"type_code": c, "type_name": n, "purpose": p, "cardinality": k, "site_level": s, "customer_level": cu, "cost_centre_level": cc,
                            "process": (pr or ["ibp"])[0], "domain": TYPE_DOMAIN.get(c, ""), **SET} for c, n, p, k, s, cu, cc, *pr in ROLE_TYPES],
-        "reg_planning_entitlement": [{"fact": f, "type_code": t, "level": lv, **SET} for f, m in PLANNING_ENTITLEMENTS.items() for t, lv in m.items()],
+        "reg_planning_entitlement": [{"fact": f, "type_code": t, "level": lv, **SET} for f, m in PLANNING_ENTITLEMENTS.items() for t, lv in m.items()]
+                                    + [{"fact": f, "type_code": t, "level": "prepare", **SET} for t, fs in OWNED_IN_ANOTHER_PROCESS.items() for f in fs],
         "reg_planning_role": [{"role_no": no, "type_code": t, "role_name": n, "purpose": "", "site": s, "customer": cu, "cost_centre": cc, "status": "live", **SET}
                               for no, t, n, s, cu, cc in PLANNING_ROLES],
         "reg_planning_assignment": [{"person": p, "role_no": no, "valid_from": "2026-06-29", "valid_to": "", **SET} for p, no in PLANNING_ASSIGNMENTS],
