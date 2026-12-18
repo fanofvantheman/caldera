@@ -1195,6 +1195,8 @@ def _edit_title(e: dict) -> str:
     t = f"typed {v} on {e['entered_on'][:10]} by {e['entered_by']} — {e['reason'] or e['reason_code']}; {e['standing']}"
     if e.get("source_moved"):
         t += f" · the demand plan here was {_show(e['measure'], e['source_at_entry'])} when typed and is {_show(e['measure'], e['source_now']) or 'nothing'} now"
+        if e.get("kept") == "difference" and e.get("value_now") is not None:      # kept as Finance's adjustment: it moves with the demand plan
+            t += f" — the difference typed is kept, so it reads {_show(e['measure'], e['value_now'])}"
     return t
 
 

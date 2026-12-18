@@ -10,6 +10,9 @@
      breakback  how a figure typed at a total spreads beneath it: 'source_shape' (by the source's figures beneath; the
                 figure's own where nothing feeds it; evenly where all are zero), 'proportional' (every figure beneath moves
                 by one factor so the total reads what was typed), or null — not typed
+     kept       how a figure typed over a source is kept when the source moves: 'difference' — as its difference from the
+                source when it was typed, so the figure is the source now plus that difference and moves with it (the total
+                is the original plus the adjustment); null — as the value typed, which stands
      verb       who may type it; null where it is not typed (on the schedule a figure is typed only at a line × month, or for a
                 line — never spread from a total — so its spread is null and the verb alone says it is typed)
    Words only — written in the calculation, and checked against these words by tests/measure_register.py:
@@ -503,6 +506,8 @@ r AS (SELECT * FROM (VALUES
   ('strategic', 'net_sales', 'plan.strategic_volume', 'net_sales', NULL, 'category,channel,fiscal_year', NULL, NULL),
   ('strategic', 'net_per_case', 'plan.strategic_volume', NULL, NULL, 'category,channel,fiscal_year', NULL, NULL)
 ) AS r(grid, measure, relation, value_column, version_column, axes, withheld_when, withheld_verb))
-SELECT t.*, r.relation, r.value_column, r.version_column, r.axes, r.withheld_when, r.withheld_verb
+SELECT t.*, r.relation, r.value_column, r.version_column, r.axes, r.withheld_when, r.withheld_verb, k.kept::TEXT AS kept
 FROM t LEFT JOIN r USING (grid, measure)
+-- how a typed figure is kept when its source moves: Finance's volume is its adjustment to the demand plan
+LEFT JOIN (VALUES ('finance', 'volume', 'difference')) AS k (grid, measure, kept) USING (grid, measure)
 

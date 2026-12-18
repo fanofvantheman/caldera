@@ -3,7 +3,9 @@ cost of goods and margin from the planned unit cost per case by plant (plan.plan
 
 Fed cells start as the demand plan valued; built cells exist only where Finance has typed at the grain and have no
 source. Every figure in force is then replayed in the order it was typed: the cells it wrote when it was typed are put
-back as they were — the mix fixed as at typing — and a figure saved before spreads were recorded is spread now. The
+back — the mix fixed as at typing — and a figure saved before spreads were recorded is spread now. A volume on a fed
+cell is put back as Finance's adjustment to the demand plan: the demand plan now plus the difference it was typed at
+(`cases_adjustment`), so the total moves when the demand plan does; a price, and a built cell, as typed. The
 arithmetic is `calc.finance`, the same function the face calls as a person types, so the grid before a save and this
 model after it agree to the cent; both hand it the rules of `plan.ref_grid_measure`. Ordered, iterative arithmetic,
 which is why it is Python (charter, scope default 2).
@@ -22,7 +24,7 @@ from calc.finance import AGAINST, COLUMNS, PER_CASE_KEYS, STANDARD, Grid, cost_s
 TYPES = {"version_id": "TEXT", "account_code": "TEXT", "material_code": "TEXT", "period": "TEXT", "fiscal_year": "INT",
          "source": "TEXT", "source_cases": "DOUBLE", "source_net_sales": "DOUBLE", "source_price": "DOUBLE",
          "cases": "DOUBLE", "price": "DOUBLE", "net_sales": "DOUBLE", "unit_cost": "DOUBLE", "cogs": "DOUBLE", "margin": "DOUBLE",
-         "volume_edit_id": "TEXT", "price_edit_id": "TEXT", "uc_material": "DOUBLE", "uc_labour": "DOUBLE", "uc_variable": "DOUBLE",
+         "volume_edit_id": "TEXT", "price_edit_id": "TEXT", "cases_adjustment": "DOUBLE", "uc_material": "DOUBLE", "uc_labour": "DOUBLE", "uc_variable": "DOUBLE",
          "uc_fixed": "DOUBLE", "cogs_material": "DOUBLE", "cogs_labour": "DOUBLE", "cogs_variable": "DOUBLE", "cogs_fixed": "DOUBLE",
          **{c: "DOUBLE" for kv in list(STANDARD.items()) + list(AGAINST.items()) for c in kv}}
 
@@ -42,9 +44,9 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     # ±1e-14 cases that flip a price between none and -0 from one run to the next
     demand = context.fetchdf(f"""select version_id, account_code, material_code, period, round(sum(cases), 6) cases, round(sum(net_sales), 6) net_sales
                                  from {T('plan.demand_financialised')} group by all""")
-    edits = context.fetchdf(f"""select edit_id, version_id, scope_customer, scope_material, period, measure, value
+    edits = context.fetchdf(f"""select edit_id, version_id, scope_customer, scope_material, period, measure, value, source_at_entry
                                 from {T('plan.finance_edit')} where state = 'in_force' order by entered_on, edit_id""")
-    written = context.fetchdf(f"select typed, account_code, material_code, value from {T('plan.finance_edit_cell')} order by edit_id")
+    written = context.fetchdf(f"select typed, account_code, material_code, value, source_at_entry from {T('plan.finance_edit_cell')} order by edit_id")
     decl = context.fetchdf(f"select account_code, material_code, source from {T('plan.finance_source')} where valid")
     cust = context.fetchdf(f"select ancestor_code, descendant_code from {T('dims.dim_customer_hierarchy')} where descendant_level = 'account'")
     mats = context.fetchdf(f"select ancestor_code, descendant_code from {T('dims.dim_material_hierarchy')} where descendant_level = 'material'")
@@ -63,8 +65,8 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     for a, d in mats.itertuples(index=False, name=None):
         materials_under[a].add(d)
     on_record: dict[str, list] = defaultdict(list)
-    for typed, a, m, x in written.itertuples(index=False, name=None):
-        on_record[typed].append((a, m, float(x)))
+    for typed, a, m, x, then in written.itertuples(index=False, name=None):
+        on_record[typed].append((a, m, float(x), None if pd.isna(then) else float(then)))     # the source at the cell when it was typed
 
     # the planned unit cost per case of each material in each period (DEC-20261115-04, DEC-20261116-02)
     # and its four components, each carried on the cell with its amount (DEC-20261115-04 point 4)
@@ -72,5 +74,5 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     standard = {(r["version_id"], r["material_code"], r["period"]): {k: (None if pd.isna(r[k]) else float(r[k])) for k in PER_CASE_KEYS}
                 for r in context.fetchdf(cost_sql(T('plan.planned_unit_cost'), T('plan.cost_variance'))).to_dict("records")}
     grid = Grid(dict(accounts_under), dict(materials_under), source_of, fy_of, rules, actual_through, standard).from_source(demand.itertuples(index=False, name=None))
-    grid.replay(edits.to_dict("records"), on_record)
+    grid.replay([{**e, "source_at_entry": None if pd.isna(e["source_at_entry"]) else float(e["source_at_entry"])} for e in edits.to_dict("records")], on_record)
     return pd.DataFrame(list(grid.cells.values()), columns=COLUMNS)

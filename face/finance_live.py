@@ -69,7 +69,8 @@ def _pending_rows(landing, version: str) -> tuple[list[dict], dict[str, list]]:
                 if r["action"] == "enter":
                     figures.append({**r, "value": float(r["value"])})
                 elif r["action"] == "cell":
-                    cells[r["typed"]].append((r["scope_customer"], r["scope_material"], float(r["value"])))
+                    cells[r["typed"]].append((r["scope_customer"], r["scope_material"], float(r["value"]),
+                                              float(r["source_at_entry"]) if r.get("source_at_entry") not in (None, "") else None))
     figures.sort(key=lambda e: (e["entered_on"], e["edit_id"]))
     return figures, cells
 
@@ -153,13 +154,14 @@ def working_copy(who: str, version: str, landing, create: bool = False) -> Worki
 
 def _put_again(wc: WorkingCopy, t: Typed) -> None:
     """A figure's cells as they were written when it was typed, put again on the copy — not spread again, so the mix is
-    the one typed."""
+    the one typed. On a plan whose source has moved since, each reads as the run will make it (`Grid.reads`)."""
     written = []
-    for a, m, x, _ in t.cells:
+    for a, m, x, then in t.cells:
         key = (wc.version, a, m, t.period)
         if key not in wc.grid.cells:
             src = wc.grid.source_of(a, m)
             wc.grid.start(key, src, 0.0 if src == "fed" else None, 0.0 if src == "fed" else None)
+        x = wc.grid.reads(key, t.measure, x, then)
         wc.grid.put(key, t.measure, x, t.edit_id)
         written.append((key, x))
     _settle(wc, t, written)
@@ -346,12 +348,12 @@ def without(version: str, named: str) -> list[dict]:
     now = {(r["version_id"], r["account_code"], r["material_code"], r["period"]): r for r in q("select * from plan.finance_plan where version_id = ?", version)}
     g = Grid(acc, mat, source_of, fy_of, rules(), upto, standard_of(version)).from_source(
         (k[0], k[1], k[2], k[3], r["source_cases"], r["source_net_sales"]) for k, r in now.items() if r["source"] == "fed")
-    figures = [f for f in q("""select edit_id, save_id, version_id, scope_customer, scope_material, period, measure, value from plan.finance_edit
+    figures = [f for f in q("""select edit_id, save_id, version_id, scope_customer, scope_material, period, measure, value, source_at_entry from plan.finance_edit
                                where version_id = ? and state = 'in_force' order by entered_on, edit_id""", version)
                if named not in (f["edit_id"], f["save_id"])]
     on_record: dict[str, list] = defaultdict(list)
-    for r in q("select typed, account_code, material_code, value from plan.finance_edit_cell where version_id = ? order by edit_id", version):
-        on_record[r["typed"]].append((r["account_code"], r["material_code"], float(r["value"])))
+    for r in q("select typed, account_code, material_code, value, source_at_entry from plan.finance_edit_cell where version_id = ? order by edit_id", version):
+        on_record[r["typed"]].append((r["account_code"], r["material_code"], float(r["value"]), r["source_at_entry"]))
     g.replay(figures, on_record)
     out = []
     for k in sorted(set(now) | set(g.cells)):

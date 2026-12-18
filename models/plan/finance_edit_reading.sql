@@ -2,8 +2,10 @@
    is there now and what it was when the figure was typed. A figure was spread to the cells beneath its node when it was
    typed and is not held at the node: it reads as typed until a later figure reaches some of those cells — a later volume
    where the scopes meet moves a volume; a later volume or price moves a price, which at a node is revenue ÷ volume. A
-   figure whose source has moved since it was typed is marked — the value does not change. */
-MODEL (name plan.finance_edit_reading, kind FULL, grain (edit_id), audits (finance_figure_holds, finance_revenue_is_volume_times_price));
+   figure whose source has moved since it was typed is marked. A volume is kept as its difference from the demand plan
+   when it was typed (plan.ref_grid_measure.kept), so it stands at what was typed plus what the demand plan has moved
+   since (`value_now`); a price stands at the value typed. */
+MODEL (name plan.finance_edit_reading, kind FULL, grain (edit_id), audits (finance_figure_holds, finance_revenue_is_volume_times_price, finance_volume_is_original_plus_adjustment));
 WITH e AS (SELECT * FROM plan.finance_edit),
 node AS (
   SELECT e.edit_id, COUNT(*) AS n_cells, COUNT(f.source_cases) AS n_fed,
@@ -29,15 +31,21 @@ r AS (
   SELECT e.*, n.n_cells, n.n_fed, n.cases, n.net_sales, n.source_cases, n.source_net_sales, o.overwritten_by,
          CASE e.measure WHEN 'volume' THEN n.cases ELSE n.net_sales / NULLIF(n.cases, 0) END AS now_at_node,
          CASE WHEN COALESCE(n.n_fed, 0) = 0 THEN NULL
-              WHEN e.measure = 'volume' THEN n.source_cases ELSE n.source_net_sales / NULLIF(n.source_cases, 0) END AS source_now
+              WHEN e.measure = 'volume' THEN n.source_cases ELSE n.source_net_sales / NULLIF(n.source_cases, 0) END AS source_now,
+         g.kept
   FROM e LEFT JOIN node n ON n.edit_id = e.edit_id LEFT JOIN overwritten o ON o.edit_id = e.edit_id
+  LEFT JOIN plan.ref_grid_measure g ON g.grid = 'finance' AND g.measure = e.measure
+),
+x AS (
+  SELECT *, value + CASE WHEN kept = 'difference' AND source_at_entry IS NOT NULL AND source_now IS NOT NULL THEN source_now - source_at_entry ELSE 0 END AS value_now
+  FROM r
 )
 SELECT *,
        CASE WHEN state <> 'in_force' THEN state
             WHEN COALESCE(n_cells, 0) = 0 THEN 'unplaced: nothing at this node in this period'
-            WHEN now_at_node IS NULL OR ABS(now_at_node - value) <= CASE measure WHEN 'volume' THEN 0.01 ELSE 0.000001 * value END THEN 'held'
+            WHEN now_at_node IS NULL OR ABS(now_at_node - value_now) <= CASE measure WHEN 'volume' THEN 0.01 ELSE 0.000001 * value END THEN 'held'
             WHEN overwritten_by IS NOT NULL THEN 'overwritten'
             ELSE 'drifted' END AS standing,
        state = 'in_force' AND source_at_entry IS NOT NULL
          AND ABS(COALESCE(source_now, 0) - source_at_entry) > CASE measure WHEN 'volume' THEN 0.5 ELSE 0.005 END AS source_moved
-FROM r
+FROM x

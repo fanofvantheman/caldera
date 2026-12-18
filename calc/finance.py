@@ -12,6 +12,11 @@ grain), so what the grid shows before a save is what the run makes of it after. 
 spread at the moment of typing and kept as that spread: the parent is then the sum of its children, a later figure
 anywhere beneath or above simply overwrites the cells it reaches, and the mix is fixed as it was when typed.
 
+A volume typed over the demand plan is Finance's adjustment to it, kept as the difference from the demand plan at that
+cell when it was typed: the total is the original plus the adjustment, so the figure reads as typed while the demand
+plan stands and moves with it when it moves (`Grid.reads`; the measure's `kept` in the register). The cell carries the
+adjustment as a figure of its own (`cases_adjustment`). A price, and anything typed on a cell nothing feeds, stands as typed.
+
 A version's actual periods — up to its from point — take nothing: given the from point (`actual_through`), the grid
 writes no figure into one, whoever asks and at whatever node, so a figure typed above the grain reaches plan periods only.
 
@@ -30,7 +35,7 @@ BREAKBACKS = ("source_shape", "proportional", None)
 NEGLIGIBLE = {"count": 0.5, "rate": 0.005, "money": 0.005}    # half a case, half a cent: a figure that changes nothing
 
 COLUMNS = ["version_id", "account_code", "material_code", "period", "fiscal_year", "source", "source_cases", "source_net_sales",
-           "source_price", "cases", "price", "net_sales", "unit_cost", "cogs", "margin", "volume_edit_id", "price_edit_id",
+           "source_price", "cases", "price", "net_sales", "unit_cost", "cogs", "margin", "volume_edit_id", "price_edit_id", "cases_adjustment",
            "uc_material", "uc_labour", "uc_variable", "uc_fixed", "cogs_material", "cogs_labour", "cogs_variable", "cogs_fixed"]
 # the planned unit cost's four components (DEC-20261115-04 point 4, DEC-20261116-02): each a figure per case, and its
 # amount — volume × it — carried on the cell, so a node reads each per case as its amount ÷ volume, as price is revenue ÷ volume
@@ -122,7 +127,7 @@ class Grid:
         c = {"version_id": key[0], "account_code": key[1], "material_code": key[2], "period": key[3], "fiscal_year": self.fy_of.get(key[3]),
              "source": src, "source_cases": source_cases, "source_net_sales": source_net_sales, "source_price": price,
              "cases": source_cases if source_cases is not None else 0.0, "price": price, "net_sales": source_net_sales,
-             "unit_cost": None, "cogs": None, "margin": None, "volume_edit_id": None, "price_edit_id": None,
+             "unit_cost": None, "cogs": None, "margin": None, "volume_edit_id": None, "price_edit_id": None, "cases_adjustment": None,
              **{k: None for k in CARRIED}, **{k: None for k in CARRIED.values()}}
         std = self.standard.get((key[0], key[2], key[3]))
         c.update(std if isinstance(std, dict) else {"unit_cost": std})
@@ -208,6 +213,16 @@ class Grid:
         k = value * wd / wn if wd > 0 and wn > 0 else None
         return [c[f] * k if (k is not None and c[f] is not None) else value for c in cells]
 
+    def reads(self, key: Key, measure: str, value: float, then: float | None) -> float:
+        """What a figure put at a cell reads now. A measure kept as a difference (the register's `kept`) was typed over the
+        source as it stood then — `then` — and is the source as it stands now plus that difference: the total is the
+        original plus the adjustment. Anything else reads as typed: a measure kept as typed, a cell nothing feeds, a figure
+        with no source on record."""
+        c, r = self.cells.get(key), self.rules[measure]
+        if r.get("kept") != "difference" or then is None or c is None or c["source"] != "fed":
+            return value
+        return value + ((c[r["source_field"]] or 0.0) - then)
+
     def put(self, key: Key, measure: str, value: float, edit_id: str) -> dict:
         """A value at the grain: it stands, and the calculated measures follow."""
         c = self._own(key)
@@ -217,21 +232,26 @@ class Grid:
         return c
 
     def replay(self, figures: Iterable[dict], on_record: dict[str, list[tuple]]) -> None:
-        """Every figure on file, in the order typed. A figure whose spread is on record puts it, cell by cell; one saved
-        before spreads were recorded is spread now, by the same rule."""
+        """Every figure on file, in the order typed. A figure whose spread is on record puts it, cell by cell — each cell
+        (account, material, value, and the source there when it was typed), read as `reads` makes it now; one saved before
+        spreads were recorded is spread now, by the same rule, its node's figure read the same way."""
         for e in figures:
             cells = on_record.get(e["edit_id"])
             if self.actual(e["version_id"], e["period"]):
                 continue                                               # an actual period takes nothing, as when typed
             if cells:
-                for a, m, x in cells:
+                for a, m, x, *then in cells:
                     key = (e["version_id"], a, m, e["period"])
                     if key not in self.cells:                          # nothing feeds it now: started, as when it was typed
                         src = self.source_of(a, m)
                         self.start(key, src, 0.0 if src == "fed" else None, 0.0 if src == "fed" else None)
-                    self.put(key, e["measure"], x, e["edit_id"])
+                    self.put(key, e["measure"], self.reads(key, e["measure"], x, then[0] if then else None), e["edit_id"])
             else:
-                self.type(e["version_id"], e["scope_customer"], e["scope_material"], e["period"], e["measure"], e["value"], e["edit_id"])
+                value, then = e["value"], e.get("source_at_entry")
+                if self.rules[e["measure"]].get("kept") == "difference" and then is not None:
+                    fed = [self.cells[k] for k in self.scope(e["version_id"], e["scope_customer"], e["scope_material"], e["period"]) if self.cells[k]["source"] == "fed"]
+                    value += (aggregate(fed, e["measure"], self.rules, source=True) or 0.0) - then      # what the source at the node has moved since
+                self.type(e["version_id"], e["scope_customer"], e["scope_material"], e["period"], e["measure"], value, e["edit_id"])
 
     # ---- inside ----
     def _own(self, key: Key) -> dict:
@@ -245,11 +265,14 @@ class Grid:
         """The formulas — written here, once; the register states each in words (formula_says) and a test holds the two
         together. Revenue = volume × price, except that a fed cell nothing has been typed on is exactly the demand plan
         valued, even where it has no cases. Cost of goods = volume × planned unit cost; each component's cost = volume × its
-        figure per case; margin = revenue − cost of goods."""
+        figure per case; margin = revenue − cost of goods. Finance's adjustment to the volume = the volume − the demand
+        plan's, on a fed cell a volume has been typed on; none anywhere else."""
         if c.get("volume_edit_id") is None and c.get("price_edit_id") is None and c["source"] == "fed":
             c["net_sales"] = c["source_net_sales"]
         else:
             c["net_sales"] = c["cases"] * c["price"] if c["cases"] is not None and c["price"] is not None else None
+        c["cases_adjustment"] = (c["cases"] - (c["source_cases"] or 0.0)
+                                 if c["source"] == "fed" and c.get("volume_edit_id") is not None and c["cases"] is not None else None)
         std = c.get("unit_cost")
         c["cogs"] = c["cases"] * std if std is not None and c["cases"] is not None else None
         for per_case, amount in CARRIED.items():                       # each figure's money: volume × its figure per case

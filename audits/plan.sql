@@ -127,9 +127,27 @@ AUDIT (name forecast_resolution_target_known);
 SELECT resolution_id, resolution, target_code FROM @this_model WHERE NOT target_known;
 
 AUDIT (name finance_figure_holds);
-/* blocking: every figure Finance typed that is in force reads, at its node, exactly what was typed — volume as typed, price
-   as revenue ÷ volume — or names the later figure that has since reached its cells */
+/* blocking: every figure Finance typed that is in force reads, at its node, what it stands at — a volume what was typed plus
+   what the demand plan has moved since, a price what was typed, as revenue ÷ volume — or names the later figure that has
+   since reached its cells */
 SELECT edit_id, measure, value, now_at_node FROM @this_model WHERE standing = 'drifted';
+
+AUDIT (name finance_volume_is_original_plus_adjustment);
+/* blocking: in Finance's plan the volume of a cell the demand plan feeds is the demand plan's volume there now plus Finance's
+   adjustment — the difference the last volume in force to reach the cell was typed at, from the demand plan as it stood then
+   (DEC-20261218-01 points 2 and 3; ambiguity #397) — and the plan carries that adjustment as a figure of its own. So a
+   cell no figure has reached is the demand plan's exactly: with no adjustment the two plans agree */
+WITH last AS (
+  SELECT version_id, account_code, material_code, period, value, source_at_entry
+  FROM plan.finance_edit_cell WHERE measure = 'volume'
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY version_id, account_code, material_code, period ORDER BY entered_on DESC, typed DESC, edit_id DESC) = 1
+)
+SELECT p.version_id, p.account_code, p.material_code, p.period, p.source_cases, p.cases, p.cases_adjustment, l.value AS typed, l.source_at_entry
+FROM plan.finance_plan p LEFT JOIN last l USING (version_id, account_code, material_code, period)
+WHERE p.source = 'fed'
+  AND (ABS(p.cases - CASE WHEN l.value IS NULL THEN COALESCE(p.source_cases, 0) WHEN l.source_at_entry IS NULL THEN l.value
+                          ELSE COALESCE(p.source_cases, 0) + l.value - l.source_at_entry END) > 0.01
+       OR ABS(COALESCE(p.cases_adjustment, 0) - (p.cases - COALESCE(p.source_cases, 0))) > 0.01);
 
 AUDIT (name finance_revenue_is_volume_times_price);
 /* blocking: in Finance's plan revenue is always volume × price at the grain */
