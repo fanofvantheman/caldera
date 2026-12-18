@@ -3,7 +3,7 @@
    of one dimension, or through a structure the build holds from one dimension to another. The build's short list, as the
    dimensions are (dims.ref_dimension): a new row is a structure the build has to hold. It is what lets a process take a
    fact at a coarser grain than its owner holds it at, and what refuses one that asks for a grain no totalling reaches —
-   which is an allocation, worked from a basis (dims.ref_fact_process). A stocking point that is not a plant belongs to
+   which is an allocation, worked from a basis (dims.ref_fact_plan). A stocking point that is not a plant belongs to
    no company the build knows, so nothing held by node totals to an entity. */
 MODEL (name dims.ref_level_total, kind FULL, grain (dimension, level, to_dimension, to_level), audits (level_total_known));
 SELECT t.*, (t.dimension, t.level) IN (SELECT (dimension, level) FROM dims.ref_dimension)

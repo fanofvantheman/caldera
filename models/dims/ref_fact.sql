@@ -5,7 +5,7 @@
    example CH gave, a storage capacity beside it. Each fact belongs to one planning process (`process`, dims.ref_process —
    DEC-20261124-08): finance's facts to financial planning, the rest to integrated business planning. That process owns the number
    (DEC-20261218-01 point 2); how another process comes by the fact, at what grain, and who owns it there is
-   dims.ref_fact_process, dims.ref_fact_process_dimension and dims.fact_owner, read together in dims.fact_in_process (ambiguity #395). Each also names
+   dims.ref_fact_plan, dims.ref_fact_plan_dimension and dims.fact_owner, read together in dims.fact_in_plan (ambiguity #395, #398). Each also names
    the part of the chain it belongs to (`business_process` — the parts the planning graph's foot names; ambiguity #322).
    `ord` is where the fact stands on the planning graph — the parts in the graph's order, and within a part left to
    right as its objects stand (ambiguity #354): a new fact is given its place when it is added.

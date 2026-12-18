@@ -50,28 +50,37 @@ AUDIT (name level_total_known);
 /* blocking: a level said to total to one the build's list of dimensions does not hold, or to itself (ambiguity #395 (f)) */
 SELECT dimension, level, to_dimension, to_level FROM @this_model WHERE NOT levels_known OR (dimension = to_dimension AND level = to_level);
 
-AUDIT (name fact_process_row_known);
-/* blocking: how a process comes by a fact said of a fact or a process the plan does not have, of the fact's own process, or of
-   an entry that is set-up; in a word that is none of taken, worked and allocated; a taken fact that does not say whether it is
-   adjusted there, or anything else that does; an allocation naming no basis, one the register does not declare, or itself
-   (ambiguity #395 (c)); a weight named for a fact that is not taken, or a weight this fact does not value (#396 (d)) */
-SELECT fact, process, comes_by FROM @this_model
-WHERE NOT fact_known OR NOT process_known OR process = owning_process OR kind = 'administrative'
+AUDIT (name process_plan_known);
+/* blocking: a plan kept by a process the build does not have, or of a kind of version it does not have; or read against a
+   plan that is not in the list, or against itself (ambiguity #398 (a), (f)) */
+SELECT plan, process, version_kind, read_against FROM @this_model WHERE NOT process_known OR NOT kind_known OR NOT against_known;
+
+AUDIT (name fact_plan_row_known);
+/* blocking: how a plan comes by a fact said of a fact or a plan the build does not have, or of an entry that is set-up; in a
+   word that is none of taken, worked and allocated; in a plan of the fact's own process, anything but taken — there it is
+   the source unless that plan takes it from another; a taken fact that does not say whether it is adjusted there or what
+   it is taken from, or anything else that does; a fact taken from the plan itself or from one not in the list (ambiguity
+   #398 (c)); an allocation naming no basis, one the register does not declare, or itself (#395 (c)); a weight named for a
+   fact that is not taken, or a weight this fact does not value (#396 (d)) */
+SELECT fact, plan, comes_by FROM @this_model
+WHERE NOT fact_known OR NOT plan_known OR kind = 'administrative'
    OR comes_by NOT IN ('taken', 'worked', 'allocated')
+   OR (own_process AND comes_by <> 'taken')
    OR (comes_by = 'taken') <> (adjusted IS NOT NULL)
+   OR (comes_by = 'taken') <> (taken_from IS NOT NULL) OR NOT from_known OR taken_from = plan
    OR (comes_by = 'allocated') <> (basis_fact IS NOT NULL) OR NOT basis_known OR basis_fact = fact
    OR (weighted_by IS NOT NULL AND comes_by <> 'taken') OR NOT weight_valued;
 
-AUDIT (name fact_process_dimension_known);
-/* blocking: a second grain at a dimension or level the build's list does not hold, or of a process that does not hold the fact
+AUDIT (name fact_plan_dimension_known);
+/* blocking: a second grain at a dimension or level the build's list does not hold, or of a plan that does not hold the fact
    by declaration (ambiguity #395 (f)) */
-SELECT fact, process, dimension, level FROM @this_model WHERE NOT dimension_known OR NOT held_known;
+SELECT fact, plan, dimension, level FROM @this_model WHERE NOT dimension_known OR NOT held_known;
 
 AUDIT (name fact_owner_named);
-/* blocking: a fact a planning process holds, or that its figures rest on, with no role type of that process named as its owner
+/* blocking: a fact a plan holds, or that its figures rest on, with no role type of the plan's process named as its owner
    (DEC-20261218-01 point 5) — whoever types revenue answers for the volume and the price beneath it, shown or not. Name one:
    a cell of the entitlements for a role type of that process. A whole whose members are facts may have none (ambiguity #373 (e)) */
-SELECT fact, process, comes_by, rested_by FROM @this_model WHERE comes_by <> 'not_held' AND owner_type IS NULL AND NOT whole;
+SELECT fact, plan, process, comes_by, rested_by FROM @this_model WHERE comes_by <> 'not_held' AND owner_type IS NULL AND NOT whole;
 
 AUDIT (name fact_taken_totals);
 /* blocking: a fact taken at a grain the owner's does not reach — a level no level of the owner's totals to; a dimension left
@@ -79,12 +88,22 @@ AUDIT (name fact_taken_totals);
    weight to be read by, or one whose members do not add or whose grain does not reach the one asked for (DEC-20261218-01
    point 6: the finer grain is always the owner's, so a load only totals — and a rate is the value over the quantity, ambiguity
    #396 (c), (d)). A weight named where a total would do is refused too. A grain not reached is an allocation (point 7) */
-SELECT fact, process, grain, totalled_over FROM @this_model WHERE comes_by = 'taken' AND (NOT grain_totals OR (weighted_by IS NOT NULL AND grain_way IS DISTINCT FROM 'ratio'));
+SELECT fact, plan, grain, totalled_over FROM @this_model WHERE comes_by = 'taken' AND (NOT grain_totals OR (weighted_by IS NOT NULL AND grain_way IS DISTINCT FROM 'ratio'));
+
+AUDIT (name fact_taken_from_held);
+/* blocking: a fact taken from a plan that does not hold it — one that only rests on it, or has nothing of it — or that holds
+   it at a second grain of its own, which the grain refusal does not read yet (ambiguity #398 (c)) */
+SELECT fact, plan, taken_from FROM @this_model WHERE comes_by = 'taken' AND NOT from_holds;
+
+AUDIT (name fact_has_a_source);
+/* blocking: a fact of the plan with no plan of its own process where it is the source or worked — every plan that process
+   keeps takes it from another, so nobody owns the number (DEC-20261218-01 point 2; ambiguity #398 (g)) */
+SELECT fact FROM @this_model WHERE kind <> 'administrative' GROUP BY fact HAVING COUNT(*) FILTER (WHERE own AND comes_by IN ('source', 'worked')) = 0;
 
 AUDIT (name fact_allocated_based);
 /* blocking: an allocation with no grain of its own said, or at a grain the owner's totals to — which is the fact taken, not
    allocated (DEC-20261218-01 point 7) */
-SELECT fact, process, grain FROM @this_model WHERE comes_by = 'allocated' AND (NOT grain_declared OR grain_totals);
+SELECT fact, plan, grain FROM @this_model WHERE comes_by = 'allocated' AND (NOT grain_declared OR grain_totals);
 
 AUDIT (name fact_process_known);
 /* blocking: a planning fact of no process, or of one the list does not have */
