@@ -401,6 +401,7 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
         how = _item(COMES_NAME[k], note=COMES_SAYS[k] + (f": {x['rested_by']}" if k == "rests_on" else "")
                     + (f" — the basis is {names.get(x['basis_fact'], x['basis_fact'])}" if x.get("basis_fact") else ""))
         grain = (_item(f"at {x['grain']}", note=("the grain of the process that owns the number" if not x["grain_differs"]
+                                                 else f"the owner's {f.get('grain')} read as a ratio: the value over the quantity of {x.get('weighted_by_name') or 'what it values'}" if x.get("grain_way") == "ratio"
                                                  else f"totalled from the owner's {f.get('grain')}" + (f", over {x['totalled_over']}" if x.get("totalled_over") else "")))
                  if k not in ("rests_on", "not_held") and x.get("grain") else None)
         owner = (_item(x["owner_name"], d["type_href"].get(x["owner_type"]),

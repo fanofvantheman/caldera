@@ -71,9 +71,10 @@ WITH t AS (SELECT * FROM (VALUES
   ('intercompany_material_sales', 'Intercompany sales of raw material', 'calculated', NULL, 29, 'financial', 'Financial'),
   -- what a case is expected to cost, set on the year's business plan and held: what a plan's cost is read against (ambiguity #371)
   ('standard_cost',            'Standard cost', 'standing',   NULL, 32, 'financial', 'Financial'),
-  -- CH's case of a fact in two processes (DEC-20261218-01; ambiguity #395 (g)): the price is financial planning's — the registers are
-  -- Finance's (DEC-20261111-05) — and revenue is worked from the volume, which is integrated business planning's, and the price
-  ('sales_prices',             'Sales prices', 'standing',   NULL, 33, 'financial', 'Financial'),
+  -- CH's case of a fact in two processes (DEC-20261218-01; ambiguity #395 (g), #396 (a)): the price is integrated business planning's
+  -- number, as the volume is — Finance's people keep the lists (DEC-20261111-05) in the process whose plan they price — and revenue is
+  -- worked from the two
+  ('sales_prices',             'Sales prices', 'standing',   NULL, 33, 'ibp',       'Demand'),
   ('revenue',                  'Revenue', 'calculated', NULL, 34, 'financial', 'Financial'),
   ('material_transfers',       'Material transfers between plants', 'calculated', 'register.supply_plan.maintain', 17, 'ibp', 'Materials'),
   ('material_write_offs',      'Material write-off assumptions',             'standing',   NULL, 26, 'ibp', 'Materials'),

@@ -10,8 +10,11 @@
                            taken is not followed further: it is its owner's number
                 not_held   none of these
    `grain`: the grain held at here — the owner's, or the one declared for this process (dims.ref_fact_process_dimension);
-   `grain_totals`: the owner's grain totals to it, through the levels and structures of dims.ref_level_total, every
-   dimension left out being one whose members add (`totalled_over`).
+   `grain_totals`: the owner's grain reaches it, through the levels and structures of dims.ref_level_total, and
+   `grain_way` says how (ambiguity #396 (c), (d)): *total* — every dimension left out (`totalled_over`) is one whose
+   members add, and every one taken up a level is one whose members add or a balance, read at the end; *ratio* — the fact
+   is a rate, and is read as the value over the quantity of the fact it values that the row names (`weighted_by`), whose
+   members add and whose own grain reaches the one asked for.
    `owner_type`: the role type that owns the fact in this process (dims.fact_owner); `falls_to`: the type that prepares
    the process's set-up entry, which answers for a fact the process neither holds nor rests on.
    Refused by the run: a fact a process holds or rests on with no named owner there (point 5); a fact taken at a grain
@@ -32,7 +35,7 @@ base AS (
               WHEN f.kind <> 'administrative' AND (f.fact_role IN ('step', 'outcome')
                    OR (f.fact_role IS NULL AND f.fact IN (SELECT fact FROM rel WHERE way = 'worked_from'))) THEN 'worked'
               ELSE 'source' END AS held_as,
-         d.adjusted, d.basis_fact
+         d.adjusted, d.basis_fact, d.weighted_by
   FROM f CROSS JOIN dims.ref_process p LEFT JOIN dims.ref_fact_process d ON d.fact = f.fact AND d.process = p.process
   WHERE f.kind <> 'administrative' OR p.process = f.owning_process
 ),
@@ -55,8 +58,21 @@ asked AS (
   GROUP BY 1, 2, 3, 4
 ),
 kept AS (
-  SELECT DISTINCT s.fact, s.process, o.dimension, o.level
+  SELECT s.fact, s.process, o.dimension, o.level, BOOL_AND(o.dimension = s.dimension AND o.level = s.level) AS same, ANY_VALUE(o.combine) AS combine
   FROM second s JOIN own_grain o ON o.fact = s.fact JOIN reach r ON r.dimension = o.dimension AND r.level = o.level AND r.to_dimension = s.dimension AND r.to_level = s.level
+  GROUP BY 1, 2, 3, 4
+),
+-- a dimension taken up a level totals where its members add, or is a balance read at the end (ambiguity #396 (c))
+rolled AS (SELECT fact, process, BOOL_AND(same OR combine IN ('add', 'balance')) AS rolls FROM kept GROUP BY 1, 2),
+-- a rate read as a ratio (ambiguity #396 (d)): none of its members add, the weight's all do, and the weight reaches every level asked for
+rate AS (
+  SELECT b.fact, b.process,
+         (SELECT BOOL_AND(o.combine = 'apart') FROM own_grain o WHERE o.fact = b.fact)
+         AND (SELECT BOOL_AND(w.combine IS NOT DISTINCT FROM 'add') FROM own_grain w WHERE w.fact = b.weighted_by)
+         AND NOT EXISTS (SELECT 1 FROM second s WHERE s.fact = b.fact AND s.process = b.process AND NOT EXISTS (
+               SELECT 1 FROM own_grain w JOIN reach r ON r.dimension = w.dimension AND r.level = w.level
+               WHERE w.fact = b.weighted_by AND r.to_dimension = s.dimension AND r.to_level = s.level)) AS reads
+  FROM base b WHERE b.weighted_by IS NOT NULL
 ),
 -- the owner's levels that reach nothing asked for: totalled over, which only members that add allow
 left_out AS (
@@ -69,9 +85,11 @@ totals AS (SELECT fact, process, BOOL_AND(reached) AS reached FROM asked GROUP B
 runs AS (SELECT p.process, o.type_code, o.type_name FROM dims.ref_process p JOIN dims.fact_owner o ON o.fact = p.setup_fact AND o.process = p.process)
 SELECT b.fact, f.fact_name, b.process, f.owning_process, b.own, f.kind, f.ord,
        COALESCE(b.held_as, CASE WHEN rs.fact IS NOT NULL THEN 'rests_on' END, 'not_held') AS comes_by,
-       b.adjusted, b.basis_fact, rs.rested_by,
+       b.adjusted, b.basis_fact, b.weighted_by, wn.fact_name AS weighted_by_name, rs.rested_by,
        COALESCE(sd.grain, f.grain) AS grain, sd.grain IS NOT NULL AS grain_declared, sd.grain IS NOT NULL AND sd.grain IS DISTINCT FROM f.grain AS grain_differs,
-       COALESCE(t.reached AND COALESCE(lo.adds, TRUE), TRUE) AS grain_totals, lo.totalled_over,
+       COALESCE(t.reached AND ((COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE)) OR COALESCE(ra.reads, FALSE)), TRUE) AS grain_totals,
+       CASE WHEN sd.grain IS NULL OR NOT t.reached THEN NULL WHEN COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE) THEN 'total' WHEN ra.reads THEN 'ratio' END AS grain_way,
+       lo.totalled_over,
        o.type_code AS owner_type, o.type_name AS owner_name, w.type_code AS falls_to, w.type_name AS falls_to_name,
        b.fact IN (SELECT other_fact FROM rel WHERE relation = 'part_of') AS whole
 FROM base b JOIN f ON f.fact = b.fact
@@ -79,5 +97,8 @@ LEFT JOIN rested rs ON rs.process = b.process AND rs.fact = b.fact
 LEFT JOIN said sd ON sd.fact = b.fact AND sd.process = b.process
 LEFT JOIN totals t ON t.fact = b.fact AND t.process = b.process
 LEFT JOIN left_out lo ON lo.fact = b.fact AND lo.process = b.process
+LEFT JOIN rolled ru ON ru.fact = b.fact AND ru.process = b.process
+LEFT JOIN rate ra ON ra.fact = b.fact AND ra.process = b.process
+LEFT JOIN f wn ON wn.fact = b.weighted_by
 LEFT JOIN dims.fact_owner o ON o.fact = b.fact AND o.process = b.process
 LEFT JOIN runs w ON w.process = b.process

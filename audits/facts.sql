@@ -54,12 +54,13 @@ AUDIT (name fact_process_row_known);
 /* blocking: how a process comes by a fact said of a fact or a process the plan does not have, of the fact's own process, or of
    an entry that is set-up; in a word that is none of taken, worked and allocated; a taken fact that does not say whether it is
    adjusted there, or anything else that does; an allocation naming no basis, one the register does not declare, or itself
-   (ambiguity #395 (c)) */
+   (ambiguity #395 (c)); a weight named for a fact that is not taken, or a weight this fact does not value (#396 (d)) */
 SELECT fact, process, comes_by FROM @this_model
 WHERE NOT fact_known OR NOT process_known OR process = owning_process OR kind = 'administrative'
    OR comes_by NOT IN ('taken', 'worked', 'allocated')
    OR (comes_by = 'taken') <> (adjusted IS NOT NULL)
-   OR (comes_by = 'allocated') <> (basis_fact IS NOT NULL) OR NOT basis_known OR basis_fact = fact;
+   OR (comes_by = 'allocated') <> (basis_fact IS NOT NULL) OR NOT basis_known OR basis_fact = fact
+   OR (weighted_by IS NOT NULL AND comes_by <> 'taken') OR NOT weight_valued;
 
 AUDIT (name fact_process_dimension_known);
 /* blocking: a second grain at a dimension or level the build's list does not hold, or of a process that does not hold the fact
@@ -73,10 +74,12 @@ AUDIT (name fact_owner_named);
 SELECT fact, process, comes_by, rested_by FROM @this_model WHERE comes_by <> 'not_held' AND owner_type IS NULL AND NOT whole;
 
 AUDIT (name fact_taken_totals);
-/* blocking: a fact taken at a grain the owner's does not total to — a level no level of the owner's reaches, or a dimension
-   left out whose members do not add (DEC-20261218-01 point 6: the finer grain is always the owner's, so a load only totals).
-   A grain totalling does not reach is an allocation, worked from a basis (point 7) */
-SELECT fact, process, grain, totalled_over FROM @this_model WHERE comes_by = 'taken' AND NOT grain_totals;
+/* blocking: a fact taken at a grain the owner's does not reach — a level no level of the owner's totals to; a dimension left
+   out, or taken up a level, whose members do not add (a balance may be taken up a level, read at the end); or a rate with no
+   weight to be read by, or one whose members do not add or whose grain does not reach the one asked for (DEC-20261218-01
+   point 6: the finer grain is always the owner's, so a load only totals — and a rate is the value over the quantity, ambiguity
+   #396 (c), (d)). A weight named where a total would do is refused too. A grain not reached is an allocation (point 7) */
+SELECT fact, process, grain, totalled_over FROM @this_model WHERE comes_by = 'taken' AND (NOT grain_totals OR (weighted_by IS NOT NULL AND grain_way IS DISTINCT FROM 'ratio'));
 
 AUDIT (name fact_allocated_based);
 /* blocking: an allocation with no grain of its own said, or at a grain the owner's totals to — which is the fact taken, not

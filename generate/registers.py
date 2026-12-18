@@ -342,7 +342,8 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "inventory_valuation": {"FINANCIAL_PLANNER": "prepare"},
     "intercompany_material_sales": {"FINANCIAL_PLANNER": "prepare"},        # ambiguity #362
     "standard_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #371
-    "sales_prices": {"FINANCIAL_PLANNER": "prepare"}, "revenue": {"FINANCIAL_PLANNER": "prepare"},      # CH's case of a fact in two processes (ambiguity #395 (g))
+    # CH's case of a fact in two processes (ambiguity #395 (g), #396 (a)): the price is IBP's, entered by Commercial finance
+    "sales_prices": {"COMMERCIAL_FINANCE": "prepare"}, "revenue": {"FINANCIAL_PLANNER": "prepare"},
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
     "product_class": {"HEAD_OF_DEMAND": "prepare"},
@@ -365,13 +366,13 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
 # and answers for it in its own review. Asked for every fact its process holds or its figures rest on (the run refuses one
 # left out); the story's rows, and changed like any other. The same register as above: a cell is of its type's process.
 OWNED_IN_ANOTHER_PROCESS = {
-    # financial planning: what it takes — the volume, the purchases, the bills — and what its costing and its stock rest on
-    "FINANCIAL_PLANNER": ("demand_forecast", "purchases_under_contract", "purchases_open_market", "bills_of_materials",
+    # financial planning: what it takes — the volume, the price, the purchases, the bills — and what its costing and its stock rest on
+    "FINANCIAL_PLANNER": ("demand_forecast", "sales_prices", "purchases_under_contract", "purchases_open_market", "bills_of_materials",
                           "shrinkage_volume", "factory_headcount", "labour_rates", "labour_productivity", "production_quantities",
                           "purchase_prices", "material_transfers", "planned_requirement", "scheduled_receipts",
                           "raw_material_opening_stock", "raw_material_in_transit", "expected_supply"),
-    # integrated business planning: finance's facts it reads — the price, the standard and the average cost its quantities are valued at
-    "COMMERCIAL_FINANCE": ("sales_prices", "standard_cost", "raw_material_average_cost"),
+    # integrated business planning: finance's facts it reads — the standard and the average cost its quantities are valued at
+    "COMMERCIAL_FINANCE": ("standard_cost", "raw_material_average_cost"),
     "HEAD_OF_DEMAND": ("revenue",),      # answers for the demand plan valued, and enters nothing of it
 }
 
