@@ -176,6 +176,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             m = again.marks(version)
             rows = [{**r, "again": (m.get((r["fact"], r["place"] or "")) or {}).get("mark"), "owner": r["role_name"] or (r["type_name"] if r["worked"] == "pushed" else None) or ("nobody yet" if r["worked"] == "pushed" else ""),
                      "place_name": nodes.get(r["place"], r["place"]) if r["place"] else "the whole"} for r in facts]
+            for r in rows:                                   # its filter: the rows that carry the upstream change mark, or do not
+                r["upstream"] = "carries it" if r["again"] else "does not"
             for x in revs:
                 mine = [r for r in rows if r["review"] == x["review"]]
                 acted = [r for r in mine if r["worked"] == "pushed"]
@@ -188,7 +190,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             never = [f"{r['fact_name']}{' at ' + r['place_name'] if r['place'] else ''}" for r in rows
                      if chosen and r["review"] == chosen["review"] and r["worked"] == "pushed" and not r["pushed_at"]]
             falls = [y["review_name"] for y in _resting(revs, chosen["review"]) if y["state"] == "closed"] if chosen else []
-            kept = pick(rows, [("review_name", "review"), ("fact_name", "fact"), ("place_name", "place"), ("state", "state")], request.args)
+            kept = pick(rows, [("review_name", "review"), ("fact_name", "fact"), ("place_name", "place"), ("state", "state"), ("upstream", "upstream change")], request.args)
             return page(PAGE, title="Reviews", active="reviews" if process == "ibp" else "fp_reviews", width="none", version=version, via=via,
                         process_name=proc.get("process_name", ""), reviews=revs, chosen=chosen, confirm=confirm, never=never, falls=falls,
                         is_open=v.get("status") == "open", may_close=bool(reads.prepares(who, proc.get("close_fact") or "")),

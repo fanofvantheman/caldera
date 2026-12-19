@@ -35,6 +35,15 @@ def says(r: dict) -> str:
     return moved + (", after this was last pushed" if r.get("pushed_at") else "; this has not been pushed since")
 
 
+def says_many(names: list[str]) -> str:
+    """Where one holder carries several marked figures: how many, and of which facts — not each figure."""
+    each = {}
+    for n in names:
+        each[n] = each.get(n, 0) + 1
+    of = _joined([f"{n} ({c})" if len(each) > 1 else n for n, c in sorted(each.items())])
+    return f"{len(names)} figures, of {of}, have changed since they were last pushed"
+
+
 def mark(note: str) -> Markup:
     """The one mark: a ring with a point, its note on hover and on focus, its label for a screen reader."""
     n = escape(note)

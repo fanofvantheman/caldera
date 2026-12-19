@@ -2960,8 +2960,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             d["again"] = {}
             for k, fs in INCLUDES.items():
                 hit = sorted((fname.get(f, f), pl, x["says"]) for (f, pl), x in am.items() if f in fs)
-                if hit:
-                    d["again"][k] = str(again.mark("; ".join(f"{n}{' at ' + plants.get(pl, pl) if pl else ''}: {w}" for n, pl, w in hit)))
+                if len(hit) == 1:                       # one figure: what moved and when, as every page says it
+                    n, pl, w = hit[0]
+                    d["again"][k] = str(again.mark(f"{n}{' at ' + plants.get(pl, pl) if pl else ''}: {w}"))
+                elif hit:                               # several: how many, and of which facts — each is on the page that keeps it
+                    d["again"][k] = str(again.mark(again.says_many([n for n, _, _ in hit])))
             d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: c for c, name in plants.items() if c in mplan["plants"]}}
                             if mplan and bal else {"url": url_for("plan.material_purchases", ibp=version), "plants": dict((name, c) for c, name in plants.items())}}
             d["not_in_erp"] = not_in_erp_marks(version, plants)
