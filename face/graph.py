@@ -197,7 +197,7 @@ g.unerp rect{fill:var(--panel,#fff);stroke:var(--ink);stroke-width:1.2;stroke-da
 .pg-wrap>.pg-canvas{position:relative;border:0;border-radius:0;background:none;overflow:hidden}
 body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(--pg-tint,#b98a2e);opacity:0;transition:opacity .45s,background-color .45s;pointer-events:none}body.pg-alt::before{opacity:.12}
 .pg-wrap>.pg-canvas>svg{height:100%}.pg-wrap>.pg-canvas>.pg-crumb{position:absolute;top:var(--int,0px);left:var(--inl,0px);right:var(--inl,0px)}.pg-wrap>.pg-canvas>svg{position:relative;z-index:1}
-.pg-demo{position:absolute;right:1.4rem;top:calc(var(--int,0px) + .9rem);z-index:5;font-size:.78rem;color:var(--muted);opacity:.75}.pg-demo a{color:inherit}.pg-demo:hover{opacity:1}
+.pg-demo{position:absolute;right:1.4rem;top:calc(var(--int,0px) + .9rem);z-index:5;font-size:.78rem;color:var(--muted);opacity:.75}.pg-demo a{color:inherit}.pg-demo:hover{opacity:1}.pg-demo .seen{margin:.3rem 0 0;max-width:30rem;text-align:right}
 .pg-mark{position:absolute;left:calc(var(--inl,0px) + 1.5rem);top:calc(var(--int,0px) + 1.15rem);z-index:2;pointer-events:none;user-select:none;line-height:1.05;}
 .pg-crumb:not([hidden])~.pg-mark{top:calc(var(--int,0px) + 3.6rem)}
 /* the drawing gives way to the context column: it is masked out behind the column — to the column's right side (--vr) and
@@ -667,7 +667,7 @@ function content(k){ const o = OBJ[k]; if (!o || LOOK) return ""; const st = cst
   h += line(o.fixed ? esc(o.fixed) : can(k) ? esc(pushSay(k)) : owners(k).length ? "Pushed by " + esc(ownSay(k)) + "; you may pull and reset." : "It includes no fact yet, so nobody pushes it; you may pull and reset.");
   if (ASK === "pull:" + k || ASK === "reset:" + k) return h + "<p class='line ask'>" + (ASK[0] === "p" ? "Pulling" : "Resetting") + " discards what is changed here. " + a(ASK[0] === "p" ? "pull!" : "reset!", ASK[0] === "p" ? "Pull" : "Reset") + " · " + a("no", "Keep mine") + "</p>";
   h += "<p class='line ops'>" + (k === "opening" ? a("refresh", "Refresh" + (S.layer.opening ? " " + esc(S.layer.opening) : " every source")) + " · " : "") + (st.up ? a("pull", "Pull") : "<span class='off'>Pull</span>") + " · " + (st.mod ? a("reset", "Reset") : "<span class='off'>Reset</span>") + " · " + (can(k) && st.mod ? a("promote", "Push") : "<span class='off'>Push</span>") + "</p>";
-  if (OWNS(k)) return h + (arrivalsOf(k).length ? "<p class='line sim'>Demonstration: " + arrivalsOf(k).map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a>").join(" · ") + "</p>" : "") +
+  if (OWNS(k)) return h + (arrivalsOf(k).length ? "<p class='line sim'>Demonstration: " + arrivalsOf(k).map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a>").join(" · ") + "</p>" + seenIn(k) : "") +
     (CALCD(k) ? "<p class='part'>Calculated from it</p>" + line(esc(o.calcsay || "Worked from your plan as you hold it.")) + calcPart() : "");
   return h + (o.fixed ? "" : "<p class='line sim'>Simulate: " + a("pub", "another planner publishes newer content") + (k === "balance" ? " · to change it, ask an action of it (right-click)" : " · " + a("mod", "change it here")) + (k === "opening" ? " · " + a("miss", MAIN.open.src["Legacy ERP"] ? "Legacy ERP fails to load" : "Legacy ERP loads") : "") + "</p>"); }
 document.addEventListener("click", e => { const t = e.target.closest("[data-c]"); if (!t) return; e.preventDefault(); const k = t.dataset.k, c = t.dataset.c;
@@ -1201,11 +1201,16 @@ function slide(){
 // one control works again everything out of step with this plan — shown only while something is, naming what
 // the demonstration, as declared beside the build: what arrives in the main plan from others, each by name, and Reset
 const arrivalsOf = k => ((D.demo || {}).arrivals || []).filter(x => x.object === k);
+// an order seen in the ERP changes nothing on the graph, so it is said: what arrived, and that it stands in no plan until a run takes it
+// in and the owner of the fact pulls it (ambiguity #404). Kept here until Reset or a reload; the words are the arrival's own.
+const SEEN = {};
+const seenSay = x => "<p class='line seen'><b>" + esc(x.label) + "</b> — seen in the ERP. It is in no plan yet: it comes in with the next run, and stands in a plan once " + (ownSay(x.object) ? esc(ownSay(x.object)) + " pulls" : "its owner pulls") + " it.</p>";
+const seenIn = k => ((D.demo || {}).arrivals || []).filter(x => SEEN[x.key] && (k === undefined || x.object === k)).map(seenSay).join("");
 function demoLine(){ const el0 = document.getElementById("pg-demo"), as = (D.demo || {}).arrivals || []; if (!el0) return;
-  el0.innerHTML = "Demonstration · " + as.map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a> · ").join("") + "<a href='#' data-demoreset>Reset</a>"; }
+  el0.innerHTML = "Demonstration · " + as.map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a> · ").join("") + "<a href='#' data-demoreset>Reset</a>" + seenIn(); }
 document.addEventListener("click", e => { const t = e.target.closest("[data-goto]"); if (!t) return; e.preventDefault(); e.stopPropagation(); S.pan = Math.max(PMIN, Math.min(pmax(), +t.dataset.goto)); draw(); });
 document.addEventListener("click", e => { const t = e.target.closest("[data-arrive],[data-demoreset]"); if (!t) return; e.preventDefault(); e.stopPropagation();
-  if (t.dataset.arrive !== undefined) act({act: "arrive", id: t.dataset.arrive}); else act({act: "reset"}).then(() => location.reload()); });
+  if (t.dataset.arrive !== undefined){ const x = ((D.demo || {}).arrivals || []).find(y => y.key === t.dataset.arrive); if (x && x.kind === "order"){ SEEN[x.key] = true; demoLine(); } act({act: "arrive", id: t.dataset.arrive}); } else act({act: "reset"}).then(() => location.reload()); });
 function recalcCtl(){ const el0 = document.getElementById("pg-recalc"), st = (D.calcs || []).filter(k => sinceOf(k).length > 0);
   el0.hidden = !st.length; if (st.length){ el0.querySelector("b").textContent = "Recalculate " + st.length;
     el0.title = "Work again, from your plan as you hold it: " + st.map(k => OBJ[k].label).join(", ") + ". Nothing is taken from the main plan."; } }
@@ -2906,7 +2911,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if target and "network" in live:          # what the inventory is compared with travels with it; the reference's is the person's
                 live["network"] = dict(live["network"], cmp={"target": target})
             d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist, "prop": _prop(_store(), at or committed) if pers and sp else None, "hasprop": bool(pers), "cmpat": _cmp_at(_store(), hist.get("ref"), pers) if hist else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
-                 "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "procs": PROCESSES, "actions": ACTIONS, "members": members} if members else None
+                 "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or ""), "kind": str((a.get("change") or {}).get("kind") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "procs": PROCESSES, "actions": ACTIONS, "members": members} if members else None
             # the objects that have a screen of their own, and where it is — on the same plan the graph is open on: the person's
             # newest material plan holding consumption copied from this IBP plan, compared with what stands in it (ambiguity #317)
             from flask import url_for

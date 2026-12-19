@@ -503,7 +503,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return redirect(url_for("plan.purchasing_plans"))
         pick = [tuple(x.split("|", 1)) for x in request.form.getlist("piece")] if request.form.get("picking") else None
         checks, placed, copy = W.send(into, W.typed(p["id"]), p["name"], who, p, note=(request.form.get("note") or "").strip(), pick=pick)
-        return _sent(who, into, checks, placed, copy, f"a copy of {p['name']} ({len(copy['receipts'])} receipts)")
+        return _sent(who, into, checks, placed, copy, f"a copy of {p['name']} ({len(copy['receipts'])} receipt{'' if len(copy['receipts']) == 1 else 's'})")
 
     @bp.post("/purchasing/sheet")
     def purchasing_sheet():
@@ -515,4 +515,4 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             session.say("refused: " + _refused(who), False)
             return redirect(url_for("plan.purchasing_plans"))
         checks, placed, copy = W.send(into, rows, "a spreadsheet", who, note=(request.form.get("note") or "").strip())
-        return _sent(who, into, checks, placed, copy, f"a spreadsheet ({len(copy['receipts'])} receipts)")
+        return _sent(who, into, checks, placed, copy, f"a spreadsheet ({len(copy['receipts'])} receipt{'' if len(copy['receipts']) == 1 else 's'})")
