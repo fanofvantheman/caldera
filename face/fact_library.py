@@ -61,7 +61,7 @@ ACCESS = (("open", "Open", "everyone sees it in the main plan, to look at"),
           ("controlled", "Controlled", "seen only by whoever prepares a fact on a screen that shows it, or has been given that screen"))
 ACCESS_NAME = {k: n for k, n, _ in ACCESS}
 
-STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:12rem}table.lib td:nth-child(2){min-width:18rem}
+STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:8rem;max-width:10rem;overflow-wrap:anywhere}table.lib td:nth-child(2){min-width:13rem}table.lib td:nth-child(3){min-width:26rem}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
 .nd{color:var(--faint);font-style:italic}
 a.plus{display:inline-block;width:1.2rem;height:1.2rem;line-height:1.1rem;margin-right:.4rem;text-align:center;border:1px solid var(--ink);border-radius:.3rem;background:var(--panel);color:var(--ink);text-decoration:none;font-weight:600;font-size:.85rem;letter-spacing:0}a.plus:hover{background:var(--ink);color:var(--paper)}
