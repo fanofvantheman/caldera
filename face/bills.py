@@ -55,6 +55,35 @@ def marked_usage(version: str, mat: str, plant: str) -> list[dict]:
     return [r for r in rows if (plant, r["material_code"], r["bill_code"]) in marks and float(r["quantity"] or 0) > 0]
 
 
+def marked_products(versions: list[str] | tuple[str, ...]) -> dict[tuple[str, str], list[str]]:
+    """Each product at a plant that a plan makes on a bill not yet in the ERP in some period, with those bills — the mark
+    followed from the bill to what is worked from it: the product's cost of a case, its standard, what it draws (#389 (c),
+    #392 (g)). The bill a product runs on is the one in use where a plan says, else its primary, as the requirement reads
+    it (`calc.bills.usage_sql`). A reading."""
+    marks = not_in_erp()
+    vs = [v for v in versions if v]
+    if not marks or not vs:
+        return {}
+    try:
+        rows = q(f"""with primary_ as (select plant_code, parent_material, bill_code from dims.ref_bill where is_primary),
+                    chosen as ({B.in_use_sql(lambda t: t)}),
+                    made as (select distinct version_id, material_code, plant_code, period from plan.production_requirement
+                             where version_id in ({", ".join("?" for _ in vs)}))
+                    select distinct m.plant_code, m.material_code, coalesce(u.bill_code, s.bill_code) bill_code
+                    from made m join primary_ s on s.plant_code = m.plant_code and s.parent_material = m.material_code
+                    left join chosen u on u.version_id = m.version_id and u.plant_code = m.plant_code and u.material_code = m.material_code and u.period = m.period""",
+                 *vs)
+    except Busy:
+        raise
+    except Exception:                                 # noqa: BLE001 — a warehouse from before the bills said where they live
+        return {}
+    out: dict[tuple[str, str], list[str]] = {}
+    for r in rows:
+        if (r["plant_code"], r["material_code"], r["bill_code"]) in marks:
+            out.setdefault((r["plant_code"], r["material_code"]), []).append(r["bill_code"])
+    return {k: sorted(v) for k, v in out.items()}
+
+
 def _ready() -> bool:
     """Whether the warehouse holds the bills (its first run with them done)."""
     return bool(q("select 1 from information_schema.tables where table_name = 'bill_in_use' limit 1"))

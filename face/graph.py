@@ -127,7 +127,7 @@ SOURCE_SAYS = {"contract": "bought on contract", "spot": "bought spot", "campaig
 
 PAGE = """<style>
 .shell{display:block}.shell>aside.side{display:none}
-foreignObject.againat{overflow:visible}.againbox{display:flex;align-items:center;justify-content:center;width:22px;height:22px}.againbox .again{margin:0}
+g.unerp rect{fill:var(--panel,#fff);stroke:var(--ink);stroke-width:1.2;stroke-dasharray:2.4 1.6}foreignObject.againat{overflow:visible}.againbox{display:flex;align-items:center;justify-content:center;width:22px;height:22px}.againbox .again{margin:0}
 .pg-side[hidden],.pg-crumb[hidden],.pg-tol[hidden]{display:none}
 
 .pg-below[hidden],.pg-menu[hidden]{display:none}
@@ -919,6 +919,10 @@ const mem = () => M.find(m => m.key === S.focus) || null;
 // the look-again mark (face/again.py), the one markup every page uses, set on the graph in a foreignObject (ambiguity #394)
 const againAt = (g, k, x, y) => { const h = (D.again || {})[k]; if (!h) return; const fo = el("foreignObject", {class: "againat", x: x - 11, y: y - 11, width: 22, height: 22});
   fo.innerHTML = "<div xmlns='http://www.w3.org/1999/xhtml' class='againbox'>" + h + "</div>"; g.appendChild(fo); };
+// worked from a bill not yet in the ERP (ambiguity #403 (d)): a dashed square, its note on hover
+const erpAt = (g, k, x, y) => { const h = (D.not_in_erp || {})[k]; if (!h) return; const t = el("g", {class: "unerp", transform: "translate(" + x + " " + y + ")"});
+  t.appendChild(el("rect", {x: -6, y: -6, width: 12, height: 12, rx: 2})); t.appendChild(el("title", {}, h)); g.appendChild(t); };
+const erpPart = k => (D.not_in_erp || {})[k] ? "<p class='line'><span><b>" + esc(D.not_in_erp[k]) + "</b></span></p>" : "";
 const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const tol = () => 0;                          // no tolerance typed on the graph (ambiguity #343 (j)): below the cover planned is outside
@@ -1332,6 +1336,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       // an object holding facts of its own and a calculation: the marks above are the facts'; the calculation's stands lower
       if (cd && OWNS(n.key) && sinceOf(n.key).length) tok(1, "me", "Its calculation is out of step with your plan — " + sinceSay(n.key, x => x) + " changed here since it was worked. Click to work it again from your plan.", () => act({act: "recalc", item: n.key}), true);
       againAt(g, n.key, n.x - sx, n.y - sy);                    // the look-again mark, lower left on its outline (ambiguity #394)
+      erpAt(g, n.key, n.x + sx, n.y - sy);                      // worked from a bill not yet in the ERP, lower right (ambiguity #403 (d))
       const ps = pstate(n.key); if (ps){ const b = pill(ps, n.x, n.y + (n.kind === "assumption" ? (big ? -55 : -31) : n.kind === "flow" ? -78 : n.kind === "review" ? (big ? -120 : -80) : -74.5), big ? bk(n) : 0, "middle"); b.appendChild(el("title", {}, ptip(n.key))); g.appendChild(b); } }
     svg.appendChild(g); });
   // the foot of the canvas names the parts of the plan that lie to each side, in the order they stand; a click goes there.
@@ -1360,7 +1365,7 @@ function draw(){ S.view = "plan"; recalcCtl(); demoLine();
       box.insertAdjacentHTML("beforeend", part("Actions") + "<div class='acts'>" + acts.map(a => "<button type='button' data-act='" + esc(a.key) + "' class='" + (P && P.action.key === a.key ? "on" : "") + "'>" + esc(a.label) + "</button>").join("") + "</div>" + part("Outcomes") +
         (P ? "<p class='line'><b>" + filled + "</b> gaps filled, <b>" + num(tv, "$") + "</b> <span>on " + ms.length + " of " + M.length + " materials</span></p>" + (left ? "<p class='line'><b>" + left + "</b> left open <span>inside the time fence</span></p>" : "") +
           "<p class='line'><span>shown, not placed · " + (D.presenting ? "<a href='#' data-place>place in " + esc(D.presenting) + "</a> · " : "") + "<a href='#' data-unpropose>remove</a></span></p>" : "<p class='line'><span>nothing proposed yet</span></p>")); }
-    box.insertAdjacentHTML("beforeend", (S.big === "balance" && D.gaps ? gapsPart() : "") + movePart(S.big) + (OBJ[S.big] ? procPart(S.big) : "") + content(S.big));
+    box.insertAdjacentHTML("beforeend", erpPart(S.big) + (S.big === "balance" && D.gaps ? gapsPart() : "") + movePart(S.big) + (OBJ[S.big] ? procPart(S.big) : "") + content(S.big));
     // no scroll bar in the shape: where there is more below, the foot fades out under a small mark
     box.insertAdjacentHTML("beforeend", "<div class='more'>⌄</div>");
     const foot = () => box.classList.toggle("end", box.scrollTop + box.clientHeight >= box.scrollHeight - box.querySelector(".more").offsetHeight - 2);
@@ -1539,6 +1544,37 @@ def includes_wrong(plan_facts: set[str]) -> list[str]:
                 bad.append(f"{f} is included in two objects, {have.get(at[f], at[f])} and {have.get(k, k)}")
             at.setdefault(f, k)
     return bad
+
+
+def worked_from(start: str) -> list[str]:
+    """The objects reached from one along the lines drawn — worked-from, the only line (ambiguity #370) — itself first: a line
+    to an object, and a line onto a connection, which reaches where that connection goes."""
+    by_key = {l["key"]: l for l in LINKS if l.get("key")}
+    out, todo = [start], [start]
+    while todo:
+        x = todo.pop()
+        for l in LINKS:
+            if l.get("from") != x:
+                continue
+            y = l.get("to") or (by_key.get(l.get("on")) or {}).get("to")
+            if y and y not in out:
+                out.append(y); todo.append(y)
+    return out
+
+
+def not_in_erp_marks(version: str | None, plants: dict[str, str]) -> dict[str, str]:
+    """The mark of a figure worked from a bill not yet in the ERP (ambiguity #389 (c), #403 (d)): on Bills of materials and on
+    every object worked from it, where the plan presenting makes a product on such a bill. Each object → its note."""
+    from .bills import marked_products
+    marked = marked_products([version] if version else [])
+    if not marked:
+        return {}
+    names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
+    said = "; ".join(f"{names.get(m, m)} at {plants.get(pl, pl)} on {', '.join(bs)}" for (pl, m), bs in sorted(marked.items()))
+    n = len({(pl, m, b) for (pl, m), bs in marked.items() for b in bs})
+    out = {k: f"Part of this is worked from a bill not yet in the ERP — {said}" for k in worked_from("bom")[1:]}
+    out["bom"] = f"{n} bill{'s' if n != 1 else ''} not yet in the ERP {'are' if n != 1 else 'is'} made on in this plan — {said}"
+    return out
 
 
 def lines() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
@@ -2903,6 +2939,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     d["again"][k] = str(again.mark("; ".join(f"{n}{' at ' + plants.get(pl, pl) if pl else ''}: {w}" for n, pl, w in hit)))
             d["screens"] = {"balance": {"url": url_for("plan.material_purchases", purchasing=mplan["id"], against="stands"), "plants": {name: c for c, name in plants.items() if c in mplan["plants"]}}
                             if mplan and bal else {"url": url_for("plan.material_purchases", ibp=version), "plants": dict((name, c) for c, name in plants.items())}}
+            d["not_in_erp"] = not_in_erp_marks(version, plants)
             # a controlled fact closes the object that includes it, whichever plan presents (ambiguity #376): held back here
             d["closed"], d["closed_via"] = closed_objects(who_fn())
             hold_back(d, d["closed"])

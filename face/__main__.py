@@ -827,6 +827,19 @@ def _fy(version: str | None, v: dict) -> tuple[int, list[int]]:
     return fy, years
 
 
+def _unerp(version: str | None, material: str) -> list[dict]:
+    """The products under the material chosen whose cost of a case the plan works through a bill not yet in the ERP, at each
+    plant, with the bills (ambiguity #403 (c)) — the mark the cost tabs carry above the grid. A reading."""
+    from .bills import marked_products
+    marked = marked_products([version] if version else [])
+    if not marked:
+        return []
+    under = None if material in ("", "ALL") else {r["d"] for r in q("select descendant_code d from dims.dim_material_hierarchy where ancestor_code = ? and descendant_level = 'material'", material)}
+    names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
+    plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
+    return [{"product": names.get(m, m), "plant": plants.get(pl, pl), "bills": bs} for (pl, m), bs in sorted(marked.items()) if under is None or m in under]
+
+
 @plan.get("/revenue")
 def revenue():
     """The financial forecast: one tab per measure of the register (?measure=volume|price|revenue|cogs|margin) — Finance's
@@ -843,7 +856,8 @@ def revenue():
         with finance_live.COPIES.lock(_who()):
             fin = _finance_ctx(version, fy, page, toast=_TOASTS.pop(_who(), None))
         return _page(FINANCE_PAGE, title=f"{fin['entry']} · {fin['tab_label']}", active=f"fin_{measure}", width="none", version=version,
-                     fy=fy, fin=fin, last=session.last, receipt_acts=("finance",), live_script=working.script())
+                     fy=fy, fin=fin, last=session.last, receipt_acts=("finance",), live_script=working.script(),
+                     unerp=_unerp(version, page["material"]) if measure in ("unit_cost", "cogs", "margin", "against") else [])
     except Busy as e:
         return _busy("Revenue", e)
 
@@ -923,6 +937,7 @@ FIN_MACROS = figures.MACROS + """{% macro fin_tiles(fin) %}{% if fin.case %}<div
 
 FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ version|planfull }} · {{ fin.tab_label }} · {% if fin.measure == 'unit_cost' %}the standard of a case, the variance against it and the cost — the standard plus the variance — each opening to its four components{% if fin.n_actual %}; in the actual months a material's figures are apportioned from its plant's ledger{% endif %}{% elif fin.measure == 'against' %}the planned unit cost against the standard, line by line — calculated, never entered; A adverse, F favourable{% elif fin.entry == 'Revenue' %}Finance's volume × price = revenue, the demand plan beneath every figure{% else %}the volume typed under Revenue × the cost per case = cost of goods; margin = revenue − cost of goods, the demand plan beneath every figure{% endif %}</small></h1>
 {{ fin_tiles(fin) }}
+{% if unerp %}<p class="hint"><b>Part of the cost here is worked through a bill not yet in the ERP</b>: {% for u in unerp %}{{ u.product }} at {{ u.plant }} on {{ u.bills|join(', ') }}{{ '; ' if not loop.last else '.' }}{% endfor %} It counts as any other until the ERP holds the bill — <a href="{{ url_for('plan.bills_of_materials') }}">Bills of materials</a>.</p>{% endif %}
 <div class="toolbar"><span class="small muted">{{ fin.customer_label }}{% if fin.source_of.get(fin.fc) == 'built' %} · built by Finance{% endif %} ×</span>
 <span class="crumbs">{% for n in fin.path %}{% if loop.last %}<b>{{ n.label }}</b>{% else %}<a href="{{ n.href }}">{{ n.label }}</a> ▸ {% endif %}{% endfor %}</span>
 <span class="seg">{% if fin.parts %}<span class="small muted">the rows beneath show</span>{% for t in fin.parts %}{% if t.on %}<b>{{ t.label }}</b>{% else %}<a href="{{ t.href }}">{{ t.label }}</a>{% endif %}{% endfor %}{% else %}{% for t in fin.readings %}{% if t.on %}<b>{{ t.label }}</b>{% else %}<a href="{{ t.href }}">{{ t.label }}</a>{% endif %}{% endfor %}{% endif %}</span></div>
