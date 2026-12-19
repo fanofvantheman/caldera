@@ -46,7 +46,8 @@ TERMS = ("option_notice_periods", "option_last_period", "option_price", "option_
 CONTRACTS = LogLanding("plan", "reg_supply_contract", ["contract_code", "contract_name", "supplier", "input_code", "kind", "term_from", "term_through", *NUMBERS[:3],
                                                        "yield_per_hectare", "yield_assumption", "price", "price_index", "note", "status", "set_by", "set_on", "region",
                                                        "state", "lead_periods", "matched_to", "currency", "option_notice_periods", "option_last_period",
-                                                       "option_price", "option_condition", "shortfall_charge", "over_max_price", "carry_shortfall", "carry_unused", "arrives_on", "scope"])
+                                                       "option_price", "option_condition", "shortfall_charge", "over_max_price", "carry_shortfall", "carry_unused", "arrives_on", "scope",
+                                                       "request_ref"])   # the request a contract answers, as the ERP gives it (#400 (d))
 PROVISIONAL = LogLanding("plan", "reg_provisional", ["kind", "provisional_id", "successor_id", "share", "state", "plan_id", "reason", "set_by", "set_on"])
 LINES = LogLanding("plan", "reg_supply_contract_line", ["contract_code", "plant_code", "call_off_quantity", "area", "status", "set_by", "set_on"])
 KINDS = {"continuous": "continuous supply", "seasonal": "seasonal intake", "market": "open market"}
@@ -88,11 +89,12 @@ SOURCES_PAGE = """<h1>Sources of supply<small>where each material at each plant 
 <noscript><button class="act">Show</button></noscript>
 {% if may %}<a class="act" href="{{ here(source='new') }}#behind">Add a source I expect</a>{% endif %}</form>
 {% if waiting %}<p class="hint"><b>{{ waiting }} change{{ '' if waiting == 1 else 's' }} to the sources wait{{ 's' if waiting == 1 else '' }} for the next run.</b> This page reads the sources as they now stand; a balance reads them after the run.</p>{% endif %}
-<div class="scroll"><table class="bal"><thead><tr><th>Supplier</th><th>Source</th><th>Material</th><th>Plant</th><th>Kind</th><th></th><th class="n">Price</th><th>Lead time</th><th>Position</th></tr></thead><tbody>
+<div class="scroll"><table class="bal"><thead><tr><th>Supplier</th><th>Source</th><th>Material</th><th>Plant</th><th>Kind</th><th></th><th>Asked of the ERP</th><th>Differs from what was asked</th><th class="n">Price</th><th>Lead time</th><th>Position</th></tr></thead><tbody>
 {% for s in list %}<tr class="pick{{ ' chosen' if s.key == pick }}"><td style="white-space:nowrap"><a class="rowpick" href="{{ here(source=None if s.key == pick else s.key) }}#behind"><span class="caret">{{ '▾' if s.key == pick else '▸' }}</span>{{ s.supplier or '—' }}</a></td>
 <td>{{ s.contract_name }}</td><td>{{ s.material }}</td><td>{{ s.plant_names }}</td><td class="small">{{ kinds.get(s.kind, s.kind) }}</td><td><span class="pill {{ 'firm' if s.state == 'agreed' else 'dash' }}">{{ states.get(s.state, s.state) }}</span></td>
+<td class="small">{{ ties_said.get(s.tie, '') }}</td><td class="small">{{ s.tie_of.diff|join('; ') if s.tie in ('differently', 'asked', 'not_coming') and s.tie_of.diff else '' }}</td>
 <td class="n">{{ num(s.price) if s.price is not none else 'in force' }}</td><td class="small">{{ 'at harvest' if s.kind == 'seasonal' else ((s.lead_periods|int) ~ ' period' ~ ('' if (s.lead_periods|int) == 1 else 's')) if s.lead_periods not in (none, '') else '–' }}</td><td class="small muted">{{ s.position }}</td></tr>
-{% else %}<tr><td colspan="9" class="muted">No source matches the filters.</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<tr><td colspan="11" class="muted">No source matches the filters.</td></tr>{% endfor %}</tbody></table></div>
 <p class="small muted legendline">{% for k, v in states.items() %}<span class="pill {{ 'firm' if k == 'agreed' else 'dash' }}">{{ v }}</span> {{ state_says[k] }}{{ ' · ' if not loop.last }}{% endfor %}</p>
 <div class="behind" id="behind">
 {% if pick == 'new' and may %}<h2>A source you expect</h2><p class="hint">Anticipated: kept here, read by every plan, and matched to the ERP's contract when it arrives.</p>
@@ -110,8 +112,11 @@ SOURCES_PAGE = """<h1>Sources of supply<small>where each material at each plant 
 <p class="hint">{% if sel.state == 'agreed' %}Held by the ERP. What the ERP holds is read only here; what is kept in planning can be changed by whoever keeps the sources.{% elif sel.state == 'anticipated' %}Expected by procurement and not yet in the ERP. Everything here can be changed until it is matched to the ERP's contract.{% elif sel.state == 'market' %}No contract. The price is what procurement expects to pay on the market.{% else %}Sketched by {{ sel.by }} in {{ sel.plan_name }}. It counts in that plan only, and that plan cannot be pushed until it is taken on.{% endif %}</p>
 {% if sel.state == 'sketch' and may %}<form class="notice" method="post" action="{{ url_for('plan.contract_sketch') }}"><input type="hidden" name="back" value="{{ here(source=None) }}"><input type="hidden" name="code" value="{{ sel.contract_code }}"><input type="hidden" name="plan" value="{{ sel.plan_id }}">
 <button class="act" name="act" value="take">Take it on as an anticipated source</button><button class="act" name="act" value="turn">Turn it down</button><span class="small muted">Taking it on makes it yours, and open to every plan; turned down, it stays in that plan, which still cannot be pushed.</span></form>{% endif %}
-{% if sel.state == 'anticipated' and may %}<form class="notice" method="post" action="{{ url_for('plan.contract_match') }}"><input type="hidden" name="back" value="{{ here(source=None) }}"><input type="hidden" name="code" value="{{ sel.contract_code }}">
-{% if candidates %}{% for c in candidates %}<p><b>The ERP's contract {{ c.contract_code }} may be this one:</b> {{ c.supplier }}, {{ c.material }}, {{ c.term_from or 'open' }} to {{ c.term_through or 'open' }}, at most {{ num(c.maximum_quantity) if c.maximum_quantity is not none else '–' }} a year{{ (', ' ~ num(c.period_limit) ~ ' a period') if c.period_limit is not none }}, {{ num(c.price) if c.price is not none else 'the price in force' }} a {{ sel.uom }}{% if c.price is not none and sel.price is not none and (c.price - sel.price)|abs > 1e-9 %} (you expected {{ num(sel.price) }}){% endif %}.
+{% if sel.state == 'anticipated' and may %}<form class="notice" method="post" action="{{ url_for('plan.contract_request') }}"><input type="hidden" name="back" value="{{ here() }}"><input type="hidden" name="code" value="{{ sel.contract_code }}">
+<button class="act" name="act" value="send">{{ 'Ask the ERP again' if sel.req else 'Ask the ERP for this contract' }}</button>{% if sel.req and not sel.req.not_coming %} <button class="act" name="act" value="not_coming" title="the ERP refused or dropped it: the source may be asked for again">Not coming</button>{% elif sel.req %} <button class="act" name="act" value="take_back" title="the ERP holds it after all">Take back</button>{% endif %}{% if sel.req %}<input type="hidden" name="ref" value="{{ sel.req.request_ref }}">{% endif %}
+<span class="small muted">{% if sel.req %}Asked for as {{ sel.req.request_ref }} on {{ sel.req.entered_at[:10] }} by {{ sel.req.entered_by }}{{ ', marked not coming' if sel.req.not_coming }}. {% if sel.tie_diff %}Changed here since: {{ sel.tie_diff|join('; ') }}. {% endif %}Asking again replaces it.{% else %}Writes the request for the ERP — what the ERP will hold of this source, and what the plan everyone works in plans on it — and moves no figure.{% endif %}</span></form>
+<form class="notice" method="post" action="{{ url_for('plan.contract_match') }}"><input type="hidden" name="back" value="{{ here(source=None) }}"><input type="hidden" name="code" value="{{ sel.contract_code }}">
+{% if candidates %}{% for c in candidates %}<p><b>The ERP's contract {{ c.contract_code }} {{ ('answers ' ~ c.answers ~ ', asked for on this source:') if c.answers else 'may be this one:' }}</b> {{ c.supplier }}, {{ c.material }}, {{ c.term_from or 'open' }} to {{ c.term_through or 'open' }}, at most {{ num(c.maximum_quantity) if c.maximum_quantity is not none else '–' }} a year{{ (', ' ~ num(c.period_limit) ~ ' a period') if c.period_limit is not none }}, {{ num(c.price) if c.price is not none else 'the price in force' }} a {{ sel.uom }}{% if c.price is not none and sel.price is not none and (c.price - sel.price)|abs > 1e-9 %} (you expected {{ num(sel.price) }}){% endif %}.
 <label class="small"> share <input name="share_{{ c.contract_code }}" value="{{ c.share }}" size="4">%</label> <button class="act" name="decline" value="{{ c.contract_code }}" formnovalidate>Not this one</button></p>{% endfor %}{% else %}<p class="small muted">No contract the ERP holds looks like this one yet.</p>{% endif %}
 {% if others %}<p class="small">Another of the ERP's contracts for {{ sel.material }}: <select name="other"><option value="">none</option>{% for c in others %}<option value="{{ c.contract_code }}">{{ c.contract_code }} · {{ c.contract_name }}</option>{% endfor %}</select> share <input name="share_other" size="4">%</p>{% endif %}
 {% if candidates or others %}<button class="act" name="match" value="1">Match: this is that contract</button><span class="small muted">Matching takes the ERP's figures at once; plans that planned on this source keep their quantities, divided among the contracts by the shares, which must come to 100%.</span>{% endif %}</form>{% endif %}
@@ -183,6 +188,13 @@ def on_file() -> tuple[list[dict], list[dict], set[str]]:
             contracts.append({**r, **{k: _num(r.get(k)) for k in NUMBERS}, "season": season.get(r["input_code"]),
                               "state": r.get("state") or ("market" if r["kind"] == "market" else "agreed"),
                               "plants": ",".join(sorted(x["plant_code"] for x in lines if x["contract_code"] == r["contract_code"]))})
+    if any(c.get("request_ref") == "open" for c in contracts):          # a story's contract raised on a request made in the room (#400 (g))
+        from . import supply_requests as SR
+        reqs = SR.contract_requests()
+        named = {c["request_ref"] for c in contracts if c.get("request_ref") not in (None, "", "open")}
+        for c in contracts:
+            if c.get("request_ref") == "open":
+                c["request_ref"] = SR.resolve_ref(c, reqs, named)
     return contracts, lines, {r["contract_code"] for r in _latest(CONTRACTS, ("contract_code",))}
 
 
@@ -213,15 +225,22 @@ def planned_on(code: str) -> list[tuple[str, float]]:
     return out
 
 
-def candidates(src: dict, contracts: list[dict], prov: list[dict]) -> list[dict]:
+def candidates(src: dict, contracts: list[dict], prov: list[dict], reqs: dict | None = None) -> list[dict]:
     """The ERP's contracts that may be an anticipated source (#329 (c), #334 (e)): agreed, same supplier and material, a plant
-    in common, a term that overlaps, no successor already, not declined for this source."""
+    in common, a term that overlaps, no successor already, not declined for this source. A contract carrying the reference of
+    a request sent on the source is offered ahead of any other, whatever else it says (#400 (d))."""
+    from . import supply_requests as SR
     norm = lambda x: " ".join(str(x or "").lower().split())
     taken = {r["successor_id"] for r in prov if r.get("state") == "succeeded"}
     declined = {r["successor_id"] for r in prov if r["provisional_id"] == src["contract_code"] and r.get("state") == "declined"}
     lo, hi = src.get("term_from") or "", src.get("term_through") or "9999"
-    out = []
+    refs = {r["request_ref"] for r in (SR.contract_requests() if reqs is None else reqs).values() if r.get("source_code") == src["contract_code"]}
+    first = [{**c, "answers": c["request_ref"]} for c in contracts if c["state"] == "agreed" and c.get("request_ref") in refs
+             and c["contract_code"] not in taken and c["contract_code"] not in declined]
+    out = first
     for c in contracts:
+        if any(x["contract_code"] == c["contract_code"] for x in first):
+            continue
         if (c["state"] == "agreed" and c["input_code"] == src["input_code"] and norm(c.get("supplier")) == norm(src.get("supplier")) and norm(src.get("supplier"))
                 and set(c["plants"].split(",")) & set(src["plants"].split(",")) and (c.get("term_from") or "") <= hi and (c.get("term_through") or "9999") >= lo
                 and c["contract_code"] not in taken and c["contract_code"] not in declined):
@@ -302,6 +321,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     cards=cards, waiting=len(CONTRACTS.pending()) + len(LINES.pending()))
 
     def sources_view():
+        from . import supply_requests as SR
         c = ctx_fn(); who = who_fn(); a = request.args
         contracts, lines, used = on_file()
         prov = provisional()
@@ -366,9 +386,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return " · ".join(bits) + f" (FY{end['cycle']})"
 
         sk = sketches(used, prov)
+        held_by = holders()
+        ties = SR.source_ties(contracts, lines, prov, held_by)          # how each ties out to what was asked of the ERP (#400 (e))
         line = []
         for ct in contracts:
-            line.append({**ct, "key": ct["contract_code"], "material": (names.get(ct["input_code"]) or {}).get("material_name") or ct["input_code"],
+            line.append({**ct, "key": ct["contract_code"], "tie": (ties.get(ct["contract_code"]) or {}).get("tie") or "", "tie_of": ties.get(ct["contract_code"]), "material": (names.get(ct["input_code"]) or {}).get("material_name") or ct["input_code"],
                          "plant_names": ", ".join(plants.get(x, x) for x in ct["plants"].split(",") if x), "position": position_says(ct)})
         for o in sk:
             line.append({"key": f"{o['plan_id']}~{o['contract_code']}", "contract_code": o["contract_code"], "contract_name": o.get("contract_name") or o["contract_code"],
@@ -378,18 +400,18 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                          "plant_names": ", ".join(plants.get(x, x) for x in (o.get("plants") or "").split(",") if x), "position": f"in {o['plan_name']} only"})
         order = {"agreed": 0, "anticipated": 1, "sketch": 2, "market": 3}
         line.sort(key=lambda s: (s["material"] or "", order.get(s["state"], 9), s["supplier"] or "~", s["contract_name"] or ""))
-        chosen = {k: a.get(k) or "" for k in ("material", "plant", "supplier", "kind", "state")}
+        chosen = {k: a.get(k) or "" for k in ("material", "plant", "supplier", "kind", "state", "asked")}
         filters = [("material", "Material", sorted({(s["input_code"], s["material"]) for s in line}, key=lambda x: x[1] or "")),
                    ("plant", "Plant", sorted({(x, plants.get(x, x)) for s in line for x in s["plants"].split(",") if x}, key=lambda x: x[1])),
                    ("supplier", "Supplier", sorted({(s["supplier"], s["supplier"]) for s in line if s["supplier"]})),
                    ("kind", "Kind", [(k, v) for k, v in KINDS.items() if any(s["kind"] == k for s in line)]),
-                   ("state", "State", [(k, v) for k, v in STATES.items() if any(s["state"] == k for s in line)])]
+                   ("state", "State", [(k, v) for k, v in STATES.items() if any(s["state"] == k for s in line)]),
+                   ("asked", "Asked of the ERP", [(k, v) for k, v in SR.SOURCE_TIE.items() if any(s.get("tie") == k for s in line)])]
         shown = [s for s in line if (not chosen["material"] or s["input_code"] == chosen["material"]) and (not chosen["plant"] or chosen["plant"] in s["plants"].split(","))
                  and (not chosen["supplier"] or s["supplier"] == chosen["supplier"]) and (not chosen["kind"] or s["kind"] == chosen["kind"])
-                 and (not chosen["state"] or s["state"] == chosen["state"])]
+                 and (not chosen["state"] or s["state"] == chosen["state"]) and (not chosen["asked"] or s.get("tie") == chosen["asked"])]
         pick = a.get("source") or ""
         may = bool(reads.prepares(who, FACT))
-        held_by = holders()
         num = lambda x: "" if x is None or x == "bad" else f"{x:,.2f}".rstrip("0").rstrip(".")
         sel = next((s for s in shown if s["key"] == pick), None)
         cands, others = [], []
@@ -424,6 +446,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         {"label": "of it planned", "v": [r["planned"] for r in rs]}, {"label": "cumulative", "v": [r["cumulative"] for r in rs]},
                         {"label": "still to take", "v": [r["remaining_obligation"] for r in rs]}, {"label": "right not yet used", "v": [r["remaining_right"] for r in rs]}]}
                 sel["fields"] = fields.get(ct["contract_code"]) if ct["kind"] == "seasonal" else None
+                sel["req"] = (ties.get(ct["contract_code"]) or {}).get("request") if ct["state"] == "anticipated" else None
+                sel["tie_diff"] = (ties.get(ct["contract_code"]) or {}).get("diff") if sel["req"] else None
                 if ct["state"] == "anticipated":
                     cands = candidates(ct, contracts, prov)
                     lim = [x.get("period_limit") or 0 for x in cands]
@@ -431,7 +455,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         x["share"] = num(100.0 * (l / sum(lim) if sum(lim) > 0 else 1.0 / len(cands)))
                         x["material"] = sel["material"]
                     taken = {r["successor_id"] for r in prov if r.get("state") == "succeeded"}
-                    others = [x for x in contracts if x["state"] == "agreed" and x["input_code"] == ct["input_code"] and x not in cands and x["contract_code"] not in taken]
+                    others = [x for x in contracts if x["state"] == "agreed" and x["input_code"] == ct["input_code"] and x["contract_code"] not in {c["contract_code"] for c in cands}
+                              and x["contract_code"] not in taken]
                     on = planned_on(ct["contract_code"])
                     sel["out_says"] = (f"Taking {ct['contract_name']} out leaves what is planned on it unread: " + "; ".join(f"{n} {_q0(v)} {u}" for n, v in on) + ".") if on \
                         else f"Nothing is planned on {ct['contract_name']} in any plan."
@@ -454,7 +479,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return url_for("plan.purchasing_contracts", **{k: v for k, v in args.items() if v})
         return page(SOURCES_PAGE + LIST_STYLE, title="Sources of supply", active="contracts", width="none", list=shown, pick=pick, sel=sel, filters=filters, chosen=chosen,
                     basis=basis, kinds=KINDS, states=STATES, state_says=STATE_SAYS, may=may, num=num, q0=lambda x: _q0(x) if x else "", here=here, plants=plants,
-                    candidates=cands, others=others, todo=todo, waiting=len(CONTRACTS.pending()) + len(LINES.pending()) + len(PROVISIONAL.pending()), last=session.last,
+                    candidates=cands, others=others, todo=todo, ties_said=SR.SOURCE_TIE, waiting=len(CONTRACTS.pending()) + len(LINES.pending()) + len(PROVISIONAL.pending()), last=session.last,
                     label_field=labels.get("element", "element"), label_fields=labels.get("elements", "elements"),
                     indices=q("select distinct assumption_code, assumption_name from dims.reg_assumption where kind = 'index' order by 2"),
                     materials=[{"input_code": i, **(names.get(i) or {})} for i in sorted(held)],
@@ -623,6 +648,28 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         session.last = receipts.write("contract.match", who, code, checks, placed)
         session.say(f"{code} matched to {', '.join(good)} — the ERP's figures stand; the balances follow at the next run" if placed
                     else "not matched: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
+        return redirect(back)
+
+    @bp.post("/purchasing/contracts/request")
+    def contract_request():
+        """An anticipated source sent to the ERP as a request for its contract (#400 (b)); or its request marked not coming, or
+        that taken back. Moves no figure."""
+        from . import supply_requests as SR
+        f = request.form; who = who_fn(); back = f.get("back") or url_for("plan.purchasing_contracts")
+        act, code, ref = f.get("act") or "send", (f.get("code") or "").strip(), (f.get("ref") or "").strip()
+        try:
+            if act == "not_coming":
+                checks, placed = SR.not_coming(who, ref); out = None
+            elif act == "take_back":
+                checks, placed = SR.take_back(who, ref); out = None
+            else:
+                checks, placed, out = SR.send_contract(who, code)
+        except Busy as e:
+            return busy("Sources of supply", e)
+        session.last = receipts.write(f"contract.request.{act}", who, code or ref, checks, placed)
+        said = {"send": f"{code}: asked of the ERP as {(out or {}).get('reference')} — the file is written; nothing in any plan moves",
+                "not_coming": f"{ref} marked not coming — the source may be asked for again", "take_back": f"{ref} is asked for again"}
+        session.say(said.get(act, act) if placed else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
         return redirect(back)
 
     @bp.post("/purchasing/contracts/sketch")

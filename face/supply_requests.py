@@ -35,8 +35,11 @@ from flask import request
 from . import purchasing_plan as W
 
 FACT = "purchases_open_market"                       # what is sent is a step of process around this fact (#391 (a))
+CFACT = "supply_contracts"                           # a request for a contract: a step of process around the sources (#400 (b))
 REQUEST_COLUMNS = ["act_id", "act", "request_ref", "version_id", "input_code", "plant_code", "source_code", "period", "quantity", "price",
-                   "place_by", "reason", "entered_by", "entered_at", "by_agent"]
+                   "place_by", "reason", "entered_by", "entered_at", "by_agent", "kind", "replaces", "sent"]
+# a request is for a purchase on the open market, or for a contract: an anticipated source, sent (ambiguity #400); a row
+# written before the kind was kept is a purchase
 REQUESTS = LogLanding("plan", "reg_supply_request", REQUEST_COLUMNS)
 # each change a push makes to an amount on the open market in a plan, before and after — a record of acts around the fact,
 # read here only, so that an amount can be told to have changed since an order came in (ambiguity #391, corrected (i))
@@ -66,11 +69,14 @@ def _num(x) -> float:
 
 # ── the record of requests ────────────────────────────────────────────────────────────────────────────────────────────────
 
-def requests_all() -> dict[str, dict]:
-    """Every request sent, by its reference, with whether its owner has marked it not coming."""
+def requests_all(kind: str | None = "purchase") -> dict[str, dict]:
+    """Every request sent, by its reference, with whether its owner has marked it not coming — of one kind (a purchase, a
+    contract), or both (None)."""
     out: dict[str, dict] = {}
     for r in REQUESTS.rows():
         ref = r.get("request_ref") or ""
+        if r.get("act") == "send" and kind is not None and (r.get("kind") or "purchase") != kind:
+            continue
         if r.get("act") == "send":
             out[ref] = {**{k: r.get(k) for k in REQUEST_COLUMNS}, "quantity": _num(r.get("quantity")),
                         "price": _num(r.get("price")) if r.get("price") not in (None, "") else None, "not_coming": None}
@@ -347,7 +353,7 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
     span = next((c for c in cal if c["period"] == per), {})
     at = dt.datetime.now()
     day = at.strftime("%y%m%d")
-    n = 1 + sum(1 for ref in reqs if ref.startswith(f"RQ-{day}-"))
+    n = 1 + sum(1 for ref in requests_all(None) if ref.startswith(f"RQ-{day}-"))
     ref = f"RQ-{day}-{n:03d}"
     by = place_by(per, int(s.get("lead_periods") or 0), cal)
     mat = (q("select material_name, base_uom from dims.dim_input_material where material_code = ?", i) or [{}])[0]
@@ -366,7 +372,7 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
         w.writerow(row)
     REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "send", "request_ref": ref, "version_id": version, "input_code": i,
                      "plant_code": pl, "source_code": src, "period": per, "quantity": offer["quantity"], "price": row["price"], "place_by": by or "",
-                     "reason": reason, "entered_by": who, "entered_at": row["requested_at"], "by_agent": "false"}], who)
+                     "reason": reason, "entered_by": who, "entered_at": row["requested_at"], "by_agent": "false", "kind": "purchase"}], who)
     checks.append({"check": "written for the ERP", "ok": True, "says": f"{ref}: {offer['quantity']:,.0f} {row['unit']} of {row['material_name']} at {row['plant_name']}, "
                                                                      f"needed in {row['needed_in']}, place by {by or '—'} — {path.name}"})
     return checks, True, {**row, "file": str(path)}
@@ -375,9 +381,12 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
 def not_coming(who: str, ref: str) -> tuple[list[dict], bool]:
     """Its owner marks a request refused or dropped: what is sent on it may be asked for again."""
     from . import reads
-    r = requests_all().get(ref)
+    r = requests_all(None).get(ref)
     checks = [{"check": "a request sent", "ok": bool(r), "says": ref if r else f"no request {ref}"}]
-    if r:
+    if r and (r.get("kind") or "purchase") == "contract":
+        checks += [reads.entering(who, CFACT),
+                   {"check": "not marked already", "ok": not r["not_coming"], "says": "marked not coming before" if r["not_coming"] else "asked for, no contract yet"}]
+    elif r:
         checks += [reads.entering(who, FACT, r["plant_code"]),
                    {"check": "not marked already", "ok": not r["not_coming"], "says": "marked not coming before" if r["not_coming"] else "sent, no order yet" if not answered(W.pushed_links()).get(ref) else "it has an order"}]
     placed = receipts.judge(checks)
@@ -393,10 +402,14 @@ def take_back(who: str, ref: str) -> tuple[list[dict], bool]:
     """Whoever may mark a request not coming takes that back — the ERP holds it after all: a further act on the record, and
     the request counts as open again. Nothing is removed."""
     from . import reads
-    reqs = requests_all()
+    reqs = requests_all(None)
     r = reqs.get(ref)
     checks = [{"check": "a request sent", "ok": bool(r), "says": ref if r else f"no request {ref}"}]
-    if r:
+    if r and (r.get("kind") or "purchase") == "contract":
+        checks += [reads.entering(who, CFACT),
+                   {"check": "marked not coming", "ok": bool(r["not_coming"]), "says": f"marked not coming by {r['not_coming']['by']}" if r["not_coming"] else "it is not marked not coming"}]
+    elif r:
+        reqs = {k: x for k, x in reqs.items() if (x.get("kind") or "purchase") == "purchase"}
         twin = [x for k, x in reqs.items() if k != ref and _cell(x) == _cell(r) and not x["not_coming"] and not answered(W.pushed_links()).get(k)]
         checks += [reads.entering(who, FACT, r["plant_code"]),
                    {"check": "marked not coming", "ok": bool(r["not_coming"]), "says": f"marked not coming by {r['not_coming']['by']}" if r["not_coming"] else "it is not marked not coming"}]
@@ -587,3 +600,193 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         keep={}, back="", working=version == w, working_id=w, **common())
         except Busy as e:
             return busy("Orders against plan", e)
+
+
+# ── a request for a contract: an anticipated source, sent (ambiguity #400) ───────────────────────────────────────────────────
+
+# how a source ties out to what was asked of the ERP, a column and a filter on Sources of supply, in the order the filter lists them
+SOURCE_TIE = {"not_asked": "not asked for", "asked": "asked for, no contract yet", "as_asked": "agreed as asked", "differently": "agreed differently",
+              "not_coming": "not coming"}
+# the file for a contract: one value a row — what it is (a term, where it delivers, a field of a crop, an amount planned), the item
+# it belongs to, the plant and period where it has one, the attribute, the value
+CONTRACT_FILE_COLUMNS = ["reference", "source", "what", "item", "plant", "period", "attribute", "value", "requested_by", "requested_at", "position_at"]
+SAID = {"contract_name": "name", "input_code": "material", "term_from": "from", "term_through": "through", "price_index": "moving with",
+        "minimum_quantity": "at least a year", "maximum_quantity": "at most a year", "period_limit": "at most a period", "region": "grown in",
+        "yield_per_hectare": "yield a hectare"}
+
+
+def _fmt(x) -> str:
+    if x in (None, "", "bad"):
+        return ""
+    try:
+        return f"{float(x):g}"
+    except (TypeError, ValueError):
+        return str(x)
+
+
+def contract_requests() -> dict[str, dict]:
+    """Every request for a contract, by reference, with what it sent and the request that replaced it, if any (#400 (c))."""
+    import json
+    reqs = requests_all("contract")
+    for r in sorted(reqs.values(), key=lambda r: str(r.get("entered_at"))):
+        old = reqs.get(r.get("replaces") or "")
+        if old:
+            old["replaced_by"] = r["request_ref"]
+        try:
+            r["terms"] = json.loads(r.get("sent") or "{}")
+        except ValueError:
+            r["terms"] = {}
+    return reqs
+
+
+def standing_request(code: str, reqs: dict[str, dict]) -> dict | None:
+    """The one request standing on a source: the latest sent on it and not replaced, marked not coming or not."""
+    on = [r for r in reqs.values() if r.get("source_code") == code and not r.get("replaced_by")]
+    return max(on, key=lambda r: str(r.get("entered_at")), default=None)
+
+
+def resolve_ref(ct: dict, reqs: dict[str, dict], named: set[str]) -> str:
+    """The reference an ERP contract given as `open` takes (a story's row, #400 (g), as an order does, #391 (h)): the oldest
+    request for a contract standing at the same material with a plant in common, not marked not coming, that no other contract
+    names. None standing: it carries none, and is matched as any other."""
+    pls = {x for x in (ct.get("plants") or "").split(",") if x}
+    can = [r for r in reqs.values() if not r.get("replaced_by") and not r["not_coming"] and r.get("input_code") == ct.get("input_code")
+           and pls & {x for x in (r.get("plant_code") or "").split(",") if x} and r["request_ref"] not in named]
+    return min(can, key=lambda r: str(r.get("entered_at")))["request_ref"] if can else ""
+
+
+def what_is_sent(src: dict, lines: list[dict], held_by: dict[str, str]) -> dict:
+    """What a request for a contract carries of its source (#400 (a)): each attribute the world declares the ERP's that the
+    source's kind has, where it delivers, and for a crop its fields. Planning's attributes and the crop's estimate are not sent."""
+    from .contracts import FOR_KIND
+    kind = src.get("kind") or ""
+    erp = [k for k, h in held_by.items() if h == "erp" and k != "plants" and (k in FOR_KIND.get(kind, set()) or k in ("input_code", "kind"))]
+    deliver = {x["plant_code"]: _fmt(x.get("area") if kind == "seasonal" else x.get("call_off_quantity")) for x in lines if x["contract_code"] == src["contract_code"]}
+    fields = []
+    if kind == "seasonal":
+        try:
+            els = q("select element_code, variety, region, plant_code, area from dims.contract_element where contract_code = ? order by element_code", src["contract_code"])
+        except Busy:
+            raise
+        except Exception:                             # noqa: BLE001 — a warehouse before the fields
+            els = []
+        fields = [{"element": e["element_code"], "variety": e.get("variety") or "", "region": e.get("region") or "", "plant": e["plant_code"], "area": _fmt(e.get("area"))}
+                  for e in els] or [{"element": f"{src['contract_code']}-{pl}", "variety": "", "region": src.get("region") or "", "plant": pl, "area": a}
+                                    for pl, a in sorted(deliver.items())]       # a crop with no field of its own: one a line, its plant's hectares (#304 (a))
+    return {"terms": {k: _fmt(src.get(k)) for k in sorted(erp)}, "delivers": {pl: deliver[pl] for pl in sorted(deliver)} if "plants" in held_by else {}, "fields": fields}
+
+
+def _same(a: str, b: str) -> bool:
+    """Two values the same — a figure left empty is none of it, as a minimum not given is none."""
+    a, b = (a or "").strip() or "0" if _numeric(a, b) else a, (b or "").strip() or "0" if _numeric(a, b) else b
+    try:
+        return abs(float(a) - float(b)) < 1e-9
+    except (TypeError, ValueError):
+        return (a or "").strip().lower() == (b or "").strip().lower()
+
+
+def _numeric(*xs) -> bool:
+    """Whether the values given that are not empty are all figures, and at least one is."""
+    vs = [str(x).strip() for x in xs if str(x or "").strip()]
+    try:
+        return bool(vs) and all(float(v) == float(v) for v in vs)
+    except ValueError:
+        return False
+
+
+def differs(sent: dict, now: dict) -> list[str]:
+    """Each attribute the ERP holds that differs between what was sent and the source now, from what to what (#400 (e), as
+    #334 (g) says it)."""
+    out = [f"{SAID.get(k, k.replace('_', ' '))} {v or '—'} → {now['terms'].get(k) or '—'}" for k, v in (sent.get("terms") or {}).items()
+           if k in now["terms"] and not _same(v, now["terms"].get(k, ""))]
+    a, b = sent.get("delivers") or {}, now.get("delivers") or {}
+    for pl in sorted(set(a) | set(b)):
+        if pl not in b:
+            out.append(f"{pl}: not delivered to")
+        elif pl not in a:
+            out.append(f"{pl}: delivered to, {b[pl] or '—'}")
+        elif not _same(a[pl], b[pl]):
+            out.append(f"{pl} {a[pl] or '—'} → {b[pl] or '—'}")
+    return out
+
+
+def source_ties(contracts: list[dict], lines: list[dict], prov: list[dict], held_by: dict[str, str], reqs: dict[str, dict] | None = None) -> dict[str, dict]:
+    """How each source ties out to what was asked of the ERP (#400 (e)): an anticipated source never sent, sent and waiting, or
+    not coming; an agreed one that succeeds a source a request was sent on, agreed as asked or differently. An agreed source
+    that answers no request has nothing to say."""
+    reqs = contract_requests() if reqs is None else reqs
+    succ: dict[str, list[str]] = {}
+    for r in prov:
+        if r.get("state") == "succeeded" and r.get("successor_id"):
+            succ.setdefault(r["successor_id"], []).append(r["provisional_id"])
+    out: dict[str, dict] = {}
+    for ct in contracts:
+        code = ct["contract_code"]
+        if ct.get("state") == "anticipated":
+            r = standing_request(code, reqs)
+            if not r:
+                out[code] = {"tie": "not_asked", "request": None, "diff": []}
+            else:
+                out[code] = {"tie": "not_coming" if r["not_coming"] else "asked", "request": r,
+                             "diff": differs(r["terms"], what_is_sent(ct, lines, held_by))}       # changed on the source since it was sent
+        elif ct.get("state") == "agreed":
+            rs = [x for x in (standing_request(a, reqs) for a in succ.get(code, [])) if x and not x["not_coming"]]
+            if rs:
+                r = max(rs, key=lambda x: str(x.get("entered_at")))
+                d = differs(r["terms"], what_is_sent(ct, lines, held_by))
+                out[code] = {"tie": "differently" if d else "as_asked", "request": r, "diff": d}
+    return out
+
+
+def send_contract(who: str, code: str, by_agent: bool = False) -> tuple[list[dict], bool, dict | None]:
+    """A request for a contract (#400): an anticipated source sent, with what the main plan's working scenario plans on it by
+    plant and period. One request stands open a source; sending again names the one it replaces. Moves no figure."""
+    import json
+    from . import reads, reviews
+    from .contracts import holders, on_file
+    contracts, lines, _ = on_file()
+    src = next((c for c in contracts if c["contract_code"] == code), None)
+    reqs = contract_requests()
+    was = standing_request(code, reqs)
+    working = working_scenario()
+    checks = [reads.entering(who, CFACT),
+              {"check": "sent by a person", "ok": not by_agent or reviews.AGENT_MAY.get("send", False),
+               "says": "an agent may not send a request" if by_agent else f"sent by {who}"},
+              {"check": "a source procurement expects", "ok": bool(src) and src.get("state") == "anticipated",
+               "says": f"{code}, anticipated" if src and src.get("state") == "anticipated"
+                       else f"{code} is the ERP's already" if src and src.get("state") == "agreed"
+                       else f"{code} is the open market — a purchase there is asked for from My plans" if src and src.get("kind") == "market"
+                       else f"{code or 'no source'} is not a source procurement keeps — a planner's sketch is taken on first"}]
+    if was:
+        checks.append({"check": "asked for before", "ok": True, "flag": True,
+                       "says": f"replaces {was['request_ref']}, sent {str(was.get('entered_at'))[:10]} by {was.get('entered_by')}" + (" and marked not coming" if was["not_coming"] else "")})
+    placed = receipts.judge(checks)
+    if not placed:
+        return checks, False, None
+    sent = what_is_sent(src, lines, holders())
+    planned = sorted((k[1], k[3], x) for k, x in planned_in(working, None).items() if k[2] == code) if working else []
+    at = dt.datetime.now()
+    day = at.strftime("%y%m%d")
+    ref = f"RQ-{day}-{1 + sum(1 for x in requests_all(None) if x.startswith(f'RQ-{day}-')):03d}"
+    pos = _position(working) or ""
+    base = {"reference": ref, "source": code, "requested_by": who, "requested_at": at.isoformat(timespec="seconds"), "position_at": pos}
+    rows = [{**base, "what": "term", "attribute": k, "value": v} for k, v in sent["terms"].items()]
+    rows += [{**base, "what": "delivers to", "plant": pl, "attribute": "hectares" if src["kind"] == "seasonal" else "call-off a period", "value": v} for pl, v in sent["delivers"].items()]
+    rows += [{**base, "what": "field", "item": f["element"], "plant": f["plant"], "attribute": a, "value": f[a]} for f in sent["fields"] for a in ("variety", "region", "area")]
+    rows += [{**base, "what": "planned", "plant": pl, "period": per, "attribute": "quantity", "value": _fmt(x)} for pl, per, x in planned] \
+        or [{**base, "what": "planned", "attribute": "quantity", "value": "nothing is planned on it yet"}]
+    _outbox().mkdir(parents=True, exist_ok=True)
+    path = _outbox() / f"{ref}.csv"
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CONTRACT_FILE_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+    REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "send", "request_ref": ref, "version_id": working or "", "input_code": src["input_code"],
+                     "plant_code": src.get("plants") or "", "source_code": code, "period": "", "quantity": _fmt(sum(x for _, _, x in planned)), "price": sent["terms"].get("price", ""),
+                     "place_by": "", "reason": "", "entered_by": who, "entered_at": base["requested_at"], "by_agent": "false", "kind": "contract",
+                     "replaces": was["request_ref"] if was else "", "sent": json.dumps(sent)}], who)
+    checks.append({"check": "written for the ERP", "ok": True,
+                   "says": f"{ref}: {src.get('contract_name') or code} — {len(sent['terms'])} terms, {len(sent['delivers'])} plant{'s' if len(sent['delivers']) != 1 else ''}"
+                           + (f", {len(sent['fields'])} field{'s' if len(sent['fields']) != 1 else ''}" if sent["fields"] else "")
+                           + (f", {len(planned)} amounts planned" if planned else ", nothing planned on it yet") + f" — {path.name}"})
+    return checks, True, {"reference": ref, "file": str(path)}

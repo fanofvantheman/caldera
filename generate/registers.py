@@ -515,8 +515,9 @@ ANTICIPATED = [  # code, name, supplier, material, from, through, maximum, a per
     ("PEACH-RFP-X", "Packer's peach, proposed", "Riverland Fruit Packers", "PEACH", "2027P07", "2027P09", 900.0, 300.0, 680.0, 1, "LOX", 0.0,
      "a packer's offer of fresh peach in season, under discussion"),
 ]
-ERP_ARRIVING = [  # code, name, supplier, material, from, through, minimum, maximum, a period's limit, price, lead periods, plant, call-off a period, arrives on
-    ("PEACH-RFP", "Packer's peach supply agreement", "Riverland Fruit Packers", "PEACH", "2027P07", "2027P09", 0.0, 750.0, 250.0, 675.0, 1, "LOX", 0.0, "2026-12-01"),
+ERP_ARRIVING = [  # code, name, supplier, material, from, through, minimum, maximum, a period's limit, price, lead periods, plant, call-off a period, arrives on,
+    #                the request it answers — `open`: the oldest request for a contract standing at its material and a plant (ambiguity #400 (g))
+    ("PEACH-RFP", "Packer's peach supply agreement", "Riverland Fruit Packers", "PEACH", "2027P07", "2027P09", 0.0, 750.0, 250.0, 675.0, 1, "LOX", 0.0, "2026-12-01", "open"),
 ]
 # Which of a source's attributes the ERP holds and which planning keeps (ambiguity #329 (a), #334 (a)): this business's ERP
 ATTRIBUTE_HOLDER = {
@@ -609,10 +610,10 @@ def supply_contracts() -> dict[str, list[dict]]:
                  "matched_to": "", "status": "live", **no_terms, "set_by": "procurement@caldera", "set_on": "2026-11-20T09:00:00"} for a in ANTICIPATED]
     arriving = [{**blank, "contract_code": e[0], "contract_name": e[1], "supplier": e[2], "input_code": e[3], "kind": "continuous", "term_from": e[4], "term_through": e[5],
                  "minimum_quantity": e[6], "maximum_quantity": e[7], "period_limit": e[8], "price": e[9], "region": "", "state": "agreed", "lead_periods": e[10],
-                 "currency": "", "matched_to": "", "status": "live", **no_terms, "arrives_on": e[13], "set_by": "ERP", "set_on": e[13] + "T06:00:00"} for e in ERP_ARRIVING]
+                 "currency": "", "matched_to": "", "status": "live", **no_terms, "arrives_on": e[13], "request_ref": e[14], "set_by": "ERP", "set_on": e[13] + "T06:00:00"} for e in ERP_ARRIVING]
     rows = [{**dict(zip(cols, c)), "region": CONTRACT_REGION.get(c[0], ""), "state": "agreed", "lead_periods": SOURCE_LEAD.get(c[0], ""),
              "currency": "", "matched_to": "", "status": "live", **no_terms, **SOURCE_TERMS.get(c[0], {}), **by} for c in SUPPLY_CONTRACTS] + market + expected + arriving
-    return {"reg_supply_contract": [{"arrives_on": "", "scope": "", **r} for r in rows],
+    return {"reg_supply_contract": [{"arrives_on": "", "scope": "", "request_ref": "", **r} for r in rows],
             "reg_supply_contract_line": [{"contract_code": c, "plant_code": p, "call_off_quantity": q, "area": a, "status": "live", **by} for c, p, q, a in SUPPLY_CONTRACT_LINES]
                                         + [{"contract_code": MARKET + i, "plant_code": pl, "call_off_quantity": "", "area": "", "status": "live", **by}
                                            for i, pls in held.items() for pl in pls]
