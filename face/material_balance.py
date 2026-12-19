@@ -58,6 +58,21 @@ def fact_of(source: dict | None) -> str:
     source the planner expects that procurement has not taken on."""
     return MFACT if (source or {}).get("kind") == "market" else CFACT
 
+
+def lead_shut():
+    """Whether a period is inside a source's lead time, by the send's own test (ambiguity #399 (f)): the day to place by on or
+    before the day the main plan stands at. With no main plan to measure from, the count from the plan's first period."""
+    from . import supply_requests as SR
+    pos = SR._position(SR.working_scenario())
+    cal = SR._periods() if pos else None
+
+    def shut(period: str, lead: int, i: int) -> bool:
+        if not pos:
+            return i < lead
+        by = SR.place_by(period, lead, cal)
+        return bool(by) and by <= pos
+    return shut
+
 STATE = {"agreed": "agreed", "anticipated": "anticipated", "market": "indicative", "own": "this plan only"}
 GRADE_SAYS = {"on_hand": "on hand", "confirmed": "confirmed delivery", "firm": "firm right", "indicative": "indicative", "speculative": "speculative"}
 
@@ -221,6 +236,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if row == "sources":
             srcs = rows[0].get("sources") or []
             season = set(rows[0].get("season") or [])
+            late = lead_shut()
             body = []
             for s_ in srcs:
                 code = s_["contract_code"]
@@ -229,9 +245,18 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 for i, r in enumerate(rows):
                     l = next((x for x in r.get("sources") or [] if x["contract_code"] == code), {})
                     first_price = first_price if first_price is not None else l.get("price")
-                    shut = (season and r["period"] not in season) or i < lead
-                    why = "Out of season: nothing can be bought" if season and r["period"] not in season else f"Inside the lead time of {lead} period{'s' if lead != 1 else ''}: too late to order"
-                    if shut:
+                    off = bool(season and r["period"] not in season)
+                    shut = off or late(r["period"], lead, i)
+                    why = "Out of season: nothing can be bought" if off else f"Inside the lead time of {lead} period{'s' if lead != 1 else ''}: too late to order"
+                    if shut and l.get("typed") and not off:          # a figure typed before the period came inside the lead time (#399 (e))
+                        held = ("not carried into the main plan beyond what has been asked for" if fact_of(s_) == MFACT else "carried into the main plan as it stands")
+                        tip = f"{why} — {held}; empty it to clear it"
+                        if may_of[fact_of(s_)]:
+                            val = q0(l.get("quantity")).replace("−", "-").replace(",", "")
+                            cells.append(f'<td class="n shut"><input class="cell" name="q|{escape(code)}|{r["period"]}" value="{val}" title="{escape(tip)}" inputmode="decimal"></td>')
+                        else:
+                            cells.append(f'<td class="n shut" title="{escape(tip)}">{q0(l.get("quantity"))}</td>')
+                    elif shut:
                         cells.append(f'<td class="n shut" title="{why}"></td>')
                     elif may_of[fact_of(s_)]:
                         val = q0(l.get("quantity")) if l.get("typed") else ""
@@ -263,7 +288,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             form_open = f'<form method="post" action="{url_for("plan.balance_plan")}">{hidden}' if may_q else ""
             return (f'<h2>Behind: planned purchases<span class="count">{len(srcs)} source{"s" if len(srcs) != 1 else ""} for this material at this plant</span></h2>'
                     f'<p class="hint">Type a quantity against the source it is bought from, in the period it is to arrive; its price, lead time and limits are the source\'s, kept by procurement. '
-                    f'An agreed contract\'s call-off stands in a cell you leave empty (shown faint); type 0 to take it out. A period inside a source\'s lead time is too late to order and is hatched'
+                    f'An agreed contract\'s call-off stands in a cell you leave empty (shown faint); type 0 to take it out. A period inside a source\'s lead time is too late to order and is hatched; a figure typed there before it closed shows in the hatching and can be emptied, and on the open market the push carries it only up to what has been asked for'
                     + (f'; outside the season ({escape(season_says(rows))}) nothing can be bought from any source, the open market included.' if season else ".") + f" {escape(owners)}.</p>"
                     + form_open + f'<div class="scroll"><table class="bal">{_thead(["Source", "", unit_price(unit), "Lead time", "Position"], periods)}<tbody>{"".join(body)}'
                     f'<tr class="sum"><td colspan="5">Total — the two planned purchase rows</td>{_cells(tot)}</tr></tbody></table></div>'
@@ -708,6 +733,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if p:
             rows = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
             order = sorted(rows)
+            late = lead_shut()
             have = {(r.get("source_code") or "", r["period"]): r for r in W.typed(p["id"]) if r["input_code"] == mat and r["plant_code"] == plant}
             for name, raw in f.items():
                 tag, _, rest = name.partition("|")
@@ -726,7 +752,17 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 if not reads.may_enter(who, fact_of(l), plant):          # a cell of the other owner's: the form shows it as a figure (#372 (g))
                     bad.append(f"{l.get('contract_name') or code} in {per(period)}: typed by whoever prepares {'the open market' if fact_of(l) == MFACT else 'purchases under contract'} at this plant"); continue
                 lead = int(_f(l.get("lead_periods")))
-                if l.get("closed") or order.index(period) < lead:
+                if not l.get("closed") and late(period, lead, order.index(period)):   # inside the lead time: a figure there may be emptied (#399 (e))
+                    if raw == "" and was:
+                        cells[(mat, plant, code, period)] = None; continue
+                    try:
+                        same = bool(was) and abs(_f(was.get("quantity")) - float(raw)) <= 0.5   # the figure shown, as the cell rounds it, posted back
+                    except ValueError:
+                        same = False
+                    if raw and not same:
+                        bad.append(f"{l.get('contract_name') or code} in {per(period)}: inside its lead time of {lead} period{'s' if lead != 1 else ''} — a figure there may be emptied, not typed")
+                    continue
+                if l.get("closed"):
                     if raw:
                         bad.append(f"{l.get('contract_name') or code} in {per(period)}: " + ("out of season — nothing can be bought" if l.get("closed") else f"inside its lead time of {lead} period{'s' if lead != 1 else ''}"))
                     continue

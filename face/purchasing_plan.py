@@ -1601,6 +1601,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         if cell[2] not in plan_periods:
             dropped.append(where); continue
         taken.append({"input_code": cell[0], "plant_code": cell[1], "source_code": src, "period": cell[2], "quantity": qty, "price": pr, "reason": str(r.get("reason") or "").strip()})
+    taken, late = _inside_lead(version, taken, reg)
     rests = resting(p["id"]) if p else []
     moved, unmoved = [], []                                 # the plan's transfers between plants go as a fact of their own (#282, #377 (c))
     for t in (transfers(p["id"]) if p else []):
@@ -1687,6 +1688,9 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         {"check": "rests only on what procurement holds", "ok": not rests,
          "says": ("the plan rests on what is not yet the register's — match it there first: " + "; ".join(rests)) if rests else "every source named is the register's, at its price"},
         {"check": "periods the IBP plan plans", "ok": True, "flag": bool(dropped), "says": ("left out: " + "; ".join(dropped)) if dropped else "every period is planned there"},
+        *([{"check": "too late to order", "ok": True, "flag": True,
+            "says": "left out, too late to order — inside the source's lead time and never asked for: " + "; ".join(x for k, x in late if k in go)}]
+          if any(k in go for k, _ in late) else []),
         *([{"check": "another's figures", "ok": True, "flag": True, "says": "not carried, pushed by whoever prepares them: " + "; ".join(not_mine)}] if not_mine else []),
         *([{"check": "transfers between plants", "ok": True, "flag": True, "says": "left out: " + "; ".join(unmoved)}] if unmoved else []),
         *([{"check": "bills in use", "ok": True, "flag": True, "says": "left out: " + "; ".join(unheld)}] if unheld else []),
@@ -1726,6 +1730,41 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
                                                                           "pieces": [list(k) for k in sorted(go)]}, indent=1))
     copy = standing(version) if placed else {"version": version, "receipts": [r for k, x in go.items() for r in x["receipts"]], **meta}
     return checks, placed, copy
+
+
+def _inside_lead(version: str, taken: list[dict], reg: dict) -> tuple[list[dict], list[tuple[tuple[str, str], str]]]:
+    """A push's planned purchases on the open market inside their source's lead time — the send's own test: the day to place
+    by on or before the day the plan pushed into stands at — carried only up to what has been asked for on the cell and not
+    marked not coming, whether or not an order has come in on it. The rest is left out: never asked for, and now it cannot
+    be. Under contract, carried as it stands. Returns what is carried, and what is left out with the piece it falls in."""
+    from . import supply_requests as SR
+    pos = SR._position(version)
+    if not pos or not taken:
+        return taken, []
+    cal, srcs = SR._periods(), SR._sources()
+    asked: dict[tuple, float] = {}
+    for r in SR.requests_all().values():
+        if not r["not_coming"]:
+            asked[SR._cell(r)] = asked.get(SR._cell(r), 0.0) + r["quantity"]
+    bound = _site_bound("purchases_open_market")
+    keep, late = [], []
+    for t in taken:
+        if _receipt_fact(t, reg) != "purchases_open_market" or not (t["quantity"] or 0) > 0:
+            keep.append(t); continue
+        lead = int((srcs.get(t["source_code"]) or {}).get("lead_periods") or 0)
+        by = SR.place_by(t["period"], lead, cal)
+        if not by or by > pos:
+            keep.append(t); continue
+        k = SR._cell(t)
+        carry = min(t["quantity"], asked.get(k, 0.0))
+        asked[k] = asked.get(k, 0.0) - carry
+        if t["quantity"] - carry > SR.EPS:
+            late.append((("purchases_open_market", t["plant_code"] if bound else ""),
+                         f"{t['input_code']} at {t['plant_code']}{' from ' + t['source_code'] if t['source_code'] else ''} in {t['period']}: "
+                         f"{t['quantity'] - carry:,.0f}" + (f" of {t['quantity']:,.0f}, {carry:,.0f} asked for and carried" if carry > SR.EPS else "")))
+        if carry > SR.EPS:
+            keep.append({**t, "quantity": carry})
+    return keep, late
 
 
 def _sides(prefix: str, stamp: str, version: str, moves: list[dict], who: str, at: str) -> list[dict]:
