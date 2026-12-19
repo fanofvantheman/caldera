@@ -22,13 +22,19 @@
    neither holds nor rests on.
    `read_against`: the plan this one is read against (dims.ref_process_plan), where both hold the fact — and not where
    this plan takes it whole from that plan, which leaves no gap.
-   Refused by the run: a fact a plan holds or rests on with no named owner there (point 5); a fact taken at a grain its
+   `finest_grain`: for a fact worked from others, the finest grain of what it is worked from in the plan (ambiguity #404 (c))
+   — every level any of them is held at there that is not the total of another; one step, each read at the grain said for it
+   in the plan. It is the grain of a calculated fact that says none. `grain_within`: every level the fact is held at here is
+   one of those or a total of one; `grain_against`: *same* — the finest itself; *twice* — its levels, one held twice; *total*
+   — a total of it, over `beyond`, the finest's levels the fact does not hold. NULL for a fact worked from nothing.
+   `rested_by_code`: the codes of the facts in `rested_by`.
+   Refused by the run: a fact a plan holds or rests on with no named owner there (point 5); a fact calculated here at a grain finer than what it is calculated from (#404 (c)); a fact taken at a grain its
    owner's does not total to (point 6: the finer grain is the owner's); a fact taken from a plan that does not hold it, or
    that holds it at a second grain of its own; an allocation with no grain of its own, or at a grain totalling reaches —
    which is a fact taken (point 7); a fact with no plan of its own process where it is the source or worked. An entry
    that is set-up has the rows of its own process's plans alone. */
 MODEL (name dims.fact_in_plan, kind FULL, grain (fact, plan), depends_on (dims.ref_fact_dimension),
-       audits (fact_owner_named, fact_taken_totals, fact_taken_from_held, fact_allocated_based, fact_has_a_source));
+       audits (fact_owner_named, fact_grain_within_components, fact_taken_totals, fact_taken_from_held, fact_allocated_based, fact_has_a_source));
 WITH RECURSIVE reach (dimension, level, to_dimension, to_level) AS (
   SELECT dimension, level, dimension, level FROM dims.ref_dimension
   UNION
@@ -54,7 +60,8 @@ rests AS (
   UNION
   SELECT b.plan, b.basis_fact, b.fact FROM base b WHERE b.held_as = 'allocated' AND b.basis_fact IS NOT NULL
 ),
-rested AS (SELECT r.plan, r.fact, string_agg(DISTINCT n.fact_name, ', ' ORDER BY n.fact_name) AS rested_by FROM rests r JOIN f n ON n.fact = r.rested_by GROUP BY 1, 2),
+rested AS (SELECT r.plan, r.fact, string_agg(DISTINCT n.fact_name, ', ' ORDER BY n.fact_name) AS rested_by,
+                  string_agg(DISTINCT n.fact, ', ' ORDER BY n.fact) AS rested_by_code FROM rests r JOIN f n ON n.fact = r.rested_by GROUP BY 1, 2),
 second AS (SELECT fact, plan, dimension, level, ord FROM dims.ref_fact_plan_dimension),
 said AS (SELECT fact, plan, string_agg(level, ' × ' ORDER BY ord) AS grain FROM second GROUP BY 1, 2),
 own_grain AS (SELECT fact, dimension, level, combine FROM dims.ref_fact_dimension),
@@ -90,12 +97,54 @@ left_out AS (
   GROUP BY 1, 2
 ),
 totals AS (SELECT fact, plan, BOOL_AND(reached) AS reached FROM asked GROUP BY 1, 2),
+-- a calculated fact's grain against what it is calculated from (ambiguity #404 (c)): the levels each fact is held at in each
+-- plan — the ones said for the plan, else its own, a level held twice counted twice
+comp AS (SELECT DISTINCT fact, other_fact AS component FROM rel WHERE relation = 'uses' AND way = 'worked_from'),
+lev AS (
+  SELECT fact, plan, dimension, level FROM second
+  UNION ALL
+  SELECT b.fact, b.plan, o.dimension, o.level FROM base b JOIN own_grain o ON o.fact = b.fact
+  LEFT JOIN said sd ON sd.fact = b.fact AND sd.plan = b.plan WHERE sd.fact IS NULL
+),
+held_any AS (SELECT DISTINCT c.fact, l.plan, l.dimension, l.level FROM comp c JOIN lev l ON l.fact = c.component),
+-- of those the finest: the ones that are not the total of another of them
+finer AS (
+  SELECT a.fact, a.plan, a.dimension, a.level, COUNT(b.fact) AS n_finer FROM held_any a
+  LEFT JOIN (SELECT h.fact, h.plan, h.dimension, h.level, r.to_dimension, r.to_level FROM held_any h JOIN reach r ON r.dimension = h.dimension AND r.level = h.level) b
+    ON b.fact = a.fact AND b.plan = a.plan AND b.to_dimension = a.dimension AND b.to_level = a.level AND (b.dimension <> a.dimension OR b.level <> a.level)
+  GROUP BY 1, 2, 3, 4
+),
+finest AS (SELECT fact, plan, dimension, level FROM finer WHERE n_finer = 0),
+-- everything the components reach: a level the fact is held at must lie within it
+within AS (SELECT DISTINCT a.fact, a.plan, r.to_dimension AS dimension, r.to_level AS level FROM held_any a JOIN reach r ON r.dimension = a.dimension AND r.level = a.level),
+own_lev AS (
+  SELECT l.fact, l.plan, COUNT(*) AS n, COUNT(DISTINCT l.dimension || '|' || l.level) AS n_distinct, BOOL_AND(w.fact IS NOT NULL) AS within_all,
+         COUNT(DISTINCT CASE WHEN fi.fact IS NOT NULL THEN l.dimension || '|' || l.level END) AS n_finest_held
+  FROM lev l
+  LEFT JOIN within w ON w.fact = l.fact AND w.plan = l.plan AND w.dimension = l.dimension AND w.level = l.level
+  LEFT JOIN finest fi ON fi.fact = l.fact AND fi.plan = l.plan AND fi.dimension = l.dimension AND fi.level = l.level
+  GROUP BY 1, 2
+),
+fin AS (
+  SELECT fi.fact, fi.plan, string_agg(fi.level, ' × ' ORDER BY d.ord) AS finest_grain, COUNT(*) AS n_finest,
+         string_agg(CASE WHEN lv.fact IS NULL THEN fi.level END, ', ' ORDER BY d.ord) AS beyond
+  FROM finest fi LEFT JOIN dims.ref_dimension d ON d.dimension = fi.dimension AND d.level = fi.level
+  LEFT JOIN (SELECT DISTINCT fact, plan, dimension, level FROM lev) lv ON lv.fact = fi.fact AND lv.plan = fi.plan AND lv.dimension = fi.dimension AND lv.level = fi.level
+  GROUP BY 1, 2
+),
+against AS (
+  SELECT fn.fact, fn.plan, fn.finest_grain, fn.beyond, COALESCE(ol.within_all, TRUE) AS grain_within,
+         CASE WHEN ol.n_finest_held = fn.n_finest AND ol.n_distinct = fn.n_finest THEN CASE WHEN ol.n = fn.n_finest THEN 'same' ELSE 'twice' END
+              ELSE 'total' END AS grain_against
+  FROM fin fn LEFT JOIN own_lev ol ON ol.fact = fn.fact AND ol.plan = fn.plan
+),
 runs AS (SELECT p.process, o.type_code, o.type_name FROM dims.ref_process p JOIN dims.fact_owner o ON o.fact = p.setup_fact AND o.process = p.process),
 cells AS (
   SELECT b.fact, f.fact_name, b.plan, b.plan_name, b.plan_ord, b.process, f.owning_process, b.own, f.kind, f.ord,
          COALESCE(b.held_as, CASE WHEN rs.fact IS NOT NULL THEN 'rests_on' END, 'not_held') AS comes_by,
-         b.adjusted, b.taken_from, b.basis_fact, b.weighted_by, wn.fact_name AS weighted_by_name, rs.rested_by,
-         COALESCE(sd.grain, f.grain) AS grain, sd.grain IS NOT NULL AS grain_declared, sd.grain IS NOT NULL AND sd.grain IS DISTINCT FROM f.grain AS grain_differs,
+         b.adjusted, b.taken_from, b.basis_fact, b.weighted_by, wn.fact_name AS weighted_by_name, rs.rested_by, rs.rested_by_code,
+         ag.finest_grain, ag.grain_within, ag.grain_against, ag.beyond,
+         COALESCE(sd.grain, f.grain, ag.finest_grain) AS grain, sd.grain IS NOT NULL AS grain_declared, sd.grain IS NOT NULL AND sd.grain IS DISTINCT FROM f.grain AS grain_differs,
          COALESCE(t.reached AND ((COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE)) OR COALESCE(ra.reads, FALSE)), TRUE) AS grain_totals,
          CASE WHEN sd.grain IS NULL OR NOT t.reached THEN NULL WHEN COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE) THEN 'total' WHEN ra.reads THEN 'ratio' END AS grain_way,
          lo.totalled_over,
@@ -110,6 +159,7 @@ cells AS (
   LEFT JOIN rolled ru ON ru.fact = b.fact AND ru.plan = b.plan
   LEFT JOIN rate ra ON ra.fact = b.fact AND ra.plan = b.plan
   LEFT JOIN f wn ON wn.fact = b.weighted_by
+  LEFT JOIN against ag ON ag.fact = b.fact AND ag.plan = b.plan
   LEFT JOIN dims.fact_owner o ON o.fact = b.fact AND o.process = b.process
   LEFT JOIN runs w ON w.process = b.process
 )
@@ -117,7 +167,8 @@ SELECT c.fact, c.fact_name, c.plan, c.plan_name, c.plan_ord, c.process, c.owning
        c.adjusted, c.taken_from, s.plan_name AS taken_from_name,
        -- the plan it is taken from holds the fact, and at the fact's own grain: the grain refusal reads no other yet
        c.taken_from IS NULL OR (COALESCE(s.comes_by, '') IN ('source', 'worked', 'taken', 'allocated') AND NOT s.grain_declared) AS from_holds,
-       c.basis_fact, c.weighted_by, c.weighted_by_name, c.rested_by,
+       c.basis_fact, c.weighted_by, c.weighted_by_name, c.rested_by, c.rested_by_code,
+       c.finest_grain, c.grain_within, c.grain_against, c.beyond,
        c.grain, c.grain_declared, c.grain_differs, c.grain_totals, c.grain_way, c.totalled_over,
        c.owner_type, c.owner_name, c.falls_to, c.falls_to_name, c.whole,
        CASE WHEN r.plan IS NOT NULL THEN c.plan_read_against END AS read_against, CASE WHEN r.plan IS NOT NULL THEN c.plan_read_against_name END AS read_against_name

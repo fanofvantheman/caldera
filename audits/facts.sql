@@ -82,6 +82,12 @@ AUDIT (name fact_owner_named);
    a cell of the entitlements for a role type of that process. A whole whose members are facts may have none (ambiguity #373 (e)) */
 SELECT fact, plan, process, comes_by, rested_by FROM @this_model WHERE comes_by <> 'not_held' AND owner_type IS NULL AND NOT whole;
 
+AUDIT (name fact_grain_within_components);
+/* blocking: a fact calculated in a plan at a grain finer than what it is calculated from there — a level none of its
+   components is held at, nor totals to (ambiguity #404 (c)). Finer than its components is an allocation (DEC-20261218-01
+   point 7): say a coarser grain for it, or hold a component finer */
+SELECT fact, plan, grain, finest_grain FROM @this_model WHERE comes_by = 'worked' AND finest_grain IS NOT NULL AND NOT grain_within;
+
 AUDIT (name fact_taken_totals);
 /* blocking: a fact taken at a grain the owner's does not reach — a level no level of the owner's totals to; a dimension left
    out, or taken up a level, whose members do not add (a balance may be taken up a level, read at the end); or a rate with no
