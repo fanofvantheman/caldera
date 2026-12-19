@@ -84,6 +84,28 @@ def candidates(b: dict, bills: list[dict], prov: list[dict]) -> list[dict]:
             and x["key"] not in taken and x["key"] not in declined and erp_primary[x["key"]] == b["primary"]]
 
 
+def reading(b: dict) -> list[str]:
+    """Where a bill is put in use, said before it is taken out (as a source is, #334 (h)): each open plan whose bills in use
+    name it, with its periods, and each plan of one's own whose choices name it."""
+    from . import purchasing_plan as W
+    from . import reads
+    out = []
+    try:
+        rows = [r for r in q("select version_id, min(period) a, max(period) z from plan.bill_in_use where plant_code = ? and material_code = ? and bill_code = ? "
+                             "group by 1 order by 1", b["plant_code"], b["parent_material"], b["bill_code"])
+                if (reads.version(r["version_id"]) or {}).get("status") == "open"]
+    except Busy:
+        raise
+    except Exception:                                 # noqa: BLE001 — a warehouse before bills in use stood by plan
+        rows = []
+    names = reads.plan_codes()
+    out += [f"{names.get(r['version_id'], (r['version_id'], r['version_id']))[1]}, {r['a']}–{r['z']}" for r in rows]
+    for p in W.all_plans():
+        if any(x["plant_code"] == b["plant_code"] and x["material_code"] == b["parent_material"] and x["bill_code"] == b["bill_code"] for x in W.bills(p["id"])):
+            out.append(f"{p['name']}, a plan of {p['owner']}'s")
+    return out
+
+
 def compare(b: dict, others: list[dict]) -> list[dict]:
     """Planning's lines against each ERP bill's, component by component: one row a pair and component, its tie said."""
     out = []
@@ -130,6 +152,8 @@ PAGE = """<h1 title="What each product is made of at each plant: the bills the E
 <button class="act" name="match" value="{{ c.key }}">Match: this is that bill</button> <button class="act" name="decline" value="{{ c.key }}">Not this one</button></p>{% endfor %}
 <span class="small muted">Matched, the ERP's lines count from the next run: where they differ, plans that run on this bill move by the difference.</span></form>
 {% else %}<p class="small muted">No bill the ERP holds looks like this one yet.</p>{% endif %}{% endif %}
+{% if sel.where == 'anticipated' and may %}<form class="notice" method="post" action="{{ url_for('plan.bill_withdraw') }}"><input type="hidden" name="back" value="{{ here(bill=None) }}"><input type="hidden" name="key" value="{{ sel.key }}">
+<button class="act" onclick="return confirm({{ sel.out_says|tojson }})">Take it out</button> <span class="small muted">{{ sel.out_says }}</span></form>{% endif %}
 {% if pairs %}<h3>Line by line{{ ' — the matched pair' if sel.where == 'matched' else '' }}</h3>
 <form class="pickers" method="get" action="{{ url_for('plan.bills_of_materials') }}">{% for k, v in keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
 <label class="field small">Tie <select name="tie" onchange="this.form.submit()"><option value="">All</option>{% for k, v in ties.items() %}<option value="{{ k }}"{{ ' selected' if k == chosen.tie }}>{{ v }}</option>{% endfor %}</select></label><noscript><button class="act">Show</button></noscript></form>
@@ -203,7 +227,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             for c in cands:
                 rows = [r for r in pairs if r["erp_bill"] == c["bill_code"]]
                 c["same"], c["of"] = sum(r["tie"] == "same" for r in rows), len(rows)
-        elif sel and sel["where"] == "matched":
+        if sel and sel["where"] == "anticipated":
+            on = reading(sel)
+            alone = sel["primary"] and not [b for b in bills if b["plant_code"] == sel["plant_code"] and b["parent_material"] == sel["parent_material"]
+                                            and b["key"] != sel["key"] and b["where"] != "matched"]
+            sel["out_says"] = (f"{sel['bill_code']} is the product's only bill at the plant: write or match another before taking it out." if alone else
+                               (f"Taking {sel['bill_code']} out: " + ("; ".join(on) + " put it in use, and from the next run read the product's primary there instead." if on
+                                                                     else "no plan puts it in use.")
+                                + (" The ERP's primary stands for the product from then." if sel["primary"] else "")))
+        if sel and sel["where"] == "matched":
             pairs = compare(sel, [b for b in bills if b["key"] == sel["successor"]])
         if chosen["tie"]:
             pairs = [r for r in pairs if r["tie"] == chosen["tie"]]
@@ -286,6 +318,46 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             reviews.saved(who, main, FACT, head["plant_code"], reason=f"{head['bill_code']} of {head['parent_material']} {'written' if f.get('new') else 'saved'}")
         session.last = receipts.write("bill.save", who, f"{head['plant_code']}|{head['parent_material']}|{head['bill_code']}", checks, placed)
         session.say((f"{head['bill_code']} written — not yet in the ERP; plans count it from the next run" if f.get("new") else f"{head['bill_code']}: lines saved — plans count them from the next run")
+                    if placed else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
+        return redirect(back)
+
+    @bp.post("/supply/bill-register/withdraw")
+    def bill_withdraw():
+        """A bill planning holds taken out, when its recipe is dropped (as a source is, #329 (g), #334 (h)): one act — its header
+        placed again as withdrawn, and a row of the provisional register, kind `bill`, saying what read it. From the next run
+        no plan reads it; a bill in use naming it falls back to the product's primary. Only a bill not yet in the ERP and never
+        matched; never the product's only bill at the plant."""
+        f = request.form; who = who_fn(); back = f.get("back") or url_for("plan.bills_of_materials")
+        try:
+            bills, _, prov = on_file()
+            key = (f.get("key") or "").strip()
+            b = next((x for x in bills if x["key"] == key), None)
+            on = reading(b) if b else []
+        except Busy as e:
+            return busy("Bills of materials", e)
+        main = reads.default_version()
+        others = [x for x in bills if b and x["plant_code"] == b["plant_code"] and x["parent_material"] == b["parent_material"] and x["key"] != key and x["where"] != "matched"]
+        checks = [keeper(who, b["plant_code"] if b else None)[2],
+                  {"check": "a bill not yet in the ERP", "ok": bool(b) and b["where"] == "anticipated",
+                   "says": f"{b['bill_code']} is not yet in the ERP and was never matched" if b and b["where"] == "anticipated" else
+                   (f"{b['bill_code']} is {WHERE[b['where']]} — only a bill planning holds can be taken out" if b else f"{key or 'no bill'} is not on file")},
+                  {"check": "not the product's only bill", "ok": bool(b) and (not b["primary"] or bool(others)),
+                   "says": ("another bill of the product stands at the plant: " + ", ".join(x["bill_code"] for x in others)) if others else
+                           "the product's only bill at the plant — write or match another first" if b and b["primary"] else "not its primary"},
+                  reviews.check_open(main, FACT),
+                  {"check": "what read it", "ok": True, "flag": bool(on), "says": ("no longer read in " + "; ".join(on)) if on else "no plan puts it in use"}]
+        placed = receipts.judge(checks)
+        if placed:
+            at = dt.datetime.now().isoformat(timespec="seconds")
+            head = {k: b.get(k, "") for k in HEADS.columns} | {"approved": "Y" if b.get("approved") else "", "is_primary": "Y" if b.get("primary") else "",
+                                                               "status": "withdrawn", "reason": "taken out", "set_by": who, "set_on": at,
+                                                               "act_id": "BIL-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")}
+            HEADS.place([head], who)
+            PROVISIONAL.place([{"kind": "bill", "provisional_id": key, "successor_id": "", "share": "", "state": "taken out", "plan_id": "",
+                                "reason": "; ".join(on) or "put in use nowhere", "set_by": who, "set_on": at}], who)
+            reviews.saved(who, main, FACT, b["plant_code"], reason=f"{b['bill_code']} of {b['parent_material']} taken out")
+        session.last = receipts.write("bill.withdraw", who, key, checks, placed)
+        session.say((f"{b['bill_code']} taken out — " + (("no longer read in " + "; ".join(on)) if on else "no plan put it in use") + "; the figures follow at the next run")
                     if placed else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
         return redirect(back)
 
