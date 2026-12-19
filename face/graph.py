@@ -109,6 +109,7 @@ INCLUDES = {
     "balance": ("purchases_under_contract", "purchases_open_market", "material_transfers", "transfer_freight", "supply_allocation",
                 "lost_sales_material", "excess_material_write_off", "stock_above_cover"),
     "material_assumptions": ("purchase_prices", "supply_contracts", "expected_supply", "material_write_offs", "freight_rates"),
+    "g_pricing": ("sales_prices",),
 }
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are
 # the values the guide opens on — the time fence is an assumption not yet declared anywhere, so a stand-in.
@@ -466,44 +467,54 @@ function vmark(){ document.getElementById("pg-canvas").classList.toggle("alt", V
 // is acting. `deps` — what an object is worked from — is followed upstream at promotion; `derived` is calculated, never promoted.
 const ME = {{ me|tojson }} || "", MEN = ME.split("@")[0];
 const OBJ = {
-  g_demand: {label: "Demand", owner: "demand planning", may: /demand|^planner\./, what: "adjustments", calcsay: "Demand is put together from the baseline, what promotions add and these adjustments, in your plan as you hold it.", deps: ["g_base", "g_promo", "g_market", "g_pipeline"]},
-  g_base: {label: "Statistical baseline", owner: "demand planning", may: /demand|^planner\\./, deps: []}, g_promo: {label: "Trade promotions", owner: "trade marketing", may: /trade/, what: "promotion rates", calcsay: "What the promotions add is worked from the baseline you hold, at each promotion's rate on it.", deps: ["g_base"]},
-  g_pipeline: {label: "Innovation pipeline", owner: "portfolio marketing", may: /portfolio/, deps: ["g_launch"]},
-  g_launch: {label: "Launch assumptions", owner: "portfolio marketing", may: /portfolio/, deps: []},
+  g_demand: {label: "Demand", what: "adjustments", calcsay: "Demand is put together from the baseline, what promotions add and these adjustments, in your plan as you hold it.", deps: ["g_base", "g_promo", "g_market", "g_pipeline"]},
+  g_base: {label: "Statistical baseline", deps: []}, g_promo: {label: "Trade promotions", what: "promotion rates", calcsay: "What the promotions add is worked from the baseline you hold, at each promotion's rate on it.", deps: ["g_base"]},
+  g_pipeline: {label: "Innovation pipeline", deps: ["g_launch"]},
+  g_launch: {label: "Launch assumptions", deps: []},
   // a review holds no content of its own: it shows what feeds it, and how much of that is ready
-  g_review: {label: "Demand Review", owner: "the head of demand", review: true, meet: true, derived: true, deps: ["g_demand", "g_base", "g_promo", "g_market", "g_pipeline", "g_launch"]},
-  production: {label: "Production quantities", owner: "supply planning", may: /supply|plant/, deps: ["g_demand"]},
-  prod_assumptions: {label: "Production assumptions", owner: "supply planning", may: /supply|plant/, deps: []},
-  bom: {label: "Bills of materials", owner: "product development", may: /product/, deps: []},
-  opening: {label: "Opening balance", owner: "the IBP supply planning leader", may: /supply/, deps: [], note: "Yours to validate and push: which position the plan opens on. The transactions behind it are not yours."},
-  material_assumptions: {label: "Material assumptions", owner: "supply planning", may: /supply/, deps: []},
+  g_review: {label: "Demand Review", review: true, meet: true, derived: true, deps: ["g_demand", "g_base", "g_promo", "g_market", "g_pipeline", "g_launch"]},
+  production: {label: "Production quantities", deps: ["g_demand"]},
+  prod_assumptions: {label: "Production assumptions", deps: []},
+  bom: {label: "Bills of materials", deps: []},
+  opening: {label: "Opening balance", deps: [], note: "It says which position the plan opens on; the transactions behind it are never pushed."},
+  material_assumptions: {label: "Material assumptions", deps: []},
   g_receipts: {label: "Purchase receipts", derived: true, deps: ["balance"]},
   // the rest of the illustrative objects, so the marks can be seen along the whole ribbon
-  g_market: {label: "Market assumptions", owner: "marketing", may: /marketing/, deps: []},
-  g_policy: {label: "Stock policies", owner: "supply planning", may: /supply/, deps: []},
-  g_routing: {label: "Routings", owner: "logistics", may: /logistics/, deps: []},
-  g_pricing: {label: "Pricing and rebates", owner: "finance", may: /finance/, deps: []},
+  g_market: {label: "Market assumptions", deps: []},
+  g_policy: {label: "Stock policies", deps: []},
+  g_routing: {label: "Routings", deps: []},
+  g_pricing: {label: "Pricing and rebates", deps: []},
   g_drp: {label: "DRP", derived: true, deps: ["g_demand", "g_policy", "g_routing"]},
-  g_goods: {label: "Inventory", derived: true, deps: ["g_drp"]}, g_dist: {label: "Local Logistics", owner: "logistics", may: /logistics/, what: "capacity", calcsay: "The utilisation is worked from DRP's movements against this capacity, in your plan as you hold it.", deps: ["g_drp", "pallet"], note: "Its capacity is yours to push; the utilisation is calculated, never sent."},
-  storage: {label: "Storage", derived: true, deps: ["g_goods", "balance", "pallet"]}, pallet: {label: "Material master", owner: "master data", may: /master/, deps: []},
-  g_supplier: {label: "Supplier terms", owner: "supply planning", may: /supply/, deps: []},
-  g_payment: {label: "Payment terms", owner: "finance", may: /finance/, deps: []},
+  g_goods: {label: "Inventory", derived: true, deps: ["g_drp"]}, g_dist: {label: "Local Logistics", what: "capacity", calcsay: "The utilisation is worked from DRP's movements against this capacity, in your plan as you hold it.", deps: ["g_drp", "pallet"], note: "Its capacity is yours to push; the utilisation is calculated, never sent."},
+  storage: {label: "Storage", derived: true, deps: ["g_goods", "balance", "pallet"]}, pallet: {label: "Material master", deps: []},
+  g_supplier: {label: "Supplier terms", deps: []},
+  g_payment: {label: "Payment terms", deps: []},
   g_payables: {label: "Trade payables", derived: true, deps: ["g_receipts", "g_payment"]},
   g_cash: {label: "Cash paid", derived: true, deps: ["g_payables"]},
   // ours in the example, whoever is acting: what is promoted from it is the purchases in it — the balance itself is recalculated
-  balance: {label: "Material balance", owner: "material purchasing", may: /./, deps: ["production", "bom", "prod_assumptions", "opening", "material_assumptions"],
-    what: "purchases", note: "The purchases in it are yours to push; the balance itself is never sent — the main plan recalculates it."}};
+  balance: {label: "Material balance", deps: ["production", "bom", "prod_assumptions", "opening", "material_assumptions"],
+    what: "purchases", note: "The balance itself is never sent — the main plan recalculates it."}};
+// who answers for an object and who may push it are read from the facts it includes (ambiguity #401): the owner of each in the
+// plan's process, and whether the person prepares it anywhere — worked on the server. A review is a process: whoever may close
+// it runs it. An object that includes no fact names nobody and offers no push.
+const FOF = k => (D.facts || {})[k] || [], isReview = k => { const n = D.nodes.find(x => x.key === k); return !!(n && n.kind === "review"); };
+const owners = k => isReview(k) ? (D.review_by ? [D.review_by] : []) : [...new Set(FOF(k).map(f => f.owner).filter(x => x))], ownSay = k => owners(k).join(", ");
+const can = k => isReview(k) ? !!D.closes : FOF(k).some(f => f.mine);
+const factList = fs => fs.map(f => f.name.toLowerCase()).join(", ");
+const theirs = k => FOF(k).filter(f => !f.mine), notCarried = k => theirs(k).length ? "not carried: " + theirs(k).map(f => f.name.toLowerCase() + " (" + (f.owner || "nobody yet") + ")").join(", ") : "";
+const pushSay = k => (theirs(k).length ? "You may push " + factList(FOF(k).filter(f => f.mine)) + "; " + notCarried(k) + "." : "You may push this.") + (OBJ[k].note ? " " + OBJ[k].note : "");
 const MKEY = "pg-main:" + {{ plan_code|tojson }};
 let MAIN = {rev: {}, by: {}, receipts: null, log: []};
 try { const x = JSON.parse(localStorage.getItem(MKEY) || "null"); if (x && x.rev) MAIN = x; } catch (e) {}
+if (!MAIN.byv){ MAIN.by = {}; MAIN.byv = 1; }      // who pushed was once typed with the object; now read from its facts (ambiguity #401)
 const msave = () => { try { localStorage.setItem(MKEY, JSON.stringify(MAIN)); } catch (e) {} };
 // so the four states are there to be seen on arrival, the acted main plan starts a step ahead on three objects and Base
 // starts changed on several: demand plan and bill of materials ↓, material assumptions !, production quantities ↓ ! — and
 // a scatter on the illustrative objects either side
 if ((MAIN.seed || 0) < 3){ MAIN.seed = 3;
   // the material balance, ours in this example: newer purchases in the main plan, and — the plan balanced, shown on Base — changed here
-  if ((MAIN.rev.balance || 1) < 2 && !MAIN.receipts){ MAIN.rev.balance = 2; MAIN.by.balance = "another planner, material purchasing"; MAIN.receipts = {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; }
-  if (!V.p.base) V.p.base = {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; ["g_demand", "bom", "production", "g_market", "g_payment"].forEach(k => { MAIN.rev[k] = Math.max(MAIN.rev[k] || 1, 2); MAIN.by[k] = MAIN.by[k] || "another planner, " + OBJ[k].owner; });
+  if ((MAIN.rev.balance || 1) < 2 && !MAIN.receipts){ MAIN.rev.balance = 2; MAIN.by.balance = "another planner" + (ownSay("balance") ? ", " + ownSay("balance") : ""); MAIN.receipts = {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; }
+  if (!V.p.base) V.p.base = {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; ["g_demand", "bom", "production", "g_market", "g_payment"].forEach(k => { MAIN.rev[k] = Math.max(MAIN.rev[k] || 1, 2); MAIN.by[k] = MAIN.by[k] || "another planner" + (ownSay(k) ? ", " + ownSay(k) : ""); });
   V.c = V.c || {}; const b = V.c.base = V.c.base || {pulled: {}, mod: {}, base: null}; b.mod.material_assumptions = true; b.mod.production = true; b.mod.g_policy = true; b.mod.g_supplier = true; b.mod.g_payment = true;
   try { localStorage.setItem(MKEY, JSON.stringify(MAIN)); localStorage.setItem(VKEY, JSON.stringify(V)); } catch (e) {} vhome(); }
 // (what was first kept against purchase receipts is the material balance's)
@@ -511,7 +522,6 @@ if (MAIN.rev.g_receipts){ MAIN.rev.balance = Math.max(MAIN.rev.balance || 1, MAI
   Object.values(V.c || {}).forEach(c => { if (c.pulled.g_receipts){ c.pulled.balance = c.pulled.g_receipts; delete c.pulled.g_receipts; } }); }
 const rev = k => MAIN.rev[k] || 1, same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
 function vc(){ V.c = V.c || {}; return V.c[V.cur] = V.c[V.cur] || {pulled: {}, mod: {}, base: null}; }
-const can = k => !!(OBJ[k].may && OBJ[k].may.test(ME));
 const upstream = k => { const out = []; (function go(x){ OBJ[x].deps.forEach(d => { if (out.indexOf(d) < 0){ out.push(d); go(d); } }); })(k); return out; };
 // an object's state: newer content in the main plan (up), changed here (mod). A calculated object shows what its inputs show
 // ---- a planner's own state of the plan's inputs, held on the server as versions of facts
@@ -567,7 +577,7 @@ function csum(k){ const o = OBJ[k], st = cstate(k);
 let ASK = null, PR = null;                     // a pull or reset waiting to be confirmed; the promotion dialogue open
 function doPull(k){ if (OWNS(k)){ act({act: "pull", item: k}); return; } vc().pulled[k] = rev(k); delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ vc().base = MAIN.receipts; P = unpackP(MAIN.receipts); G = null; } }
 function doReset(k){ if (OWNS(k)){ act({act: "revert", item: k}); return; } delete vc().mod[k]; if (k === "opening") delete vc().open; if (k === "balance"){ P = unpackP(vc().base); G = null; } }
-function publish(k){ MAIN.rev[k] = rev(k) + 1; MAIN.by[k] = k === "opening" ? OBJ[k].owner : "another planner, " + (OBJ[k].owner || "elsewhere"); if (k === "opening") MAIN.open = latest(MAIN.open.ok);
+function publish(k){ MAIN.rev[k] = rev(k) + 1; MAIN.by[k] = "another planner" + (ownSay(k) ? ", " + ownSay(k) : ""); if (k === "opening") MAIN.open = latest(MAIN.open.ok);
   if (k === "balance") MAIN.receipts = MAIN.receipts ? null : {action: "propose_purchases", scope: null, fence: 2, uplift: 5, cpi: false, set: null}; }
 // promotion: prevented without the right; a newer revision of the same object settled first; a difference upstream warned of
 function promote(k){ const st = cstate(k); if (!can(k) || !st.mod) return;
@@ -584,6 +594,7 @@ function doPromote(k, warned){ const deps = upstream(k).map(d => ({k: d, held: v
     const ms = P ? M.filter(inP) : [], prs = ms.map(x => propose(x, P.fence, P.uplift));
     did = "The purchases in it were pushed (version " + rev(k) + ")."; did += !P ? " The main plan recalculated the balance without the purchases that had been there." : " The main plan recalculated the balance: " + prs.reduce((t, r) => t + r.q.filter(x => x > 0).length, 0) + " receipts worth " + num(prs.reduce((t, r) => t + r.value, 0), "$") + " added, on " + ms.length + " of " + M.length + " materials."; }
   else did += " What is calculated from it was recalculated there.";
+  if (theirs(k).length) did += " It carried " + factList(FOF(k).filter(f => f.mine)) + "; " + notCarried(k) + ".";
   const rec = {who: ME, what: k, rev: rev(k), when: new Date().toISOString(), deps: deps, warned: !!warned}; MAIN.log.push(rec);
   PR = {k: k, kind: "done", did: did, rec: rec}; }
 function promo(){ const k = PR.k, o = OBJ[k], go = b => "<div class='go'>" + b.map(x => "<button type='button' data-c='" + x[0] + "' data-k='" + k + "' class='" + (x[2] ? "main" : "") + "'>" + x[1] + "</button>").join("") + "</div>";
@@ -608,8 +619,8 @@ if (!MAIN.proc){ const inH = h => new Date(Date.now() + h * 36e5).toISOString();
     g_payment: {due: inH(-3.2), started: 1}}; msave(); }
 { const inH = h => new Date(Date.now() + h * 36e5).toISOString(), more = {g_base: {due: inH(-90), started: 1, done: inH(-96), locked: 1}, g_promo: {due: inH(30), started: 1}, g_review: {due: inH(70), started: 1}, g_pipeline: {due: inH(-8), started: 1, done: inH(-20)}, g_launch: {due: inH(20)}};
   let n = 0; for (const k in more) if (!MAIN.proc[k]){ MAIN.proc[k] = more[k]; n++; }
-  if (n){ MAIN.rev.g_pipeline = Math.max(rev("g_pipeline"), 2); MAIN.by.g_pipeline = "another planner, portfolio marketing"; V.c = V.c || {}; (V.c.base = V.c.base || {pulled: {}, mod: {}, base: null}).mod.g_launch = true; msave(); } }
-const lead = () => /^gm@|head\.|manager|director/.test(ME);
+  if (n){ MAIN.rev.g_pipeline = Math.max(rev("g_pipeline"), 2); MAIN.by.g_pipeline = "another planner"; V.c = V.c || {}; (V.c.base = V.c.base || {pulled: {}, mod: {}, base: null}).mod.g_launch = true; msave(); } }
+const lead = () => !!D.closes;      // locking and ratifying fall to whoever may close the review (ambiguity #401 (c))
 const fmtD = d => new Date(d).toLocaleDateString("en-AU", {day: "2-digit", month: "short"}), fmtDT = d => new Date(d).toLocaleString("en-AU", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"});
 function pstate(k){ const p = MAIN.proc[k]; if (!p) return null; const now = Date.now(), due = +new Date(p.due), h = (due - now) / 36e5; let tone, says, text;
   if (p.done){ tone = "done"; says = p.ratified ? "ratified" : p.locked ? "completed and locked" : "completed"; text = fmtD(p.due); }
@@ -629,7 +640,7 @@ function pill(s, x, y, scale, anchor, lead0, tail){ const text = (lead0 || "") +
   if (s.p.ratified) t.appendChild(el("path", {d: "M-2.4,.4l1.7,1.8l3.2,-3.8", transform: "translate(" + gx + " 0)"}));
   return t; }
 function procPart(k){ const s = pstate(k); if (!s) return ""; const o = OBJ[k], p = s.p, line = t => "<p class='line'><span>" + t + "</span></p>", a = (c, t) => "<a href='#' data-c='" + c + "' data-k='" + k + "'>" + t + "</a>";
-  let h = "<p class='part'>Process</p>" + line("Integrated business planning, this cycle · <b>" + esc(s.says) + "</b>") + line("Due " + fmtDT(p.due) + " · accountable: " + esc(o.owner)) +
+  let h = "<p class='part'>Process</p>" + line("Integrated business planning, this cycle · <b>" + esc(s.says) + "</b>") + line("Due " + fmtDT(p.due) + " · accountable: " + esc(ownSay(k) || "nobody yet — it includes no fact")) +
     (p.done ? line("Completed " + fmtDT(p.done) + (p.ratified ? " · ratified" : "")) : "") + (p.locked ? line("<b>Locked</b>: nothing more is pushed to the main plan until it is unlocked. Work in My plan goes on.") : "");
   const ops = [];
   if (can(k)) ops.push(p.done ? (p.locked ? "<span class='off'>Reopen</span>" : a("p-reopen", "Reopen")) : a("p-done", "Mark complete"));
@@ -651,9 +662,9 @@ function content(k){ const o = OBJ[k]; if (!o || LOOK) return ""; const st = cst
     : "From the main plan, version " + (vc().pulled[k] || 1) + (st.up ? " · <b>↓ version " + rev(k) + " is there now</b>, " + esc(MAIN.by[k] || "") : " · the latest"));
   if (k === "opening"){ const mine = (vc().open && vc().open.src) || {};
     h += "<table class='pick src'><thead><tr><th>Source</th><th>As at</th><th>Refreshed</th><th></th></tr></thead><tbody>" + SOURCES.map(x => { const e = osrc(x); return "<tr><td>" + esc(x) + "</td><td>" + (e ? esc(dm(e.asat)) : "<b>not loaded</b>") + "</td><td>" + (e ? esc(fmtDT(e.ref)) : "–") + "</td><td>" + (x in mine ? "my plan" : "main plan") + "</td></tr>"; }).join("") + "</tbody></table>";
-    h += line((MAIN.open.ok ? "The main plan's position is reconciled and validated by " : "The main plan's position is not yet reconciled and validated by ") + esc(o.owner) + "." + (can(k) ? " " + a("valid", MAIN.open.ok ? "Withdraw" : "Mark validated") : "")); }
+    h += line((MAIN.open.ok ? "The main plan's position is reconciled and validated" : "The main plan's position is not yet reconciled and validated") + (ownSay(k) ? " by " + esc(ownSay(k)) : "") + "." + (can(k) ? " " + a("valid", MAIN.open.ok ? "Withdraw" : "Mark validated") : "")); }
   if (st.mod) h += line("<b>! Changed here</b>" + (k === "balance" ? (P ? ": " + (P.action.plain ? "the plan balanced" : "purchases proposed") : ": what was pulled is removed") : "") + ", not in the main plan.");
-  h += line(o.fixed ? esc(o.fixed) : can(k) ? (o.note || "You may push this.") : "Pushed by " + esc(o.owner) + "; you may pull and reset.");
+  h += line(o.fixed ? esc(o.fixed) : can(k) ? esc(pushSay(k)) : owners(k).length ? "Pushed by " + esc(ownSay(k)) + "; you may pull and reset." : "It includes no fact yet, so nobody pushes it; you may pull and reset.");
   if (ASK === "pull:" + k || ASK === "reset:" + k) return h + "<p class='line ask'>" + (ASK[0] === "p" ? "Pulling" : "Resetting") + " discards what is changed here. " + a(ASK[0] === "p" ? "pull!" : "reset!", ASK[0] === "p" ? "Pull" : "Reset") + " · " + a("no", "Keep mine") + "</p>";
   h += "<p class='line ops'>" + (k === "opening" ? a("refresh", "Refresh" + (S.layer.opening ? " " + esc(S.layer.opening) : " every source")) + " · " : "") + (st.up ? a("pull", "Pull") : "<span class='off'>Pull</span>") + " · " + (st.mod ? a("reset", "Reset") : "<span class='off'>Reset</span>") + " · " + (can(k) && st.mod ? a("promote", "Push") : "<span class='off'>Push</span>") + "</p>";
   if (OWNS(k)) return h + (arrivalsOf(k).length ? "<p class='line sim'>Demonstration: " + arrivalsOf(k).map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a>").join(" · ") + "</p>" : "") +
@@ -1392,7 +1403,7 @@ function fill(box, k){ const shut = (D.closed || {})[k];
       ", seen only by " + esc(shut.who.join(", ") || "nobody yet") + ".</p><p class='part'>Facts</p><p class='line'>" + fs0.map(f => "<a href='" + esc(f.url) + "'>" + esc(f.name) + "</a>").join(" · ") + "</p>"; return; }
   fill0(box, k); const n = at(k); if (n && n.kind === "review") return; const fs = (D.facts || {})[k] || [];
   const via = (D.closed_via || {})[k]; if (via && via.length) box.insertAdjacentHTML("beforeend", "<p class='what'>Worked from or valued at a controlled fact — " + esc(via.join(", ")) + ": its figures here are shown.</p>");
-  box.insertAdjacentHTML("beforeend", "<p class='part'>Facts</p><p class='line'>" + (fs.length ? fs.map(f => "<a href='" + esc(f.url) + "'>" + esc(f.name) + "</a>").join(" · ") : "<span>none declared for it yet</span>") + "</p>"); }
+  box.insertAdjacentHTML("beforeend", "<p class='part'>Facts</p>" + (fs.length ? "<table class='pick'><thead><tr><th>Fact</th><th>Kind</th><th>Who answers for it</th><th>Yours</th></tr></thead><tbody>" + fs.map(f => "<tr><td><a href='" + esc(f.url) + "'>" + esc(f.name) + "</a></td><td>" + esc(f.kind) + "</td><td>" + esc(f.owner || "nobody yet") + "</td><td>" + (f.mine ? "yes" : "") + "</td></tr>").join("") + "</tbody></table>" : "<p class='line'><span>none declared for it yet — nobody answers for it, and nobody pushes it</span></p>")); }
 // what a node holds, written into a box: its dialog, or — the node brought forward — the shape itself
 function fill0(box, k){
   if (at(k) && at(k).ghost){ const o = OBJ[k]; let h = "<h3>" + esc((o && o.review && o.label) || at(k).label) + "</h3>";
@@ -1575,6 +1586,20 @@ def not_in_erp_marks(version: str | None, plants: dict[str, str]) -> dict[str, s
     out = {k: f"Part of this is worked from a bill not yet in the ERP — {said}" for k in worked_from("bom")[1:]}
     out["bom"] = f"{n} bill{'s' if n != 1 else ''} not yet in the ERP {'are' if n != 1 else 'is'} made on in this plan — {said}"
     return out
+
+
+def object_people(who: str | None, process: str, placed: dict) -> tuple[dict[str, list[dict]], str | None, bool]:
+    """Who answers for each object and who may push it, read from the facts it includes (ambiguity #401): each fact, what it is
+    called, its kind, the role type that owns it in the plan's process, and whether the person prepares it anywhere — a push
+    from the graph carries the person's facts and nobody else's. And for a review, which is a process: who may close it, read
+    from the entitlement on the process (#401 (c)), and whether the person may."""
+    from flask import url_for
+    owner = {r["fact"]: r["type_name"] for r in q("select fact, type_name from dims.fact_owner where process = ?", process)}
+    rows = {r["fact"]: r for r in q("select fact, fact_name, kind from dims.ref_fact")}
+    facts = {k: [{"name": rows[f]["fact_name"], "url": url_for("plan.fact_library_fact", fact=f), "kind": "Calculated" if rows[f]["kind"] == "calculated" else "Standing",
+                  "owner": owner.get(f) or "", "mine": bool(who and reads.prepares(who, f))} for f in fs if f in placed and f in rows] for k, fs in INCLUDES.items()}
+    close = next((r["close_fact"] for r in q("select close_fact from dims.ref_process where process = ?", process)), None)
+    return facts, owner.get(close) if close else None, bool(who and close and reads.prepares(who, close))
 
 
 def lines() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
@@ -2762,7 +2787,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 for key, no, tip, says in (
                     ("baseline", 1, "Statistical baseline — the demand the history alone would predict, before anyone has added what they know. Everything else in demand is an addition to it or a correction of it.",
                      "Fitted from what has shipped, product by delivery point, with promotion weeks and the week after each taken out — so it holds no promotional uplift, and promotions are measured against it. Read from the plan's demand layers, in cases."),
-                    ("promos", 6, "Trade promotions — the cases the planned promotions add to the baseline, in the periods they run. It is what trade marketing is answerable for in the demand.",
+                    ("promos", 6, "Trade promotions — the cases the planned promotions add to the baseline, in the periods they run. It is the part of demand the promotions answer for.",
                      "What each planned promotion adds, net, over the statistical baseline in its window; its return is worked on the same baseline cases. The two are planned side by side — neither waits for the other. Read from the plan's demand layers, in cases."),
                     ("demand", 0, "Demand — what customers are expected to take in each period: the baseline with everything the business has added to it. It is what the rest of the plan is worked out from.",
                      "The total of the plan's demand layers, in cases, before any limit of supply.")):
@@ -2927,7 +2952,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             d["gaps"] = gz
             # the facts each object includes (ambiguity #368), by what each is called, each a way to the Fact library
             placed, fname = included_in(), {r["fact"]: r["fact_name"] for r in q("select fact, fact_name from dims.ref_fact")}
-            d["facts"] = {k: [{"name": fname[f], "url": url_for("plan.fact_library_fact", fact=f)} for f in fs if f in placed] for k, fs in INCLUDES.items()}
+            d["facts"], d["review_by"], d["closes"] = object_people(who_fn(), (v or {}).get("process") or "ibp", placed)
             # the look-again mark on an object (ambiguity #394 (d)): any fact it includes marked at any place in the main plan the
             # graph is open on, each fact and place in its note; an object including no fact shows none
             from . import again
