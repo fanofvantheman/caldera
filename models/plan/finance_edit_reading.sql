@@ -5,7 +5,7 @@
    figure whose source has moved since it was typed is marked. A volume is kept as its difference from the demand plan
    when it was typed (plan.ref_grid_measure.kept), so it stands at what was typed plus what the demand plan has moved
    since (`value_now`); a price stands at the value typed. */
-MODEL (name plan.finance_edit_reading, kind FULL, grain (edit_id), audits (finance_figure_holds, finance_revenue_is_volume_times_price, finance_volume_is_original_plus_adjustment));
+MODEL (name plan.finance_edit_reading, kind FULL, grain (edit_id), depends_on (plan.finance_edit_cell, plan.finance_plan), audits (finance_figure_holds, finance_revenue_is_volume_times_price, finance_volume_is_original_plus_adjustment));
 WITH e AS (SELECT * FROM plan.finance_edit),
 node AS (
   SELECT e.edit_id, COUNT(*) AS n_cells, COUNT(f.source_cases) AS n_fed,
