@@ -36,7 +36,7 @@
    list below; only a standing fact can be on it. Where its figures are tied, the tables they are held in say the same — no
    plan on any of them; and a fact whose tied figures are all in tables with no plan is on the list (macros/facts.py). */
 MODEL (name dims.ref_fact, kind FULL, grain (fact), depends_on (dims.ref_review),  -- its audit reads the reviews
-       audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known, fact_no_plan_known));
+       audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known, fact_no_plan_known, fact_pnl_line_known));
 WITH t AS (SELECT * FROM (VALUES
   -- the demand plan's layer 1, beneath the forecast (ambiguity #406)
   ('baseline_volume',          'Baseline volume',       'calculated', NULL, 1, 'ibp', 'Demand'),
@@ -81,6 +81,8 @@ WITH t AS (SELECT * FROM (VALUES
   -- worked from the two
   ('sales_prices',             'Sales prices', 'standing',   NULL, 33, 'ibp',       'Demand'),
   ('revenue',                  'Revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
+  -- volume at the list price, before promotions and terms: the revenue line, net revenue's beside it (ambiguity #410 (1))
+  ('gross_revenue',            'Gross revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
   ('material_transfers',       'Material transfers between plants', 'calculated', 'register.supply_plan.maintain', 17, 'ibp', 'Materials'),
   ('material_write_offs',      'Material write-off assumptions',             'standing',   NULL, 26, 'ibp', 'Materials'),
   ('supply_contracts',         'Supply contracts',   'standing',   NULL, 24, 'ibp', 'Materials'),
@@ -140,6 +142,7 @@ s AS (SELECT * FROM (VALUES
   ('inventory_valuation',      'consumption', 'none', NULL, NULL, NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
   ('sales_prices',             'atomic', 'none', '$ a case, net of terms', NULL, NULL, 'What a case of each product sells for to each customer in a period, after the terms agreed with them: the price lists and the terms as they stand.'),
   ('revenue',                  'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at their price, by product and period: net sales.'),
+  ('gross_revenue',            'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at the list price, before promotions and terms, by product and period: gross sales. Promotions and terms take it to net sales.'),
   ('material_transfers',       'atomic', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
   ('intercompany_material_sales', 'calculated', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
   ('material_write_offs',      'atomic', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
@@ -168,7 +171,19 @@ s AS (SELECT * FROM (VALUES
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
 -- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes
 n AS (SELECT * FROM (VALUES ('raw_material_cover'), ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
-  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices')) AS n (fact))
+  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices')) AS n (fact)),
+-- the line of the statement each fact carries money into (ambiguity #410): one or none (dims.ref_pnl_line). A rate is on the line of
+-- what it prices; a quantity valued at a rate, on the line its money reaches. None: no reading in money, or money that is no
+-- trial-balance number — lost sales, a gap judged, a sale between the business's own companies, a transfer at cost (CH, 2026-12-20)
+m AS (SELECT * FROM (VALUES
+  ('gross_revenue', 'revenue'),
+  ('revenue', 'net_revenue'), ('sales_prices', 'net_revenue'),
+  ('standard_cost', 'cost_of_goods'), ('bills_in_use', 'cost_of_goods'), ('shrinkage_expense', 'cost_of_goods'), ('material_write_offs', 'cost_of_goods'),
+  ('excess_material_write_off', 'cost_of_goods'), ('finished_stock_past_life', 'cost_of_goods'),
+  ('purchase_prices', 'variance'), ('raw_material_average_cost', 'variance'), ('purchases_under_contract', 'variance'), ('purchases_open_market', 'variance'),
+  ('manufacturing_overhead', 'variance'), ('labour_rates', 'variance'), ('raw_material_requirements', 'variance'),
+  ('transfer_freight', 'below_gross_profit'), ('freight_rates', 'below_gross_profit'), ('overflow_storage_rates', 'below_gross_profit'),
+  ('inventory_valuation', 'balance_sheet'), ('raw_material_opening_stock', 'balance_sheet')) AS m (fact, pnl_line))
 SELECT t.fact, t.fact_name,
        -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)): each part its dimension and level in the
        -- register's words, its role after it where the fact holds the level twice (#408 (f))
@@ -183,8 +198,8 @@ SELECT t.fact, t.fact_name,
        -- a reading's unit is its figure's wherever a figure is tied (ambiguity #373 (a)); the words below only where none is
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'physical'), s.physical) AS physical,
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'financial'), s.financial) AS financial,
-       s.valued_in, s.gap_kind,
+       s.valued_in, s.gap_kind, m.pnl_line, m.pnl_line IS NULL OR m.pnl_line IN (SELECT pnl_line FROM dims.ref_pnl_line) AS pnl_line_known,
        CASE WHEN t.kind = 'administrative' THEN NULL ELSE t.fact IN (SELECT fact FROM n) END AS no_plan,
        (SELECT COUNT(*) FROM n WHERE n.fact NOT IN (SELECT fact FROM t)) = 0 AS no_plan_listed_known,
        s.fact IS NOT NULL AS shaped, (s.valued_in IS NULL OR s.valued_in IN (SELECT measure FROM dims.ref_gap_measure)) AS valued_known
-FROM t LEFT JOIN s USING (fact)
+FROM t LEFT JOIN s USING (fact) LEFT JOIN m USING (fact)

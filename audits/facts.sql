@@ -203,3 +203,7 @@ AUDIT (name bill_line_known);
 /* blocking: a bill's parent or component the material master does not hold, or a material that is, followed through the bills
    at a plant, a component of itself (ambiguity #411 (b)) */
 SELECT plant_code, bill_code, parent_material, component_material FROM @this_model WHERE NOT materials_known OR NOT acyclic;
+
+AUDIT (name fact_pnl_line_known);
+/* blocking: a fact placed on a line of the statement the register of lines does not have (ambiguity #410 (b)) */
+SELECT fact, pnl_line FROM @this_model WHERE NOT pnl_line_known;

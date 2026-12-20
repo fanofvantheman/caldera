@@ -345,6 +345,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "standard_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #371
     # CH's case of a fact in two processes (ambiguity #395 (g), #396 (a)): the price is IBP's, entered by Commercial finance
     "sales_prices": {"COMMERCIAL_FINANCE": "prepare"}, "revenue": {"FINANCIAL_PLANNER": "prepare"},
+    "gross_revenue": {"FINANCIAL_PLANNER": "prepare"},      # beside net revenue (ambiguity #410 (1))
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
     "product_class": {"HEAD_OF_DEMAND": "prepare"},
@@ -374,7 +375,7 @@ OWNED_IN_ANOTHER_PROCESS = {
                           "raw_material_opening_stock", "raw_material_in_transit", "expected_supply"),
     # integrated business planning: finance's facts it reads — the standard and the average cost its quantities are valued at
     "COMMERCIAL_FINANCE": ("standard_cost", "raw_material_average_cost"),
-    "HEAD_OF_DEMAND": ("revenue",),      # answers for the demand plan valued, and enters nothing of it
+    "HEAD_OF_DEMAND": ("revenue", "gross_revenue"),      # answers for the demand plan valued, and enters nothing of it
 }
 
 

@@ -140,6 +140,8 @@ WITH r AS (SELECT * FROM (VALUES
   -- revenue is the volume at the price (DEC-20261218-01; ambiguity #395 (g))
   ('revenue',                     'uses',            'worked_from',          'demand_forecast'),
   ('revenue',                     'uses',            'worked_from',          'sales_prices'),
+  ('gross_revenue',               'uses',            'worked_from',          'demand_forecast'),
+  ('gross_revenue',               'uses',            'worked_from',          'sales_prices'),
   ('lost_sales_material',         'part_of',         NULL,                   'lost_sales'),
   ('lost_sales_production',       'part_of',         NULL,                   'lost_sales'),
   -- the rate each quantity's value is worked at (ambiguity #374 (d)); intercompany sales has none: its figure is already money
