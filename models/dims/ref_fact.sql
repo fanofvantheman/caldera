@@ -35,6 +35,8 @@
 MODEL (name dims.ref_fact, kind FULL, grain (fact), depends_on (dims.ref_review),  -- its audit reads the reviews
        audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known, fact_no_plan_known));
 WITH t AS (SELECT * FROM (VALUES
+  -- the demand plan's layer 1, beneath the forecast (ambiguity #406)
+  ('baseline_volume',          'Baseline volume',       'calculated', NULL, 1, 'ibp', 'Demand'),
   ('demand_forecast',          'Sales demand forecast', 'calculated', NULL, 1, 'ibp', 'Demand'),
   ('production_quantities',    'Production quantities',    'calculated', NULL, 7, 'ibp', 'Supply'),
   ('raw_material_requirements','Raw material requirements',    'calculated', NULL, 14, 'ibp', 'Materials'),
@@ -107,6 +109,7 @@ WITH t AS (SELECT * FROM (VALUES
   ('financial_review_reopen',  'Reopening the finance review',          'administrative', NULL, 96, 'financial', NULL)
 ) AS t (fact, fact_name, kind, right_verb, ord, process, business_process)),
 s AS (SELECT * FROM (VALUES
+  ('baseline_volume',          'step', NULL, NULL, NULL, NULL, 'The cases each customer would buy of each product in each period with nothing planned on top: the forecasting system''s run for the accounts it sends, our own calculation from history for the rest.'),
   ('demand_forecast',          'managed', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
   ('production_quantities',    'managed', NULL, 'none', NULL, NULL, 'The cases each plant is to make of each product in each period.'),
   ('raw_material_requirements','step', NULL, '$', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),

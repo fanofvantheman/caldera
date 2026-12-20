@@ -308,6 +308,7 @@ PLANNING_ASSIGNMENTS = [
 ]
 PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and it is the only level — a fact carries its owner and nothing else (#363); fact and type of one process; seeing a screen is the screen's right (#357)
     "demand_forecast": {"DEMAND_PLANNER": "prepare"},
+    "baseline_volume": {"DEMAND_PLANNER": "prepare"},      # layer 1, which the demand planner enters and decides already (ambiguity #406)
     "production_quantities": {"PLANT_MANAGER": "prepare"},
     "raw_material_requirements": {"SUPPLY_PLANNER": "prepare"},
     "planned_requirement": {"PURCHASING_MANAGER": "prepare"},      # the plant's materials planner holds the requirement as planned (ambiguity #387 (a))

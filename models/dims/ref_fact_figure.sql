@@ -7,6 +7,7 @@
    Refused by the build: a table or a column named that is not there, a reading said twice. */
 MODEL (name dims.ref_fact_figure, kind FULL, grain (fact, reading), audits (fact_figure_there));
 SELECT * FROM (VALUES
+  ('baseline_volume',           'physical',  'plan.unconstrained_demand',   'baseline_cases',           NULL,   'cases'),
   ('demand_forecast',           'physical',  'plan.unconstrained_demand',   'cases',                    NULL,   'cases'),
   ('demand_forecast',           'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net sales'),
   ('production_quantities',     'physical',  'plan.production_requirement', 'quantity',                 NULL,   'cases'),

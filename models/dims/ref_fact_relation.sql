@@ -22,6 +22,7 @@
    Null: what stands before the first push is what the plan was started with, or the world supplied. */
 MODEL (name dims.ref_fact_relation, kind FULL, grain (fact, relation, other_fact), audits (fact_relation_known, fact_worked_from_no_loop));
 WITH r AS (SELECT * FROM (VALUES
+  ('demand_forecast',             'uses',            'worked_from',          'baseline_volume'),      -- layer 1 beneath the layers above it (ambiguity #406)
   ('production_quantities',       'uses',            'worked_from',          'demand_forecast'),
   ('production_quantities',       'uses',            'worked_from',          'inventory_targets'),
   ('raw_material_requirements',   'uses',            'worked_from',          'production_quantities'),

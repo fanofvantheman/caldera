@@ -11,6 +11,9 @@
    (dims.ref_fact), in their order. Refused: a dimension or level the list does not hold; after the run, a column not in the fact's figures (macros/facts.py). */
 MODEL (name dims.ref_fact_dimension, kind FULL, grain (fact, dimension, column_name), audits (fact_dimension_known));
 WITH t AS (SELECT * FROM (VALUES
+  ('baseline_volume',           'product',          'product',          'material_code',  'add'),
+  ('baseline_volume',           'customer',         'customer',         'account_code',   'add'),
+  ('baseline_volume',           'period',           'period',           'period',         'add'),
   ('demand_forecast',           'product',          'product',          'material_code',  'add'),
   ('demand_forecast',           'customer',         'customer',         'account_code',   'add'),
   ('demand_forecast',           'period',           'period',           'period',         'add'),
