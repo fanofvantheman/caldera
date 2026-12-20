@@ -144,7 +144,7 @@ s AS (SELECT * FROM (VALUES
   ('transfer_freight',         'managed', 'none', NULL, 'opex', NULL, 'What each transfer between plants costs to move: the pallets moved at the lane''s rate, or what logistics typed over it.'),
   ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or another bill of the product.'),
   ('expected_supply',          'given', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
-  ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a case of each product takes of each key component at each plant, by bill.'),
+  ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a unit of each material made takes of each key component at each plant, by bill: a case of a product, or a unit of a material made from another. A component made at the plant has a bill of its own, so a product is read down to what is bought.'),
   ('supply_allocation',        'managed', NULL, 'none', NULL, NULL, 'What a key raw material at a plant is given to in a period: made into another material, packed beyond demand, shared among the products that take it where there is not enough for all, or sold.'),
   ('customer_class',           'given', 'none', 'none', NULL, NULL, 'The class of each customer, A to D: the order a shortage is cut in.'),
   ('product_class',            'given', 'none', 'none', NULL, NULL, 'The class of each product, A to D: the order a shortage is cut in.'),
@@ -167,8 +167,10 @@ s AS (SELECT * FROM (VALUES
 n AS (SELECT * FROM (VALUES ('raw_material_cover'), ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
   ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices')) AS n (fact))
 SELECT t.fact, t.fact_name,
-       -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)); no longer typed
-       (SELECT string_agg(d.level, ' × ' ORDER BY d.ord) FROM dims.ref_fact_dimension d WHERE d.fact = t.fact) AS grain,
+       -- the grain in words, worked from what the fact is held by (ambiguity #373 (c)): each part its dimension and level in the
+       -- register's words, its role after it where the fact holds the level twice (#408 (f))
+       (SELECT string_agg(r.level_words || COALESCE(' (' || d.role || ')', ''), ' × ' ORDER BY d.ord)
+        FROM dims.ref_fact_dimension d JOIN dims.ref_dimension r ON r.dimension = d.dimension AND r.level = d.level WHERE d.fact = t.fact) AS grain,
        t.kind, t.right_verb, t.ord, t.process, t.business_process, t.process IN (SELECT process FROM dims.ref_process) AS process_known,
        -- the review a fact of the plan belongs to (ambiguity #377 (a)), read from the part of the chain it is in
        CASE WHEN t.kind = 'administrative' THEN NULL WHEN t.business_process = 'Demand' THEN 'demand'

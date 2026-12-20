@@ -1,8 +1,10 @@
 """Bills of materials (ambiguity #389, #392): what each product is made of at each plant — the bills the ERP holds and the bills
 planning holds before the ERP does, one list.
 
-- **One table** of bills: plant, product, code, name, whether it is the product's primary, where it lives (in the ERP, or not
+- **One table** of bills: plant, the material made (a product, or a material made from another — that bill read as the
+  ERP's, its primary; ambiguity #411 (d)), code, name, whether it is the product's primary, where it lives (in the ERP, or not
   yet), the source's approval as it stands, and who wrote it. Plant, product and where it lives each have a filter.
+- A component made at the plant opens its own bill, so a product is read down to what is bought.
 - **Write a bill**, for whoever prepares the fact `bills_of_materials`: a new bill under a code of its own — never one a bill of
   the product at the plant holds or has held (#392 (c)) — with its lines. Primary only where the product has no bill at the
   plant yet (#392 (f)).
@@ -121,14 +123,14 @@ def compare(b: dict, others: list[dict]) -> list[dict]:
     return out
 
 
-PAGE = """<h1 title="What each product is made of at each plant: the bills the ERP holds, and the bills planning holds before the ERP does. A changed recipe is a new bill under a code of its own.">Bills of materials<small>what each product is made of, at each plant</small></h1>
+PAGE = """<h1 title="What each material made is made of at each plant — a product, or a material made from another: the bills the ERP holds, and the bills planning holds before the ERP does. A changed recipe is a new bill under a code of its own.">Bills of materials<small>what each material made is made of, at each plant</small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.bills_of_materials') }}">
 {% for key, label, opts in filters %}<label class="field small">{{ label }} <select name="{{ key }}" onchange="this.form.submit()"><option value="">All</option>{% for v, l in opts %}<option value="{{ v }}"{{ ' selected' if v == chosen[key] }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}
 <noscript><button class="act">Show</button></noscript>
 {% if may %}<a class="act" href="{{ here(bill='new') }}#behind">Write a bill</a>{% endif %}
 {% for b in todo %}<a class="act" href="{{ here(bill=b.key) }}#behind">Match {{ b.bill_code }} of {{ b.product }}</a>{% endfor %}</form>
 {% if not may %}<p class="small muted">Bills are written by {{ owner.type_name or 'nobody yet' }}; you can read them here.</p>{% endif %}
-<div class="scroll"><table class="bal"><thead><tr><th>Plant</th><th>Product</th><th>Bill</th><th>Name</th><th>Primary</th><th>Where it is</th><th>Approved</th><th>Written by</th><th class="n">Lines</th></tr></thead><tbody>
+<div class="scroll"><table class="bal"><thead><tr><th>Plant</th><th title="A product, or a material made from another at the plant.">Material made</th><th>Bill</th><th>Name</th><th>Primary</th><th>Where it is</th><th>Approved</th><th>Written by</th><th class="n">Lines</th></tr></thead><tbody>
 {% for b in list %}<tr class="pick{{ ' chosen' if b.key == pick }}"><td>{{ plants.get(b.plant_code, b.plant_code) }}</td>
 <td><a class="rowpick" href="{{ here(bill=None if b.key == pick else b.key) }}#behind"><span class="caret">{{ '▾' if b.key == pick else '▸' }}</span>{{ b.product }}</a></td>
 <td>{{ b.bill_code }}</td><td>{{ b.bill_name }}</td><td>{{ 'primary' if b.primary else ('<span class="small muted">the ERP’s primary; planning’s stands until matched</span>'|safe if b.primary_in_erp else '') }}</td>
@@ -163,8 +165,8 @@ PAGE = """<h1 title="What each product is made of at each plant: the bills the E
 <h3>Lines</h3>
 {% if sel.where == 'anticipated' and may %}<form method="post" action="{{ url_for('plan.bill_save') }}"><input type="hidden" name="back" value="{{ here() }}"><input type="hidden" name="key" value="{{ sel.key }}">
 {% set rows = sel.lines %}{% include_lines %}<button class="act">Save lines</button><span class="small muted"> The lines are placed whole; a component left out is taken off.</span></form>
-{% else %}<table class="bal"><thead><tr><th>Component</th><th>Unit</th><th class="n">A case</th><th class="n">Yield %</th></tr></thead><tbody>
-{% for r in sel.lines %}<tr><td>{{ names.get(r.component_material, r.component_material) }}</td><td class="small">{{ r.uom }}</td><td class="n">{{ fmt(r.quantity_per_case) }}</td><td class="n">{{ fmt(r.yield_pct) if r.yield_pct is not none else '' }}</td></tr>
+{% else %}<table class="bal"><thead><tr><th title="A component made at the plant opens its own bill: follow it down to what is bought.">Component</th><th>Unit</th><th class="n" title="What a unit of the material made takes: a case of a product.">A unit made</th><th class="n">Yield %</th></tr></thead><tbody>
+{% for r in sel.lines %}<tr><td>{% set own = made_here.get((sel.plant_code, r.component_material)) %}{% if own %}<a href="{{ here(bill=own) }}#behind">{{ names.get(r.component_material, r.component_material) }}</a> <span class="small muted">made here</span>{% else %}{{ names.get(r.component_material, r.component_material) }}{% endif %}</td><td class="small">{{ r.uom }}</td><td class="n">{{ fmt(r.quantity_per_case) }}</td><td class="n">{{ fmt(r.yield_pct) if r.yield_pct is not none else '' }}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">No lines.</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% else %}<h2>What needs attention</h2><p class="hint">Nothing is selected. Click a bill to see its lines{{ ", change a bill not yet in the ERP, or match it to the ERP's" if may }}.</p>
 {% if todo %}<ul class="todo">{% for t in todo %}<li>{{ t.product }} at {{ plants.get(t.plant_code, t.plant_code) }}: {{ t.bill_code }} is not yet in the ERP, and the ERP's bill {{ t.cands|join(', ') }} may be it.</li>{% endfor %}</ul>{% else %}<p class="small muted">Nothing waits here.</p>{% endif %}{% endif %}
@@ -200,15 +202,29 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             names.update({m["material_code"]: m["material_name"] for m in inputs})
             plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             made = q("select distinct material_code, plant_code from dims.ref_route")
+            making = q("select bill_code, bill_name, plant_code, input_code, output_code, yield_pct from dims.ref_making_bill")
             may, owner, _ = keeper(who)
         except Busy as e:
             return busy("Bills of materials", e)
+        # the bills that make one material from another, read as the ERP's, each its material's primary (ambiguity #411 (d)): one
+        # table of every bill, so a component made at the plant opens its own bill and a product reads down to what is bought
+        uom = {m["material_code"]: m["base_uom"] for m in inputs}
+        for m in making:
+            b = {"plant_code": m["plant_code"], "parent_material": m["output_code"], "bill_code": m["bill_code"], "bill_name": m["bill_name"],
+                 "primary_in_erp": True, "approved": True, "arrived_on": None, "where": "erp", "primary": True, "by": "", "on": "", "making": True,
+                 "lines": [{"component_material": m["input_code"], "quantity_per_case": 100.0 / m["yield_pct"] if m["yield_pct"] else None,
+                            "uom": uom.get(m["input_code"], ""), "yield_pct": m["yield_pct"]}]}
+            b["key"] = _key(b)
+            bills.append(b)
+        made_here = {}
+        for b in sorted(bills, key=lambda b: not b["primary"]):
+            made_here.setdefault((b["plant_code"], b["parent_material"]), b["key"])
         for b in bills:
             b["product"] = names.get(b["parent_material"], b["parent_material"])
         chosen = {k: a.get(k) or "" for k in ("plant", "product", "where", "tie")}
         pick = a.get("bill") or ""
         filters = [("plant", "Plant", sorted({(b["plant_code"], plants.get(b["plant_code"], b["plant_code"])) for b in bills}, key=lambda x: x[1])),
-                   ("product", "Product", sorted({(b["parent_material"], b["product"]) for b in bills}, key=lambda x: x[1])),
+                   ("product", "Material made", sorted({(b["parent_material"], b["product"]) for b in bills}, key=lambda x: x[1])),
                    ("where", "Where it is", list(WHERE.items()))]
         shown = [b for b in bills if (not chosen["plant"] or b["plant_code"] == chosen["plant"]) and (not chosen["product"] or b["parent_material"] == chosen["product"])
                  and (not chosen["where"] or b["where"] == chosen["where"])]
@@ -245,7 +261,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         product_opts = sorted({(m["material_code"], names.get(m["material_code"], m["material_code"])) for m in made}, key=lambda x: x[1])
         return page(PAGE + LIST_STYLE, title="Bills of materials", active="bills_of_materials", width="none", list=shown, filters=filters, chosen=chosen, pick=pick, sel=sel,
                     cands=cands, pairs=pairs, ties=TIES, where=WHERE, plants=plants, names=names, inputs=inputs, may=may, owner=owner, todo=todo, here=here,
-                    keep=keep, fmt=fmt, blank=BLANK_LINES, plant_opts=plant_opts, product_opts=product_opts, last=session.last)
+                    keep=keep, fmt=fmt, blank=BLANK_LINES, plant_opts=plant_opts, product_opts=product_opts, made_here=made_here, last=session.last)
 
     def _lines_from(f, inputs: dict) -> tuple[list[dict], list[str]]:
         out, bad = [], []

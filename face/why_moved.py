@@ -24,6 +24,7 @@ READING = {"physical": "quantity", "financial": "value"}
 ROLE_NAME = {"outcome": "Outcome", "managed": "Managed number", "step": "Step", "given": "Given"}
 # the levels a scope names, and the levels of a fact's dimensions each one reaches (ambiguity #373 (c))
 SCOPE = (("material", "Material", ("material",)), ("plant", "Plant", ("plant",)))
+FINISHED_COLUMNS = ("material_code", "parent_material")      # the columns that carry a finished good where a fact is held by material
 
 PAGE = """<h1>Why it moved<small>{{ f.fact_name }} · {{ version|plan }} against {{ against|plan if against else 'nothing yet' }} · <a href="{{ url_for('plan.fact_library_fact', fact=f.fact) }}">the fact</a></small></h1>
 <p class="lede">What {{ f.fact_name|lower }} is worked from, followed up to the figures people enter, and how each moved{% if against %} since {{ against|plan }}{% endif %}{% if scope_said %} — {{ scope_said }}{% endif %}.</p>
@@ -86,7 +87,8 @@ def movement(fact: str, figs: list[dict], dims: list[dict], version: str, agains
     for key, label, levels in SCOPE:                      # the part that reaches the outcome: the dimensions the two share
         if not scope.get(key):
             continue
-        cols = [x["column_name"] for x in keyed if x["level"] in levels]
+        # material is one dimension (ambiguity #408 (c)): the scope names a key material, so a finished good's column is not filtered by it
+        cols = [x["column_name"] for x in keyed if x["level"] in levels and x["column_name"] not in FINISHED_COLUMNS]
         if cols:
             where.append("(" + " or ".join(f"{c} = ?" for c in cols) + ")"); args += [scope[key]] * len(cols)
             over.append(label.lower())

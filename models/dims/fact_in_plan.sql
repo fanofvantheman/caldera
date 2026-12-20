@@ -33,7 +33,7 @@
    that holds it at a second grain of its own; an allocation with no grain of its own, or at a grain totalling reaches —
    which is a fact taken (point 7); a fact with no plan of its own process where it is the source or worked. An entry
    that is set-up has the rows of its own process's plans alone. */
-MODEL (name dims.fact_in_plan, kind FULL, grain (fact, plan), depends_on (dims.ref_fact_dimension),
+MODEL (name dims.fact_in_plan, kind FULL, grain (fact, plan), depends_on (dims.ref_fact_dimension, dims.ref_dimension),
        audits (fact_owner_named, fact_grain_within_components, fact_taken_totals, fact_taken_from_held, fact_allocated_based, fact_has_a_source));
 WITH RECURSIVE reach (dimension, level, to_dimension, to_level) AS (
   SELECT dimension, level, dimension, level FROM dims.ref_dimension
@@ -63,7 +63,8 @@ rests AS (
 rested AS (SELECT r.plan, r.fact, string_agg(DISTINCT n.fact_name, ', ' ORDER BY n.fact_name) AS rested_by,
                   string_agg(DISTINCT n.fact, ', ' ORDER BY n.fact) AS rested_by_code FROM rests r JOIN f n ON n.fact = r.rested_by GROUP BY 1, 2),
 second AS (SELECT fact, plan, dimension, level, ord FROM dims.ref_fact_plan_dimension),
-said AS (SELECT fact, plan, string_agg(level, ' × ' ORDER BY ord) AS grain FROM second GROUP BY 1, 2),
+said AS (SELECT s.fact, s.plan, string_agg(r.level_words, ' × ' ORDER BY s.ord) AS grain      -- the grain in words, as dims.ref_fact words it (#408 (f))
+          FROM second s JOIN dims.ref_dimension r ON r.dimension = s.dimension AND r.level = s.level GROUP BY 1, 2),
 own_grain AS (SELECT fact, dimension, level, combine FROM dims.ref_fact_dimension),
 -- each level asked for, and whether a level the owner holds the fact at is it or totals to it
 asked AS (
@@ -91,8 +92,8 @@ rate AS (
 ),
 -- the owner's levels that reach nothing asked for: totalled over, which only members that add allow
 left_out AS (
-  SELECT g.fact, g.plan, BOOL_AND(o.combine IS NOT DISTINCT FROM 'add') AS adds, string_agg(DISTINCT o.level, ', ' ORDER BY o.level) AS totalled_over
-  FROM (SELECT DISTINCT fact, plan FROM second) g JOIN own_grain o ON o.fact = g.fact
+  SELECT g.fact, g.plan, BOOL_AND(o.combine IS NOT DISTINCT FROM 'add') AS adds, string_agg(DISTINCT dw.level_words, ', ' ORDER BY dw.level_words) AS totalled_over
+  FROM (SELECT DISTINCT fact, plan FROM second) g JOIN own_grain o ON o.fact = g.fact JOIN dims.ref_dimension dw ON dw.dimension = o.dimension AND dw.level = o.level
   WHERE NOT EXISTS (SELECT 1 FROM kept k WHERE k.fact = g.fact AND k.plan = g.plan AND k.dimension = o.dimension AND k.level = o.level)
   GROUP BY 1, 2
 ),
@@ -126,8 +127,8 @@ own_lev AS (
   GROUP BY 1, 2
 ),
 fin AS (
-  SELECT fi.fact, fi.plan, string_agg(fi.level, ' × ' ORDER BY d.ord) AS finest_grain, COUNT(*) AS n_finest,
-         string_agg(CASE WHEN lv.fact IS NULL THEN fi.level END, ', ' ORDER BY d.ord) AS beyond
+  SELECT fi.fact, fi.plan, string_agg(d.level_words, ' × ' ORDER BY d.ord) AS finest_grain, COUNT(*) AS n_finest,
+         string_agg(CASE WHEN lv.fact IS NULL THEN d.level_words END, ', ' ORDER BY d.ord) AS beyond
   FROM finest fi LEFT JOIN dims.ref_dimension d ON d.dimension = fi.dimension AND d.level = fi.level
   LEFT JOIN (SELECT DISTINCT fact, plan, dimension, level FROM lev) lv ON lv.fact = fi.fact AND lv.plan = fi.plan AND lv.dimension = fi.dimension AND lv.level = fi.level
   GROUP BY 1, 2

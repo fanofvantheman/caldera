@@ -11,5 +11,8 @@ SELECT t.*, (t.dimension, t.level) IN (SELECT (dimension, level) FROM dims.ref_d
 FROM (VALUES
   ('period', 'day',    'period', 'period',      'the calendar'),
   ('period', 'period', 'period', 'fiscal year', 'the calendar'),
-  ('site',   'plant',  'entity', 'entity',      'the company each plant belongs to')
+  ('site',   'plant',  'entity', 'entity',      'the company each plant belongs to'),
+  -- the customer structure (ambiguity #408 (b)): a ship-to belongs to one account, an account to one planning unit
+  ('customer', 'ship-to', 'customer', 'account',       'the customer structure'),
+  ('customer', 'account', 'customer', 'planning unit', 'the customer structure')
 ) AS t (dimension, level, to_dimension, to_level, through)

@@ -127,6 +127,11 @@ AUDIT (name planning_type_process_known);
 /* blocking: a role type of a process the list does not have */
 SELECT type_code, process FROM @this_model WHERE NOT process_known;
 
+AUDIT (name planning_type_level_known);
+/* blocking: a role type held at a level its dimension does not have in the register of dimensions (ambiguity #408 (a)) — read
+   by the word the role types hold for it (dims.ref_dimension.role_level) */
+SELECT type_code, site_level, customer_level, cost_centre_level FROM @this_model WHERE NOT level_known;
+
 AUDIT (name planning_type_domain_known);
 /* blocking: a role type of a domain its planning process does not list */
 SELECT type_code, process, domain FROM @this_model WHERE NOT domain_known;
@@ -146,6 +151,11 @@ AUDIT (name fact_dimension_known);
 /* blocking: a fact held by a dimension or level the build's list does not hold, or members that combine in a way that is
    none of the four, an empty one being not declared (ambiguity #373 (c), #385). That a column named is in the fact's figures is asked after the run (macros/facts.py) */
 SELECT fact, dimension, level, column_name FROM @this_model WHERE NOT dimension_known OR (combine IS NOT NULL AND combine NOT IN ('add', 'overlap', 'balance', 'apart'));
+
+AUDIT (name fact_dimension_role_known);
+/* blocking: a fact holding one dimension at one level twice without a role on each, a role on a row held once, or two rows
+   alike in fact, dimension, level and role (ambiguity #408 (e)) */
+SELECT fact, dimension, level, role FROM @this_model WHERE NOT role_known;
 
 AUDIT (name fact_registers_known);
 /* blocking: a figure, a dimension or a relation of a fact the list does not have (ambiguity #373) */
@@ -184,3 +194,12 @@ AUDIT (name delegation_limit_known);
 /* blocking: a limit held on a fact the register does not declare, or on one with no reading in money; a review's limit below
    its owner's (ambiguity #383 (a), (d)) */
 SELECT fact FROM @this_model WHERE NOT fact_known OR review_up_to < owner_up_to;
+
+AUDIT (name material_in_one_master);
+/* blocking: a material code both masters hold — the finished goods' and the inputs' (ambiguity #408 (d)) */
+SELECT material_code, master FROM @this_model WHERE NOT one_master;
+
+AUDIT (name bill_line_known);
+/* blocking: a bill's parent or component the material master does not hold, or a material that is, followed through the bills
+   at a plant, a component of itself (ambiguity #411 (b)) */
+SELECT plant_code, bill_code, parent_material, component_material FROM @this_model WHERE NOT materials_known OR NOT acyclic;

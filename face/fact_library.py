@@ -159,7 +159,9 @@ def _load() -> dict:
     for g in q("select * from dims.ref_fact_figure order by fact, reading desc"):
         figures.setdefault(g["fact"], []).append(g)
     held_by: dict[str, list[dict]] = {}                 # what each is held by, and how its members combine (#373 (c))
-    for x in q("select * from dims.ref_fact_dimension order by ord"):
+    # each part in the register's words, its role after it where the fact holds the level twice (#408 (f))
+    for x in q("select x.*, r.level_words || coalesce(' (' || x.role || ')', '') as words from dims.ref_fact_dimension x "
+               "join dims.ref_dimension r on r.dimension = x.dimension and r.level = x.level order by x.ord"):
         held_by.setdefault(x["fact"], []).append(x)
     pages: dict[str, list[dict]] = {}
     for where, e in menu_entries():
@@ -253,27 +255,27 @@ def _total_and_split(f: dict, d: dict, version: str | None) -> list[dict]:
             return (" where " + " and ".join(w)) if w else "", args + list(extra_args)
         scope = f" of {version}" if plan_of[t] else ""
         if unread:
-            out.append(_attr(f"Total · {label.lower()}", None, optional=True, none=f"not read — {', '.join(x['level'] for x in unread)} is carried by no column of its figures yet"))
+            out.append(_attr(f"Total · {label.lower()}", None, optional=True, none=f"not read — {', '.join(x['words'] for x in unread)} is carried by no column of its figures yet"))
             continue
         # members kept apart: they are apart, they overlap, or how they combine is not declared — never summed over
         singly = [x for x in dims if x["combine"] == "apart"]
         apart = [x for x in dims if x["combine"] in (None, "overlap", "apart")]
         if apart:
             out.append(_attr(f"Total · {label.lower()}", None, optional=True,
-                             none=f"none — its members are read one at a time across {', '.join(x['level'] for x in singly)}, never combined" if singly
-                             else f"not worked — its members overlap across {', '.join(x['level'] for x in overlap)}: the total is their union, which nothing works yet" if overlap and not undeclared
-                             else f"not read — how its members combine across {', '.join(x['level'] for x in undeclared)} is not declared"))
+                             none=f"none — its members are read one at a time across {', '.join(x['words'] for x in singly)}, never combined" if singly
+                             else f"not worked — its members overlap across {', '.join(x['words'] for x in overlap)}: the total is their union, which nothing works yet" if overlap and not undeclared
+                             else f"not read — how its members combine across {', '.join(x['words'] for x in undeclared)} is not declared"))
         else:
             sql, a = base((f"{b} = ?",) if b else (), (end,) if b else ())
             tot = q(f"select sum({col}) v from {t}{sql}", *a)[0]["v"]
             out.append(_attr(f"Total · {label.lower()}", [_item(_num(tot, unit), note=f"at {end}, a balance" if b else None)] if tot is not None else None,
-                             optional=True, none=f"nothing held{scope}", says=f"Summed over every dimension{', at the last ' + balance[0]['level'] if b else ''}{scope}."))
+                             optional=True, none=f"nothing held{scope}", says=f"Summed over every dimension{', at the last ' + balance[0]['words'] if b else ''}{scope}."))
         for x in dims:
             c = x["column_name"]
             others = [o for o in apart if o is not x]
             if others:
-                out.append(_attr(f"Split by {x['level']} · {label.lower()}", None, optional=True,
-                                 none=f"not read — it would be summed over {', '.join(o['level'] for o in others)}, whose members are not added"))
+                out.append(_attr(f"Split by {x['words']} · {label.lower()}", None, optional=True,
+                                 none=f"not read — it would be summed over {', '.join(o['words'] for o in others)}, whose members are not added"))
                 continue
             at_end = b and c != b
             sql, a = base((f"{b} = ?",) if at_end else (), (end,) if at_end else ())
@@ -288,10 +290,10 @@ def _total_and_split(f: dict, d: dict, version: str | None) -> list[dict]:
                 items.append(_item(f"… and {len(rows) - len(shown)} more", note="the largest are shown" if x["combine"] != "balance" else "the first are shown"))
             if x["combine"] == "overlap":
                 items.append(_item("overlap: not worked", note="what two members hold in common, a line of its own; it waits on the union"))
-            out.append(_attr(f"Split by {x['level']} · {label.lower()}", items, optional=True, none=f"nothing held{scope}",
+            out.append(_attr(f"Split by {x['words']} · {label.lower()}", items, optional=True, none=f"nothing held{scope}",
                              says=("Each member by itself; they are not added." if x["combine"] in (None, "overlap", "apart")
                                    else "Each member's closing figure, never summed." if x["combine"] == "balance"
-                                   else f"Summed over the rest{', at the last ' + balance[0]['level'] if at_end else ''}.") + (f" Of {version}." if plan_of[t] else "")))
+                                   else f"Summed over the rest{', at the last ' + balance[0]['words'] if at_end else ''}.") + (f" Of {version}." if plan_of[t] else "")))
     return out
 
 
@@ -352,7 +354,7 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
         _attr("In each plan", [_item("no — one register across every plan" if f.get("no_plan") else "yes — each plan holds its own",
                                      note="pushed into no plan, and not saved while its review is closed in any plan still open" if f.get("no_plan") else None)]
               if f.get("no_plan") is not None else None, optional=setup, none="none — set-up is no plan's"),      # ambiguity #386 (e)
-        _attr("Held by", [_item(x["level"], note=f"carried by {x['column_name']}" if x["column_name"] else ("carried by no column of its figures yet" if figs else None)) for x in dims],
+        _attr("Held by", [_item(x["words"], note=f"carried by {x['column_name']}" if x["column_name"] else ("carried by no column of its figures yet" if figs else None)) for x in dims],
               says="Its dimensions, each at the level it is held at."),
         _attr("Grain against what it is calculated from", [_item(f"In {d['plans'].get(p, p)}: {x['grain']} — " + (
                   "the finest of what it is calculated from" if x["grain_against"] == "same" else "the levels of what it is calculated from, one held twice" if x["grain_against"] == "twice"
@@ -374,8 +376,8 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
     ]
 
     aggregate = [
-        _attr("Across each dimension", [_item(x["level"], note=COMBINE[x["combine"]]) for x in dims if x["combine"]] or None, optional=setup,
-              says=("Not declared across " + ", ".join(x["level"] for x in dims if not x["combine"]) + "." if any(not x["combine"] for x in dims) and any(x["combine"] for x in dims) else None),
+        _attr("Across each dimension", [_item(x["words"], note=COMBINE[x["combine"]]) for x in dims if x["combine"]] or None, optional=setup,
+              says=("Not declared across " + ", ".join(x["words"] for x in dims if not x["combine"]) + "." if any(not x["combine"] for x in dims) and any(x["combine"] for x in dims) else None),
               none="not declared yet — whether its members add, overlap and carry a line of their own, or are a balance"),
         *(_total_and_split(f, d, version) if split and not setup else []),
         _attr("Over time", [_item("a balance" if measure["stock"] else "a flow", note="read at its largest in a window, not summed" if measure["stock"] else "summed over a window")] if measure else None,
