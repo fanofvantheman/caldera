@@ -1,4 +1,4 @@
-"""Why it moved (ambiguity #378 (a)–(f)): from an outcome that moved between two plans — the plan presenting and its
+"""Why it moved (ambiguity #378 (a)–(f)): from a fact for consumption (an outcome, #407) that moved between two plans — the plan presenting and its
 Reference, or any plan it is compared with — up what it is worked from, through every fact on the way, to the facts that
 are entered. Each fact that moved is shown in its own measure, from its figures in the two plans (ambiguity #373 (a)),
 over the part of it that reaches the outcome where the two share a dimension and over the whole of it where they share
@@ -21,7 +21,7 @@ from . import reads
 
 MOVED = 0.005                     # a figure that differs by less than this in its own measure has not moved
 READING = {"physical": "quantity", "financial": "value"}
-ROLE_NAME = {"outcome": "Outcome", "managed": "Managed number", "step": "Step", "given": "Given"}
+ROLE_NAME = {"atomic": "Atomic", "calculated": "Calculated", "consumption": "For consumption"}      # the categories (ambiguity #407 (e))
 # the levels a scope names, and the levels of a fact's dimensions each one reaches (ambiguity #373 (c))
 SCOPE = (("material", "Material", ("material",)), ("plant", "Plant", ("plant",)))
 FINISHED_COLUMNS = ("material_code", "parent_material")      # the columns that carry a finished good where a fact is held by material
@@ -166,9 +166,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         unmoved += 1
                         continue
                     fx = facts.get(x, {})
-                    rows.append({"fact": x, "name": fx.get("fact_name", x), "role": ROLE_NAME.get(fx.get("fact_role"), "a fact"),
+                    rows.append({"fact": x, "name": fx.get("fact_name", x), "role": ROLE_NAME.get(fx.get("category"), "a fact"),
                                  "who": reads.fact_preparer(x).get("type_name"), "moves": m["moves"], "said": m["said"], "over": m["over"],
-                                 "way": " → ".join(facts.get(y, {}).get("fact_name", y) for y in way) if len(way) > 1 else "the outcome itself"})
+                                 "way": " → ".join(facts.get(y, {}).get("fact_name", y) for y in way) if len(way) > 1 else "the fact itself"})
             said = " and ".join(names.get(scope[k], scope[k]) for k, _, _ in SCOPE if scope[k])
             return page(PAGE, title=f"Why it moved · {f['fact_name']}", active="fact_library", f=f, version=version, against=against, reference=reference,
                         comparators=comparators, scopes=scopes, rows=rows, unmoved=unmoved, scope_said=f"at {said}" if said else "")

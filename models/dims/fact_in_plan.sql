@@ -1,9 +1,9 @@
 /* Each fact in each plan (DEC-20261218-01; ambiguity #395, #398): a row a fact and plan (dims.ref_process_plan) — how the
    plan comes by the fact, the grain it holds it at, who owns it there, the plan it is taken from and the plan it is read
    against. Read by the Fact library; nothing is entered here.
-     comes_by   source     the plan that owns the number, where its owner enters it or it is loaded from outside
-                worked     calculated here by the one rule — in a plan of the process that owns the number, a step or an
-                           outcome; in another, declared (dims.ref_fact_plan)
+     comes_by   source     the plan that owns the number, where its owner enters it or it is loaded from outside — atomic
+                worked     calculated here by the one rule — in a plan of the process that owns the number, a fact
+                           calculated or for consumption (ambiguity #407); in another, declared (dims.ref_fact_plan)
                 taken      loaded from the plan named in `taken_from`; `adjusted`: this plan keeps a part of its own
                 allocated  a finer reading of a number owned coarser, worked from the amount and `basis_fact`
                 rests_on   not held here, and a figure this plan works rests on it (`rested_by`) — worked out, one
@@ -40,14 +40,14 @@ WITH RECURSIVE reach (dimension, level, to_dimension, to_level) AS (
   UNION
   SELECT r.dimension, r.level, t.to_dimension, t.to_level FROM reach r JOIN dims.ref_level_total t ON t.dimension = r.to_dimension AND t.level = r.to_level
 ),
-f AS (SELECT fact, fact_name, process AS owning_process, kind, fact_role, grain, ord FROM dims.ref_fact),
+f AS (SELECT fact, fact_name, process AS owning_process, kind, category, grain, ord FROM dims.ref_fact),
 rel AS (SELECT fact, relation, way, other_fact FROM dims.ref_fact_relation),
 base AS (
   SELECT f.fact, p.plan, p.plan_name, p.ord AS plan_ord, p.process, p.process = f.owning_process AS own, p.read_against, p.read_against_name,
          CASE WHEN d.comes_by IS NOT NULL THEN d.comes_by
               WHEN p.process <> f.owning_process THEN NULL
-              WHEN f.kind <> 'administrative' AND (f.fact_role IN ('step', 'outcome')
-                   OR (f.fact_role IS NULL AND f.fact IN (SELECT fact FROM rel WHERE way = 'worked_from'))) THEN 'worked'
+              WHEN f.kind <> 'administrative' AND (f.category IN ('calculated', 'consumption')      -- worked; atomic is entered (#407 (d))
+                   OR (f.category IS NULL AND f.fact IN (SELECT fact FROM rel WHERE way = 'worked_from'))) THEN 'worked'
               ELSE 'source' END AS held_as,
          d.adjusted, d.taken_from, d.basis_fact, d.weighted_by
   FROM f CROSS JOIN dims.ref_process_plan p LEFT JOIN dims.ref_fact_plan d ON d.fact = f.fact AND d.plan = p.plan

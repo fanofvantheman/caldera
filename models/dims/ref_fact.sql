@@ -11,9 +11,11 @@
    right as its objects stand (ambiguity #354): a new fact is given its place when it is added.
 
    What a fact carries beyond that (ambiguity #351; the Fact library reads it) is the second list below, a row a fact:
-     fact_role  what it is: 'outcome' (someone is judged on it — a call to action), 'managed' (someone sets it in the
-                cycle — a working sheet), 'step' (worked from others on the way), 'given' (standing: maintained, not
-                planned in the cycle), 'set_up'; null: not said yet
+     category   who moves the number (ambiguity #407): 'atomic' — a person's act or a load sets it, and its owner pushes it
+                (a figure filled from a calculation and then held and adjusted by its owner is atomic); 'calculated' —
+                worked from others on the way, to be worked into something else; 'consumption' — worked, and read, judged or
+                decided on in its own right at a review: a line of a statement, or a gap someone answers for; 'set_up';
+                null: not said yet. With `kind` beside it — in the cycle or standing — the two say what the four words once did
      says       its definition, a sentence
      physical   the unit its quantity is in; 'none': it has no quantity; null: not said yet (ambiguity #353) — read from its
                 figure where one is tied (dims.ref_fact_figure, ambiguity #373 (a)), and said here only where none is
@@ -21,7 +23,7 @@
                 rate a quantity's value is worked at is no word here but a relation, valued_at (dims.ref_fact_relation, #374);
                 'none': it has no reading in money; null: not said yet — read from its figure where one is tied, as physical
      valued_in  the measure it is valued in (dims.ref_gap_measure); null: not valued, or not said yet
-     gap_kind   for an outcome, the kind of gap calc/gaps.py works it as (its figures: plan.gap); the Material balance judges
+     gap_kind   for a fact for consumption, the kind of gap calc/gaps.py works it as (its figures: plan.gap); the Material balance judges
                 three of them, and `past_life` (finished stock passing its life, ambiguity #384 (e)) is on no object of the graph
    Where a fact's figures are held is dims.ref_fact_figure; what it is held by, and the grain in words worked from that,
    dims.ref_fact_dimension (ambiguity #373 (a), (c)). The review a fact belongs to (`review`, dims.ref_review) is read from
@@ -109,50 +111,50 @@ WITH t AS (SELECT * FROM (VALUES
   ('financial_review_reopen',  'Reopening the finance review',          'administrative', NULL, 96, 'financial', NULL)
 ) AS t (fact, fact_name, kind, right_verb, ord, process, business_process)),
 s AS (SELECT * FROM (VALUES
-  ('baseline_volume',          'step', NULL, NULL, NULL, NULL, 'The cases each customer would buy of each product in each period with nothing planned on top: the forecasting system''s run for the accounts it sends, our own calculation from history for the rest.'),
-  ('demand_forecast',          'managed', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
-  ('production_quantities',    'managed', NULL, 'none', NULL, NULL, 'The cases each plant is to make of each product in each period.'),
-  ('raw_material_requirements','step', NULL, '$', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
-  ('planned_requirement',      'managed', NULL, NULL, NULL, NULL, 'What production is planned to draw of each key raw material at each plant in each period, as its owner holds it: filled from the calculated requirement, adjusted by its owner with a reason, and pushed whole. The material balance is worked from it; the calculated requirement is shown beside it, at policy.'),
-  ('scheduled_receipts',       'managed', NULL, NULL, NULL, NULL, 'What has been ordered of each key raw material and had not shipped at the cut, at each plant, by the period it is due: the ERP''s orders, taken into the plan when its owner chooses. An order delivered since the cut stays, in the period it arrived.'),
-  ('raw_material_opening_stock','given', 'the material''s unit', '$', NULL, NULL, 'What is on hand of each key raw material at each plant at the cut: its quantity, its cost and its days of life left.'),
-  ('raw_material_in_transit',  'given', NULL, NULL, NULL, NULL, 'What is owned and on its way to each plant at the cut, by the period it arrives.'),
-  ('raw_material_cover',       'given', 'periods of use', 'none', NULL, NULL, 'The cover each key raw material is to be held at, at each plant: the least, below which its closing is marked, and the most, above which stock is held above cover.'),
-  ('inventory_targets',        'given', NULL, 'none', NULL, NULL, 'The stock each stocking point is to hold of each material.'),
-  ('purchases_under_contract', 'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned against a supply contract, at each plant in each period: what is to be called off of what has been agreed.'),
-  ('purchases_open_market',    'managed', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned from the open market, at each plant in each period: what is to be bought beyond what has been agreed.'),
-  ('freight_rates',            'given', 'none', NULL, NULL, NULL, 'What a pallet moved on each lane between the plants costs, one direction, from a period: the rate logistics holds.'),
-  ('purchase_prices',          'given', 'none', '$ a unit of the material', NULL, NULL, 'The price paid for a key raw material at a plant in a period.'),
-  ('overflow_storage_rates',   'given', 'none', NULL, NULL, NULL, 'What a pallet a week of storage costs at each site in each class of storage, where stock overflows what the site holds of its own.'),
-  ('storage_capacity',         'given', NULL, 'none', NULL, NULL, 'The pallet positions each site has in each class of storage.'),
-  ('finished_stock_past_life', 'outcome', NULL, NULL, 'gross_profit', 'past_life', 'Finished goods at each stocking point whose life ends before they are sold, counted in the period it ends. Shown, never written off: the cases stay in the stock and are shipped later.'),
-  ('shrinkage_volume',         'given', NULL, 'none', NULL, NULL, 'The stock expected to be lost in store, by material, site and period.'),
-  ('shrinkage_expense',        NULL, 'none', '$', NULL, NULL, 'The cost of the stock lost in store, by entity and period.'),
-  ('factory_headcount',        'given', NULL, 'none', NULL, NULL, 'The positions each plant runs with, by role and period.'),
-  ('labour_rates',             'given', 'none', NULL, NULL, NULL, 'The hourly rate of each role under each agreement.'),
-  ('labour_productivity',      'given', NULL, 'none', NULL, NULL, 'What each line makes for the labour it runs with, by period.'),
-  ('manufacturing_overhead',   NULL, 'none', '$', NULL, NULL, 'The overhead each plant is expected to carry in each period.'),
-  ('raw_material_average_cost','step', 'none', NULL, NULL, NULL, 'What a unit of each key raw material in stock has cost, at each plant in each period: the value held at the opening and of what has been received since, over their quantity. Its standard, the price the standard cost holds for it, is what it came to over the year on the year''s business plan.'),
-  ('standard_cost',            'given', 'none', NULL, NULL, NULL, 'What a case of each product is expected to cost at its plant in a fiscal year — its materials, labour and overhead — set on the year''s business plan and held through the year: what every plan of the year is read against.'),
-  ('inventory_valuation',      NULL, 'none', NULL, NULL, NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
-  ('sales_prices',             'given', 'none', '$ a case, net of terms', NULL, NULL, 'What a case of each product sells for to each customer in a period, after the terms agreed with them: the price lists and the terms as they stand.'),
-  ('revenue',                  'step', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at their price, by product and period: net sales.'),
-  ('material_transfers',       'managed', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
-  ('intercompany_material_sales', 'step', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
-  ('material_write_offs',      'given', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
-  ('supply_contracts',         'given', NULL, NULL, NULL, NULL, 'What has been agreed with each supplier of a key raw material, and where it delivers.'),
-  ('transfer_freight',         'managed', 'none', NULL, 'opex', NULL, 'What each transfer between plants costs to move: the pallets moved at the lane''s rate, or what logistics typed over it.'),
-  ('bills_in_use',             'managed', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or another bill of the product.'),
-  ('expected_supply',          'given', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
-  ('bills_of_materials',       'given', NULL, 'none', NULL, NULL, 'What a unit of each material made takes of each key component at each plant, by bill: a case of a product, or a unit of a material made from another. A component made at the plant has a bill of its own, so a product is read down to what is bought.'),
-  ('supply_allocation',        'managed', NULL, 'none', NULL, NULL, 'What a key raw material at a plant is given to in a period: made into another material, packed beyond demand, shared among the products that take it where there is not enough for all, or sold.'),
-  ('customer_class',           'given', 'none', 'none', NULL, NULL, 'The class of each customer, A to D: the order a shortage is cut in.'),
-  ('product_class',            'given', 'none', 'none', NULL, NULL, 'The class of each product, A to D: the order a shortage is cut in.'),
-  ('lost_sales_material',      'outcome', NULL, NULL, 'gross_profit', 'short',       'The sales lost because a key raw material is not at the plant when production needs it.'),
-  ('excess_material_write_off','outcome', NULL, NULL, 'gross_profit', 'excess',      'Key raw material that will pass its life unused and be written off.'),
-  ('stock_above_cover',        'outcome', NULL, NULL, 'working_capital', 'above_cover', 'Key raw material held beyond the cover the business declares.'),
-  ('lost_sales',               'outcome', 'cases', NULL, 'gross_profit', NULL, 'The sales lost, for whichever reason: a case lost is counted once, though it is lost for want of material and of production both.'),
-  ('lost_sales_production',    'outcome', 'cases', '$', 'gross_profit', NULL,          'The sales lost because a plant cannot make what is asked of it.'),
+  ('baseline_volume',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer would buy of each product in each period with nothing planned on top: the forecasting system''s run for the accounts it sends, our own calculation from history for the rest.'),
+  ('demand_forecast',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
+  ('production_quantities',    'atomic', NULL, 'none', NULL, NULL, 'The cases each plant is to make of each product in each period.'),
+  ('raw_material_requirements','calculated', NULL, '$', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
+  ('planned_requirement',      'atomic', NULL, NULL, NULL, NULL, 'What production is planned to draw of each key raw material at each plant in each period, as its owner holds it: filled from the calculated requirement, adjusted by its owner with a reason, and pushed whole. The material balance is worked from it; the calculated requirement is shown beside it, at policy.'),
+  ('scheduled_receipts',       'atomic', NULL, NULL, NULL, NULL, 'What has been ordered of each key raw material and had not shipped at the cut, at each plant, by the period it is due: the ERP''s orders, taken into the plan when its owner chooses. An order delivered since the cut stays, in the period it arrived.'),
+  ('raw_material_opening_stock','atomic', 'the material''s unit', '$', NULL, NULL, 'What is on hand of each key raw material at each plant at the cut: its quantity, its cost and its days of life left.'),
+  ('raw_material_in_transit',  'atomic', NULL, NULL, NULL, NULL, 'What is owned and on its way to each plant at the cut, by the period it arrives.'),
+  ('raw_material_cover',       'atomic', 'periods of use', 'none', NULL, NULL, 'The cover each key raw material is to be held at, at each plant: the least, below which its closing is marked, and the most, above which stock is held above cover.'),
+  ('inventory_targets',        'atomic', NULL, 'none', NULL, NULL, 'The stock each stocking point is to hold of each material.'),
+  ('purchases_under_contract', 'atomic', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned against a supply contract, at each plant in each period: what is to be called off of what has been agreed.'),
+  ('purchases_open_market',    'atomic', NULL, NULL, NULL, NULL, 'The receipts of each key raw material planned from the open market, at each plant in each period: what is to be bought beyond what has been agreed.'),
+  ('freight_rates',            'atomic', 'none', NULL, NULL, NULL, 'What a pallet moved on each lane between the plants costs, one direction, from a period: the rate logistics holds.'),
+  ('purchase_prices',          'atomic', 'none', '$ a unit of the material', NULL, NULL, 'The price paid for a key raw material at a plant in a period.'),
+  ('overflow_storage_rates',   'atomic', 'none', NULL, NULL, NULL, 'What a pallet a week of storage costs at each site in each class of storage, where stock overflows what the site holds of its own.'),
+  ('storage_capacity',         'atomic', NULL, 'none', NULL, NULL, 'The pallet positions each site has in each class of storage.'),
+  ('finished_stock_past_life', 'consumption', NULL, NULL, 'gross_profit', 'past_life', 'Finished goods at each stocking point whose life ends before they are sold, counted in the period it ends. Shown, never written off: the cases stay in the stock and are shipped later.'),
+  ('shrinkage_volume',         'atomic', NULL, 'none', NULL, NULL, 'The stock expected to be lost in store, by material, site and period.'),
+  ('shrinkage_expense',        'consumption', 'none', '$', NULL, NULL, 'The cost of the stock lost in store, by entity and period.'),
+  ('factory_headcount',        'atomic', NULL, 'none', NULL, NULL, 'The positions each plant runs with, by role and period.'),
+  ('labour_rates',             'atomic', 'none', NULL, NULL, NULL, 'The hourly rate of each role under each agreement.'),
+  ('labour_productivity',      'atomic', NULL, 'none', NULL, NULL, 'What each line makes for the labour it runs with, by period.'),
+  ('manufacturing_overhead',   'consumption', 'none', '$', NULL, NULL, 'The overhead each plant is expected to carry in each period.'),
+  ('raw_material_average_cost','calculated', 'none', NULL, NULL, NULL, 'What a unit of each key raw material in stock has cost, at each plant in each period: the value held at the opening and of what has been received since, over their quantity. Its standard, the price the standard cost holds for it, is what it came to over the year on the year''s business plan.'),
+  ('standard_cost',            'atomic', 'none', NULL, NULL, NULL, 'What a case of each product is expected to cost at its plant in a fiscal year — its materials, labour and overhead — set on the year''s business plan and held through the year: what every plan of the year is read against.'),
+  ('inventory_valuation',      'consumption', 'none', NULL, NULL, NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
+  ('sales_prices',             'atomic', 'none', '$ a case, net of terms', NULL, NULL, 'What a case of each product sells for to each customer in a period, after the terms agreed with them: the price lists and the terms as they stand.'),
+  ('revenue',                  'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at their price, by product and period: net sales.'),
+  ('material_transfers',       'atomic', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
+  ('intercompany_material_sales', 'calculated', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
+  ('material_write_offs',      'atomic', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
+  ('supply_contracts',         'atomic', NULL, NULL, NULL, NULL, 'What has been agreed with each supplier of a key raw material, and where it delivers.'),
+  ('transfer_freight',         'atomic', 'none', NULL, 'opex', NULL, 'What each transfer between plants costs to move: the pallets moved at the lane''s rate, or what logistics typed over it.'),
+  ('bills_in_use',             'atomic', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or another bill of the product.'),
+  ('expected_supply',          'atomic', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
+  ('bills_of_materials',       'atomic', NULL, 'none', NULL, NULL, 'What a unit of each material made takes of each key component at each plant, by bill: a case of a product, or a unit of a material made from another. A component made at the plant has a bill of its own, so a product is read down to what is bought.'),
+  ('supply_allocation',        'atomic', NULL, 'none', NULL, NULL, 'What a key raw material at a plant is given to in a period: made into another material, packed beyond demand, shared among the products that take it where there is not enough for all, or sold.'),
+  ('customer_class',           'atomic', 'none', 'none', NULL, NULL, 'The class of each customer, A to D: the order a shortage is cut in.'),
+  ('product_class',            'atomic', 'none', 'none', NULL, NULL, 'The class of each product, A to D: the order a shortage is cut in.'),
+  ('lost_sales_material',      'consumption', NULL, NULL, 'gross_profit', 'short',       'The sales lost because a key raw material is not at the plant when production needs it.'),
+  ('excess_material_write_off','consumption', NULL, NULL, 'gross_profit', 'excess',      'Key raw material that will pass its life unused and be written off.'),
+  ('stock_above_cover',        'consumption', NULL, NULL, 'working_capital', 'above_cover', 'Key raw material held beyond the cover the business declares.'),
+  ('lost_sales',               'consumption', 'cases', NULL, 'gross_profit', NULL, 'The sales lost, for whichever reason: a case lost is counted once, though it is lost for want of material and of production both.'),
+  ('lost_sales_production',    'consumption', 'cases', '$', 'gross_profit', NULL,          'The sales lost because a plant cannot make what is asked of it.'),
   ('ibp_roles_setup',          'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of integrated business planning.'),
   ('financial_roles_setup',    'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of financial planning.'),
   ('delegation_limits',        'set_up', 'none', '$', NULL, NULL, 'How far the role that answers for a fact, and the review the fact belongs to, may settle a gap on it alone.'),
@@ -160,7 +162,7 @@ s AS (SELECT * FROM (VALUES
   ('ibp_review_reopen',        'set_up', 'none', 'none', NULL, NULL, 'Who reopens a closed review of integrated business planning, and every review resting on it.'),
   ('financial_review_close',   'set_up', 'none', 'none', NULL, NULL, 'Who closes the finance review, which approves everything in it.'),
   ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.')
-) AS s (fact, fact_role, physical, financial, valued_in, gap_kind, says)),
+) AS s (fact, category, physical, financial, valued_in, gap_kind, says)),
 -- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
 -- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes
@@ -175,7 +177,7 @@ SELECT t.fact, t.fact_name,
        -- the review a fact of the plan belongs to (ambiguity #377 (a)), read from the part of the chain it is in
        CASE WHEN t.kind = 'administrative' THEN NULL WHEN t.business_process = 'Demand' THEN 'demand'
             WHEN t.business_process IN ('Distribution', 'Supply', 'Materials') THEN 'supply' WHEN t.business_process = 'Financial' THEN 'finance' END AS review,
-       s.fact_role, s.says,
+       s.category, s.says,
        -- a reading's unit is its figure's wherever a figure is tied (ambiguity #373 (a)); the words below only where none is
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'physical'), s.physical) AS physical,
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'financial'), s.financial) AS financial,

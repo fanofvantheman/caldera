@@ -2652,6 +2652,9 @@ def _fcst_decided(version: str | None) -> list[dict]:
     return out
 
 
+BASELINE_FACT = "baseline_volume"
+
+
 @plan.post("/forecast/take_in")
 def forecast_take_in():
     """One account's series from a run into the landing, by the planner whose scope reaches the account (or anyone above
@@ -2668,11 +2671,13 @@ def forecast_take_in():
          "says": f"{rid} for {acct}: {a['n_series']} series, {len(rows)} rows" if a and not a["taken_in_at"] else (f"{rid} was taken in for {acct} at {a['taken_in_at']}" if a else f"{rid} sends nothing for {acct or 'that account'}")},
         {"check": "account takes the forecast", "ok": source == "FORECAST", "says": f"{acct}'s baseline comes from the forecasting system" if source == "FORECAST" else f"{acct or 'that account'}'s baseline is calculated in the plan"},
         {"check": "version open", "ok": bool(version), "says": f"into {version}" if version else "no open version"},
+        reviews.check_open(version, BASELINE_FACT),      # baseline volume is atomic: the take-in is its push, refused once its review is closed (ambiguity #407 (d))
         *door.declared(fcst.DECLARATIONS, h, rows),
     ]
     placed = receipts.judge(checks)
     if placed:
         fcst.take_in(r, acct, version, who)
+        reviews.saved(who, version, BASELINE_FACT, acct, f"taken in from the forecasting system's run {rid}")
     session.last = receipts.write("forecast.take_in", who, f"{rid}:{acct}", checks, placed)
     session.say(f"{rid} taken in for {acct} — it replaces {acct}'s run in force after the next run of the plan" if placed
                 else "take-in refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)

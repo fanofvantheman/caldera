@@ -6,7 +6,7 @@ fact at that plant; a role of the whole business, the whole of it (place empty).
   not yet pushed   what stands is what the plan was started with, or the world supplied
   published        its latest act is a push
   approved         its review is closed: the close approves every fact of the review as it stands, one never pushed included
-A calculated fact — a step or an outcome, worked from others — has no acts: it reads the lowest state of what it is worked
+A worked fact — calculated, or for consumption (ambiguity #407) — has no acts: it reads the lowest state of what it is worked
 from (`worked_from`, followed up), and one row for the whole of it.
 
 What a movement puts in doubt (ambiguity #378 (g), (h)): when a fact is pushed, every fact *decided in light of* it — or of
@@ -38,7 +38,7 @@ COLUMNS = {"version_id": "TEXT", "fact": "TEXT", "fact_name": "TEXT", "review": 
            "role_no": "TEXT", "role_name": "TEXT", "type_code": "TEXT", "state": "TEXT", "pushed_by": "TEXT", "pushed_at": "TEXT", "pushes": "INT",
            "doubt_since": "TEXT", "doubt_because": "TEXT", "doubt_by": "TEXT"}
 ORDER = {"not yet pushed": 0, "published": 1, "approved": 2}
-ACTED = ("managed", "given")                 # what a person enters; a step and an outcome are worked
+ACTED = ("atomic",)                          # what a person enters or a load sets; calculated and for consumption are worked (ambiguity #407 (d))
 
 
 def _records(df: pd.DataFrame) -> list[dict]:
@@ -57,7 +57,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
 )
 def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> t.Iterator[pd.DataFrame]:
     T = context.resolve_table
-    facts = _records(context.fetchdf(f"select fact, fact_name, kind, fact_role, review from {T('dims.ref_fact')} where kind <> 'administrative'"))
+    facts = _records(context.fetchdf(f"select fact, fact_name, kind, category, review from {T('dims.ref_fact')} where kind <> 'administrative'"))
     rel = _records(context.fetchdf(f"select fact, way, other_fact, until_pushed from {T('dims.ref_fact_relation')} where relation = 'uses'"))
     prep = {r["fact"]: r["type_code"] for r in _records(context.fetchdf(f"select fact, type_code from {T('dims.planning_entitlement')} where level = 'prepare'"))}
     roles = _records(context.fetchdf(f"select role_no, role_name, type_code, site, customer, cost_centre from {T('dims.planning_role')} where live"))
@@ -88,7 +88,7 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
         for i in ins:
             feeds.setdefault(i, set()).add(f)
     name = {f["fact"]: f["fact_name"] for f in facts}
-    acted = {f["fact"] for f in facts if f["fact_role"] in ACTED or (f["fact_role"] is None and not worked_from.get(f["fact"]))}
+    acted = {f["fact"] for f in facts if f["category"] in ACTED or (f["category"] is None and not worked_from.get(f["fact"]))}
 
     def kind_of(r: dict | None) -> str | None:
         """The dimension a role's member is a member of: its site, customer or cost centre's (#393 (a))."""
