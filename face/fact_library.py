@@ -57,7 +57,7 @@ COMES_SAYS = {k: s for k, _, s in COMES_BY}
 def _comes(r: dict) -> str:
     """The key of how a process comes by a fact: a fact taken is adjusted there or used whole."""
     return ("taken_adjusted" if r["adjusted"] else "taken_whole") if r["comes_by"] == "taken" else r["comes_by"]
-FILTER_KEYS = ("process", "function", "object", "access", "category", "when", "measure")      # the list's filters, kept across its forms
+FILTER_KEYS = ("function", "object", "access", "category", "when", "measure")      # the list's filters, kept across its forms
 SPLIT_SHOWN = 12                                # the members a split shows, the largest first; the rest are counted
 FUNCTIONS = ("Demand", "Distribution", "Supply", "Materials")      # where a fact sits in the chain (ambiguity #412); set-up has none
 NOT_PLACED = "-"                                # the filter's choice for a fact no object on the graph includes (ambiguity #368)
@@ -532,7 +532,6 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                        {"key": "when", "label": "When it is set", "on": pick["when"], "options": list(WHEN)},
                        {"key": "measure", "label": "Measure", "on": pick["measure"], "options": list(d["pnl"].items())},
                        {"key": "object", "label": "On the graph", "on": pick["object"], "options": list(dict.fromkeys(d["object"].values())) + [(NOT_PLACED, "not placed yet")]},
-                       {"key": "process", "label": "Planning process", "on": pick["process"], "options": list(d["processes"].items())},
                        {"key": "access", "label": "Seen by", "on": pick["access"], "options": [(k, n) for k, n, _ in ACCESS]},
                        # how each plan comes by the fact, a filter a plan (ambiguity #395 (j), #398)
                        *({"key": f"in_{p}", "label": f"In {n}", "on": pick[f"in_{p}"], "options": [(k, m) for k, m, _ in COMES_BY]} for p, n in d["plans"].items()),
@@ -543,7 +542,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             rows = []                                   # one table (ambiguity #352): the function is a column and a filter, never a heading
             for f in d["facts"]:
                 obj = d["object"].get(f["fact"])                # the object that includes it: its key and what it is called
-                if (pick["process"] and f["process"] != pick["process"]) or (pick["function"] and f.get("function") != pick["function"]) or (pick["access"] and d["access"].get(f["fact"]) != pick["access"]) \
+                if (pick["function"] and f.get("function") != pick["function"]) or (pick["access"] and d["access"].get(f["fact"]) != pick["access"]) \
                         or (pick["category"] and f.get("category") != pick["category"]) or (pick["when"] and f["kind"] != pick["when"]) or (pick["measure"] and f.get("pnl_line") != pick["measure"]) \
                         or (pick["object"] and (obj[0] if obj else NOT_PLACED if f["kind"] != "administrative" else "") != pick["object"]):
                     continue
