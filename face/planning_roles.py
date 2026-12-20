@@ -593,7 +593,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             areas = [p["label"] for p in _graph.PROCESSES]
             area = request.args.get("area") if request.args.get("area") in areas else ""
             if area:
-                facts = [f for f in facts if f.get("business_process") == area]
+                facts = [f for f in facts if f.get("function") == area]      # the fact's function (ambiguity #412 (d))
             return show(P_ENT, "Entitlements", "planning_roles", facts=facts, types=types, every_type=s["types"], one=one,
                         cells=s["cells"], follows=fol, areas=areas, area=area)
         except Busy as e:

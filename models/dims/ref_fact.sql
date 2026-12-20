@@ -6,7 +6,8 @@
    DEC-20261124-08): finance's facts to financial planning, the rest to integrated business planning. That process owns the number
    (DEC-20261218-01 point 2); how another process comes by the fact, at what grain, and who owns it there is
    dims.ref_fact_plan, dims.ref_fact_plan_dimension and dims.fact_owner, read together in dims.fact_in_plan (ambiguity #395, #398). Each also names
-   the part of the chain it belongs to (`business_process` — the parts the planning graph's foot names; ambiguity #322).
+   its function (`function` — Demand, Distribution, Supply, Materials: where it sits in the chain, a finance fact as much as any;
+   empty for set-up; ambiguity #322, #412).
    `ord` is where the fact stands on the planning graph — the parts in the graph's order, and within a part left to
    right as its objects stand (ambiguity #354): a new fact is given its place when it is added.
 
@@ -27,8 +28,8 @@
                 three of them, and `past_life` (finished stock passing its life, ambiguity #384 (e)) is on no object of the graph
    Where a fact's figures are held is dims.ref_fact_figure; what it is held by, and the grain in words worked from that,
    dims.ref_fact_dimension (ambiguity #373 (a), (c)). The review a fact belongs to (`review`, dims.ref_review) is read from
-   its part of the chain (ambiguity #377 (a)): Demand's the demand review; Distribution's, Supply's and Materials' the supply
-   review; financial planning's finance's review.
+   its process, then its function (ambiguity #377 (a), #412 (b)): financial planning's the finance review; Demand's the demand
+   review; Distribution's, Supply's and Materials' the supply review.
    A fact held by no plan (`no_plan`; ambiguity #386 (e)) is one register across every plan — the freight rates between the
    plants, the sources of supply — not a figure each plan holds its own of: an act on it carries no plan, its state is read in
    every plan from the one record, and its save is refused while its review is closed in any plan still open. It is the third
@@ -63,23 +64,23 @@ WITH t AS (SELECT * FROM (VALUES
   -- what finished stock will not sell within its life (ambiguity #384 (e)): an outcome on no object of the graph (#384 (g))
   ('finished_stock_past_life', 'Finished stock passing its life unsold', 'calculated', NULL, 6, 'ibp', 'Distribution'),
   ('shrinkage_volume',         'Inventory shrinkage volume',     'standing',   NULL, 5, 'ibp', 'Distribution'),
-  ('shrinkage_expense',        'Inventory shrinkage expense',              'calculated', NULL, 31, 'financial', 'Financial'),
+  ('shrinkage_expense',        'Inventory shrinkage expense',              'calculated', NULL, 31, 'financial', 'Distribution'),
   ('factory_headcount',        'Factory headcount',        'standing',   NULL, 9, 'ibp', 'Supply'),
   ('labour_rates',             'Labour rates',             'standing',   NULL, 10, 'ibp', 'Supply'),
   ('labour_productivity',      'Labour productivity',                'standing',   NULL, 11, 'ibp', 'Supply'),
-  ('manufacturing_overhead',   'Manufacturing overhead forecast',               'calculated', NULL, 30, 'financial', 'Financial'),
+  ('manufacturing_overhead',   'Manufacturing overhead forecast',               'calculated', NULL, 30, 'financial', 'Supply'),
   -- the rate a material's consumption and stock are valued at: a fact of its own, worked by the material balance (ambiguity #359)
-  ('raw_material_average_cost','Raw material average cost',    'calculated', NULL, 27, 'financial', 'Financial'),
-  ('inventory_valuation',      'Inventory valuation',    'calculated', NULL, 28, 'financial', 'Financial'),
+  ('raw_material_average_cost','Raw material average cost',    'calculated', NULL, 27, 'financial', 'Materials'),
+  ('inventory_valuation',      'Inventory valuation',    'calculated', NULL, 28, 'financial', 'Distribution'),
   -- a transfer between plants of two companies, as each company's books read it: a sale at cost (ambiguity #362)
-  ('intercompany_material_sales', 'Intercompany sales of raw material', 'calculated', NULL, 29, 'financial', 'Financial'),
+  ('intercompany_material_sales', 'Intercompany sales of raw material', 'calculated', NULL, 29, 'financial', 'Materials'),
   -- what a case is expected to cost, set on the year's business plan and held: what a plan's cost is read against (ambiguity #371)
-  ('standard_cost',            'Standard cost', 'standing',   NULL, 32, 'financial', 'Financial'),
+  ('standard_cost',            'Standard cost', 'standing',   NULL, 32, 'financial', 'Supply'),
   -- CH's case of a fact in two processes (DEC-20261218-01; ambiguity #395 (g), #396 (a)): the price is integrated business planning's
   -- number, as the volume is — Finance's people keep the lists (DEC-20261111-05) in the process whose plan they price — and revenue is
   -- worked from the two
   ('sales_prices',             'Sales prices', 'standing',   NULL, 33, 'ibp',       'Demand'),
-  ('revenue',                  'Revenue', 'calculated', NULL, 34, 'financial', 'Financial'),
+  ('revenue',                  'Revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
   ('material_transfers',       'Material transfers between plants', 'calculated', 'register.supply_plan.maintain', 17, 'ibp', 'Materials'),
   ('material_write_offs',      'Material write-off assumptions',             'standing',   NULL, 26, 'ibp', 'Materials'),
   ('supply_contracts',         'Supply contracts',   'standing',   NULL, 24, 'ibp', 'Materials'),
@@ -109,7 +110,7 @@ WITH t AS (SELECT * FROM (VALUES
   ('ibp_review_reopen',        'Reopening an IBP review',               'administrative', NULL, 94, 'ibp', NULL),
   ('financial_review_close',   'Closing the finance review',            'administrative', NULL, 95, 'financial', NULL),
   ('financial_review_reopen',  'Reopening the finance review',          'administrative', NULL, 96, 'financial', NULL)
-) AS t (fact, fact_name, kind, right_verb, ord, process, business_process)),
+) AS t (fact, fact_name, kind, right_verb, ord, process, function)),
 s AS (SELECT * FROM (VALUES
   ('baseline_volume',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer would buy of each product in each period with nothing planned on top: the forecasting system''s run for the accounts it sends, our own calculation from history for the rest.'),
   ('demand_forecast',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
@@ -173,10 +174,11 @@ SELECT t.fact, t.fact_name,
        -- register's words, its role after it where the fact holds the level twice (#408 (f))
        (SELECT string_agg(r.level_words || COALESCE(' (' || d.role || ')', ''), ' × ' ORDER BY d.ord)
         FROM dims.ref_fact_dimension d JOIN dims.ref_dimension r ON r.dimension = d.dimension AND r.level = d.level WHERE d.fact = t.fact) AS grain,
-       t.kind, t.right_verb, t.ord, t.process, t.business_process, t.process IN (SELECT process FROM dims.ref_process) AS process_known,
-       -- the review a fact of the plan belongs to (ambiguity #377 (a)), read from the part of the chain it is in
-       CASE WHEN t.kind = 'administrative' THEN NULL WHEN t.business_process = 'Demand' THEN 'demand'
-            WHEN t.business_process IN ('Distribution', 'Supply', 'Materials') THEN 'supply' WHEN t.business_process = 'Financial' THEN 'finance' END AS review,
+       t.kind, t.right_verb, t.ord, t.process, t.function, t.process IN (SELECT process FROM dims.ref_process) AS process_known,
+       -- the review a fact of the plan belongs to (ambiguity #377 (a), #412 (b)): financial planning's the finance review; else read
+       -- from its function — Demand's the demand review, the rest of the chain's the supply review
+       CASE WHEN t.kind = 'administrative' THEN NULL WHEN t.process = 'financial' THEN 'finance' WHEN t.function = 'Demand' THEN 'demand'
+            WHEN t.function IN ('Distribution', 'Supply', 'Materials') THEN 'supply' END AS review,
        s.category, s.says,
        -- a reading's unit is its figure's wherever a figure is tied (ambiguity #373 (a)); the words below only where none is
        COALESCE((SELECT g.unit FROM dims.ref_fact_figure g WHERE g.fact = t.fact AND g.reading = 'physical'), s.physical) AS physical,

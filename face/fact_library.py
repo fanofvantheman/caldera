@@ -57,9 +57,9 @@ COMES_SAYS = {k: s for k, _, s in COMES_BY}
 def _comes(r: dict) -> str:
     """The key of how a process comes by a fact: a fact taken is adjusted there or used whole."""
     return ("taken_adjusted" if r["adjusted"] else "taken_whole") if r["comes_by"] == "taken" else r["comes_by"]
-FILTER_KEYS = ("process", "part", "review", "object", "access", "category", "when")      # the list's filters, kept across its forms
+FILTER_KEYS = ("process", "function", "review", "object", "access", "category", "when")      # the list's filters, kept across its forms
 SPLIT_SHOWN = 12                                # the members a split shows, the largest first; the rest are counted
-SETUP_PART = "Set-up"
+FUNCTIONS = ("Demand", "Distribution", "Supply", "Materials")      # where a fact sits in the chain (ambiguity #412); set-up has none
 NOT_PLACED = "-"                                # the filter's choice for a fact no object on the graph includes (ambiguity #368)
 # who sees a fact (ambiguity #364): the two words, as said and what each means — the one place they are named
 ACCESS = (("open", "Open", "everyone sees it in the main plan, to look at"),
@@ -78,9 +78,9 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>atomic</b> fact is entered or loaded. A <b>calculated</b> fact is worked from others on the way. A fact <b>for consumption</b> is read, judged or decided on. <b>When it is set</b> says whether it is set in the cycle or standing — maintained on its own, when its own event happens. Open a fact to see everything declared about it, and what is not declared yet.</p>
 <form class="toolbar" method="get">{{ context_fields() }}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
 <form method="post" action="{{ url_for('plan.fact_library_access') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}
-<table class="lib"><thead><tr><th title="The fact's code: what the registers, the rights and the addresses refer to, and what a number's source is named by.">Code</th><th>Fact</th><th>Description</th><th>Part of the chain</th><th title="The review stage of its process the fact belongs to: closing it approves the fact.">Review</th><th title="The object on the planning graph that includes the fact.">On the graph</th><th>What it is</th><th title="In the cycle: set as the plan is made. Standing: maintained on its own, when its own event happens, and dated.">When it is set</th><th>Held by</th>{% for p, n in plans %}<th title="How the {{ n }} comes by the fact. The plus opens the grain it holds it at, who owns it there, the plan it is taken from and the plan it is read against."><a class="plus" href="{{ toggle[p] }}" title="{{ 'Close' if p in opened else 'Open' }} the grain, the owner, where it is taken from and what it is read against in the {{ n }}">{{ '−' if p in opened else '+' }}</a>In {{ n }}</th>{% if p in opened %}<th>Grain in {{ n }}</th><th>Owner in {{ n }}</th><th title="The plan the {{ n }} takes the fact from.">Taken from, in {{ n }}</th><th title="What the {{ n }} calculates the fact from, by code.">Calculated from, in {{ n }}</th><th title="The plan the {{ n }} is read against, where both hold the fact.">Read against, in {{ n }}</th>{% endif %}{% endfor %}<th>Physical</th><th>Financial</th><th title="The tables that hold its figures.">Figures held in</th><th>Answered for by</th><th title="Open: everyone sees it in the main plan. Controlled: a screen that shows it opens only for whoever prepares one of the screen's facts, or has been given the screen.">Seen by</th><th>Not declared yet</th></tr></thead><tbody>
+<table class="lib"><thead><tr><th title="The fact's code: what the registers, the rights and the addresses refer to, and what a number's source is named by.">Code</th><th>Fact</th><th>Description</th><th title="Where the fact sits in the chain: Demand, Distribution, Supply or Materials. A finance fact sits where its numbers arise; set-up has none.">Function</th><th title="The review stage of its process the fact belongs to: closing it approves the fact.">Review</th><th title="The object on the planning graph that includes the fact.">On the graph</th><th>What it is</th><th title="In the cycle: set as the plan is made. Standing: maintained on its own, when its own event happens, and dated.">When it is set</th><th>Held by</th>{% for p, n in plans %}<th title="How the {{ n }} comes by the fact. The plus opens the grain it holds it at, who owns it there, the plan it is taken from and the plan it is read against."><a class="plus" href="{{ toggle[p] }}" title="{{ 'Close' if p in opened else 'Open' }} the grain, the owner, where it is taken from and what it is read against in the {{ n }}">{{ '−' if p in opened else '+' }}</a>In {{ n }}</th>{% if p in opened %}<th>Grain in {{ n }}</th><th>Owner in {{ n }}</th><th title="The plan the {{ n }} takes the fact from.">Taken from, in {{ n }}</th><th title="What the {{ n }} calculates the fact from, by code.">Calculated from, in {{ n }}</th><th title="The plan the {{ n }} is read against, where both hold the fact.">Read against, in {{ n }}</th>{% endif %}{% endfor %}<th>Physical</th><th>Financial</th><th title="The tables that hold its figures.">Figures held in</th><th>Answered for by</th><th title="Open: everyone sees it in the main plan. Controlled: a screen that shows it opens only for whoever prepares one of the screen's facts, or has been given the screen.">Seen by</th><th>Not declared yet</th></tr></thead><tbody>
 {% for r in rows %}<tr><td class="small"><code>{{ r.fact }}</code></td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a></td><td class="small">{{ r.says }}</td>
-<td class="small">{{ r.part }}</td>
+<td class="small">{{ r.function or '' }}</td>
 <td class="small">{{ r.review_name or '' }}</td>
 <td class="small">{% if r.object %}{{ r.object }}{% elif r.category != 'set_up' %}<span class="nd">not placed yet</span>{% endif %}</td>
 <td>{% if r.category %}{{ role_name[r.category] }}{% else %}<span class="nd">not declared yet</span>{% endif %}</td>
@@ -113,7 +113,7 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
   dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close()); })();</script>
 <p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Who sees a fact is the one thing set on this page, by whoever sets up its planning process's roles{% if not may_any %} — {{ setters|join(', ') or 'nobody yet' }}{% endif %}: an <b>open</b> fact is seen by everyone in the main plan, to look at; a screen that shows a <b>controlled</b> fact opens only for whoever prepares one of the screen's facts, or has been given the screen.</p>""" + STYLE
 
-FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.category, 'a fact') }} · {{ f.business_process or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
+FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.category, 'a fact') }} · {{ f.function or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
 <p class="lede">{{ f.says }}</p>
 <p class="small muted">Code <code>{{ f.fact }}</code></p>
 <table class="attr"><thead><tr><th>Group</th><th>Attribute</th><th>Declared</th></tr></thead><tbody>
@@ -328,7 +328,7 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
         _attr("Definition", [_item(f["says"])] if f.get("says") else None),
         _attr("Code", [_item(fact)], says="What the registers, the rights and the addresses refer to, and what a number's source is named by."),
         _attr("Planning process", [_item(d["processes"].get(f["process"], f["process"]), note=None if setup else "a plan of this process owns the number — see Integrate for each plan")]),
-        _attr("Part of the chain", [_item(f["business_process"])] if f.get("business_process") else None, optional=setup, none="none — set-up is not part of the chain"),
+        _attr("Function", [_item(f["function"], note="where it sits in the chain")] if f.get("function") else None, optional=setup, none="none — set-up has no function"),
         _attr("Review", [_item(d["reviews"].get(f.get("review"), f.get("review")), url_for("plan.reviews", review=f.get("review"), via="finplan" if f["process"] == "financial" else None),
                                "closing it approves the fact as it stands")] if f.get("review") else None, optional=setup, none="none — set-up is no review's"),
         _attr("On the graph", [_item(d["object"][fact][1], url_for("plan.graph"))] if fact in d["object"] else None, optional=setup,
@@ -501,10 +501,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             on = {k: v for k, v in pick.items() if v}
             toggle = {p: url_for("plan.fact_library", **on, open=",".join(x for x in d["plans"] if (x in opened) != (x == p)) or None) for p in d["plans"]}
             setters = {p: planning_roles.sets_up(p) for p in d["processes"]}
-            parts = [p for p in dict.fromkeys((f.get("business_process") or SETUP_PART) for f in d["facts"])]
 
             # each a filter of its own, in the page's bar (ambiguity #352)
-            filters = [{"key": "part", "label": "Part of the chain", "on": pick["part"], "options": [(x, x) for x in parts]},
+            filters = [{"key": "function", "label": "Function", "on": pick["function"], "options": [(x, x) for x in FUNCTIONS]},
                        {"key": "review", "label": "Review", "on": pick["review"], "options": list(d["reviews"].items())},
                        {"key": "category", "label": "What it is", "on": pick["category"], "options": [(k, n) for k, n, _ in ROLES]},
                        {"key": "when", "label": "When it is set", "on": pick["when"], "options": list(WHEN)},
@@ -513,11 +512,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                        {"key": "access", "label": "Seen by", "on": pick["access"], "options": [(k, n) for k, n, _ in ACCESS]},
                        # how each plan comes by the fact, a filter a plan (ambiguity #395 (j), #398)
                        *({"key": f"in_{p}", "label": f"In {n}", "on": pick[f"in_{p}"], "options": [(k, m) for k, m, _ in COMES_BY]} for p, n in d["plans"].items())]
-            rows = []                                   # one table (ambiguity #352): the part of the chain is a column and a filter, never a heading
+            rows = []                                   # one table (ambiguity #352): the function is a column and a filter, never a heading
             for f in d["facts"]:
-                part = f.get("business_process") or SETUP_PART
                 obj = d["object"].get(f["fact"])                # the object that includes it: its key and what it is called
-                if (pick["process"] and f["process"] != pick["process"]) or (pick["part"] and part != pick["part"]) or (pick["review"] and f.get("review") != pick["review"]) or (pick["access"] and d["access"].get(f["fact"]) != pick["access"]) \
+                if (pick["process"] and f["process"] != pick["process"]) or (pick["function"] and f.get("function") != pick["function"]) or (pick["review"] and f.get("review") != pick["review"]) or (pick["access"] and d["access"].get(f["fact"]) != pick["access"]) \
                         or (pick["category"] and f.get("category") != pick["category"]) or (pick["when"] and f["kind"] != pick["when"]) \
                         or (pick["object"] and (obj[0] if obj else NOT_PLACED if f["kind"] != "administrative" else "") != pick["object"]):
                     continue
@@ -536,7 +534,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 missing, asked = _missing(_groups(f, d))
                 ent = d["ent"].get(f["fact"], {})
                 rows.append({**f, "rates": [{"fact": r["other_fact"], "name": d["names"].get(r["other_fact"], r["other_fact"])} for r in d["rel"] if r["fact"] == f["fact"] and r["relation"] == "valued_at"],
-                         "held_in": ", ".join(dict.fromkeys(g["held_in"] for g in d["figures"].get(f["fact"], []))), "part": part, "review_name": d["reviews"].get(f.get("review")), "object": obj[1] if obj else None, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
+                         "held_in": ", ".join(dict.fromkeys(g["held_in"] for g in d["figures"].get(f["fact"], []))), "review_name": d["reviews"].get(f.get("review")), "object": obj[1] if obj else None, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
                              "access": d["access"].get(f["fact"]), "may": who in setters.get(f["process"], []), "within": within,
                              "closes": ([p["text"].split(" › ")[-1] for p in d["pages"].get(f["fact"], [])] + ([f"{obj[1]} on the graph"] if obj else []))
                                        if d["access"].get(f["fact"]) == "controlled" else [],
@@ -544,7 +542,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                              "components": list(dict.fromkeys(r["other_fact"] for r in d["rel"] if r["fact"] == f["fact"] and r["relation"] == "uses" and r["way"] == "worked_from")),
                              "own_type": d["owner_reg"].get((f["fact"], f["process"])), "own_may": who in setters.get(f["process"], []) and f["kind"] != "administrative",
                              "answers": [_item(d["types"].get(t, t), d["type_href"].get(t)) for t in ([d["owner_reg"][(f["fact"], f["process"])]] if (f["fact"], f["process"]) in d["owner_reg"] else ent.get("prepare", []))]})      # one role owns a fact: review is not shown (ambiguity #355)
-            rows.sort(key=lambda r: (parts.index(r["part"]), r["ord"]))
+            rows.sort(key=lambda r: (FUNCTIONS.index(r["function"]) if r.get("function") in FUNCTIONS else len(FUNCTIONS), r["ord"]))
             return page(LIST, title="Fact library", active="fact_library", filters=filters, role_name=ROLE_NAME, kind_name=KIND_NAME, choices=d["choices"], processes=d["processes"], rows=rows, total=len(d["facts"]), plans=list(d["plans"].items()), opened=opened, toggle=toggle,
                         access=ACCESS, access_name=ACCESS_NAME, may_any=any(r["may"] and r["access"] for r in rows),
                         setters=list(dict.fromkeys(x for p in setters.values() for x in p)))
