@@ -25,7 +25,11 @@ another level, or a fact joining two places — or where the places are the same
 
 A fact held by no plan (dims.ref_fact.no_plan; ambiguity #386 (e)) is one register across every plan, and its acts carry no
 plan: it is read in every plan from the one record — approved where that plan's review is closed; published where it has been
-pushed since that plan was named; else not yet pushed, which is what the plan was started with."""
+pushed since that plan was named; else not yet pushed, which is what the plan was started with.
+
+A review page's commentary fact (dims.ref_review_page; ambiguity #409 (g)) has a row only at a place that holds a copy of its
+page (dims.review_page_copy) — every other fact exists at every place of its owner. Its copies at a place go together, at the
+grain of ownership, as any fact's do."""
 from __future__ import annotations
 
 import typing as t
@@ -51,7 +55,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     kind="FULL",
     grain=["version_id", "fact", "place"],
     depends_on=["dims.ref_fact", "dims.ref_fact_relation", "dims.ref_fact_dimension", "dims.ref_dimension", "dims.planning_entitlement", "dims.planning_role", "dims.ctl_version",
-                "plan.fact_act", "plan.review_state", "plan.version_act"],
+                "plan.fact_act", "plan.review_state", "plan.version_act", "dims.review_page_copy", "dims.ref_review_page"],
     columns=COLUMNS,
     description="What each role owns of each fact, in each plan: not yet pushed, published or approved; and in doubt since a fact it rests on moved.",
 )
@@ -75,6 +79,11 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     kinds = {r["role_type"]: r["dimension"] for r in _records(context.fetchdf(
         f"select distinct role_type, dimension from {T('dims.ref_dimension')} where role_type is not null"))}
     reviews = {(r["version_id"], r["review"]): r["state"] for r in _records(context.fetchdf(f"select version_id, review, state from {T('plan.review_state')}"))}
+    # a review page's commentary fact exists only where its page has a copy (ambiguity #409 (g)): the roles that produce one
+    copied: dict[str, set] = {}
+    for r in _records(context.fetchdf(f"select p.commentary_fact, c.role_no from {T('dims.review_page_copy')} c join {T('dims.ref_review_page')} p using (page)")):
+        copied.setdefault(r["commentary_fact"], set()).add(r["role_no"])
+    commentary = {r["commentary_fact"] for r in _records(context.fetchdf(f"select commentary_fact from {T('dims.ref_review_page')}"))}
 
     worked_from: dict[str, set[str]] = {}
     in_light_of: dict[str, set[str]] = {}
@@ -160,6 +169,8 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
                 continue
             closed = reviews.get((v, f["review"])) == "closed"
             mine = [r for r in roles if r["type_code"] == prep.get(fact)] or [None]
+            if fact in commentary:                         # a commentary fact: a row only at a place that holds a copy (#409 (g))
+                mine = [r for r in mine if r and r["role_no"] in copied.get(fact, set())]
             for r in mine:
                 place = (r and (r["site"] or r["customer"] or r["cost_centre"])) or ""
                 a = last.get((fact, place))

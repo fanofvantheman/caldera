@@ -141,10 +141,10 @@ AUDIT (name response_fact_known);
 SELECT response, fact FROM @this_model WHERE NOT fact_known;
 
 AUDIT (name fact_figure_there);
-/* blocking: a reading that is neither physical nor financial, or one said twice of a fact (ambiguity #373 (a)). That the table
-   and the columns named are there is asked after the run, when every table is (macros/facts.py) */
+/* blocking: a reading that is none of physical, financial and text (words — ambiguity #409 (d)), or one said twice of a fact
+   (ambiguity #373 (a)). That the table and the columns named are there is asked after the run, when every table is (macros/facts.py) */
 SELECT fact, reading FROM @this_model f
-WHERE reading NOT IN ('physical', 'financial')
+WHERE reading NOT IN ('physical', 'financial', 'text')
    OR (SELECT COUNT(*) FROM @this_model x WHERE x.fact = f.fact AND x.reading = f.reading) > 1;
 
 AUDIT (name fact_dimension_known);
@@ -207,3 +207,12 @@ SELECT plant_code, bill_code, parent_material, component_material FROM @this_mod
 AUDIT (name fact_pnl_line_known);
 /* blocking: a fact placed on a line of the statement the register of lines does not have (ambiguity #410 (b)) */
 SELECT fact, pnl_line FROM @this_model WHERE NOT pnl_line_known;
+
+AUDIT (name review_page_known);
+/* blocking: a review page naming a review, a level, a condition fact or a commentary fact the registers do not have; a
+   commentary fact not held at its page's cut alone, of another review than its page's, or named by two pages; a condition fact
+   not held by the cut alone, or held in each plan, or a condition without its value; a commentary fact whose owner is held
+   below the cut, or that has no owner (ambiguity #409 (h)) */
+SELECT page FROM @this_model
+WHERE NOT (review_known AND cut_known AND condition_known AND commentary_known AND commentary_at_cut AND commentary_review AND commentary_once
+           AND condition_by_cut AND condition_whole AND owner_at_cut);

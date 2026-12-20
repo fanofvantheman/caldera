@@ -41,6 +41,8 @@ WITH t AS (SELECT * FROM (VALUES
   -- the demand plan's layer 1, beneath the forecast (ambiguity #406)
   ('baseline_volume',          'Baseline volume',       'calculated', NULL, 1, 'ibp', 'Demand'),
   ('demand_forecast',          'Sales demand forecast', 'calculated', NULL, 1, 'ibp', 'Demand'),
+  -- the commentary a review page brings (ambiguity #409 (d)): words, written on the page's screen at each copy, pushed as any fact
+  ('demand_summary_commentary','Demand summary commentary', 'calculated', NULL, 1, 'ibp', 'Demand'),
   ('production_quantities',    'Production quantities',    'calculated', NULL, 7, 'ibp', 'Supply'),
   ('raw_material_requirements','Raw material requirements',    'calculated', NULL, 14, 'ibp', 'Materials'),
   -- the requirement as its owner holds it, beside the calculated one (ambiguity #387): what is adjusted and pushed
@@ -116,6 +118,7 @@ WITH t AS (SELECT * FROM (VALUES
 s AS (SELECT * FROM (VALUES
   ('baseline_volume',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer would buy of each product in each period with nothing planned on top: the forecasting system''s run for the accounts it sends, our own calculation from history for the rest.'),
   ('demand_forecast',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer is expected to buy of each product in each period, before any limit of supply.'),
+  ('demand_summary_commentary','atomic', 'none', 'none', NULL, NULL, 'What the demand planner says of the demand of each account of class A, on DR1 – Demand Summary: written at the account and pushed with the rest of what they hold.'),
   ('production_quantities',    'atomic', NULL, 'none', NULL, NULL, 'The cases each plant is to make of each product in each period.'),
   ('raw_material_requirements','calculated', NULL, '$', NULL, NULL, 'What production draws of each key raw material at each plant in each period: the cases made, by the bill in use.'),
   ('planned_requirement',      'atomic', NULL, NULL, NULL, NULL, 'What production is planned to draw of each key raw material at each plant in each period, as its owner holds it: filled from the calculated requirement, adjusted by its owner with a reason, and pushed whole. The material balance is worked from it; the calculated requirement is shown beside it, at policy.'),

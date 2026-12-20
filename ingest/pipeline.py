@@ -153,6 +153,7 @@ PLAN = {
     "reg_freight_rate": ("rate_per_pallet",),                        # the freight rate on a lane between the plants, dated (ambiguity #375)
     "reg_fact_act": (),                                              # a push of what a role owns of a fact (ambiguity #377 (b))
     "reg_review_act": (),                                            # a review closed or reopened (ambiguity #377 (f))
+    "reg_page_commentary": (),                                       # what is written on a review page at a copy (ambiguity #409 (f))
     "reg_transfer_freight": ("amount",),                             # freight typed against a transfer in the main plan (ambiguity #377 (c))
     "reg_allocation": ("quantity", "cases"),                         # the allocation of supply standing in an IBP plan (ambiguity #302 (e))
     "reg_planned_requirement": ("quantity", "calculated"),           # the planned requirement standing in an IBP plan (ambiguity #387 (f))
@@ -210,6 +211,7 @@ READ_BY = {
     "reg_freight_rate": ("dims.reg_freight_rate",),
     "reg_fact_act": ("plan.fact_act",),
     "reg_review_act": ("plan.review_state",),
+    "reg_page_commentary": ("plan.page_commentary",),
     "reg_transfer_freight": ("plan.transfer_freight_act",),
     "reg_allocation": ("plan.allocation_act",),
     "reg_planned_requirement": ("plan.planned_requirement",),

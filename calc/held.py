@@ -32,7 +32,8 @@ HELD_NOT_PREFIX = ("version_", "worklist_")                      # the acts on a
 HELD_NOT_SUFFIX = ("_act", "_state")                             # registers of acts; states read from acts
 HELD_NOT_NAMED = ("change_record", "submission", "layer_entry", "capex_item", "finance_edit", "finance_edit_cell", "schedule_edit", "supersession_link",
              "purchase_published", "purchase_published_version", "transfer_published", "recalc_setting",
-             "promo_typed_event", "promo_sender_event", "forecast_run", "forecast_series")     # entries as placed, arrivals as sent
+             "promo_typed_event", "promo_sender_event", "forecast_run", "forecast_series",     # entries as placed, arrivals as sent
+             "page_commentary")      # a review page's words as written: held with a closed plan's figures when the first plan closes holding some (ambiguity #409 (k))
 
 
 def is_figure(table: str) -> bool:

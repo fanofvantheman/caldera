@@ -118,7 +118,8 @@ PROCESSES = [
         # an object with several views is one entry with tabs; the menu stays process → area → entry
         Area("demand", "Demand", [
             Section("demandplan", "Demand plan", "plan.demand", tabs=[
-                Tab("demand", "Plan", "plan.demand", verbs=READ, uses=("version", "customer", "material")),
+                # DR1 – Demand Summary's screen (ambiguity #409 (c)): the facts it shows, its page's commentary among them
+                Tab("demand", "Plan", "plan.demand", verbs=READ + facts("baseline_volume", "demand_forecast", "demand_summary_commentary"), uses=("version", "customer", "material")),
                 Tab("entries", "Entries", "plan.entries", verbs=READ, uses=("version",)),
                 Tab("new", "New entry", "plan.entry_new", verbs=ENTER)]),
             Section("submissions", "Submissions", "plan.submissions", verbs=READ, uses=("version", "customer")),
@@ -346,6 +347,8 @@ def undeclared() -> list[str]:
             if e.verbs and all(v.startswith(FACT) for v in e.verbs)]
     bad += [f"{where} names the right {v}, which the register of rights does not have"
             for where, e in _entries() for v in e.verbs if v.startswith(SCREEN) and v not in rights]
+    from . import review_pages                  # a review page's screen and facts, read against the menu (ambiguity #409 (h))
+    bad += review_pages.refused()
     return bad
 
 

@@ -141,6 +141,9 @@ WITH r AS (SELECT * FROM (VALUES
   ('revenue',                     'uses',            'worked_from',          'demand_forecast'),
   ('revenue',                     'uses',            'worked_from',          'sales_prices'),
   ('gross_revenue',               'uses',            'worked_from',          'demand_forecast'),
+  -- a page's commentary is decided in light of each fact of its page (ambiguity #409 (d)): a number pushed after it marks it to look again
+  ('demand_summary_commentary',   'uses',            'decided_in_light_of',  'baseline_volume'),
+  ('demand_summary_commentary',   'uses',            'decided_in_light_of',  'demand_forecast'),
   ('gross_revenue',               'uses',            'worked_from',          'sales_prices'),
   ('lost_sales_material',         'part_of',         NULL,                   'lost_sales'),
   ('lost_sales_production',       'part_of',         NULL,                   'lost_sales'),

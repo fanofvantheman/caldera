@@ -60,6 +60,7 @@ from . import stages
 from . import overrides
 from . import supersession
 from . import reviews
+from . import review_pages
 from . import assumptions
 from . import versions as versions_page
 from . import strategic
@@ -420,6 +421,7 @@ DEMAND = TOOLBAR + """
 <h1 title="{{ version|plan }} · unconstrained · cases by standard material · {{ where }} · {{ d.n_actual }} actual periods, then the plan for {{ d.n_plan }} · totals by fiscal year with comparatives">Demand plan</h1>
 {% if editable %}<p class="hint">Cells are open: click one, type the total you want, Enter, give a reason. What is placed is an entry on layer {{ layer }} for the difference; the cell shows the run's number until the next run takes it in.</p>
 {% elif can_enter %}<p class="hint">Choose an account as the customer in the context to open the cells for input.</p>{% endif %}
+""" + review_pages.BOX + """
 <div class="wide"><table class="plan tree" {% if editable %}data-cells-post="{{ url_for('plan.cell') }}" data-cells-reasons="reasons"{% endif %}><thead>
 <tr><th rowspan="2" class="sticky">Material</th><th colspan="{{ d.periods|length }}" style="text-align:center">Periods</th>
 {% for c in d.comps %}<th colspan="{{ 1 + (1 if c.py else 0) + (1 if c.ref else 0) }}" style="text-align:center;border-left:1px solid var(--rule)">FY{{ c.fy }}{% if c.to %} to {{ c.to }}{% endif %}</th>{% endfor %}<th class="n" rowspan="2">Horizon</th></tr>
@@ -481,7 +483,8 @@ def demand():
         where = " × ".join(reads.node_label(dim, n) for dim, n in (("customer", customer), ("material", material)) if n != "ALL") or "all customers × all materials"
         return _page(DEMAND, title="Demand plan", active="demand", width="100%", versions=reads.versions(), version=version, account=account, where=where,
                      d=reads.demand(version, customer, material), layers=reads.by_layer(version, customer, material), extra=extra,
-                     editable=editable, can_enter=can_enter, layer=layer, reasons_json=json.dumps(reasons), pending=_pending_cells(version, account))
+                     editable=editable, can_enter=can_enter, layer=layer, reasons_json=json.dumps(reasons), pending=_pending_cells(version, account),
+                     rp=review_pages.box("demand", account, version, who, request.full_path))      # a review page's copy at this account (ambiguity #409 (f))
     except Busy as e:
         return _busy("Demand plan", e)
 
@@ -2972,6 +2975,7 @@ stages.register(plan, _page, _who, _ctx, _busy, session, roles)
 overrides.register(plan, _page, _who, _ctx, _busy, session, roles, _run_plan, SCOPED)
 supersession.register(plan, _page, _who, _ctx, _busy, session, roles)
 reviews.register(plan, _page, _who, _ctx, _busy, session, roles)
+review_pages.register(plan, _who, _ctx, _busy, session)
 supply_requests.register(plan, _page, _who, _ctx, _busy, session, roles)
 
 

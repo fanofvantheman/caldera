@@ -22,6 +22,8 @@ WITH t AS (SELECT * FROM (VALUES
   ('demand_forecast',           'material',          'material',          'material_code',  'add', NULL),
   ('demand_forecast',           'customer',         'account',         'account_code',   'add', NULL),
   ('demand_forecast',           'period',           'period',           'period',         'add', NULL),
+  -- a commentary fact is held at its page's cut, each member by itself (ambiguity #409 (d)); its words carry the member
+  ('demand_summary_commentary', 'customer',         'account',          'member',         'apart', NULL),
   ('production_quantities',     'material',          'material',          'material_code',  'add', NULL),
   ('production_quantities',     'site',             'plant',            'plant_code',     'add', NULL),
   ('production_quantities',     'period',           'period',           'period',         'add', NULL),
@@ -123,7 +125,7 @@ WITH t AS (SELECT * FROM (VALUES
   ('supply_allocation',         'material',          'material',          NULL,             'add', 'made'),
   ('supply_allocation',         'site',             'plant',            'plant_code',    'add', NULL),
   ('supply_allocation',         'period',           'period',           'period',        'add', NULL),
-  ('customer_class',            'customer',         'account',         NULL,             'apart', NULL),
+  ('customer_class',            'customer',         'account',         'account_code',   'apart', NULL),
   ('product_class',             'material',          'material',          NULL,             'apart', NULL),
   -- whether the business's figure across materials is their sum or counts a case once is open (the Fact library's Across objects)
   ('lost_sales_material',       'material',         'material',         'input_code',     NULL, 'short'),

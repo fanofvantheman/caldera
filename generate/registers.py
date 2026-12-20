@@ -348,6 +348,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "gross_revenue": {"FINANCIAL_PLANNER": "prepare"},      # beside net revenue (ambiguity #410 (1))
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
+    "demand_summary_commentary": {"DEMAND_PLANNER": "prepare"},      # a review page's commentary, its owner the page's own (ambiguity #409 (d))
     "product_class": {"HEAD_OF_DEMAND": "prepare"},
     "delegation_limits": {"IBP_MANAGER": "prepare"},
     # who closes a review of the process and who reopens one (ambiguity #377 (g)): as the world supplies them, the IBP manager

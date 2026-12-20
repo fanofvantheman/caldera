@@ -96,6 +96,8 @@ def movement(fact: str, figs: list[dict], dims: list[dict], version: str, agains
     cols = list(dict.fromkeys(x["column_name"] for x in keyed))
     moves, said = [], None
     for g in figs:
+        if g["reading"] not in READING:                   # words (ambiguity #409 (d)): shown, never summed — no movement to read
+            continue
         t, col = g["held_in"], g["column_name"]
         w, a = list(where), list(args)
         if g.get("keyed_by"):

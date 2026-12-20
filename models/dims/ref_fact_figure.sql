@@ -1,12 +1,16 @@
 /* Where a fact's figures are held (ambiguity #373 (a)): a row a fact and reading — physical, its quantity; financial, its
    value or its rate — naming the table and the column that hold it, and its unit. It takes the place of saying in words
-   where a fact is held and what its unit is: wherever a figure is tied, its unit is read from here (dims.ref_fact).
+   where a fact is held and what its unit is (`reading` physical, financial, or text — words, shown and never totalled; #409 (d)): wherever a figure is tied, its unit is read from here (dims.ref_fact).
    The table named is the one the build reads when it works what uses the fact; where two tables hold one fact — the acts as
    typed and the figure as it stands — the figure is the one named. `keyed_by`: where one table holds several facts' figures,
    the column that says which fact a row is of. A fact with no figure tied says *not tied yet*, and is not refused.
    Refused by the build: a table or a column named that is not there, a reading said twice. */
 MODEL (name dims.ref_fact_figure, kind FULL, grain (fact, reading), audits (fact_figure_there));
 SELECT * FROM (VALUES
+  -- words: a third reading, shown and never totalled or split (ambiguity #409 (d)) — a page's commentary, and the class a page's
+  -- condition reads
+  ('demand_summary_commentary', 'text',      'plan.page_commentary',        'words',                    'fact', 'words'),
+  ('customer_class',            'text',      'dims.ref_customer_class',     'customer_class',           NULL,   'a class, A to D'),
   ('baseline_volume',           'physical',  'plan.unconstrained_demand',   'baseline_cases',           NULL,   'cases'),
   ('demand_forecast',           'physical',  'plan.unconstrained_demand',   'cases',                    NULL,   'cases'),
   ('demand_forecast',           'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net sales'),
