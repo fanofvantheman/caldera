@@ -25,6 +25,7 @@ from chassis.warehouse import Busy, q
 from flask import request
 
 from . import reads
+from .words import dim as _dim
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 chassis.configure(root=ROOT, db="data/caldera.duckdb", receipts="data/receipts", landing="data/landing",
@@ -100,7 +101,8 @@ def seen(screen: str) -> list[str]:
     return [SCREEN + screen]
 
 
-SETUP = facts("ibp_roles_setup", "financial_roles_setup") + ["register.roles.maintain"]      # #324: the set-up entries, and the one fixed right beside them
+SETUP = facts("ibp_roles_setup", "financial_roles_setup") + ["register.roles.maintain"]
+DIMENSIONS_VERB = "register.dimensions.maintain"      # the right to set up the business: its dimensions' names and its facts' grain (ambiguity #414 (b))      # #324: the set-up entries, and the one fixed right beside them
 PROCESSES = [
     # the planner's own plans, apart from the IBP plan: what each reads, and the copy sent into an IBP plan (DEC-20261121-01)
     # Materials, with four screens (ambiguity #298 (g), #303 (j)): comparing is done on the balance, not a screen of its own
@@ -301,9 +303,12 @@ PROCESSES = [
         Area("run", "Run", [
             Section("run", "Run and health", "plan.run", verbs=["run.plan", "read.health"]),
         ]),
-        # read-only: every planning fact and what it carries — what explains, defines, aggregates and manages it (ambiguity #351)
-        Area("facts", "Facts", [
-            Section("fact_library", "Fact library", "plan.fact_library", verbs=READ + SETUP),
+        # setting the business up, once, before data (ambiguity #414 (a)): the dimensions and the names the business calls them
+        # by, and every planning fact and what it carries — what explains, defines, aggregates and manages it (#351), its grain
+        # set on its row there by whoever holds the right to set up the business
+        Area("business_setup", "Business set-up", [
+            Section("dimensions", "Dimensions", "plan.dimensions", verbs=READ + SETUP + [DIMENSIONS_VERB]),
+            Section("fact_library", "Fact library", "plan.fact_library", verbs=READ + SETUP + [DIMENSIONS_VERB]),
         ]),
         # read-only: what the plan was given, from whom and when, and what is not yet fit to plan — maintained elsewhere
         # set-up: the rights the plan has, the roles made of them, and composing one of the client's own (DEC-20261114-04)
@@ -594,14 +599,15 @@ def _purchasing_plans(who, chosen) -> list[dict]:
     return [{"value": p["id"], "label": p["name"]} for p in purchasing_plan.plans(who)]
 
 
+# a dimension's label is the business's name for it, read when the block is drawn (ambiguity #414 (e); chassis 0.24.0)
 CONTEXT = [
     Choice("version", "Plan", _versions, default=lambda who, chosen, opts: reads.default_version() or (opts[0]["value"] if opts else None), strict=True),
     Choice("fy", "Year", _years, default=_year_default, strict=True),
-    Choice("customer", "Customer", _customers, default=_customer_default, note=lambda who, opts: _bounded(who, "customer", opts), known=_known_customer),
-    Choice("material", "Material", _materials, note=lambda who, opts: _bounded(who, "material", opts), known=_known_material),
+    Choice("customer", lambda: _dim("customer"), _customers, default=_customer_default, note=lambda who, opts: _bounded(who, "customer", opts), known=_known_customer),
+    Choice("material", lambda: _dim("material"), _materials, note=lambda who, opts: _bounded(who, "material", opts), known=_known_material),
     # the cost side and supply (DEC-20261115-02 point 2): shown only on the screens that apply them, held once in the address
-    Choice("entity", "Entity", _entities, strict=True),
-    Choice("cc", "Cost centre", _centres, default=_centre_default,
+    Choice("entity", lambda: _dim("entity"), _entities, strict=True),
+    Choice("cc", lambda: _dim("cost_centre"), _centres, default=_centre_default,
            note=lambda who, opts: None if "CAL" in (_scope(who, "organisation") or {"CAL"}) else "the cost centres your assignments reach"),
     Choice("location", "Location", _locations, strict=True),
     Choice("purchasing", "Purchasing plan", _purchasing_plans, strict=True),

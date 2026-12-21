@@ -35,7 +35,7 @@ PAGE = """<h2>Kinds<span class="count">what the labour model has a calculation f
 <h2 id="non-statutory">Non-statutory<span class="count">the award, and the entity's agreement over it</span></h2>
 {% for inst in non_statutory %}{{ instrument(inst) }}{% endfor %}
 {% if layers %}<h2>In force, by layer<span class="count">the upper layer where it speaks, the floor where it does not</span></h2>
-<table><thead><tr><th>Entity</th><th>Kind</th><th>Classification</th><th>Applies to</th><th class="n">In force</th><th>Which layer speaks</th><th class="n">The floor</th><th class="n">The plan uses today</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('entity', 'entity') }}</th><th>Kind</th><th>Classification</th><th>Applies to</th><th class="n">In force</th><th>Which layer speaks</th><th class="n">The floor</th><th class="n">The plan uses today</th></tr></thead><tbody>
 {% for r in layers %}<tr class="{{ 'off' if r.awaiting_source }}"><td class="small">{{ r.entity_code }}</td><td class="small">{{ r.kind_label }}</td><td class="small">{{ r.classification_name or 'every classification' }}</td><td class="small">{{ r.applies_to or '' }}</td>
 <td class="n">{% if r.awaiting_source %}<span class="state">awaiting source</span>{% else %}{{ r.shown }}{% endif %}</td><td class="small">{{ r.layer_said }}{% if r.layer == 'agreement' and r.floor_speaks %} — over the floor{% endif %}{% if r.specimen %} <span class="state">specimen</span>{% endif %}</td>
 <td class="n small muted">{% if r.floor_speaks %}{{ r.floor_shown or 'awaiting source' }}{% else %}—{% endif %}</td><td class="n small">{{ r.used_shown }}</td></tr>{% endfor %}</tbody></table>

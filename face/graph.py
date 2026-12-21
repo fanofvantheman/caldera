@@ -1432,7 +1432,7 @@ function fill0(box, k){
   const say = (D.matsay ? "<p class='what'>" + esc(D.matsay) + "</p>" : "") + (k === "requirements" && D.reqmark ? "<p class='what'><b>!</b> " + esc(D.reqmark) + "</p>" : "");      // whose figures, and the cut (ambiguity #338 (e), (f))
   if (!m){                                   // every material: the node's members, each one a way in
     let h = "<h3>" + esc(label) + "</h3>" + say + "<p class='what'>" + (isA ? "Held for each key raw material. Choose one to follow it through the graph." : esc(META[k].what) + " Choose one to follow it through the graph.") + "</p>";
-    h += "<table class='pick'><thead><tr><th>Material</th>" + (isA ? "<th></th>" : "<th>" + ({req: "Requirements", plan: "Plan", var: "Variance"})[S.view] + "</th><th>Periods outside</th>") + "</tr></thead><tbody>" +
+    h += "<table class='pick'><thead><tr><th>{{ dim('material', 'material') }}</th>" + (isA ? "<th></th>" : "<th>" + ({req: "Requirements", plan: "Plan", var: "Variance"})[S.view] + "</th><th>Periods outside</th>") + "</tr></thead><tbody>" +
       M.map(x => { if (isA) return "<tr data-focus='" + esc(x.key) + "'><td>" + esc(x.label) + "</td><td>" + esc(x.assumptions[k].says || "") + "</td></tr>";
         const keep = S.temporal; S.temporal = "total"; const f = figure(k, x); S.temporal = keep;
         return "<tr data-focus='" + esc(x.key) + "' class='" + (f.out ? "out" : "") + "'><td>" + esc(x.label) + "</td><td>" + esc(f.fig) + "</td><td>" + (f.rs ? f.out + " of " + f.rs.length : "–") + "</td></tr>"; }).join("") + "</tbody>";
@@ -1451,7 +1451,7 @@ function fill0(box, k){
   let h = "<h3>" + esc(s.label) + "</h3>" + say + "<p class='what'>" + esc(m.label) + " — " + esc(s.what) + "</p>";
   if (!rs){ box.innerHTML = h + "<p class='what'>No money figure is held here; choose Physical.</p>"; return; }
   const o = over(k, rs), p = E() === "pct";
-  h += "<table><thead><tr><th>Period</th><th>Requirements</th><th>Plan</th><th>Variance" + (p ? " %" : "") + "</th></tr></thead><tbody>" +
+  h += "<table><thead><tr><th>{{ dim('period', 'period') }}</th><th>Requirements</th><th>Plan</th><th>Variance" + (p ? " %" : "") + "</th></tr></thead><tbody>" +
     rs.map(r => "<tr class='" + (r.out ? "out" : "") + "'><td>" + esc(r.p) + "</td><td>" + num(r.req, unit) + "</td><td>" + num(r.plan, unit) + "</td><td>" +
       (p ? pct(r.req ? r.v / Math.abs(r.req) : null) : num(r.v, unit)) + "</td></tr>").join("") +
     "</tbody><tfoot><tr><td>" + (s.stock ? "Last period" : "Total") + "</td><td>" + num(o.req, unit) + "</td><td>" + num(o.plan, unit) + "</td><td>" +

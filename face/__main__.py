@@ -22,6 +22,7 @@ from chassis.warehouse import Busy, q
 
 from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, controlled_refused, held_of, roles, session, setup_refused
 from . import reads
+from . import words as _words
 from . import my_plans
 from . import supply_requests
 from . import planning_roles
@@ -29,6 +30,7 @@ from . import graph
 from . import plan_list
 from . import one_table
 from . import fact_library
+from . import dimensions
 from . import why_moved
 from . import exposure
 from . import dashboard
@@ -423,7 +425,7 @@ DEMAND = TOOLBAR + """
 {% elif can_enter %}<p class="hint">Choose an account as the customer in the context to open the cells for input.</p>{% endif %}
 """ + review_pages.BOX + """
 <div class="wide"><table class="plan tree" {% if editable %}data-cells-post="{{ url_for('plan.cell') }}" data-cells-reasons="reasons"{% endif %}><thead>
-<tr><th rowspan="2" class="sticky">Material</th><th colspan="{{ d.periods|length }}" style="text-align:center">Periods</th>
+<tr><th rowspan="2" class="sticky">{{ dim('material', 'material') }}</th><th colspan="{{ d.periods|length }}" style="text-align:center">Periods</th>
 {% for c in d.comps %}<th colspan="{{ 1 + (1 if c.py else 0) + (1 if c.ref else 0) }}" style="text-align:center;border-left:1px solid var(--rule)">FY{{ c.fy }}{% if c.to %} to {{ c.to }}{% endif %}</th>{% endfor %}<th class="n" rowspan="2">Horizon</th></tr>
 <tr>{% for pp in d.periods %}<th class="n {{ 'actual' if d.source_of[pp] == 'actual' }}" title="{{ pp }}{{ ' · actual' if d.source_of[pp] == 'actual' }}">{{ pp[2:4] }}·{{ pp[5:] }}</th>{% endfor %}
 {% for c in d.comps %}<th class="n" style="border-left:1px solid var(--rule)">Total</th>{% if c.py %}<th class="n" title="same periods, prior fiscal year: shipments where closed, else this view">PY</th>{% endif %}{% if c.ref %}<th class="n" title="{{ d.ref_id }}">{{ d.ref_id }}</th>{% endif %}{% endfor %}</tr></thead><tbody>
@@ -492,7 +494,7 @@ def demand():
 # ---- entries ----
 ENTRIES_PAGE = TOOLBAR + """
 <h1>{{ title }}<small>{{ version|plan }} · {{ lede }}</small></h1>
-<table><thead><tr><th>Layer</th><th>Entry</th><th>By</th><th>On</th><th>Reason</th><th>Material</th><th>Customer</th><th>Window</th><th class="n">Value</th><th>Spread</th><th>Note</th><th></th></tr></thead><tbody>
+<table><thead><tr><th>Layer</th><th>Entry</th><th>By</th><th>On</th><th>Reason</th><th>{{ dim('material', 'material') }}</th><th>{{ dim('customer') }}</th><th>Window</th><th class="n">Value</th><th>Spread</th><th>Note</th><th></th></tr></thead><tbody>
 {% for e in rows %}<tr id="{{ e.entry_id }}" class="{{ 'off' if e.withdrawn and e.withdrawn_by_owner }}">
 <td>{{ e.layer_no }}</td><td><code>{{ e.entry_id }}</code>{% if not e.entered_by_owner %} <span class="state">refused</span>{% endif %}{% if e.withdrawn and not e.withdrawn_by_owner %} <span class="state">withdrawal refused</span>{% endif %}</td>
 <td>{{ e.entered_by }}</td><td>{{ e.entered_on }}</td><td title="{{ e.reason_description or '' }}">{{ e.reason_code }}{% if not e.reason_known %} <span class="state">unknown</span>{% endif %}</td>
@@ -784,7 +786,7 @@ MONEY = TOOLBAR + """
 {% for r in b.by_layer %}<tr><td>{{ r.layer_no }} {{ r.layer_name }}</td><td class="n">{{ r.cases|n }}</td><td class="n">{{ r.gross_at_list|n }}</td><td class="n">{{ r.on_invoice|n }}</td><td class="n">{{ r.gross_invoice|n }}</td><td class="n">{{ r.off_invoice|n }}</td><td class="n">{{ r.net_sales|n }}</td></tr>{% endfor %}
 </tbody></table>
 <h2>By period</h2>
-<table><thead><tr><th>Period</th><th class="n">Gross at list</th><th class="n">On-invoice</th><th class="n">Gross invoice</th><th class="n">Off-invoice</th><th class="n">Net sales</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('period', 'period') }}</th><th class="n">Gross at list</th><th class="n">On-invoice</th><th class="n">Gross invoice</th><th class="n">Off-invoice</th><th class="n">Net sales</th></tr></thead><tbody>
 {% for r in b.by_period %}<tr><td>{{ r.period }}</td><td class="n">{{ r.gross_at_list|n }}</td><td class="n">{{ r.on_invoice|n }}</td><td class="n">{{ r.gross_invoice|n }}</td><td class="n">{{ r.off_invoice|n }}</td><td class="n">{{ r.net_sales|n }}</td></tr>{% endfor %}
 </tbody></table>"""
 
@@ -803,11 +805,11 @@ GAP = TOOLBAR + """
 <h1>Gap to reference<small>{% if g.reference %}{{ version|plan }} against {{ g.reference }}{% else %}{{ version|plan }} has no reference{% endif %} · the difference the cycle exists to close</small></h1>
 {% if not g.reference %}<p class="lede">{{ version|plan }} is read against nothing — it is itself the reference a later version is read against. Choose a version that names one (a latest view) to see its gap.</p>{% else %}
 <h2>By period</h2>
-<table><thead><tr><th>Period</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net sales</th><th class="n">Reference net sales</th><th class="n">Gap</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('period', 'period') }}</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net sales</th><th class="n">Reference net sales</th><th class="n">Gap</th></tr></thead><tbody>
 {% for r in g.by_period %}<tr><td>{{ r.period }}</td><td class="n">{{ r.plan_cases|n }}</td><td class="n">{{ r.reference_cases|n }}</td><td class="n">{{ r.cases_gap|n }}</td><td class="n">{{ r.plan_net_sales|n }}</td><td class="n">{{ r.reference_net_sales|n }}</td><td class="n">{{ r.net_sales_gap|n }}</td></tr>{% endfor %}
 </tbody></table>
 <h2>By material and account<span class="count">largest shortfall first</span></h2>
-<table><thead><tr><th>Material</th><th>Account</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net sales</th><th class="n">Reference net sales</th><th class="n">Gap</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('material', 'material') }}</th><th>{{ dim('customer', 'account') }}</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net sales</th><th class="n">Reference net sales</th><th class="n">Gap</th></tr></thead><tbody>
 {% for r in g.by_material %}<tr><td>{{ r.standard_material }}</td><td>{{ r.account_code }}</td><td class="n">{{ r.plan_cases|n }}</td><td class="n">{{ r.reference_cases|n }}</td><td class="n">{{ r.cases_gap|n }}</td><td class="n">{{ r.plan_net_sales|n }}</td><td class="n">{{ r.reference_net_sales|n }}</td><td class="n">{{ r.net_sales_gap|n }}</td></tr>{% endfor %}
 </tbody></table>{% endif %}"""
 
@@ -934,7 +936,7 @@ FIN_MACROS = figures.MACROS + """{% macro fin_tiles(fin) %}{% if fin.case %}<div
 {% macro fin_steps(fin) %}<span id="fin-steps">{% if fin.undo %}<button class="act"{% if fin.editable %} form="fin-one"{% endif %} formaction="{{ url_for('plan.finance_undo') }}" title="takes out {{ fin.undo }} — the rest stays as typed">Undo</button>{% endif %} <span class="hint">one reason for every figure not yet saved · Save changes writes them to {{ fin.post_keep.version }} and carries them into the plan{% if fin.undo %} · Undo takes out the last figure typed, until you save — to bring it back, type it again{% endif %}</span></span>{% endmacro %}
 {% macro fin_toast(fin) %}<div id="fin-toast">{% if fin.toast %}<p class="toast" role="status">{{ fin.toast }}</p>{% endif %}</div>{% endmacro %}
 {% macro fin_typed(fin) %}<div id="fin-typed">{% if fin.edits %}<h2>Typed here<span class="count">{{ fin.customer_label }} × the rows above · the plan periods shown</span></h2>
-<table><thead><tr><th>Node</th><th>Period</th><th>Figure</th><th class="n">Typed</th><th class="n">At the node now</th><th class="n">Demand plan then</th><th class="n">Demand plan now</th><th>Standing</th><th>Reason</th><th>By</th></tr></thead><tbody>
+<table><thead><tr><th>Node</th><th>{{ dim('period', 'period') }}</th><th>Figure</th><th class="n">Typed</th><th class="n">At the node now</th><th class="n">Demand plan then</th><th class="n">Demand plan now</th><th>Standing</th><th>Reason</th><th>By</th></tr></thead><tbody>
 {% for e in fin.edits %}<tr class="{{ 'off' if e.state != 'in_force' }}"><td>{{ e.scope_material }}</td><td>{{ e.period }}</td><td>{{ e.measure }}</td><td class="n">{{ e.typed }}</td><td class="n">{{ e.now }}</td><td class="n">{{ e.then }}</td><td class="n">{{ e.src_now }}{% if e.source_moved %} <span class="moved">◆</span>{% endif %}</td>
 <td>{% if e.standing == 'unsaved' %}<span class="state unsaved">unsaved</span>{% elif e.standing == 'held' %}held{% elif e.standing == 'overwritten' %}<span class="state">changed</span> <span class="small muted">by a later figure</span>{% else %}<span class="state">{{ e.standing }}</span>{% endif %}{% if e.state == 'in_force' and e.edit_id and fin.may and fin.open %} <a class="small" tabindex="-1" href="{{ url_for('plan.withdrawal', grid='finance', id=e.edit_id, version=fin.post_keep.version) }}">withdraw…</a>{% endif %}</td><td class="small">{{ e.reason }}</td><td class="small">{{ e.entered_by }}</td></tr>{% endfor %}</tbody></table>{% endif %}</div>{% endmacro %}"""
 
@@ -968,9 +970,9 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 {% if last and last.act and last.act.startswith('finance') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if fin.pools %}<h2>By pool<span class="count">FY{{ fy }} · {{ version|plan }} against the standard set on {{ fin.pools.set_on or 'the business plan' }} · at each plant</span></h2>
-<table><thead><tr><th>Plant</th><th>Variable pool</th><th class="n">Planned a case</th><th class="n">Standard a case</th><th class="n">Against</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('site', 'plant') }}</th><th>Variable pool</th><th class="n">Planned a case</th><th class="n">Standard a case</th><th class="n">Against</th></tr></thead><tbody>
 {% for r in fin.pools.variable %}<tr><td>{{ r.plant_name }}</td><td>{{ r.pool_name }}</td><td class="n">{{ '%.4f'|format(r.planned) if r.planned is not none else '' }}</td><td class="n">{{ '%.4f'|format(r.standard) if r.standard is not none else '' }}</td><td class="n">{{ r.vs }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No standard here for FY{{ fy }}.</td></tr>{% endfor %}</tbody></table>
-<table><thead><tr><th>Plant</th><th>Fixed pool</th><th class="n">Incurred</th><th class="n">Business plan</th><th class="n">Spending</th><th class="n">Absorbed at the rate</th><th class="n">Volume</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('site', 'plant') }}</th><th>Fixed pool</th><th class="n">Incurred</th><th class="n">Business plan</th><th class="n">Spending</th><th class="n">Absorbed at the rate</th><th class="n">Volume</th></tr></thead><tbody>
 {% for r in fin.pools.fixed %}<tr class="{{ 'total' if r.total }}"><td>{{ r.plant_name }}</td><td>{{ r.pool_name }}</td><td class="n">{{ r.incurred|aud }}</td><td class="n">{{ r.budget|aud }}</td><td class="n">{{ r.spending_s }}</td><td class="n">{{ r.absorbed|aud }}</td><td class="n">{{ r.volume_s }}</td></tr>{% else %}<tr><td colspan="7" class="muted">The fixed rate is not held from a business plan here.</td></tr>{% endfor %}</tbody></table>
 <p class="hint">Fixed overhead is a plant's money, not a case's: <b>spending</b> is this plan's pool cost less the business plan's in the same periods; <b>volume</b> is the business plan's pool cost less what the standard rate absorbs on this plan's cases. They add to the fixed overhead not absorbed on <a href="{{ url_for('plan.standard') }}">Standard by plant</a>. Over the plan periods of FY{{ fy }}; every plant, whatever the material shown.</p>{% endif %}
 {% if fin.recon %}<h2>At standard, each variance, as reported<span class="count">FY{{ fy }} · {{ version|plan }} · by plant — actual periods from the ledger, plan periods from the plan</span></h2>
@@ -979,7 +981,7 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 <p class="hint">Reported cost of goods = cases × the standard + the variances recognised in the period. <b>Plan periods</b>: cases made are cases sold, so every variance is recognised in the period it arises and none is retained in stock; material price variance is carried through the stock's weighted average and recognised as the stock is consumed. Fixed overhead's spending and volume are the plant's (as on Against standard); a year with no standard reads the planned cost and the fixed overhead not absorbed, unsplit. <b>Actual periods</b>: the ledger read through the cost pools — the standard absorbed on the cases made, each variance whole by component, fixed split into spending and volume — so <i>as reported</i> is the ledger's cost to the dollar. A dash: nothing to split. Positive is adverse. Finished goods and work in progress at a weighted average, with variances held in stock, wait on production being valued.</p>{% endif %}
 {{ fin_typed(fin) }}{{ fin_toast(fin) }}
 <h2>Saves<span class="count">{{ version|plan }} · each save is one reason; withdrawing it returns its figures to the demand plan — or withdraw one figure from the list above · <a href="{{ url_for('plan.change_history', version=version, record="Finance's plan") }}">change history</a></span></h2>
-<table><thead><tr><th>Save</th><th>When</th><th>By</th><th>Reason</th><th>Customers</th><th>Periods</th><th class="n">Figures</th><th class="n">Held</th><th class="n">◆ moved</th><th>Note</th><th></th></tr></thead><tbody>
+<table><thead><tr><th>Save</th><th>When</th><th>By</th><th>Reason</th><th>{{ dim('customer', plural=True) }}</th><th>{{ dim('period', 'period', plural=True) }}</th><th class="n">Figures</th><th class="n">Held</th><th class="n">◆ moved</th><th>Note</th><th></th></tr></thead><tbody>
 {% for s in fin.saves %}<tr class="{{ 'off' if s.released }}"><td><code>{{ s.save_id }}</code></td><td class="small">{{ s.entered_on[:16].replace('T', ' ') }}</td><td class="small">{{ s.entered_by }}</td><td class="small">{{ s.reason or s.reason_code }}</td><td>{{ s.customers }}</td><td class="small">{{ s.period_from }}{% if s.period_to != s.period_from %} – {{ s.period_to }}{% endif %}</td>
 <td class="n">{{ s.figures }}</td><td class="n">{{ s.held }}</td><td class="n">{{ s.moved or '' }}</td><td class="small">{{ s.note or '' }}</td>
 <td class="acts">{% if s.released %}<span class="state">released</span>{% elif fin.may and fin.open %}<a class="small" href="{{ url_for('plan.withdrawal', grid='finance', id=s.save_id, version=version) }}">withdraw…</a>{% endif %}</td></tr>
@@ -1069,6 +1071,12 @@ def _plan_code(vid, full: bool = False):
 @plan.app_template_filter("plan")
 def _plan_filter(vid):
     return _plan_code(vid)
+
+
+@plan.app_template_global("dim")
+def _dim_global(dimension, level=None, plural=False):
+    """A dimension's or a level's name as the business set it, for every template (ambiguity #414 (e))."""
+    return _words.dim(dimension, level, plural)
 
 
 @plan.app_template_filter("planfull")
@@ -1804,7 +1812,7 @@ SLOTS = """<h1>Where each number comes from<small>the financial plan is one chai
 <td class="small">{{ s.today or '' }}{% if s.says %}<div class="muted">{{ s.says }}</div>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">A business early in its planning runs the right-hand column — a rate on last year, a standard per material, weeks of cover — and each move replaces one assumption with its model; nothing downstream changes, because downstream reads the step. Where both exist, the assumption is read against the model.</p>
 <h2 id="fed">Fed or built<span class="count">Finance's volume and price, declared per account × material · FY{{ fy }} on {{ version|plan }}</span></h2>
-<table><thead><tr><th>Account</th><th>Materials</th><th>Source</th><th>Declared</th><th class="n">Finance's plan</th><th class="n">Demand plan beneath</th><th>Note</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>{{ dim('material', 'material', plural=True) }}</th><th>Source</th><th>Declared</th><th class="n">Finance's plan</th><th class="n">Demand plan beneath</th><th>Note</th></tr></thead><tbody>
 {% for d in sources %}<tr><td>{{ d.account_code }} <span class="small muted">{{ d.account_name }}</span></td><td>{% if d.material_code == 'ALL' %}<span class="small muted">the account's default</span>{% else %}{{ d.material_code }} <span class="small muted">{{ d.material_name }}</span>{% endif %}</td>
 <td>{% if d.source == 'built' %}<b>built by Finance</b>{% else %}fed by the demand plan{% endif %}</td><td class="small">{{ d.declared_by }} · {{ d.declared_on }}</td>
 <td class="n">{{ d.plan|aud if d.plan is not none else '' }}</td><td class="n">{{ d.beneath|aud if d.beneath is not none else ('none' if d.source == 'built' else '') }}</td><td class="small">{{ d.note or '' }}</td></tr>{% endfor %}</tbody></table>
@@ -2054,7 +2062,7 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 <td>{% if not f.taken_in_at and may %}<form class="inline" method="post" action="{{ url_for('plan.take_in') }}"><input type="hidden" name="file_id" value="{{ f.file_id }}"><button class="act">Take in</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 <h2 id="calendar">The calendar<span class="count">every event the plan carries, by window — the promotions system's codes beside ours</span></h2>
-<table><thead><tr><th>Event</th><th>Source</th><th>Account</th><th>Promo group</th><th>Window</th><th>Mechanic</th><th class="n">Uplift</th><th class="n">Dip</th><th>Response</th>
+<table><thead><tr><th>Event</th><th>Source</th><th>{{ dim('customer', 'account') }}</th><th>Promo group</th><th>Window</th><th>Mechanic</th><th class="n">Uplift</th><th class="n">Dip</th><th>Response</th>
 <th class="n">Price reduction / case</th><th class="n">Scan / case</th><th class="n">Lump sums</th><th>Status</th><th>Their codes</th><th>Funding not yet priced</th></tr></thead><tbody>
 {% for e in cal %}<tr id="{{ e.event_id }}"><td><a href="{{ url_for('plan.calendar', customer=e.account_code, event=e.event_id) }}">{{ e.event_id }}</a></td><td>{{ 'promotions system' if e.source == 'sender' else 'typed' }}</td><td>{{ e.account_code }}</td><td>{{ e.promo_group_code }}</td>
 <td>{{ e.window_start }} – {{ e.window_end }}{% if e.off_week %} <span class="state" title="{{ e.off_week_says }}">off week</span>{% endif %}</td><td>{{ e.mechanic }} <span class="muted small">{{ e.mechanic_family.replace('_', ' ') }}</span></td><td class="n">{{ e.uplift_pct|pct1 }}</td><td class="n">{{ e.dip_pct|pct1 }}</td>
@@ -2090,7 +2098,7 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 </tbody></table>{% if may_map %}<p class="hint"><a href="{{ url_for('plan.mapping') }}">Review the codes they wait for</a> — they enter on the next run after.</p>{% endif %}
 {% else %}<p class="muted">Nothing held.</p>{% endif %}
 <h2 id="refused">Refused<span class="count">came through the wrong door — stays on file, out of the calendar</span></h2>
-{% if refused %}<table><thead><tr><th>Event</th><th>From</th><th>Account</th><th>Window</th><th>Why</th></tr></thead><tbody>
+{% if refused %}<table><thead><tr><th>Event</th><th>From</th><th>{{ dim('customer', 'account') }}</th><th>Window</th><th>Why</th></tr></thead><tbody>
 {% for r in refused %}<tr id="{{ r.event_id }}"><td>{{ r.event_id }}</td><td>{{ 'promotions system' if r.source == 'sender' else 'typed' }}</td><td>{{ r.account_code }}{% if r.local_account %} <span class="muted small">{{ r.local_account }}</span>{% endif %}</td>
 <td>{{ r.window_start }} – {{ r.window_end }}</td><td>{{ r.refused_because }}</td></tr>{% endfor %}</tbody></table>
 {% else %}<p class="muted">Nothing refused.</p>{% endif %}
@@ -2221,7 +2229,7 @@ CALENDAR = """<h1>Promotions calendar<small>{{ version|plan }} · our trading we
 <p class="hint">Solid rules are our weeks (Monday); the dotted rules in a grocer's row are its promotional weeks. The hatched tail after a bar is the dip in the seven days after the window. An outlined bar off the grocer's rules is off the account's promotional week — placed, flagged. Open an event for the split it produces.</p>{% endif %}
 {% if ev %}<h2 id="split">{{ ev.event_id }} on our grid<span class="count">{{ ev.account_code }} · {{ ev.promo_group_code }} · {{ ev.mechanic.replace('_', ' ') }} · {{ ev.window_start.strftime('%A %d %b') }} – {{ ev.window_end.strftime('%A %d %b %Y') }} · {{ ev.window_days }} days</span></h2>
 {% if ev.off_week %}<p class="flash bad">{{ ev.off_week_says }} — placed, flagged; the grid cuts it by days as it stands.</p>{% endif %}
-<table><thead><tr><th>Trading week</th><th>Period</th><th class="n">Days of the window</th><th class="n">Uplift, cases</th><th class="n">Days of the dip</th><th class="n">Dip, cases</th>{% if split_nb %}<th class="n">Neighbours, cases</th>{% endif %}</tr></thead><tbody>
+<table><thead><tr><th>Trading week</th><th>{{ dim('period', 'period') }}</th><th class="n">Days of the window</th><th class="n">Uplift, cases</th><th class="n">Days of the dip</th><th class="n">Dip, cases</th>{% if split_nb %}<th class="n">Neighbours, cases</th>{% endif %}</tr></thead><tbody>
 {% for w in split %}<tr><td>{{ w.week_start.strftime('%a %d %b') }} – {{ w.week_end.strftime('%a %d %b') }}</td><td>{{ w.period }}</td><td class="n">{{ w.window_days|n if w.window_days else '' }}</td><td class="n">{{ w.uplift_cases|n if w.uplift_cases else '' }}</td>
 <td class="n">{{ w.dip_days|n if w.dip_days else '' }}</td><td class="n">{{ w.dip_cases|n if w.dip_cases else '' }}</td>{% if split_nb %}<td class="n">{{ w.neighbour_cases|n if w.neighbour_cases else '' }}</td>{% endif %}</tr>{% endfor %}
 <tr class="total"><td>Total</td><td>{{ split_periods|join(', ') }}</td><td class="n">{{ split|sum(attribute='window_days')|n }}</td><td class="n">{{ split|sum(attribute='uplift_cases')|n }}</td><td class="n">{{ split|sum(attribute='dip_days')|n }}</td><td class="n">{{ split|sum(attribute='dip_cases')|n }}</td>{% if split_nb %}<td class="n">{{ split|sum(attribute='neighbour_cases')|n }}</td>{% endif %}</tr>
@@ -2553,7 +2561,7 @@ FORECAST = """<h1>Statistical forecast<small>{{ version|plan }} · the baseline 
 <div class="card stat"><span>against our calculation</span><b>{{ total.departure|pct1s }}</b><div class="small muted">{{ total.landed|k }} sent · {{ total.ours|k }} ours, same series and weeks</div></div>
 <div class="card stat"><span>waiting for a decision</span><b>{{ door_items|length }}</b><div class="small muted">{{ held_cases|k }} cases held out · {{ gap_cases|k }} on our calculation</div></div></div>
 <h2 id="inforce">In force, account by account<span class="count">the file arrives once; each account's planner takes in their own series, and the latest taken in for an account is the one its plan reads</span></h2>
-<table><thead><tr><th>Account</th><th>Run in force</th><th>Made</th><th>History to</th><th>Taken in by</th><th>At</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>Run in force</th><th>Made</th><th>History to</th><th>Taken in by</th><th>At</th></tr></thead><tbody>
 {% for r in runs_in_force %}<tr><td>{{ r.account_code }}</td><td>{{ r.run_id }}</td><td>{{ r.made_on }}</td><td>{{ r.last_history_week }}</td><td>{{ r.taken_in_by }}</td><td class="small">{{ r.taken_in_at }}</td></tr>{% endfor %}</tbody></table>
 <h2>What the run says it is<span class="count">{{ run.run_id }}, the latest in force here</span></h2>
 <table><tbody><tr><th>What the numbers are</th><td>{{ 'baseline only — promotions removed; the plan adds them from the calendar' if run.content == 'baseline_only' else run.content }}</td></tr>
@@ -2564,7 +2572,7 @@ FORECAST = """<h1>Statistical forecast<small>{{ version|plan }} · the baseline 
 <tr><th>Not sent with this run</th><td class="muted">the model chosen per series, its components, the fitted values and the interval — what follows is what the plan can read without them</td></tr></tbody></table>
 {% else %}<p class="muted">No run from the forecasting system has been taken in for these accounts: their baseline is our own calculation.</p>{% endif %}
 <h2 id="sources">Where each account's baseline is made<span class="count">cases over the weeks of each account's run in force</span></h2>
-<table><thead><tr><th>Account</th><th>Baseline</th><th>Run in force</th><th class="n">Series sent</th><th class="n">From the run</th><th class="n">Our calculation, same series</th><th class="n">Departure</th><th class="n">On our calculation meanwhile</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>Baseline</th><th>Run in force</th><th class="n">Series sent</th><th class="n">From the run</th><th class="n">Our calculation, same series</th><th class="n">Departure</th><th class="n">On our calculation meanwhile</th></tr></thead><tbody>
 {% for a in sources %}<tr><td>{{ a.account_name }} <span class="muted">{{ a.account_code }}</span></td><td>{{ 'forecasting system' if a.baseline_source == 'FORECAST' else 'calculated in the plan' }}</td><td>{{ a.run_id or '' }}</td>
 <td class="n">{{ a.series|n if a.series else '' }}</td><td class="n">{{ a.landed|n if a.landed else '' }}</td><td class="n">{{ a.ours|n if a.ours else '' }}</td>
 <td class="n delta {{ a.departure|dir }}">{{ a.departure|pct1s if a.departure is not none else '' }}</td><td class="n">{{ a.gap|n if a.gap else '' }}</td></tr>{% endfor %}</tbody></table>
@@ -2575,18 +2583,18 @@ FORECAST = """<h1>Statistical forecast<small>{{ version|plan }} · the baseline 
 <h2 id="decided">Decided<span class="count">the latest decision per item, in force for this run and the next</span></h2>
 """ + door.DECIDED + """
 <h2 id="sender">From the forecasting system<span class="count">runs in its outbox, account by account · read each against our calculation before taking it in</span></h2>
-{% if runs %}<table><thead><tr><th>Run</th><th>Made</th><th>What the numbers are</th><th>Account</th><th class="n">Series</th><th class="n">Cases sent</th><th class="n">Our calculation, same weeks</th><th class="n">Departure</th><th>State</th><th></th></tr></thead><tbody>
+{% if runs %}<table><thead><tr><th>Run</th><th>Made</th><th>What the numbers are</th><th>{{ dim('customer', 'account') }}</th><th class="n">Series</th><th class="n">Cases sent</th><th class="n">Our calculation, same weeks</th><th class="n">Departure</th><th>State</th><th></th></tr></thead><tbody>
 {% for r in runs %}{% for a in r.shown %}<tr>{% if loop.first %}<td rowspan="{{ r.shown|length }}">{{ r.run_id }}</td><td rowspan="{{ r.shown|length }}">{{ r.header.made_on }}</td><td rowspan="{{ r.shown|length }}">{{ 'baseline only' if r.header.content == 'baseline_only' else 'promotions left in (' ~ r.header.content ~ ')' }}</td>{% endif %}
 <td>{{ a.account_code }}</td><td class="n">{{ a.n_series }}</td><td class="n">{{ a.cases|n }}</td><td class="n">{{ a.ours|n if a.ours else '' }}</td><td class="n delta {{ a.departure|dir }}">{{ a.departure|pct1s if a.departure is not none else '' }}</td>
 <td>{{ 'taken in ' ~ a.taken_in_at ~ ' by ' ~ a.taken_in_by if a.taken_in_at else 'waiting' }}</td>
 <td>{% if not a.taken_in_at and a.may %}<form class="inline" method="post" action="{{ url_for('plan.forecast_take_in') }}"><input type="hidden" name="run_id" value="{{ r.run_id }}"><input type="hidden" name="account_code" value="{{ a.account_code }}"><button class="act">Take in for {{ a.account_code }}</button></form>{% elif not a.taken_in_at %}<span class="small muted">{{ a.whose }}</span>{% endif %}</td></tr>{% endfor %}{% endfor %}</tbody></table>
 {% else %}<p class="muted">Nothing in the outbox.</p>{% endif %}
 {% if run %}<h2 id="departs">Where the run departs most from our calculation<span class="count">material × account over the run's weeks · open one to read it by period</span></h2>
-<table><thead><tr><th>Material</th><th>Account</th><th class="n">From the run</th><th class="n">Our calculation</th><th class="n">Difference</th><th class="n">Departure</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('material', 'material') }}</th><th>{{ dim('customer', 'account') }}</th><th class="n">From the run</th><th class="n">Our calculation</th><th class="n">Difference</th><th class="n">Departure</th></tr></thead><tbody>
 {% for d in departures %}<tr><td><a href="{{ url_for('plan.forecast', series_material=d.material_code, series_account=d.account_code) }}#series">{{ d.material_name }}</a> <span class="muted">{{ d.material_code }}</span></td><td>{{ d.account_code }}</td>
 <td class="n">{{ d.landed|n }}</td><td class="n">{{ d.ours|n if d.ours else '' }}</td><td class="n">{{ d.diff|signed }}</td><td class="n delta {{ d.departure|dir }}">{{ d.departure|pct1s if d.departure is not none else '' }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if series %}<h2 id="series">{{ series_name }}<span class="count">{{ series_material }} at {{ series_account }} · cases by period over the run's weeks</span></h2>
-<table><thead><tr><th>Period</th><th class="n">Weeks</th><th class="n">From the run</th><th class="n">Our calculation</th><th class="n">Departure</th><th class="n">Shipped, same period last year</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('period', 'period') }}</th><th class="n">Weeks</th><th class="n">From the run</th><th class="n">Our calculation</th><th class="n">Departure</th><th class="n">Shipped, same period last year</th></tr></thead><tbody>
 {% for p in series %}<tr><td>{{ p.period }}</td><td class="n">{{ p.weeks }}</td><td class="n">{{ p.landed|n if p.landed else '' }}</td><td class="n">{{ p.ours|n if p.ours else '' }}</td>
 <td class="n delta {{ p.departure|dir }}">{{ p.departure|pct1s if p.departure is not none else '' }}</td><td class="n">{{ p.last_year|n if p.last_year else '' }}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">Last year's figure is what was shipped, promotions included; the two forecasts are baseline only.</p>{% endif %}
@@ -2705,12 +2713,12 @@ TERMS = """<h1 title=\"""" + MAINTAINED_TIP + """ Effective-dated, by account.\"
 <div class="actions"><button class="primary">Amend</button><span class="hint" title="A rate is read from the week it starts in. The row in force stays on file.">by {{ who }}, in the plan after the next run</span></div></form>
 """ + RECEIPT_UNDER + """</div><div class="stands quiet">{% endif %}
 {% if rows %}<h2>Instruments<span class="count">{{ rows|length }} row{{ '' if rows|length == 1 else 's' }} · {{ accounts }} account{{ '' if accounts == 1 else 's' }}</span></h2>
-<div class="scroll"><table><thead><tr><th>Account</th><th>Instrument</th><th>Kind</th><th>Driver basis</th><th class="n">Rate</th><th>Flow position</th><th>Conditionality</th><th>Settlement</th><th>Material scope</th><th>Valid</th></tr></thead><tbody>
+<div class="scroll"><table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>Instrument</th><th>Kind</th><th>Driver basis</th><th class="n">Rate</th><th>Flow position</th><th>Conditionality</th><th>Settlement</th><th>Material scope</th><th>Valid</th></tr></thead><tbody>
 {% for r in rows %}<tr class="{{ 'retired' if r.valid_to and r.valid_to < today }}{{ ' added' if r.amended_by_file }}"><td data-account="{{ r.account_code }}" title="{{ r.account_code }}" style="white-space:nowrap">{{ r.account_name }}</td><td>{{ r.instrument_code }}</td><td{% if r.note %} title="{{ r.note }}"{% endif %}>{{ r.instrument_kind }}</td><td>{{ r.driver_basis }}</td>
 <td class="n">{{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }}</td><td>{{ r.flow_position }}</td><td>{{ r.conditionality }}</td><td>{{ r.settlement_timing }}</td><td>{{ r.scope_material or '' }}</td><td style="white-space:nowrap">{% if r.valid_to %}{{ r.valid_from }} – {{ r.valid_to }}{% else %}from {{ r.valid_from }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<p class="muted">No terms are on file for {{ where }}.</p>{% endif %}
 {% if envelopes %}<h2 id="envelopes" style="margin-top:1rem" title="The money is counted once, at the event: a drawdown is a lump sum on the event in the gross-to-net; the envelope itself values nothing.">Co-op envelopes<span class="count">{{ version|plan }} · committed, drawn, remaining</span></h2>
-<div class="scroll"><table><thead><tr><th>Envelope</th><th>Account</th><th>Year</th><th class="n">Committed</th><th class="n">Drawn</th><th class="n">Remaining</th><th>Drawn by</th></tr></thead><tbody>
+<div class="scroll"><table><thead><tr><th>Envelope</th><th>{{ dim('customer', 'account') }}</th><th>Year</th><th class="n">Committed</th><th class="n">Drawn</th><th class="n">Remaining</th><th>Drawn by</th></tr></thead><tbody>
 {% for e in envelopes %}<tr><td style="white-space:nowrap">{{ e.instrument_code }}</td><td>{{ e.account_code }}</td><td class="small" style="white-space:nowrap">{{ e.valid_from }} – {{ e.valid_to or 'open' }}</td><td class="n">{{ e.committed|n }}</td><td class="n">{{ e.drawn|n }}</td>
 <td class="n">{{ e.remaining|n }}{% if e.remaining < 0 %} <span class="state">over</span>{% endif %}</td><td class="small">{{ e.drawn_by or '' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if act %}</div></div>{% else %}""" + RECEIPT_UNDER + """{% endif %}"""
@@ -2799,7 +2807,7 @@ PRICE_LISTS = """<h1 title=\"""" + MAINTAINED_TIP + """ List price per case in t
 {% if pl.events %}<div class="scroll"><table><thead><tr><th>Increase event</th><th>Effective</th><th class="n">Materials repriced</th><th class="n">Average change</th></tr></thead><tbody>
 {% for e in pl.events %}<tr><td>{{ e.event }}</td><td style="white-space:nowrap">{{ e.effective }}</td><td class="n">{{ e.n }}</td><td class="n">{{ e.avg|pct1s }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
-<div class="scroll"><table><thead><tr><th>Material</th><th class="n">Price before</th><th>Valid</th><th class="n">Price in force</th><th>Valid</th><th class="n">Change</th><th>Event</th></tr></thead><tbody>
+<div class="scroll"><table><thead><tr><th>{{ dim('material', 'material') }}</th><th class="n">Price before</th><th>Valid</th><th class="n">Price in force</th><th>Valid</th><th class="n">Change</th><th>Event</th></tr></thead><tbody>
 {% for m in pl.materials %}{% set c = m.current %}{% set p = m.prior %}<tr class="{{ 'added' if c.placed_by_finance }}"><td title="{{ m.material_code }}">{{ m.material_name }}</td>
 <td class="n">{{ p.price_per_case|n(2) if p else '' }}</td><td class="small" style="white-space:nowrap">{% if p %}{{ p.valid_from }} to {{ p.valid_to or 'open' }}{% endif %}</td>
 <td class="n">{{ c.price_per_case|n(2) }}</td><td class="small" style="white-space:nowrap">{{ c.valid_from }} to {{ c.valid_to or 'open' }}</td>
@@ -2965,6 +2973,7 @@ supplier_performance.register(plan, _page, _who, _ctx, _busy, session, roles)
 my_plans.register(plan, _page, _who, _ctx, _busy, session, roles)
 plan_list.register(plan, _page, _who, _ctx, _busy, session, roles)
 fact_library.register(plan, _page, _who, _ctx, _busy, session, roles)
+dimensions.register(plan, _page, _who, _busy, session)
 why_moved.register(plan, _page, _who, _ctx, _busy, session, roles)
 graph.register(plan, _page, _who, _ctx, _busy, session, roles)
 exposure.register(plan, _page, _who, _ctx, _busy, session, roles)

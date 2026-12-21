@@ -26,6 +26,7 @@ from markupsafe import Markup, escape
 
 from . import again, bills, purchasing_plan as W
 from .figures import LIST_STYLE
+from .words import dim
 
 CFACT, MFACT, TFACT, AFACT = "purchases_under_contract", "purchases_open_market", "material_transfers", "supply_allocation"
 RFACT = "planned_requirement"
@@ -96,8 +97,8 @@ td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line
 
 PAGE = """<h1 title="{% filter striptags %}The balance of one key material at one plant in {{ p.name }}, period by period. Each row has one source: the opening is the stock on hand at the close of {{ per(p.actuals_to) }}, then the period before's closing; receipts in transit, scheduled receipts (orders placed with the supplier) and the open orders' dates are the ERP's; expected intake is a crop's; planned purchases are yours — a quantity against the source it comes from, in the period it arrives, priced by the source; usage is the production plan through the bill in use. Click a row to see and change what is behind it.{% endfilter %}">Material balance<small>{{ p.name }} · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a></small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}">
-<label class="field small">Material <select name="material" onchange="this.form.submit()">{% for code, name in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ name }}</option>{% endfor %}</select></label>
-<label class="field small">Plant <select name="plant" onchange="this.form.submit()">{% for code in p.plants %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
+<label class="field small">{{ dim('material', 'material') }} <select name="material" onchange="this.form.submit()">{% for code, name in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ name }}</option>{% endfor %}</select></label>
+<label class="field small">{{ dim('site', 'plant') }} <select name="plant" onchange="this.form.submit()">{% for code in p.plants %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
 <label class="field small">Compared with <select name="against" onchange="this.form.submit()"><option value="">nothing</option>{% for v, l in againsts %}<option value="{{ v }}"{{ ' selected' if v == against }}>{{ l }}</option>{% endfor %}</select></label>
 {% if row %}<input type="hidden" name="row" value="{{ row }}">{% endif %}<noscript><button class="act">Show</button></noscript>
 <span class="small muted">{{ head }}</span></form>
@@ -128,8 +129,8 @@ document.addEventListener("click", function(e){ var b = e.target.closest && e.ta
 # sends with the IBP plan presenting. The same rows as a plan's own, from the plan's last run; nothing behind a row, nothing typed
 IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stands in the main plan {{ name }} at its last run. Read only: a balance of your own, with what is behind each row and where purchases are typed, is kept in a material plan of yours.">Material balance<small>the main plan {{ name }} · at its last run · read only</small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.main_balance') }}"><input type="hidden" name="version" value="{{ version }}">
-<label class="field small">Material <select name="material" onchange="this.form.submit()">{% for code, nm in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ nm }}</option>{% endfor %}</select></label>
-<label class="field small">Plant <select name="plant" onchange="this.form.submit()">{% for code in plant_codes %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
+<label class="field small">{{ dim('material', 'material') }} <select name="material" onchange="this.form.submit()">{% for code, nm in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ nm }}</option>{% endfor %}</select></label>
+<label class="field small">{{ dim('site', 'plant') }} <select name="plant" onchange="this.form.submit()">{% for code in plant_codes %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
 <noscript><button class="act">Show</button></noscript><span class="small muted">{{ head }}</span></form>
 <p class="small muted">{{ whose }} · <a href="{{ url_for('plan.purchasing_plans') }}">My plans</a></p>
 {% if marked %}<p class="hint"><b>Part of usage in production here is drawn through a bill not yet in the ERP</b>: {% for m in marked %}{{ m.product }} on its bill {{ m.bill_name }} ({{ q0(m.quantity) }} over the plan){{ ', ' if not loop.last }}{% endfor %} It counts as any other until the ERP holds the bill — <a href="{{ url_for('plan.bills_of_materials', plant=plant) }}">Bills of materials</a>.</p>{% endif %}
@@ -480,7 +481,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         refresh = (f'<form class="barrow" method="post" action="{url_for("plan.balance_requirement_refresh")}">{hidden}'
                    + (f'<div style="flex-basis:100%"><b class="small">Refresh the planned requirement at this plant</b> — takes the plant\'s production again and sets every '
                       f'material and period to usage at policy as it then stands. You have adjusted {len(adj)} cell{"s" if len(adj) != 1 else ""} here:</div>'
-                      f'<table class="bal"><thead><tr><th>Material</th><th>Period</th><th class="n">Planned</th><th class="n">At policy when filled</th><th>Reason</th></tr></thead><tbody>{listed}</tbody></table>'
+                      f'<table class="bal"><thead><tr><th>{escape(dim('material', 'material'))}</th><th>{escape(dim('period', 'period'))}</th><th class="n">Planned</th><th class="n">At policy when filled</th><th>Reason</th></tr></thead><tbody>{listed}</tbody></table>'
                       '<button class="act" name="keep" value="1">Refresh, keeping my adjustments</button><button class="act" name="keep" value="0">Refresh, overwriting them</button>'
                       if adj else '<b class="small">Refresh the planned requirement at this plant</b><button class="act" name="keep" value="0">Refresh</button>'
                       '<span class="small muted">takes the plant\'s production again and sets the planned amount to usage at policy as it then stands</span>')

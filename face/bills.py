@@ -114,7 +114,7 @@ PANEL = """<h2 id="bills">Bills in use<span class="count">{{ held|length }} in t
 <p class="hint">Every bill of the product at the plant is offered; one not yet in the ERP says so. The products are made on the bill chosen in the periods chosen; this plan's requirement and balance move at once, and nothing in an IBP plan until you send a snapshot. The hours a bill adds are counted with the product's hours on its line.</p>
 {% elif not may %}<p class="hint">Bills in use are chosen by {{ owner.type_name or 'nobody yet' }}{{ ' — at a plant your roles do not cover' if scope else '' }}.</p>
 {% elif not choices %}<p class="hint">No product at the plants this plan buys for has a bill besides its primary.</p>{% endif %}
-{% if held %}<table><thead><tr><th>Product</th><th>Plant</th><th>Periods</th><th>Bill</th><th class="n">Cases</th><th class="n">Line hours</th><th class="n">Hours added</th><th>Note</th><th>By</th><th></th></tr></thead><tbody>
+{% if held %}<table><thead><tr><th>Product</th><th>{{ dim('site', 'plant') }}</th><th>{{ dim('period', 'period', plural=True) }}</th><th>{{ dim('bill', 'bill') }}</th><th class="n">Cases</th><th class="n">Line hours</th><th class="n">Hours added</th><th>Note</th><th>By</th><th></th></tr></thead><tbody>
 {% for b in held %}<tr><td>{{ b.name }}</td><td>{{ plants.get(b.plant_code, b.plant_code) }}</td><td>{{ per(b.from_period) }} – {{ per(b.to_period) }}</td><td>{{ b.bill_name }}{% if b.not_in_erp %}<div class="small"><b>not yet in the ERP</b></div>{% endif %}</td>
 <td class="n">{{ q0(b.cases) }}</td><td class="n">{{ q0(b.line_hours) }}</td><td class="n">{{ q0(b.added_hours) }}{% if b.line_hours %} <span class="small muted">+{{ '%.0f' % (100 * b.added_hours / b.line_hours) }}%</span>{% endif %}</td>
 <td class="small">{{ b.reason }}</td><td class="small">{{ b.entered_by }}</td>
@@ -158,7 +158,7 @@ PAGE = """<h1 title="The bills of materials the Plan's products are made on, whe
 {% elif not rows %}<p class="muted">Every product is made on its primary bill in {{ version|plan }}{{ ' at ' ~ where if where }}.</p>
 {% else %}<div class="make"><div>
 <div class="card lead"><h2>Other bills in use<span class="count">{{ rows|length }}</span></h2>
-<div class="scroll"><table><thead><tr><th>Product</th><th>Plant</th><th>Periods</th><th>Bill</th><th>Line</th><th class="n">Cases</th><th class="n">Line hours</th><th class="n">Hours added</th></tr></thead><tbody>
+<div class="scroll"><table><thead><tr><th>Product</th><th>{{ dim('site', 'plant') }}</th><th>{{ dim('period', 'period', plural=True) }}</th><th>{{ dim('bill', 'bill') }}</th><th>Line</th><th class="n">Cases</th><th class="n">Line hours</th><th class="n">Hours added</th></tr></thead><tbody>
 {% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ plants.get(r.plant_code, r.plant_code) }}</td><td>{{ per(r.periods[0]) }} – {{ per(r.periods[-1]) }}</td><td>{{ r.bill_name }}{% if r.not_in_erp %}<div class="small"><b>not yet in the ERP</b></div>{% endif %}</td><td class="small">{{ lines.get(r.line_code, r.line_code or '') }}</td>
 <td class="n">{{ q0(r.cases) }}</td><td class="n">{{ q0(r.line_hours) }}</td><td class="n">{{ q0(r.added_hours) }}{% if r.line_hours %} <span class="small muted">+{{ '%.0f' % (100 * r.added_hours / r.line_hours) }}%</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>

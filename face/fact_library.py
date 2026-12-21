@@ -20,10 +20,12 @@ import datetime as dt
 
 from calc import held
 from chassis import receipts
+from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import abort, redirect, request, url_for
 
 from . import FACT, _entries as menu_entries, graph, planning_roles, reads
+from .words import dim
 
 # what a fact is (ambiguity #407): who moves the number — the word, as shown, and what it means; the one place they are named
 ROLES = (("atomic", "Atomic", "entered or loaded — a person's act or a load sets it, and its owner pushes it"),
@@ -57,7 +59,7 @@ COMES_SAYS = {k: s for k, _, s in COMES_BY}
 def _comes(r: dict) -> str:
     """The key of how a process comes by a fact: a fact taken is adjusted there or used whole."""
     return ("taken_adjusted" if r["adjusted"] else "taken_whole") if r["comes_by"] == "taken" else r["comes_by"]
-FILTER_KEYS = ("function", "object", "access", "category", "when", "measure")      # the list's filters, kept across its forms
+FILTER_KEYS = ("function", "object", "access", "category", "when", "measure", "held")      # the list's filters, kept across its forms
 SPLIT_SHOWN = 12                                # the members a split shows, the largest first; the rest are counted
 FUNCTIONS = ("Demand", "Distribution", "Supply", "Materials")      # where a fact sits in the chain (ambiguity #412); set-up has none
 NOT_PLACED = "-"                                # the filter's choice for a fact no object on the graph includes (ambiguity #368)
@@ -65,8 +67,26 @@ NOT_PLACED = "-"                                # the filter's choice for a fact
 ACCESS = (("open", "Open", "everyone sees it in the main plan, to look at"),
           ("controlled", "Controlled", "seen only by whoever prepares a fact on a screen that shows it, or has been given that screen"))
 ACCESS_NAME = {k: n for k, n, _ in ACCESS}
+# a fact's grain, set here by whoever sets up the business (ambiguity #414 (b), (f), #415)
+GRAIN_VERB = "register.dimensions.maintain"
+GRAIN = LogLanding("plan", "reg_fact_grain", ["act_id", "fact", "dimension", "level", "role", "ord", "set_by", "set_on"])
+# the words a fact holds one level twice by, a pair each — the build's (ambiguity #408 (e))
+PAIRS = (("from", "to"), ("parent", "component"), ("drawn", "made"), ("short", "not made"))
+
+
+def _grain_dims(levels: list[dict]) -> list[dict]:
+    """The dimensions and their levels for the picker, under the names in force."""
+    out: dict = {}
+    for x in levels:
+        g = out.setdefault(x["dimension"], {"dimension": x["dimension"], "name": dim(x["dimension"]), "levels": []})
+        g["levels"].append({"level": x["level"], "name": dim(x["dimension"], x["level"])})
+    return list(out.values())
 
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:8rem;max-width:10rem;overflow-wrap:anywhere}table.lib td:nth-child(2){min-width:13rem}table.lib td:nth-child(3){min-width:26rem}
+.libwrap{overflow:auto;max-height:78vh}table.lib{overflow:visible;width:max-content;min-width:100%}
+table.lib thead th{position:sticky;top:0;z-index:2;background:var(--soft);vertical-align:bottom}
+table.lib td:nth-child(-n+2){position:sticky;left:0;z-index:1;background:var(--panel)}table.lib thead th:nth-child(-n+2){left:0;z-index:3}
+table.lib td:nth-child(2),table.lib thead th:nth-child(2){box-shadow:inset -1px 0 0 var(--line,#ccc)}
 table.attr td{vertical-align:top}table.attr td:first-child{width:13rem}table.attr td:nth-child(2){width:14rem;color:var(--muted)}
 .nd{color:var(--faint);font-style:italic}
 a.plus{display:inline-block;width:1.2rem;height:1.2rem;line-height:1.1rem;margin-right:.4rem;text-align:center;border:1px solid var(--ink);border-radius:.3rem;background:var(--panel);color:var(--ink);text-decoration:none;font-weight:600;font-size:.85rem;letter-spacing:0}a.plus:hover{background:var(--ink);color:var(--paper)}
@@ -78,14 +98,14 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <p class="hint">A fact is something the plan holds at a grain and someone answers for. An <b>atomic</b> fact is entered or loaded. A <b>calculated</b> fact is worked from others on the way. A fact <b>for consumption</b> is read, judged or decided on. <b>When it is set</b> says whether it is set in the cycle or standing — maintained on its own, when its own event happens. Open a fact to see everything declared about it, and what is not declared yet.</p>
 <form class="toolbar" method="get">{{ context_fields() }}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}{% for f in filters %}<label>{{ f.label }}<select name="{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v, l in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ rows|length }} of {{ total }} facts</span></form>
 <form method="post" action="{{ url_for('plan.fact_library_access') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}
-<table class="lib"><thead><tr><th title="The fact's code: what the registers, the rights and the addresses refer to, and what a number's source is named by.">Code</th><th>Fact</th><th>Description</th><th title="Where the fact sits in the chain: Demand, Distribution, Supply or Materials. A finance fact sits where its numbers arise; set-up has none.">Function</th>{% for rv, rn in review_cols %}<th title="The page the fact is on in the {{ rn|lower }}, and a mark where closing it approves the fact. The plus opens the page's cut, its condition, who produces it and its commentary fact."><a class="plus" href="{{ toggle[rv] }}" title="{{ 'Close' if rv in opened else 'Open' }} the page's own fields in the {{ rn|lower }}">{{ '−' if rv in opened else '+' }}</a>{{ rn }}</th>{% if rv in opened %}<th>Cut, in {{ rn|lower }}</th><th>Condition, in {{ rn|lower }}</th><th>Produced by, in {{ rn|lower }}</th><th>Commentary fact, in {{ rn|lower }}</th>{% endif %}{% endfor %}<th title="The object on the planning graph that includes the fact.">On the graph</th><th>What it is</th><th title="In the cycle: set as the plan is made. Standing: maintained on its own, when its own event happens, and dated.">When it is set</th><th>Held by</th>{% for p, n in plans %}<th title="How the {{ n }} comes by the fact. The plus opens the grain it holds it at, who owns it there, the plan it is taken from and the plan it is read against."><a class="plus" href="{{ toggle[p] }}" title="{{ 'Close' if p in opened else 'Open' }} the grain, the owner, where it is taken from and what it is read against in the {{ n }}">{{ '−' if p in opened else '+' }}</a>In {{ n }}</th>{% if p in opened %}<th>Grain in {{ n }}</th><th>Owner in {{ n }}</th><th title="The plan the {{ n }} takes the fact from.">Taken from, in {{ n }}</th><th title="What the {{ n }} calculates the fact from, by code.">Calculated from, in {{ n }}</th><th title="The plan the {{ n }} is read against, where both hold the fact.">Read against, in {{ n }}</th>{% endif %}{% endfor %}<th>Physical</th><th>Financial</th><th title="The line of the statement the fact carries money into — a trial-balance number. Empty: no money, or money that is no such number.">Measure</th><th title="The tables that hold its figures.">Figures held in</th><th>Answered for by</th><th title="Open: everyone sees it in the main plan. Controlled: a screen that shows it opens only for whoever prepares one of the screen's facts, or has been given the screen.">Seen by</th><th>Not declared yet</th></tr></thead><tbody>
+<div class="libwrap"><table class="lib"><thead><tr><th title="The fact's code: what the registers, the rights and the addresses refer to, and what a number's source is named by.">Code</th><th>Fact</th><th>Description</th><th title="Where the fact sits in the chain: Demand, Distribution, Supply or Materials. A finance fact sits where its numbers arise; set-up has none.">Function</th>{% for rv, rn in review_cols %}<th title="The page the fact is on in the {{ rn|lower }}, and a mark where closing it approves the fact. The plus opens the page's cut, its condition, who produces it and its commentary fact."><a class="plus" href="{{ toggle[rv] }}" title="{{ 'Close' if rv in opened else 'Open' }} the page's own fields in the {{ rn|lower }}">{{ '−' if rv in opened else '+' }}</a>{{ rn }}</th>{% if rv in opened %}<th>Cut, in {{ rn|lower }}</th><th>Condition, in {{ rn|lower }}</th><th>Produced by, in {{ rn|lower }}</th><th>Commentary fact, in {{ rn|lower }}</th>{% endif %}{% endfor %}<th title="The object on the planning graph that includes the fact.">On the graph</th><th>What it is</th><th title="In the cycle: set as the plan is made. Standing: maintained on its own, when its own event happens, and dated.">When it is set</th><th>Held by</th>{% for p, n in plans %}<th title="How the {{ n }} comes by the fact. The plus opens the grain it holds it at, who owns it there, the plan it is taken from and the plan it is read against."><a class="plus" href="{{ toggle[p] }}" title="{{ 'Close' if p in opened else 'Open' }} the grain, the owner, where it is taken from and what it is read against in the {{ n }}">{{ '−' if p in opened else '+' }}</a>In {{ n }}</th>{% if p in opened %}<th>Grain in {{ n }}</th><th>Owner in {{ n }}</th><th title="The plan the {{ n }} takes the fact from.">Taken from, in {{ n }}</th><th title="What the {{ n }} calculates the fact from, by code.">Calculated from, in {{ n }}</th><th title="The plan the {{ n }} is read against, where both hold the fact.">Read against, in {{ n }}</th>{% endif %}{% endfor %}<th>Physical</th><th>Financial</th><th title="The line of the statement the fact carries money into — a trial-balance number. Empty: no money, or money that is no such number.">Measure</th><th title="The tables that hold its figures.">Figures held in</th><th>Answered for by</th><th title="Open: everyone sees it in the main plan. Controlled: a screen that shows it opens only for whoever prepares one of the screen's facts, or has been given the screen.">Seen by</th><th>Not declared yet</th></tr></thead><tbody>
 {% for r in rows %}<tr><td class="small"><code>{{ r.fact }}</code></td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}"><b>{{ r.fact_name }}</b></a></td><td class="small">{{ r.says }}</td>
 <td class="small">{{ r.function or '' }}</td>
 {% for rv, rn in review_cols %}{% set x = r.in_review.get(rv) %}<td class="small">{% if x and x.page %}<a href="{{ x.page.href or '#' }}">{{ x.page.page_label }}</a>{% endif %}{% if x and x.approved %} <span class="mark" title="Closing the {{ rn|lower }} approves the fact as it stands">✓ approved here</span>{% endif %}</td>{% if rv in opened %}<td class="small">{{ x.page.cut if x and x.page }}</td><td class="small">{{ x.page.condition if x and x.page }}</td><td class="small">{{ x.page.by if x and x.page }}</td><td class="small">{% if x and x.page %}<a href="{{ url_for('plan.fact_library_fact', fact=x.page.commentary_fact) }}">{{ x.page.commentary_name }}</a>{% endif %}</td>{% endif %}{% endfor %}
 <td class="small">{% if r.object %}{{ r.object }}{% elif r.category != 'set_up' %}<span class="nd">not placed yet</span>{% endif %}</td>
 <td>{% if r.category %}{{ role_name[r.category] }}{% else %}<span class="nd">not declared yet</span>{% endif %}</td>
 <td class="small">{{ kind_name.get(r.kind, '') if r.kind != 'administrative' }}</td>
-<td class="small">{{ r.grain }}</td>
+<td class="small">{% if may_grain and r.kind != 'administrative' %}<a href="#" class="grain-pick" data-fact="{{ r.fact }}" data-name="{{ r.fact_name }}" data-parts="{{ r.parts|tojson|forceescape }}" title="Set the grain of {{ r.fact_name }}{{ ' — set by ' ~ r.grain_set_by ~ ' on ' ~ r.grain_set_on[:10] if r.grain_set_by }}">{{ r.grain or 'none — choose' }}</a>{% else %}<span{% if r.grain_set_by %} title="set by {{ r.grain_set_by }} on {{ r.grain_set_on[:10] }}"{% endif %}>{{ r.grain }}</span>{% endif %}</td>
 {% for p, n in plans %}{% set x = r.within.get(p) %}<td class="small">{% if x %}<span title="{{ x.says }}"{% if x.key == 'not_held' %} class="nd"{% endif %}>{{ x.name }}</span>{% endif %}</td>{% if p in opened %}<td class="small">{% if x and x.grain %}{{ x.grain }}{% endif %}</td><td class="small">{% if x %}{% if x.may_own %}<a href="{{ (x.owner and x.owner.href) or url_for('plan.planning_entitlements', process=x.process) }}" class="owner-pick" data-fact="{{ r.fact }}" data-name="{{ r.fact_name }}" data-process="{{ x.process }}" data-type="{{ x.owner_type or '' }}">{{ x.owner.text if x.owner else 'no owner named — choose' }}</a>{% elif x.owner %}{% if x.owner.href %}<a href="{{ x.owner.href }}">{{ x.owner.text }}</a>{% else %}{{ x.owner.text }}{% endif %}{% elif x.key != 'not_held' %}<span class="nd">no owner named</span>{% endif %}{% endif %}</td><td class="small">{% if x and x.taken_from %}{{ x.taken_from }}{% endif %}</td><td class="small">{% if x and x.key == 'worked' %}{% for c in r.components %}<a href="{{ url_for('plan.fact_library_fact', fact=c) }}"><code>{{ c }}</code></a>{{ ', ' if not loop.last }}{% endfor %}{% endif %}</td><td class="small">{% if x and x.read_against %}{{ x.read_against }}{% endif %}</td>{% endif %}{% endfor %}
 <td class="small">{% if r.physical is none %}<span class="nd">not declared yet</span>{% elif r.physical != 'none' %}{{ r.physical }}{% endif %}</td>
 <td class="small">{% if r.valued_name %}{{ r.valued_name }}{% elif r.rates %}{{ r.financial or '$' }}, at {% for x in r.rates %}<a href="{{ url_for('plan.fact_library_fact', fact=x.fact) }}">{{ x.name }}</a>{{ ' and ' if not loop.last }}{% endfor %}{% elif r.financial is none %}<span class="nd">not declared yet</span>{% elif r.financial != 'none' %}{{ r.financial }}{% endif %}</td>
@@ -94,7 +114,11 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 <td class="small">{% for i in r.answers %}{% if r.own_may %}<a href="{{ i.href or '#' }}" class="owner-pick" data-fact="{{ r.fact }}" data-name="{{ r.fact_name }}" data-process="{{ r.process }}" data-type="{{ r.own_type or '' }}">{{ i.text }}</a>{% elif i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ ', ' if not loop.last }}{% else %}{% if r.own_may %}<a href="{{ url_for('plan.planning_entitlements', process=r.process) }}" class="owner-pick" data-fact="{{ r.fact }}" data-name="{{ r.fact_name }}" data-process="{{ r.process }}" data-type="">nobody yet — choose</a>{% else %}nobody yet{% endif %}{% endfor %}</td>
 <td class="small">{% if r.access is none %}{% elif r.may %}<select name="a|{{ r.fact }}" class="access{{ ' shut' if r.access == 'controlled' }}">{% for k, n, s in access %}<option value="{{ k }}" title="{{ s }}" {{ 'selected' if r.access == k }}>{{ n }}</option>{% endfor %}</select>{% else %}<span class="{{ 'shut' if r.access == 'controlled' }}">{{ access_name[r.access] }}</span>{% endif %}{% if r.closes %}<div class="small muted">closes {{ r.closes|join(', ') }}</div>{% endif %}</td>
 <td class="small">{% if r.missing %}{{ r.missing|length }} of {{ r.asked }}{% endif %}</td></tr>{% else %}<tr><td colspan="99" class="muted">No fact matches.</td></tr>{% endfor %}
-</tbody></table>
+</tbody></table></div>
+<script>(() => { const t = document.querySelector("table.lib"); if (!t) return;        // the Code and Fact columns stay in view across: the second sits where the first ends
+  const pin = () => { const c = t.querySelector("thead th"); if (!c) return; const w = c.getBoundingClientRect().width + "px";
+    t.querySelectorAll("thead th:nth-child(2), tbody td:nth-child(2)").forEach(x => x.style.left = w); };
+  pin(); addEventListener("resize", pin); if (window.ResizeObserver) new ResizeObserver(pin).observe(t.querySelector("thead th")); })();</script>
 {% if may_any %}<p><button class="primary">Save who sees each fact</button> <span class="hint">saved by {{ who }} — the menu follows when the run that comes after is done</span></p>{% endif %}</form>
 <dialog id="owner-dlg" class="owner-dlg"><form method="post" action="{{ url_for('plan.fact_library_owner') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}
 <input type="hidden" name="fact"><input type="hidden" name="owner_process">
@@ -112,7 +136,22 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
     dlg.querySelector("[data-say=types]").innerHTML = (CH[pr] || []).map(t => "<tr><td><input type='radio' name='type_code' required value='" + esc(t.code) + "'" + (t.code === cur ? " checked" : "") + " id='ot-" + esc(t.code) + "'></td><td><label for='ot-" + esc(t.code) + "'>" + esc(t.name) + "</label></td><td>" + esc(t.domain) + "</td></tr>").join("") || "<tr><td colspan='3' class='muted'>No role type stands in this planning process.</td></tr>";
     dlg.showModal(); });
   dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close()); })();</script>
-<p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Who sees a fact is the one thing set on this page, by whoever sets up its planning process's roles{% if not may_any %} — {{ setters|join(', ') or 'nobody yet' }}{% endif %}: an <b>open</b> fact is seen by everyone in the main plan, to look at; a screen that shows a <b>controlled</b> fact opens only for whoever prepares one of the screen's facts, or has been given the screen.</p>""" + STYLE
+{% if may_grain %}<dialog id="grain-dlg" class="owner-dlg"><form method="post" action="{{ url_for('plan.fact_library_grain') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}
+<input type="hidden" name="fact"><h3>The grain of <span data-say="gname"></span></h3>
+<p class="small muted">Each dimension it is held by, at a level; where it is held twice at one level, the words each is held by. A grain is set before data is loaded: one grain for every period, never restated. Its figures stay where the plan holds them now.</p>
+<table class="pick"><thead><tr><th>Dimension</th><th>Level</th><th>Held twice as</th></tr></thead><tbody>{% for d in grain_dims %}<tr><td>{{ d.name }}</td><td><select name="l|{{ d.dimension }}" class="access"><option value="">not held</option>{% for lv in d.levels %}<option value="{{ lv.level }}">{{ lv.name }}</option>{% endfor %}</select></td><td><select name="t|{{ d.dimension }}" class="access"><option value="">once</option>{% for a, b in pairs %}<option value="{{ loop.index0 }}">{{ a }} and {{ b }}</option>{% endfor %}</select></td></tr>{% endfor %}</tbody></table>
+<p><button class="primary" value="set">Set the grain</button> <button type="button" data-close>Cancel</button></p></form></dialog>
+<script>(() => { const dlg = document.getElementById("grain-dlg"), PAIRS = {{ pairs|tojson }};
+  if (!dlg || !dlg.showModal) return;
+  document.addEventListener("click", e => { const a = e.target.closest("a.grain-pick"); if (!a) return; e.preventDefault();
+    const fm = dlg.querySelector("form"), parts = JSON.parse(a.dataset.parts || "[]");
+    fm.fact.value = a.dataset.fact; dlg.querySelector("[data-say=gname]").textContent = a.dataset.name;
+    fm.querySelectorAll("select").forEach(s => s.value = "");
+    parts.forEach(p => { const l = fm.elements["l|" + p.dimension]; if (l) l.value = p.level;
+      if (p.role) { const i = PAIRS.findIndex(x => x.includes(p.role)); const t = fm.elements["t|" + p.dimension]; if (t && i >= 0) t.value = String(i); } });
+    dlg.showModal(); });
+  dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close()); })();</script>{% endif %}
+<p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Two things are set on this page. A fact's grain — what it is <b>held by</b> — by whoever sets up the business{% if not may_grain %} ({{ grain_setters|join(', ') or 'nobody yet' }}){% endif %}: its figures stay where the plan holds them now. Who sees a fact, by whoever sets up its planning process's roles{% if not may_any %} — {{ setters|join(', ') or 'nobody yet' }}{% endif %}: an <b>open</b> fact is seen by everyone in the main plan, to look at; a screen that shows a <b>controlled</b> fact opens only for whoever prepares one of the screen's facts, or has been given the screen.</p>""" + STYLE
 
 FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.category, 'a fact') }} · {{ f.function or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
 <p class="lede">{{ f.says }}</p>
@@ -122,6 +161,14 @@ FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.category, 'a fact'
 <td>{% if a['items'] %}{% for i in a['items'] %}<div>{% if i.href %}<a href="{{ i.href }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}{{ i.mark or '' }}{% if i.note %} <span class="small muted">— {{ i.note }}</span>{% endif %}</div>{% endfor %}{% else %}<span class="nd">{{ a.none or 'not declared yet' }}</span>{% endif %}{% if a.says %}<div class="small muted">{{ a.says }}</div>{% endif %}</td></tr>{% endfor %}{% endfor %}
 </tbody></table>
 <p class="hint">{{ missing|length }} of {{ asked }} attributes are not declared yet{% if missing %}: {{ missing|join(' · ') }}{% endif %}.</p>""" + STYLE
+
+CONFIRM = """<h1>Set the grain of {{ fact_name }}<small><a href="{{ back }}">Fact library</a></small></h1>
+<p class="lede">From {{ was or 'nothing' }} to <b>{{ now }}</b>.</p>
+<p>{{ fact_name }} holds {{ '{:,}'.format(total) }} figures now:</p>
+<table><thead><tr><th>Plan</th><th class="n">Figures</th></tr></thead><tbody>{% for x in counts %}<tr><td>{{ x.plan|planfull if x.plan else 'every plan alike' }}</td><td class="n">{{ '{:,}'.format(x.n) }}</td></tr>{% endfor %}</tbody></table>
+<p class="hint">The grain is set before data is loaded: one grain for every period, never restated. The plan cannot yet hold a fact's figures at a grain set here, so these figures stay where they are, at the grain they were entered and loaded at, and are not cleared. When a fact's figures can follow the grain set, changing it will clear them.</p>
+<form method="post" action="{{ url_for('plan.fact_library_grain') }}">{% for k, v in form %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="confirm" value="{{ total }}">
+<p><button class="primary">Set the grain — its {{ '{:,}'.format(total) }} figures stay as they are</button> <a href="{{ back }}">Cancel</a></p></form>"""
 
 
 def _item(text, href=None, note=None) -> dict:
@@ -219,7 +266,8 @@ def _load() -> dict:
               "commentary_name": names.get(rp["commentary_fact"], rp["commentary_fact"])}
         for x in rp["facts"] + [rp["commentary_fact"]]:
             on_page.setdefault((x, rp["review"]), rp)
-    return {"on_page": on_page, "pnl": pnl, "reviews": reviews, "facts": facts, "names": names, "rel": rel, "types": types, "ent": ent, "people": people, "measures": measures,
+    levels = q("select * from dims.ref_dimension order by ord")
+    return {"levels": levels, "on_page": on_page, "pnl": pnl, "reviews": reviews, "facts": facts, "names": names, "rel": rel, "types": types, "ent": ent, "people": people, "measures": measures,
             "limits": limits, "responses": responses, "grid": grid, "processes": processes, "pages": pages, "type_href": type_href, "access": access,
             "figures": figures, "held_by": held_by, "within": within, "plans": plans, "owner_reg": owner_reg, "choices": choices, "plan_process": plan_process,
             "object": graph.included_in()}      # the object on the graph that includes each fact (ambiguity #368)
@@ -497,6 +545,97 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
             *([("Integrate", "how each plan comes by it", integrate)] if integrate else [])]      # one table, the group a column (ambiguity #352)
 
 
+
+def _reach() -> dict:
+    """Every level each level totals into, itself included, through the build's levels and structures (dims.ref_level_total)."""
+    step: dict = {}
+    for t in q("select dimension, level, to_dimension, to_level from dims.ref_level_total"):
+        step.setdefault((t["dimension"], t["level"]), set()).add((t["to_dimension"], t["to_level"]))
+    out = {}
+    for x in q("select dimension, level from dims.ref_dimension"):
+        k = (x["dimension"], x["level"]); seen = {k}; todo = [k]
+        while todo:
+            for n in step.get(todo.pop(), ()):
+                if n not in seen:
+                    seen.add(n); todo.append(n)
+        out[k] = seen
+    return out
+
+
+def grain_refused(fact: str, parts: list[dict]) -> list[str]:
+    """What the run would refuse of a fact held at these parts (ambiguity #415 (c)), said; empty where it holds. Read from the
+    warehouse as it stands: a calculated fact held at a level no level of what it is calculated from reaches; a fact another
+    plan takes at a grain the new one does not reach; a fact calculated from this one that would then be held at a level its
+    components no longer reach; a review page's cut that a fact on it, its commentary or its condition would no longer carry."""
+    from . import review_pages
+    reach = _reach()
+    words = {(x["dimension"], x["level"]): x["level_words"] for x in q("select dimension, level, level_words from dims.ref_dimension")}
+    names = {f["fact"]: f["fact_name"] for f in q("select fact, fact_name from dims.ref_fact")}
+    own: dict = {}
+    for x in q("select fact, dimension, level from dims.ref_fact_dimension"):
+        own.setdefault(x["fact"], []).append((x["dimension"], x["level"]))
+    own[fact] = [(p["dimension"], p["level"]) for p in parts]
+    declared: dict = {}
+    for x in q("select fact, plan, dimension, level from dims.ref_fact_plan_dimension"):
+        declared.setdefault((x["fact"], x["plan"]), []).append((x["dimension"], x["level"]))
+    inplan = {(x["fact"], x["plan"]): x for x in q("select fact, plan, plan_name, comes_by from dims.fact_in_plan")}
+    plans = list(dict.fromkeys(p for _, p in inplan))
+    comps: dict = {}
+    for r in q("select fact, other_fact from dims.ref_fact_relation where relation = 'uses' and way = 'worked_from'"):
+        comps.setdefault(r["fact"], set()).add(r["other_fact"])
+    lev = lambda f, p: declared.get((f, p)) or own.get(f, [])
+    out = []
+    for x in [fact] + sorted(f for f, cs in comps.items() if fact in cs):
+        for p in plans:
+            c = inplan.get((x, p))
+            if not c or c["comes_by"] != "worked" or not comps.get(x):
+                continue
+            within = {t for cf in comps[x] for lv in lev(cf, p) for t in reach.get(lv, {lv})}
+            beyond = [lv for lv in lev(x, p) if lv not in within]
+            if beyond:
+                out.append(f"{names.get(x, x)} would be held in the {c['plan_name']} at {', '.join(words.get(b, b[1]) for b in beyond)}, "
+                           f"which nothing it is calculated from reaches")
+    for p in plans:
+        c = inplan.get((fact, p))
+        if c and c["comes_by"] == "taken" and (fact, p) in declared:
+            gone = [a for a in declared[(fact, p)] if not any(a in reach.get(lv, {lv}) for lv in own[fact])]
+            if gone:
+                out.append(f"the {c['plan_name']} takes it at {', '.join(words.get(a, a[1]) for a in gone)}, which the new grain does not reach")
+    held = set(own[fact])
+    for rp in review_pages.pages():
+        cut = (rp["cut_dimension"], rp["cut_level"])
+        cw = words.get(cut, rp["cut_level"])
+        if fact == rp["commentary_fact"] and own[fact] != [cut]:
+            out.append(f"it is the commentary of {rp['page_label']}, held at its cut alone: {cw}")
+        elif fact == rp.get("condition_fact") and (not held or held != {cut}):
+            out.append(f"it says which members {rp['page_label']} is copied at, held by its cut alone: {cw}")
+        elif fact in rp["facts"] and cut not in held:
+            out.append(f"it is on {rp['page_label']}, whose cut it must carry: {cw}")
+    return out
+
+
+def figures_held(fact: str) -> list[dict]:
+    """What a fact holds now, by plan: [{plan, n}] — the plan empty where its figures are no plan's own."""
+    out: dict = {}
+    for g in q("select held_in, keyed_by from dims.ref_fact_figure where fact = ?", fact):
+        t = g["held_in"]
+        where, args = ([f"{g['keyed_by']} = ?"], [fact]) if g.get("keyed_by") else ([], [])
+        sql = " where " + " and ".join(where) if where else ""
+        try:
+            if _by_plan(t):
+                for r in q(f"select version_id v, count(*) n from {t}{sql} group by 1", *args):
+                    out[r["v"]] = out.get(r["v"], 0) + r["n"]
+            else:
+                n = q(f"select count(*) n from {t}{sql}", *args)[0]["n"]
+                if n:
+                    out[""] = out.get("", 0) + n
+        except Busy:
+            raise
+        except Exception:                               # noqa: BLE001 — a table named and not built: nothing to say of it
+            continue
+    return [{"plan": k, "n": v} for k, v in sorted(out.items()) if v]
+
+
 def _doubt(fact: str, version: str | None) -> list[dict]:
     """The places where the fact is marked with an upstream change (ambiguity #378 (g), (h), #393, #394): read from the times of the acts."""
     from . import again
@@ -525,6 +664,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             on = {k: v for k, v in pick.items() if v}
             toggle = {p: url_for("plan.fact_library", **on, open=",".join(x for x in openable if (x in opened) != (x == p)) or None) for p in openable}
             setters = {p: planning_roles.sets_up(p) for p in d["processes"]}
+            grain_setters = planning_roles.holders(GRAIN_VERB)
 
             # each a filter of its own, in the page's bar (ambiguity #352)
             filters = [{"key": "function", "label": "Function", "on": pick["function"], "options": [(x, x) for x in FUNCTIONS]},
@@ -533,6 +673,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                        {"key": "measure", "label": "Measure", "on": pick["measure"], "options": list(d["pnl"].items())},
                        {"key": "object", "label": "On the graph", "on": pick["object"], "options": list(dict.fromkeys(d["object"].values())) + [(NOT_PLACED, "not placed yet")]},
                        {"key": "access", "label": "Seen by", "on": pick["access"], "options": [(k, n) for k, n, _ in ACCESS]},
+                       # the levels a fact can be held at, as a grain words them (ambiguity #414 (c)): one list, the Dimensions page's rows
+                       {"key": "held", "label": "Held by", "on": pick["held"], "options": [(f"{x['dimension']}|{x['level']}", x["level_words"]) for x in d["levels"]]},
                        # how each plan comes by the fact, a filter a plan (ambiguity #395 (j), #398)
                        *({"key": f"in_{p}", "label": f"In {n}", "on": pick[f"in_{p}"], "options": [(k, m) for k, m, _ in COMES_BY]} for p, n in d["plans"].items()),
                        # a filter a review (ambiguity #409 (i)): its pages, and the facts it approves
@@ -544,7 +686,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 obj = d["object"].get(f["fact"])                # the object that includes it: its key and what it is called
                 if (pick["function"] and f.get("function") != pick["function"]) or (pick["access"] and d["access"].get(f["fact"]) != pick["access"]) \
                         or (pick["category"] and f.get("category") != pick["category"]) or (pick["when"] and f["kind"] != pick["when"]) or (pick["measure"] and f.get("pnl_line") != pick["measure"]) \
-                        or (pick["object"] and (obj[0] if obj else NOT_PLACED if f["kind"] != "administrative" else "") != pick["object"]):
+                        or (pick["object"] and (obj[0] if obj else NOT_PLACED if f["kind"] != "administrative" else "") != pick["object"]) \
+                        or (pick["held"] and not any(f"{x['dimension']}|{x['level']}" == pick["held"] for x in d["held_by"].get(f["fact"], []))):
                     continue
                 within = {}
                 for p, x in d["within"].get(f["fact"], {}).items() if f["kind"] != "administrative" else ():
@@ -567,6 +710,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 rows.append({**f, "rates": [{"fact": r["other_fact"], "name": d["names"].get(r["other_fact"], r["other_fact"])} for r in d["rel"] if r["fact"] == f["fact"] and r["relation"] == "valued_at"],
                          "held_in": ", ".join(dict.fromkeys(g["held_in"] for g in d["figures"].get(f["fact"], []))), "in_review": in_review, "object": obj[1] if obj else None, "process_name": d["processes"].get(f["process"], f["process"]), "missing": missing, "asked": asked,
                              "access": d["access"].get(f["fact"]), "may": who in setters.get(f["process"], []), "within": within,
+                             "parts": [{"dimension": x["dimension"], "level": x["level"], "role": x["role"]} for x in d["held_by"].get(f["fact"], [])],
+                             "grain_set_by": next((x.get("grain_set_by") for x in d["held_by"].get(f["fact"], []) if x.get("grain_set_by")), None),
+                             "grain_set_on": next((x.get("grain_set_on") for x in d["held_by"].get(f["fact"], []) if x.get("grain_set_on")), "") or "",
                              "closes": ([p["text"].split(" › ")[-1] for p in d["pages"].get(f["fact"], [])] + ([f"{obj[1]} on the graph"] if obj else []))
                                        if d["access"].get(f["fact"]) == "controlled" else [],
                              "valued_name": (d["measures"].get(f.get("valued_in") or "") or {}).get("measure_name"),
@@ -576,6 +722,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             rows.sort(key=lambda r: (FUNCTIONS.index(r["function"]) if r.get("function") in FUNCTIONS else len(FUNCTIONS), r["ord"]))
             return page(LIST, title="Fact library", active="fact_library", filters=filters, pnl=d["pnl"], review_cols=list(d["reviews"].items()), role_name=ROLE_NAME, kind_name=KIND_NAME, choices=d["choices"], processes=d["processes"], rows=rows, total=len(d["facts"]), plans=list(d["plans"].items()), opened=opened, toggle=toggle,
                         access=ACCESS, access_name=ACCESS_NAME, may_any=any(r["may"] and r["access"] for r in rows),
+                        may_grain=who in grain_setters, grain_setters=grain_setters, grain_dims=_grain_dims(d["levels"]), pairs=PAIRS,
                         setters=list(dict.fromkeys(x for p in setters.values() for x in p)))
         except Busy as e:
             return busy("Fact library", e)
@@ -658,6 +805,74 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if placed:
             planning_roles.apply_later(who)             # saved and back at once; the run follows (DEC-20261124-10)
             session.say(f"saved: {says} — the rights follow when the run is done", True)
+        else:
+            session.say("not saved: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
+        return redirect(back)
+
+    @bp.post("/facts/grain")
+    def fact_library_grain():
+        """A fact's grain, as the picker was saved (ambiguity #414 (f), #415): an act, its whole grain, standing in place of the
+        build's rows for it. Asked of whoever holds the right to set up the business; refused here where the run would refuse
+        it after. Where the fact holds figures, the page says how many first and places the act only on a confirmation that
+        repeats the count — they stay where they are (#415 (a))."""
+        f = request.form; who = who_fn()
+        keep = {k: v for k, v in f.items() if v and (k in FILTER_KEYS + ("open",) or k.startswith(("in_", "rv_")))}
+        back = url_for("plan.fact_library", **keep)
+        fact = f.get("fact") or ""
+        try:
+            fx = next(iter(q("select fact, fact_name, kind, grain from dims.ref_fact where fact = ?", fact)), None)
+            levels = {(x["dimension"], x["level"]) for x in q("select dimension, level from dims.ref_dimension")}
+            dims_order = list(dict.fromkeys(x["dimension"] for x in q("select dimension from dims.ref_dimension order by ord")))
+            now_rows = q("select dimension, level, role from dims.ref_fact_dimension where fact = ? order by ord", fact)
+            setters = planning_roles.holders(GRAIN_VERB)
+            wrong, parts = [], []
+            first = list(dict.fromkeys(x["dimension"] for x in now_rows))      # the order it is held in now, then the register's
+            for dmn in first + [x for x in dims_order if x not in first]:
+                lv, tw = f.get(f"l|{dmn}") or "", f.get(f"t|{dmn}") or ""
+                if not lv:
+                    continue
+                if (dmn, lv) not in levels:
+                    wrong.append(f"{dmn.replace('_', ' ')} has no level {lv}")
+                    continue
+                if tw:
+                    pair = PAIRS[int(tw)] if tw.isdigit() and int(tw) < len(PAIRS) else None
+                    if not pair:
+                        wrong.append(f"{tw} is no pair of words a level is held twice by")
+                        continue
+                    parts += [{"dimension": dmn, "level": lv, "role": pair[0]}, {"dimension": dmn, "level": lv, "role": pair[1]}]
+                else:
+                    parts.append({"dimension": dmn, "level": lv, "role": None})
+            now = [{"dimension": x["dimension"], "level": x["level"], "role": x["role"]} for x in now_rows]
+            refused = grain_refused(fact, parts) if fx and parts and not wrong else []
+            held = figures_held(fact) if fx else []
+        except Busy as e:
+            return busy("Fact library", e)
+        words = {(x["dimension"], x["level"]): x["level_words"] for x in q("select dimension, level, level_words from dims.ref_dimension")}
+        said = " × ".join(words.get((p["dimension"], p["level"]), p["level"]) + (f" ({p['role']})" if p["role"] else "") for p in parts)
+        same = sorted((p["dimension"], p["level"], p["role"] or "") for p in parts) == sorted((p["dimension"], p["level"], p["role"] or "") for p in now)
+        checks = [{"check": "who may set a fact's grain", "ok": who in setters,
+                   "says": f"{who} sets up the business" if who in setters else f"{who} does not hold the right to set up the business — held by {', '.join(setters) or 'nobody yet'}"},
+                  {"check": "a fact of the plan", "ok": bool(fx) and fx["kind"] != "administrative",
+                   "says": fx["fact_name"] if fx and fx["kind"] != "administrative" else "a set-up entry has no grain to set" if fx else f"{fact or 'nothing'} is no fact"},
+                  {"check": "levels the register holds", "ok": not wrong, "says": "each is" if not wrong else "; ".join(wrong)},
+                  {"check": "held by something", "ok": bool(parts), "says": said or "a fact is held by one dimension at least"},
+                  {"check": "a grain the plan can hold", "ok": not refused, "says": "nothing it rests on or rests on it refuses it" if not refused else "; ".join(refused)},
+                  {"check": "a change from the grain standing", "ok": bool(parts) and not same, "says": "it is held so already" if same else "a change"}]
+        total = sum(x["n"] for x in held)
+        if receipts.judge(checks) and total and (f.get("confirm") or "") != str(total):
+            form = [(k, v) for k, v in f.items() if k != "confirm"]
+            return page(CONFIRM, title=f"Set the grain of {fx['fact_name']}", active="fact_library", fact_name=fx["fact_name"], was=fx.get("grain"), now=said,
+                        counts=held, total=total, form=form, back=back)
+        placed = receipts.judge(checks)
+        if placed:
+            at = dt.datetime.now().isoformat(timespec="seconds")
+            act = f"GRN-{at.replace(':', '').replace('-', '')}-{fact}"
+            GRAIN.place([{"act_id": act, "fact": fact, "dimension": p["dimension"], "level": p["level"], "role": p["role"], "ord": i,
+                          "set_by": who, "set_on": at} for i, p in enumerate(parts, start=1)], who)
+        receipts.write("facts.grain.set", who, f"{fx['fact_name'] if fx else fact} — {said}" + (f"; {total:,} figures stay as they are" if placed and total else ""), checks, placed)
+        if placed:
+            planning_roles.apply_later(who)             # saved and back at once; the run follows (DEC-20261124-10)
+            session.say(f"saved: {fx['fact_name']} held by {said} — the library follows when the run is done", True)
         else:
             session.say("not saved: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
         return redirect(back)

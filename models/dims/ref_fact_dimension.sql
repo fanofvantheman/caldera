@@ -13,7 +13,11 @@
    and *to*; the materials of a bill, *parent* and *component*; of the allocation of supply, *drawn* and *made*; of lost sales
    due to material availability, *short* and *not made*. Material is one dimension, a finished good and an input alike (#408 (c)):
    what the dimension's name once said — product, the material made; material, the one drawn — the role says where both are held.
-   Refused: two rows of a fact alike in fact, dimension, level and role; a role on a row held once; none where held twice. */
+   Refused: two rows of a fact alike in fact, dimension, level and role; a role on a row held once; none where held twice.
+   A grain set (ambiguity #414 (f), #415): whoever sets up the business may set a fact's grain on the Fact library, a register of
+   acts (plan/reg_fact_grain) — an act a fact's whole grain, a row a part. A fact's latest act stands in place of the rows below
+   for it; `grain_act`, `grain_set_by`, `grain_set_on` say which act stands, empty where the build's rows do. The figures stay
+   where the build writes them (#414 (h)): a grain set is recorded and shown, and drives no figure yet. */
 MODEL (name dims.ref_fact_dimension, kind FULL, grain (fact, dimension, level, role), audits (fact_dimension_known, fact_dimension_role_known));
 WITH t AS (SELECT * FROM (VALUES
   ('baseline_volume',           'material',          'material',          'material_code',  'add', NULL),
@@ -161,10 +165,32 @@ WITH t AS (SELECT * FROM (VALUES
   ('financial_review_close',    'process',          'planning process', NULL,             'apart', NULL),
   ('financial_review_reopen',   'process',          'planning process', NULL,             'apart', NULL)
 ) AS t (fact, dimension, level, column_name, combine, role)),
-n AS (SELECT *, ROW_NUMBER() OVER () AS ord FROM t)
+b AS (SELECT *, ROW_NUMBER() OVER () AS ord FROM t),
+-- a grain set under Admin (ambiguity #414 (f), #415): the fact's latest act stands in place of the build's rows for it, whole
+acts AS (
+  SELECT act_id::TEXT AS act_id, fact::TEXT AS fact, dimension::TEXT AS dimension, level::TEXT AS level, NULLIF(role::TEXT, '') AS role,
+         TRY_CAST(ord AS DOUBLE) AS part_ord, set_by::TEXT AS set_by, set_on::TEXT AS set_on, source_file, file_row_number
+  FROM bronze.reg_fact_grain
+  WHERE fact::TEXT NOT IN (SELECT fact FROM dims.ref_fact_retired)      -- an act on a fact since split or withdrawn is passed over (#372)
+),
+latest AS (SELECT fact, act_id, set_by, set_on FROM acts QUALIFY ROW_NUMBER() OVER (PARTITION BY fact ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1),
+n AS (
+  SELECT b.fact, b.dimension, b.level, b.role, b.column_name, b.combine, b.ord::DOUBLE AS ord, NULL::TEXT AS grain_act, NULL::TEXT AS grain_set_by, NULL::TEXT AS grain_set_on
+  FROM b WHERE b.fact NOT IN (SELECT fact FROM latest)
+  UNION ALL
+  -- how a part's members combine and the column that carries it are the build's, carried over where the build holds the fact
+  -- the same way; empty — not declared, carried by no column — for a part the build has none of
+  SELECT a.fact, a.dimension, a.level, a.role, k.column_name, k.combine,
+         COALESCE((SELECT MIN(x.ord) FROM b x WHERE x.fact = a.fact), 100000) + COALESCE(a.part_ord, 0) / 100.0 AS ord,
+         l.act_id, l.set_by, l.set_on
+  FROM acts a JOIN latest l ON l.fact = a.fact AND l.act_id = a.act_id
+  LEFT JOIN b k ON k.fact = a.fact AND k.dimension = a.dimension AND k.level = a.level AND k.role IS NOT DISTINCT FROM a.role
+  WHERE COALESCE(a.dimension, '') <> ''
+)
 SELECT n.fact, n.dimension, n.level, n.role, n.column_name, n.combine, n.ord,
        (n.dimension, n.level) IN (SELECT (dimension, level) FROM dims.ref_dimension) AS dimension_known,
        -- a role where, and only where, the fact holds the dimension at the level twice; and no two rows alike in all four
        (COUNT(*) OVER (PARTITION BY n.fact, n.dimension, n.level) > 1) = (n.role IS NOT NULL)
-         AND COUNT(*) OVER (PARTITION BY n.fact, n.dimension, n.level, n.role) = 1 AS role_known
+         AND COUNT(*) OVER (PARTITION BY n.fact, n.dimension, n.level, n.role) = 1 AS role_known,
+       n.grain_act, n.grain_set_by, n.grain_set_on
 FROM n

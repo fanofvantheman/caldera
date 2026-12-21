@@ -12,13 +12,13 @@ from chassis.warehouse import Busy, q
 from flask import request
 
 from . import costs, one_table
-from .words import said
+from .words import dim, said
 
 ROLE = """<h1>Headcount by role<small>FY{{ fy }} · {{ version|plan }} · the factory cost centres — positions priced through each entity's agreement; a change of person moves nothing</small></h1>
 {% if plan_in_fy %}<p class="hint">FY{{ fy }} here is {{ version|plan }}'s plan periods in the year, {{ plan_in_fy[0] }} to {{ plan_in_fy[-1] }}{% if upto %}: the periods to {{ upto }} are actual for this plan and are not planned — what was paid in them is in the <a href="{{ url_for('plan.cost_actuals') }}">ledgers' actuals</a>{% endif %}.</p>{% endif %}
 <p class="hint">FTE are positions at 38 paid hours a week; the casual pool is a position for the campaign periods at a 25% loading. Wages land on the schedule's 6100 line and the employer's on-costs on 6150, for every period of the schedule. Penalties, allowances and leave are not yet planned.</p>
 """ + one_table.BAR + """
-<table><thead><tr><th>Cost centre</th><th>Entity</th><th>Position</th><th>Classification</th><th>Employment</th><th class="n">FTE</th><th class="n">Rate now</th><th class="n">From {{ step }}</th><th class="n">FY{{ fy }} wages</th><th class="n">On-costs</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('cost_centre', 'cost centre') }}</th><th>{{ dim('entity', 'entity') }}</th><th>Position</th><th>Classification</th><th>Employment</th><th class="n">FTE</th><th class="n">Rate now</th><th class="n">From {{ step }}</th><th class="n">FY{{ fy }} wages</th><th class="n">On-costs</th></tr></thead><tbody>
 {% for r in rows %}<tr><td class="small">{{ r.cc_name }}</td><td class="small">{{ r.entity_code }}</td><td><code>{{ r.position_id }}</code>{% if r.shown_name %} <span class="small muted">{{ r.shown_name }}</span>{% endif %}</td><td>{{ r.classification_name }}</td><td class="small">{{ r.employment_type }}{% if r.to_period %} · {{ r.from_period }}–{{ r.to_period }}{% endif %}</td>
 <td class="n">{{ r.fte|n(1) }}</td><td class="n">{{ '%.2f'|format(r.rate_now) if r.rate_now else '' }}</td><td class="n">{{ '%.2f'|format(r.rate_step) if r.rate_step else '' }}</td><td class="n">{{ r.wages|aud }}</td><td class="n">{{ r.on_costs|aud }}</td></tr>{% endfor %}
 <tr class="total"><td colspan="5">Total</td><td class="n">{{ rows|sum(attribute='fte')|n(1) }}</td><td></td><td></td><td class="n">{{ rows|map(attribute='wages')|map('default', 0, true)|sum|aud }}</td><td class="n">{{ rows|map(attribute='on_costs')|map('default', 0, true)|sum|aud }}</td></tr></tbody></table>
@@ -31,7 +31,7 @@ NAME = """<h1>Headcount by name<small>FY{{ fy }} · {{ version|plan }} · the ov
 {% if not may %}<p class="lede">This is individual pay. It is read by {{ pay_holders|join(', ') or 'nobody yet' }} — not by the cost centre's owner — and {{ viewer }} does not hold it.</p>
 {% else %}<p class="hint">Individual pay, read by the holders of {{ pay_said }}. Salary × (1 + the incentive at target) for the weeks each person is employed in a period; a named vacancy is planned at a typed figure from its start; the employer's on-costs at the entity's rates. Wages land on the schedule's 6100 line, on-costs on 6150.</p>
 """ + one_table.BAR + """
-<table><thead><tr><th>Cost centre</th><th>Entity</th><th>Person</th><th>Title</th><th class="n">Salary</th><th class="n">Incentive</th><th>From</th><th>To</th><th class="n">FTE in FY{{ fy }}</th><th class="n">FY{{ fy }} wages</th><th class="n">On-costs</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('cost_centre', 'cost centre') }}</th><th>{{ dim('entity', 'entity') }}</th><th>Person</th><th>Title</th><th class="n">Salary</th><th class="n">Incentive</th><th>From</th><th>To</th><th class="n">FTE in FY{{ fy }}</th><th class="n">FY{{ fy }} wages</th><th class="n">On-costs</th></tr></thead><tbody>
 {% for r in rows %}<tr class="{{ 'off' if r.vacancy }}"><td class="small">{{ r.cc_name }}</td><td class="small">{{ r.entity_code }}</td><td>{{ r.person_name }}{% if r.vacancy %} <span class="state">vacancy</span>{% endif %}</td><td class="small">{{ r.title }}</td><td class="n">{{ '{:,.0f}'.format(r.annual_salary) }}</td><td class="n">{{ r.incentive_pct|pct1 }}</td>
 <td class="small">{{ r.start_date }}</td><td class="small">{{ r.end_date or '' }}</td><td class="n">{{ r.fte|n(2) }}</td><td class="n">{{ r.wages|aud }}</td><td class="n">{{ r.on_costs|aud }}</td></tr>{% endfor %}
 <tr class="total"><td colspan="8">Total</td><td class="n">{{ rows|sum(attribute='fte')|n(2) }}</td><td class="n">{{ rows|map(attribute='wages')|map('default', 0, true)|sum|aud }}</td><td class="n">{{ rows|map(attribute='on_costs')|map('default', 0, true)|sum|aud }}</td></tr></tbody></table>{% endif %}"""
@@ -71,7 +71,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         order = {c: i for i, c in enumerate(centres)}
         # one table (ambiguity #352): the cost centre and the entity are columns and filters, never a heading
         rows = [{**r, "cc_name": groups[k]["name"]} for k in sorted(groups, key=lambda k: (order.get(k[0], 999), k[1])) for r in groups[k]["rows"]]
-        return one_table.pick(rows, [("cc_name", "Cost centre"), ("entity_code", "Entity")], request.args)
+        return one_table.pick(rows, [("cc_name", dim("cost_centre", "cost centre")), ("entity_code", dim("entity", "entity"))], request.args)
 
     def _where():
         c = ctx_fn()

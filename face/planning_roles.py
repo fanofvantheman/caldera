@@ -33,7 +33,7 @@ from chassis.warehouse import Busy
 from flask import jsonify, redirect, request, url_for
 
 from . import figures, session as _session, steady_q as q
-from .words import said
+from .words import dim, said
 
 VERB = "register.roles.maintain"
 TYPES = LogLanding("plan", "reg_role_type", ["type_code", "type_name", "purpose", "cardinality", "site_level", "customer_level", "cost_centre_level", "process", "domain", "set_by", "set_on"])
@@ -52,6 +52,23 @@ LEVELS = {
     "cost_centre": {"function": ("Function", "select descendant_code as code, descendant_code as name from dims.dim_organisation_hierarchy where depth = 0 and descendant_level = 'function' order by 1"),
                     "cost_centre": ("Cost centre", "select descendant_code as code, descendant_code as name from dims.dim_organisation_hierarchy where depth = 0 and descendant_is_leaf order by 1")},
 }
+# the names shown for the dimensions and levels above are the business's, read when a page is drawn (ambiguity #414 (e)): the
+# constants are the keys; a role type's level `site` is any site at all, said through the dimension's name
+_REGISTER_LEVEL = {("site", "plant"): "plant", ("customer", "planning_unit"): "planning unit", ("customer", "account"): "account",
+                   ("cost_centre", "function"): "function", ("cost_centre", "cost_centre"): "cost centre"}
+
+
+def dims() -> tuple:
+    """Each dimension a role type may be told apart by, and its name as shown."""
+    return tuple((d, dim(d)) for d, _ in DIMS)
+
+
+def levels() -> dict:
+    """Each such dimension's levels, the name of each as shown, and its members' query."""
+    return {d: {lv: (dim(d, _REGISTER_LEVEL[(d, lv)]) if (d, lv) in _REGISTER_LEVEL else f"Any {dim(d).lower()}", sql) for lv, (_, sql) in v.items()}
+            for d, v in LEVELS.items()}
+
+
 STEPS = (("types", "Role types", "the kinds of job", "plan.planning_types"), ("entitlements", "Entitlements", "which type owns each fact", "plan.planning_entitlements"),
          ("roles", "Roles", "each type in a business context", "plan.planning_roles"), ("assignments", "Assignments", "who fills each role", "plan.planning_assignments"))
 
@@ -191,7 +208,7 @@ def every_member(dim: str) -> list[dict]:
     """A dimension's members at each of its levels, for a role that adds a dimension its type does not name (ambiguity
     #145): [{level, level_name, members}], a member listed under the first level that has it."""
     out, seen = [], set()
-    for lv, (ln, _) in LEVELS[dim].items():
+    for lv, (ln, _) in levels()[dim].items():
         ms = [m for m in members(dim, lv) if m["code"] not in seen]
         seen |= {m["code"] for m in ms}
         out.append({"level": lv, "level_name": ln, "members": ms})
@@ -320,10 +337,11 @@ def apply_later(who: str) -> None:
 
 
 def _commands() -> list[list[str]]:
-    """The four registers, and who sees a fact beside them, loaded whole and every model after them evaluated — always
-    all of them, so a run that stopped part-way is made good by the next, whatever it had already loaded."""
+    """The four registers, who sees a fact beside them, and the business's set-up — the names of its dimensions and the grain
+    set of its facts (ambiguity #414 (d), (f)) — loaded whole and every model after them evaluated — always all of them, so a
+    run that stopped part-way is made good by the next, whatever it had already loaded."""
     from ingest import scope
-    return scope.only([x.table for x in (TYPES, ENTITLEMENTS, ROLES, ASSIGNMENTS, ACCESS)])
+    return scope.only([x.table for x in (TYPES, ENTITLEMENTS, ROLES, ASSIGNMENTS, ACCESS)] + ["reg_dimension_name", "reg_fact_grain"])
 
 
 def _run_once() -> tuple[bool, str]:
@@ -386,12 +404,13 @@ def state(process: str) -> dict:
     label: dict = {(d, m["code"]): m["name"] for d, g in extra.items() for lv in g for m in lv["members"]}
     for t in types:
         t["dims"] = []
-        for d, dn in DIMS:
+        lvn = levels()
+        for d, dn in dims():
             lv = t.get(f"{d}_level")
             if t["cardinality"] == "multiple" and lv in LEVELS[d]:
                 ms = members(d, lv)
                 label.update({(d, m["code"]): m["name"] for m in ms})
-                t["dims"].append({"dim": d, "dim_name": dn, "level": lv, "level_name": LEVELS[d][lv][0], "says": f"{dn.lower()} at {LEVELS[d][lv][0].lower()}", "members": ms})
+                t["dims"].append({"dim": d, "dim_name": dn, "level": lv, "level_name": lvn[d][lv][0], "says": f"{dn.lower()} at {lvn[d][lv][0].lower()}", "members": ms})
     held: dict = {}
     for a in asg:
         if a["live"]:
@@ -438,7 +457,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
     def show(tpl: str, title: str, active: str, **kw):
         who = who_fn(); ps = processes(); pr = current_process()
         return page(tpl, title=title, active=active, width="none", steps=STEPS, may=who in sets_up(pr), holders=sets_up(pr), last=session.last,
-                    receipt_acts=("planning.",), dims=DIMS, levels=LEVELS, domains=domains(), processes=ps, process=pr, process_name=next((p["process_name"] for p in ps if p["process"] == pr), pr),
+                    receipt_acts=("planning.",), dims=dims(), levels=levels(), domains=domains(), processes=ps, process=pr, process_name=next((p["process_name"] for p in ps if p["process"] == pr), pr),
                     applying=APPLY, **kw)
 
     def who_may(who: str) -> dict:
@@ -492,7 +511,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                   {"check": "a name not taken", "ok": code not in taken and name.lower() not in taken, "says": "no other role type is called that" if code not in taken and name.lower() not in taken else f"there is already a role type {name}"},
                   {"check": "its domain", "ok": not domain or domain in dname, "says": dname.get(domain, "not categorised") if not domain or domain in dname else f"{domain} is not a domain of this planning process"},
                   {"check": "its cardinality", "ok": card == "single" or (bool(chosen) and all(lv[d] in LEVELS[d] for d in chosen)),
-                   "says": "single — one role for the whole business" if card == "single" else ("multiple, by " + " × ".join(f"{d.replace('_', ' ')} at {LEVELS[d][lv[d]][0].lower()}" for d in chosen) if chosen else "a multiple type says what tells its roles apart")}]
+                   "says": "single — one role for the whole business" if card == "single" else ("multiple, by " + " × ".join(f"{dim(d).lower()} at {levels()[d][lv[d]][0].lower()}" for d in chosen) if chosen else "a multiple type says what tells its roles apart")}]
         return done("planning.type.add", who, name or "a role type", checks,
                     lambda: TYPES.place([{"type_code": code, "type_name": name, "purpose": (f.get("purpose") or "").strip(), "cardinality": card,
                                           "site_level": lv.get("site", ""), "customer_level": lv.get("customer", ""), "cost_centre_level": lv.get("cost_centre", ""),

@@ -89,7 +89,7 @@ SOURCES_PAGE = """<h1>Sources of supply<small>where each material at each plant 
 <noscript><button class="act">Show</button></noscript>
 {% if may %}<a class="act" href="{{ here(source='new') }}#behind">Add a source I expect</a>{% endif %}</form>
 {% if waiting %}<p class="hint"><b>{{ waiting }} change{{ '' if waiting == 1 else 's' }} to the sources wait{{ 's' if waiting == 1 else '' }} for the next run.</b> This page reads the sources as they now stand; a balance reads them after the run.</p>{% endif %}
-<div class="scroll"><table class="bal"><thead><tr><th>Supplier</th><th>Source</th><th>Material</th><th>Plant</th><th>Kind</th><th></th><th>Asked of the ERP</th><th>Differs from what was asked</th><th class="n">Price</th><th>Lead time</th><th>Position</th></tr></thead><tbody>
+<div class="scroll"><table class="bal"><thead><tr><th>Supplier</th><th>Source</th><th>{{ dim('material', 'material') }}</th><th>{{ dim('site', 'plant') }}</th><th>Kind</th><th></th><th>Asked of the ERP</th><th>Differs from what was asked</th><th class="n">Price</th><th>Lead time</th><th>Position</th></tr></thead><tbody>
 {% for s in list %}<tr class="pick{{ ' chosen' if s.key == pick }}"><td style="white-space:nowrap"><a class="rowpick" href="{{ here(source=None if s.key == pick else s.key) }}#behind"><span class="caret">{{ '▾' if s.key == pick else '▸' }}</span>{{ s.supplier or '—' }}</a></td>
 <td>{{ s.contract_name }}</td><td>{{ s.material }}</td><td>{{ s.plant_names }}</td><td class="small">{{ kinds.get(s.kind, s.kind) }}</td><td><span class="pill {{ 'firm' if s.state == 'agreed' else 'dash' }}">{{ states.get(s.state, s.state) }}</span></td>
 <td class="small">{{ ties_said.get(s.tie, '') }}</td><td class="small">{{ s.tie_of.diff|join('; ') if s.tie in ('differently', 'asked', 'not_coming') and s.tie_of.diff else '' }}</td>
@@ -100,7 +100,7 @@ SOURCES_PAGE = """<h1>Sources of supply<small>where each material at each plant 
 {% if pick == 'new' and may %}<h2>A source you expect</h2><p class="hint">Anticipated: kept here, read by every plan, and matched to the ERP's contract when it arrives.</p>
 <form method="post" action="{{ url_for('plan.contract_save') }}"><input type="hidden" name="back" value="{{ here(source=None) }}"><input type="hidden" name="new" value="1">
 <div class="attrs"><div><label>Code</label><input name="contract_code" required placeholder="its own, never reused"></div><div><label>Name</label><input name="contract_name" required></div>
-<div><label>Supplier</label><input name="supplier"></div><div><label>Material</label><select name="input_code">{% for m in materials %}<option value="{{ m.input_code }}">{{ m.material_name }} ({{ m.base_uom }})</option>{% endfor %}</select></div>
+<div><label>Supplier</label><input name="supplier"></div><div><label>{{ dim('material', 'material') }}</label><select name="input_code">{% for m in materials %}<option value="{{ m.input_code }}">{{ m.material_name }} ({{ m.base_uom }})</option>{% endfor %}</select></div>
 <div><label>Kind</label><select name="kind"><option value="continuous">continuous supply</option><option value="seasonal">seasonal intake</option></select></div>
 <div><label>From</label><input name="term_from" placeholder="2027P01"></div><div><label>Through</label><input name="term_through" placeholder="2027P12"></div>
 <div><label>At least, a year</label><input name="minimum_quantity"></div><div><label>At most, a year</label><input name="maximum_quantity"></div><div><label>At most, a period</label><input name="period_limit" placeholder="no limit"></div>

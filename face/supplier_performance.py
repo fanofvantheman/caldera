@@ -27,12 +27,13 @@ from flask import request, url_for
 from markupsafe import escape
 
 from .figures import LIST_STYLE
+from .words import dim
 
 PAGE = """<h1 title="How each supplier's orders and each grower's estimates have held up against what was delivered. Read only: it is the evidence for a source's lead time and for how far an estimate can be trusted, and changes nothing.">Supplier performance<small>{{ span }}</small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.supplier_performance') }}">
-<label class="field small">Material <select name="material" onchange="this.form.submit()"><option value="">All</option>{% for c, n in materials %}<option value="{{ c }}"{{ ' selected' if c == mat }}>{{ n }}</option>{% endfor %}</select></label>
-<label class="field small">Plant <select name="plant" onchange="this.form.submit()"><option value="">All</option>{% for c, n in plants %}<option value="{{ c }}"{{ ' selected' if c == plant }}>{{ n }}</option>{% endfor %}</select></label>
-<label class="field small">Period <select name="span" onchange="this.form.submit()">{% for k, n in spans %}<option value="{{ k }}"{{ ' selected' if k == span_key }}>{{ n }}</option>{% endfor %}</select></label>
+<label class="field small">{{ dim('material', 'material') }} <select name="material" onchange="this.form.submit()"><option value="">All</option>{% for c, n in materials %}<option value="{{ c }}"{{ ' selected' if c == mat }}>{{ n }}</option>{% endfor %}</select></label>
+<label class="field small">{{ dim('site', 'plant') }} <select name="plant" onchange="this.form.submit()"><option value="">All</option>{% for c, n in plants %}<option value="{{ c }}"{{ ' selected' if c == plant }}>{{ n }}</option>{% endfor %}</select></label>
+<label class="field small">{{ dim('period', 'period') }} <select name="span" onchange="this.form.submit()">{% for k, n in spans %}<option value="{{ k }}"{{ ' selected' if k == span_key }}>{{ n }}</option>{% endfor %}</select></label>
 {% if pick %}<input type="hidden" name="pick" value="{{ pick }}">{% endif %}<noscript><button class="act">Show</button></noscript></form>
 <div class="scroll"><table class="bal"><thead><tr><th>Supplier</th><th>Kind</th><th class="n">Orders</th><th class="n">DIFOT</th><th class="n">On time</th><th class="n">Days late</th><th class="n">Date moved</th><th class="n">In full</th><th class="n">Of first estimate</th><th class="n">Contract take</th></tr></thead><tbody>
 {% for s in lines %}<tr class="pick{{ ' chosen' if s.name == pick }}"><td><a class="rowpick" href="{{ here(pick=None if s.name == pick else s.name, order=None) }}"><span class="caret">{{ '▾' if s.name == pick else '▸' }}</span>{{ s.name }}</a></td><td class="small">{{ s.kind }}</td>
@@ -205,7 +206,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                            f"<td class='n'>{_q0(x['ordered'])}</td><td class='n{' poor' if not x['infull'] else ''}'>{_q0(x['delivered'])}</td><td>{escape(x['said'])}</td></tr>"
                            for x in sorted(m["o"], key=lambda x: x["first"]))
             h += ('<p class="hint">Every order delivered in the period. The date first promised is the first one planning saw; the ERP keeps only the last. Click an order to see how its due date moved.</p>'
-                  '<div class="scroll"><table class="bal"><thead><tr><th>Order</th><th>Material</th><th>Plant</th><th>First promised</th><th>Delivered</th><th class="n">Days late</th>'
+                  f'<div class="scroll"><table class="bal"><thead><tr><th>Order</th><th>{escape(dim("material", "material"))}</th><th>{escape(dim("site", "plant"))}</th><th>First promised</th><th>Delivered</th><th class="n">Days late</th>'
                   f'<th class="n">Times the date moved</th><th class="n">Ordered</th><th class="n">Delivered</th><th>Counted</th></tr></thead><tbody>{body}</tbody></table></div>')
             o = next((x for x in m["o"] if x["order_no"] == order), None)
             if o:

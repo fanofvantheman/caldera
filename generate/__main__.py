@@ -183,6 +183,10 @@ def main() -> None:
     header_only(Path(args.out) / "plan" / "reg_stage_setting.csv", ["stage", "kept", "reason", "entered_by", "entered_at"])
     # who sees a fact (ambiguity #364): no act yet — every fact open, the default; the organisation says which are controlled
     header_only(Path(args.out) / "plan" / "reg_fact_access.csv", ["fact", "access", "set_by", "set_on"])
+    # the business's own names for the dimensions and levels, and a fact's grain set under Admin (ambiguity #414 (d), (f)): a
+    # business that says banner for account is a story's rows (charter rule 10); Caldera says none — the headers alone
+    header_only(Path(args.out) / "plan" / "reg_dimension_name.csv", ["dimension", "level", "name", "plural", "set_by", "set_on"])
+    header_only(Path(args.out) / "plan" / "reg_fact_grain.csv", ["act_id", "fact", "dimension", "level", "role", "ord", "set_by", "set_on"])
     # how the models after an override or a port are recalculated (DEC-20261119-01 point 5): no act yet — manual, the default
     header_only(Path(args.out) / "plan" / "reg_recalc_setting.csv", ["act_id", "mode", "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_supersession.csv", ["act_id", "link_id", "action", "version_id", "kind", "from_material", "to_material", "share",

@@ -130,7 +130,7 @@ PAGE = """<h1 title="What each material made is made of at each plant — a prod
 {% if may %}<a class="act" href="{{ here(bill='new') }}#behind">Write a bill</a>{% endif %}
 {% for b in todo %}<a class="act" href="{{ here(bill=b.key) }}#behind">Match {{ b.bill_code }} of {{ b.product }}</a>{% endfor %}</form>
 {% if not may %}<p class="small muted">Bills are written by {{ owner.type_name or 'nobody yet' }}; you can read them here.</p>{% endif %}
-<div class="scroll"><table class="bal"><thead><tr><th>Plant</th><th title="A product, or a material made from another at the plant.">Material made</th><th>Bill</th><th>Name</th><th>Primary</th><th>Where it is</th><th>Approved</th><th>Written by</th><th class="n">Lines</th></tr></thead><tbody>
+<div class="scroll"><table class="bal"><thead><tr><th>{{ dim('site', 'plant') }}</th><th title="A product, or a material made from another at the plant.">Material made</th><th>{{ dim('bill', 'bill') }}</th><th>Name</th><th>Primary</th><th>Where it is</th><th>Approved</th><th>Written by</th><th class="n">Lines</th></tr></thead><tbody>
 {% for b in list %}<tr class="pick{{ ' chosen' if b.key == pick }}"><td>{{ plants.get(b.plant_code, b.plant_code) }}</td>
 <td><a class="rowpick" href="{{ here(bill=None if b.key == pick else b.key) }}#behind"><span class="caret">{{ '▾' if b.key == pick else '▸' }}</span>{{ b.product }}</a></td>
 <td>{{ b.bill_code }}</td><td>{{ b.bill_name }}</td><td>{{ 'primary' if b.primary else ('<span class="small muted">the ERP’s primary; planning’s stands until matched</span>'|safe if b.primary_in_erp else '') }}</td>
@@ -141,7 +141,7 @@ PAGE = """<h1 title="What each material made is made of at each plant — a prod
 <div class="behind" id="behind">
 {% if pick == 'new' and may %}<h2>A new bill</h2><p class="hint">Kept here, not yet in the ERP, and counted by every plan whose bills in use name it. Its code is its own: one a bill of the product at the plant holds or has held is refused.</p>
 <form method="post" action="{{ url_for('plan.bill_save') }}"><input type="hidden" name="back" value="{{ here(bill=None) }}"><input type="hidden" name="new" value="1">
-<div class="attrs"><div><label>Plant</label><select name="plant_code">{% for code, nm in plant_opts %}<option value="{{ code }}"{{ ' selected' if code == chosen.plant }}>{{ nm }}</option>{% endfor %}</select></div>
+<div class="attrs"><div><label>{{ dim('site', 'plant') }}</label><select name="plant_code">{% for code, nm in plant_opts %}<option value="{{ code }}"{{ ' selected' if code == chosen.plant }}>{{ nm }}</option>{% endfor %}</select></div>
 <div><label>Product</label><select name="parent_material">{% for code, nm in product_opts %}<option value="{{ code }}"{{ ' selected' if code == chosen.product }}>{{ nm }}</option>{% endfor %}</select></div>
 <div><label>Code</label><input name="bill_code" required placeholder="its own, never reused"></div><div><label>Name</label><input name="bill_name" required></div>
 <div><label>Line hours it adds, a thousand cases</label><input name="added_hours_per_k" value="0"></div><div><label>Why</label><input name="reason"></div></div>

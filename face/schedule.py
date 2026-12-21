@@ -227,7 +227,7 @@ RESET = """<h1>Return to driver × rate<small>{{ l.account_code }} {{ l.account_
 {% if not typed %}<p class="lede">Nothing adjusted or locked on this line: every month is already driver × rate.</p>{% else %}
 <form method="post" action="{{ url_for('plan.schedule_reset_do') }}">{% for k, v in keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="line" value="{{ l.id }}">
 <p class="lede">This removes <b>{{ typed|length }} month{{ '' if typed|length == 1 else 's' }}' adjustments and locks</b> from the line — {{ typed|selectattr('state', 'equalto', 'adjusted')|list|length }} adjusted, {{ typed|selectattr('state', 'equalto', 'locked')|list|length }} locked; untick any to keep — and returns each to driver × rate. Nothing is removed until you confirm; the change is in your unsaved work until you Save.</p>
-<table><thead><tr><th></th><th>Period</th><th>State</th><th class="n">Amount</th><th class="n">Calculated</th><th class="n">Difference</th></tr></thead><tbody>
+<table><thead><tr><th></th><th>{{ dim('period', 'period') }}</th><th>State</th><th class="n">Amount</th><th class="n">Calculated</th><th class="n">Difference</th></tr></thead><tbody>
 {% for c in typed %}<tr><td><input type="checkbox" name="period" value="{{ c.period }}" checked></td><td>{{ c.period }}</td><td>{{ c.state }}</td><td class="n">{{ '{:,.0f}'.format(c.amount) }}</td><td class="n">{{ '' if c.amount_calc is none else '{:,.0f}'.format(c.amount_calc) }}</td>
 <td class="n">{{ '' if c.amount_calc is none else '{:+,.0f}'.format(c.amount - c.amount_calc) }}</td></tr>{% endfor %}</tbody></table>
 <button class="primary">Return the ticked months to driver × rate</button> <a href="{{ back }}">keep them all</a></form>{% endif %}"""

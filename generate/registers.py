@@ -146,7 +146,7 @@ ROLE_ACTIONS = {
                              "review.revenue.close", "review.labour.close", "review.opex.close", "review.capital.close", "register.cost_centre_map.maintain", "schedule.line.enter", "register.timing_policy.maintain", "register.customs.maintain", "register.hedge_book.maintain", "register.calendar.maintain", "version.name", "version.declare_reference", "scenario.create", "standard.derive", "standard.declare", "cycle.open", "cycle.close", "run.plan", "read.plan", "read.reading", "read.drill", "read.health", "read.proof", "read.pay"],
     "RECONCILIATION_OWNER": ["delta.allocation.enter", "delta.timing.enter", "shaping.enter", "register.customer_priority.maintain", "scenario.promote", "decision.record", "review.reconciliation.close", "review.demand.close", "read.plan", "read.reading", "read.drill", "read.health"],
     "EXECUTIVE":            ["decision.accept", "review.mbr.close", "read.plan", "read.reading", "read.drill", "read.proof"],
-    "ADMINISTRATOR":        ["register.roles.maintain", "read.plan", "read.reading", "read.proof"],
+    "ADMINISTRATOR":        ["register.roles.maintain", "register.dimensions.maintain", "read.plan", "read.reading", "read.proof"],
     "PLAN_READER":          ["read.plan", "read.reading"],
     "PLAN_ADMINISTRATOR":   ["version.freeze", "read.plan", "read.reading"],
     "AUDITOR":              ["read.plan", "read.reading", "read.drill", "read.health", "read.proof"],

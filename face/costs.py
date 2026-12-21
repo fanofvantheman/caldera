@@ -11,6 +11,7 @@ from chassis.warehouse import Busy, q
 from flask import request, url_for
 
 from . import doors, one_table
+from .words import dim
 
 ENTITY_NOTE = ("Two legal entities, each on its own ledger with its own cost centres; the plan reads both at its own cost centres. "
                "Intercompany charges between them are left out — each entity's costs are its own spend with third parties.")
@@ -216,7 +217,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles=None) -> None:
             said = {e["entity_code"]: f"{e['entity_name']} — the {e['ledger']}" for e in ents}      # one table (ambiguity #352): the entity is a column and a filter
             rows = [{**l, "entity_ledger": said[l["entity_code"]]} for l in ledgers if l["entity_code"] in said]
             return page(ENTITIES, title="Entities and ledgers", active="cc_entities", entities=ents, entity_note=ENTITY_NOTE, **paid,
-                        **one_table.pick(rows, [("entity_ledger", "Entity")], request.args))
+                        **one_table.pick(rows, [("entity_ledger", dim("entity", "entity"))], request.args))
         except Busy as e:
             return busy("Entities and ledgers", e)
 
