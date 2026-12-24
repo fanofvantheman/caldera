@@ -130,7 +130,10 @@ def _page(body: str, **ctx) -> str:
     except Busy:
         principals = []
     who = _who() if principals else None
-    held = held_of(who)                             # the rights held and the facts prepared or reviewed: what the menu lists entries on (#340)
+    try:
+        held = held_of(who)                         # the rights held and the facts prepared or reviewed: what the menu lists entries on (#340)
+    except Busy:                                    # a run holds the warehouse: the page (often the busy page itself) opens with a bare menu
+        held = set()
     acts = ctx.pop("receipt_acts", None)            # a page showing a receipt names the acts it belongs to
     if acts is not None and ctx.get("last") and (ctx["last"].get("by") != who or not any(ctx["last"].get("act", "").startswith(x) for x in acts)):
         ctx["last"] = None

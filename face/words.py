@@ -88,6 +88,9 @@ def plural(s: str) -> str:
     return s + ("es" if re.search(r"(s|x|ch|sh)$", s) else "s")
 
 
+_plural_of = plural                                   # `dim` takes a flag named plural, which hides the function inside it
+
+
 def _heading(s: str) -> str:
     return s[:1].upper() + s[1:]
 
@@ -99,5 +102,5 @@ def dim(dimension: str, level: str | None = None, plural: bool = False) -> str:
     hit = reg.get((dimension, level or "")) or reg.get((dimension, ""))
     if hit is None:
         word = level or _BUILD.get(dimension, dimension.replace("_", " "))
-        hit = (word, plural(word))
+        hit = (word, _plural_of(word))
     return _heading(hit[1] if plural else hit[0])
