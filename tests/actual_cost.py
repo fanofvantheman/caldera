@@ -110,7 +110,7 @@ def main() -> None:
     ledger = {(r["plant_code"], r["period"]): r["a"] for r in q("""select c.plant_code, a.period, sum(a.amount) a from plan.cost_actual a
                   join plan.cost_pool_cell c on c.entity_code = a.entity_code and c.cost_centre_code = a.cost_centre_code and c.account_code = a.account_code
                   where a.state = 'mapped' and c.component is not null and c.plant_code is not null group by all""")}
-    pools = q("select * from plan.actual_cost_pool")
+    pools = q("select * from plan.actual_cost_pool where version_id = 'ACTUAL'")
     by: dict = {}
     for p in pools:
         by[(p["plant_code"], p["period"])] = by.get((p["plant_code"], p["period"]), 0.0) + p["actual"]
@@ -123,12 +123,12 @@ def main() -> None:
         else:
             assert p["variance"] is None
     assert ledger and all(close(by.get(k), v, 1e-9) for k, v in ledger.items()), "the pools' actual is not the ledger's"
-    mats = {(r["plant_code"], r["period"]): r["c"] for r in q("select plant_code, period, sum(unit_cost * cases) c from plan.actual_unit_cost group by all")}
+    mats = {(r["plant_code"], r["period"]): r["c"] for r in q("select plant_code, period, sum(unit_cost * cases) c from plan.actual_unit_cost where version_id = 'ACTUAL' group by all")}
     with_std = {(p["plant_code"], p["period"]) for p in pools if p["has_standard"]}
     assert with_std and all(abs(mats[k] - by[k]) < 0.01 for k in with_std), "the materials' apportioned cost does not sum to the plant's"
     no_std = [p for p in pools if p["fiscal_year"] < 2027]
     assert no_std and all(not p["has_standard"] for p in no_std)
-    mat = q("select sum(actual) a, sum(absorbed) s from plan.actual_cost_pool where component = 'material' and fiscal_year = 2027")[0]
+    mat = q("select sum(actual) a, sum(absorbed) s from plan.actual_cost_pool where version_id = 'ACTUAL' and component = 'material' and fiscal_year = 2027")[0]
     h = c.get(f"/revenue?version={LV}&measure=unit_cost").data.decode()
     top = re.search(r'<tbody id="fin-r-ALL">(.*?)</tbody>', h, re.S).group(1)
     cost_line = next(tr for tr in top.split("</tr>") if '<td class="small muted">cost / case</td>' in tr)

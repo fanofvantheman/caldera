@@ -162,6 +162,8 @@ PLAN = {
     "reg_planned_requirement": ("quantity", "calculated"),           # the planned requirement standing in an IBP plan (ambiguity #387 (f))
     "reg_open_order": ("quantity", "delivered_quantity"),            # the ERP's orders seen during the cycle (ambiguity #388 (d))
     "reg_scheduled_receipt": ("quantity", "delivered_quantity"),     # the orders standing in an IBP plan, pushed by their owner (#388 (e))
+    "version_shipments": ("cases", "tonnes", "gross_sales", "net_sales"),   # a plan's own actuals, copied at its naming (ambiguity #417 (xiv))
+    "version_cost_actual": ("amount",),
 }
 # The models that first read each register the face writes — the one map every run's scope is read from
 # (DEC-20261119-06 point 2). A run loads the registers waiting and evaluates these and everything after them.
@@ -224,6 +226,8 @@ READ_BY = {
     "reg_open_order": ("dims.ref_open_order",),
     "reg_scheduled_receipt": ("plan.scheduled_receipt_act",),
     "price_list": ("history.price_list",),
+    "version_shipments": ("plan.version_shipments",),
+    "version_cost_actual": ("plan.version_cost_actual",),
 }
 # a run's scope is read from the landing by ingest/scope.py; tests/run_scope.py checks this map against the models
 INTEGER = frozenset({"layer_no", "line_no", "lag", "fiscal_year", "fiscal_week", "fiscal_period", "quarter", "calendar_year", "calendar_month", "weeks",

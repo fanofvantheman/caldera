@@ -147,8 +147,8 @@ def main() -> None:
         plan_in_fy = [p["period"] for p in vp["periods"] if not p["actual"] and p["fiscal_year"] == vp["fy"]]
         act_in_fy = [p["period"] for p in vp["periods"] if p["actual"] and p["fiscal_year"] == vp["fy"]]
         costed = [g.cells[k] for p in plan_in_fy for k in g.by_period.get((V, p), ()) if g.cells[k]["unit_cost"] is not None]
-        ac = M.reads.actual_costs(act_in_fy)
-        act = [(r["cases"], ac[(r["material_code"], r["period"])]["unit_cost"]) for r in M.reads.finance_actuals(act_in_fy) if (r["material_code"], r["period"]) in ac]
+        ac = M.reads.actual_costs(V, act_in_fy)
+        act = [(r["cases"], ac[(r["material_code"], r["period"])]["unit_cost"]) for r in M.reads.finance_actuals(V, act_in_fy) if (r["material_code"], r["period"]) in ac]
         want = (sum(x["cogs"] for x in costed) + sum(n * u for n, u in act)) / (sum(x["cases"] for x in costed) + sum(n for n, _ in act))
     cost_line = next(tr for tr in top.split("</tr>") if '<td class="small muted">cost / case</td>' in tr)
     cells = re.findall(r'<td class="n ([^"]*)"[^>]*>([^<]*)', cost_line)

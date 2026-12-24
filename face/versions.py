@@ -13,7 +13,10 @@ decided on the base and still stands is copied onto it — layer entries, Financ
 schedule's acts, the assumption values and amendments, the promotions typed here and the neighbour lines — each copy under
 a new id, keeping the author and time of the act it came from and naming it (`copied_from`); what arrived from outside is
 referenced, not copied — the forecasting run in force per account and the promotions system's files the base had taken are
-recorded on the new version as `take` acts. From then on the two are independent. A what-if keeps its base's from point; a
+recorded on the new version as `take` acts. From then on the two are independent. The actuals for its actual periods
+are its own data too (ambiguity #417 (xiv), `calc.actual_copy`): a version for a new cycle copies them as they stand, at
+the grain they are held; a what-if carries its base's copy — the same cycle, the same actuals; and nothing that reads a
+plan's actual periods reads history again, so a restatement after naming never moves it. A what-if keeps its base's from point; a
 version for a new cycle takes a later one, and copied figures that now fall in actual periods are refused by the checks
 that already refuse them — counted on the receipt first. Released by the whole run.
 
@@ -31,7 +34,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from calc import held
+from calc import actual_copy, held
 from chassis import CONFIG, receipts
 from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
@@ -117,6 +120,28 @@ def copies(base: str, new: str) -> dict[str, list[dict]]:
                                      "valid_from": "ALL", "value": a["value"], "note": a["note"], "entered_by": a["owner"],
                                      "entered_on": str(b[0]["named_on"]) if b else "", "copied_from": f"{base}:{a['assumption_code']}"} for a in own]
     return out
+
+
+def actuals(base: str, new: str, from_p: str, start: str, later: bool, when: str) -> dict[str, list[dict]]:
+    """The new version's own actuals for its actual periods (ambiguity #417 (xiv)): for a new cycle, the actuals as they
+    stand — the shipments at material × ship-to × week, the ledgers at entity × the ledger's cost centre × account — and for
+    a what-if its base's copy, row for row."""
+    cal = [(r["period"], int(r["fiscal_year"])) for r in q("select period, fiscal_year from dims.dim_period order by period")]
+    ps = actual_copy.actual_periods(cal, from_p, start)
+    if not ps:
+        return {t: [] for t in actual_copy.TABLES}
+    ph = ",".join("?" * len(ps))
+    if later:
+        ship = q(f"""select week_id, period, material_code, ship_to_code, account_code, cases, tonnes, case when is_promo_week then 'Y' else 'N' end is_promo_week,
+                            gross_sales, net_sales from history.shipments where period in ({ph})""", *ps)
+        ledger = q(f"select entity_code, ledger_cost_centre, account_code, period, amount from history.cost_actual where period in ({ph})", *ps)
+        source = "actuals"
+    else:
+        ship = q(f"""select week_id, period, material_code, ship_to_code, account_code, cases, tonnes, case when is_promo_week then 'Y' else 'N' end is_promo_week,
+                            gross_sales, net_sales from plan.version_shipments where version_id = ? and period in ({ph})""", base, *ps)
+        ledger = q(f"select entity_code, ledger_cost_centre, account_code, period, amount from plan.version_cost_actual where version_id = ? and period in ({ph})", base, *ps)
+        source = base
+    return actual_copy.from_rows(new, ship, ledger, ps, source, when)
 
 
 def takes(base: str) -> list[dict]:
@@ -403,6 +428,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         from . import purchasing_plan
         rows = copies(base_id, code) if all(c["ok"] for c in checks[:2]) else {}
         arrivals = takes(base_id) if rows else []
+        own = actuals(base_id, code, from_p, start, later, dt.datetime.now().isoformat(timespec="seconds")) if rows and known else {}
         if rows:
             n = {t: len(r) for t, r in rows.items()}
             n["reg_finance_overlay"] = sum(1 for r in rows["reg_finance_overlay"] if r.get("action") == "enter")      # a figure, not the cells it wrote
@@ -412,6 +438,12 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             checks.append({"check": "what is read, not copied", "ok": True,
                            "says": " · ".join(x for x in [f"{sum(1 for a in arrivals if a['arrival'] == 'forecast_run')} forecasting runs, by account",
                                                          f"{sum(1 for a in arrivals if a['arrival'] == 'sender_file')} files from the promotions system"]) })
+            ps = sorted({r["period"] for t in own.values() for r in t})
+            checks.append({"check": "its own actuals", "ok": True,
+                           "says": (f"{ps[0]}–{ps[-1]}: " if len(ps) > 1 else f"{ps[0]}: " if ps else "")
+                                   + (f"{len(own.get('version_shipments', []))} shipment rows by material, ship-to and week and {len(own.get('version_cost_actual', []))} ledger lines"
+                                      + (", as the actuals stand now — kept as they are if the actuals are restated" if later else f", {base_id}'s own, as it holds them") if ps
+                                      else f"none — no actual period in the year {code} starts in")})
             if later and known:
                 past = (sum(1 for r in rows["layer_entry"] if (r.get("period_from") or "") <= from_p)
                         + sum(1 for r in rows["reg_finance_overlay"] if r.get("action") == "enter" and (r.get("period") or "") <= from_p)
@@ -464,6 +496,9 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             for table, rs in rows.items():
                 if rs:
                     LogLanding("plan", table, _columns(table)).place(rs, who)
+            for table, rs in own.items():
+                if rs:
+                    LogLanding("plan", table, actual_copy.TABLES[table][1]).place(rs, who)
             if carry:
                 purchasing_plan.carry(base_id, code, from_p, st["periods"], who)
         session.last = receipts.write("version.name", who, code, checks, placed)

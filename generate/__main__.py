@@ -22,6 +22,7 @@ from . import forecaster
 from . import loads
 from . import costs
 from . import documents
+from calc import actual_copy
 
 FIRST_FY, LAST_FY, PLAN_FY = 2024, 2030, 2027   # the latest view rolls 36 periods from the cycle
 LATEST_CLOSED = "2027P04"          # the last closed period: October 2026
@@ -164,6 +165,18 @@ def main() -> None:
     plan["reg_cost_pool_rule"] = costs.pool_rules()                     # the map onto the cost pools, as set up; draws nothing
     history["cost_actual"] += costs.capex_actuals(shipments, tables["ref_route"], periods, LATEST_CLOSED, plan["reg_capex"])   # draws nothing
     history["cost_actual"] += costs.material_actuals(shipments, tables["ref_route"], primary_lines(tables), INPUT_MATERIALS, periods, LATEST_CLOSED, args.seed)   # a stream of its own
+    # each plan's own actuals (ambiguity #417 (xiv)): the actuals for its actual periods, copied into it as of its naming, at
+    # the grain they are held — what naming writes for a plan named in the face, written here for the plans named before; draws nothing
+    cal_fy = [(p["period"], int(p["fiscal_year"])) for p in periods]
+    for name in actual_copy.TABLES:
+        plan[name] = []
+    for v in tables["ctl_version"]:
+        if v["version_kind"] == "actual":
+            continue
+        cp = actual_copy.from_rows(v["version_id"], shipments, history["cost_actual"],
+                                   actual_copy.actual_periods(cal_fy, v["from_period"], v["horizon_start"]), "actuals", v["named_on"])
+        for name, rows in cp.items():
+            plan[name] += rows
     tables.update(loads.structure_loads(tables))        # the load before, and one member the client has not finished; draws nothing
     tables["ref_product_class"] = product_classes(tables["dim_material"])      # every product the load holds, classed (ambiguity #343 (d))
     # the bills cut by where each lives (ambiguity #392): the ERP's extract, and the bills planning holds before the ERP does

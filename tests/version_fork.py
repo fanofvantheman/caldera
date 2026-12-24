@@ -101,7 +101,7 @@ def main() -> None:
     try:
         assert not name(LV, W, who=OTHER)["placed"]
         assert not name(LV, W, reason="")["placed"]
-        assert not name(LV, LV)["placed"] and any("already a version" in x["says"] for x in session.last["checks"] if not x["ok"])
+        assert not name(LV, LV)["placed"] and any("already a plan" in x["says"] for x in session.last["checks"] if not x["ok"])
         assert not name(LV, W, from_period=after_closed)["placed"] and any("never after the last closed" in x["says"] for x in session.last["checks"] if not x["ok"])
         assert landing_files() == landing_before
         print(f"refused         by {OTHER}, without a reason, as {LV} (taken), actual to {after_closed} (after the last closed); nothing placed")

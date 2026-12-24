@@ -9,7 +9,8 @@
                     cost and the fixed overhead not absorbed, unsplit.
                     As reported = cases × the planned unit cost + the fixed overhead not absorbed.
      actual period  the ledger read through the pools (plan.actual_cost_pool): the standard absorbed, the variance whole
-                    by component, fixed split into spending and volume. As reported = the ledger's cost.
+                    by component, fixed split into spending and volume. As reported = the ledger's cost — the plan's own
+                    copy of it, for its own actual periods (ambiguity #417 (xiv)).
    The cases are the plan's (the demand plan's at each material's primary plant) or the actual's (shipped); Finance's typed
    volume does not move the cases made. */
 MODEL (name plan.cogs_reconciliation, kind FULL, grain (version_id, plant_code, period));
@@ -43,20 +44,20 @@ plan_rows AS (
   LEFT JOIN fv f ON f.version_id = m.version_id AND f.plant_code = m.plant_code AND f.period = m.period
 ),
 act AS (
-  SELECT plant_code, period, ANY_VALUE(set_on) AS set_on, ANY_VALUE(cases) AS cases, BOOL_OR(has_standard) AS has_standard,
+  SELECT version_id, plant_code, period, ANY_VALUE(set_on) AS set_on, ANY_VALUE(cases) AS cases, BOOL_OR(has_standard) AS has_standard,
          SUM(absorbed) AS at_standard,
          SUM(CASE WHEN component = 'material' THEN variance END) AS material_whole,
          SUM(CASE WHEN component = 'labour' THEN variance END) AS labour_whole,
          SUM(CASE WHEN component = 'variable_overhead' THEN variance END) AS var_oh,
          SUM(spending) AS fixed_spending, SUM(volume) AS fixed_volume,
          SUM(CASE WHEN NOT has_standard THEN actual END) AS no_standard, SUM(actual) AS as_reported
-  FROM plan.actual_cost_pool GROUP BY ALL
+  FROM plan.actual_cost_pool WHERE version_id <> 'ACTUAL' GROUP BY ALL
 ),
 act_rows AS (
   SELECT x.version_id, a.plant_code, a.period, 'actual' AS basis, a.set_on, a.cases, a.at_standard, NULL::DOUBLE AS mat_bill, NULL::DOUBLE AS mat_price, NULL::DOUBLE AS mat_usage,
          a.material_whole, NULL::DOUBLE AS lab_bill, NULL::DOUBLE AS lab_mix, NULL::DOUBLE AS lab_rate, NULL::DOUBLE AS lab_eff, a.labour_whole, a.var_oh, NULL::DOUBLE AS fixed_case,
          a.fixed_spending, a.fixed_volume, NULL::DOUBLE AS not_absorbed, a.no_standard, a.as_reported
-  FROM act a JOIN versions x ON a.period <= x.from_period
+  FROM act a JOIN versions x ON x.version_id = a.version_id AND a.period <= x.from_period
 )
 SELECT r.*, p.fiscal_year::INT AS fiscal_year,
        COALESCE(at_standard, 0) + COALESCE(mat_bill, 0) + COALESCE(mat_price, 0) + COALESCE(mat_usage, 0) + COALESCE(material_whole, 0)

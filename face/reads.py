@@ -579,8 +579,8 @@ def demand_series(version_id: str, fy: int, customer: str | None = None, materia
                               from dims.dim_week where fiscal_year = ? order by week_sequence""", fy)]
         col, pyk = "week_id", "fiscal_week"
         ws, wsp = _scope_sql(customer, material, "s.account_code", "m.standard_material")
-        actual = q(f"select s.week_id k, sum(s.{val}) v from history.shipments s join dims.dim_material m on m.material_code = s.material_code where s.period in {inlist(actual_p)}{ws} group by 1",
-                   *actual_p, *wsp) if actual_p else []
+        actual = q(f"select s.week_id k, sum(s.{val}) v from plan.version_shipments s join dims.dim_material m on m.material_code = s.material_code where s.version_id = ? and s.period in {inlist(actual_p)}{ws} group by 1",
+                   version_id, *actual_p, *wsp) if actual_p else []
         py = q(f"select s.fiscal_week k, sum(s.{val}) v from history.shipments s join dims.dim_material m on m.material_code = s.material_code where s.fiscal_year = ?{ws} group by 1",
                fy - 1, *wsp)
         py_weeks: dict = {}
@@ -589,7 +589,8 @@ def demand_series(version_id: str, fy: int, customer: str | None = None, materia
                  "n": r["fiscal_period"], "say": f"P{r['fiscal_period']} FY{fy} · {r['weeks_in_period']} weeks"}
                 for r in q("select period, fiscal_period, weeks_in_period from dims.dim_period where fiscal_year = ? order by 1", fy)]
         col, pyk = "period", "fiscal_period"
-        actual = q(f"select period k, sum({val}) v from history.shipments_period where period in {inlist(actual_p)}{w} group by 1", *actual_p, *wp) if actual_p else []
+        actual = q(f"select period k, sum({val}) v from plan.demand_review where version_id = ? and source = 'actual' and period in {inlist(actual_p)}{w} group by 1",
+                   version_id, *actual_p, *wp) if actual_p else []
         py = q(f"select cast(substr(period, 6) as int) k, sum({val}) v from history.shipments_period where fiscal_year = ?{w} group by 1", fy - 1, *wp)
         py_weeks = {r["fiscal_period"]: r["weeks_in_period"] for r in q("select fiscal_period, weeks_in_period from dims.dim_period where fiscal_year = ?", fy - 1)}
     plan = q(f"select {col} k, sum({val}) v from {tbl} where version_id = ? and period in {inlist(plan_p)}{w} group by 1", version_id, *plan_p, *wp) if plan_p else []
@@ -818,19 +819,21 @@ def open_periods(version_id: str) -> list[str]:
     return version_periods(version_id)["plan"]
 
 
-def finance_actuals(periods: list[str]) -> list[dict]:
+def finance_actuals(version_id: str, periods: list[str]) -> list[dict]:
     """What happened in the version's actual periods, at Finance's grain — account × material × period: the cases
-    shipped and the net sales invoiced."""
+    shipped and the net sales invoiced, as the plan's own copy of the actuals holds them (ambiguity #417 (xiv))."""
     if not periods:
         return []
-    return q(f"""select account_code, standard_material material_code, period, sum(cases) cases, sum(net_sales) net_sales
-                 from history.shipments_period where period in ({','.join('?' * len(periods))}) group by all""", *periods)
+    return q(f"""select s.account_code, m.standard_material material_code, s.period, sum(s.cases) cases, sum(s.net_sales) net_sales
+                 from plan.version_shipments s join dims.dim_material m on m.material_code = s.material_code
+                 where s.version_id = ? and s.period in ({','.join('?' * len(periods))}) group by all""", version_id, *periods)
 
 
-def actual_costs(periods: list[str]) -> dict[tuple, dict]:
+def actual_costs(version_id: str, periods: list[str]) -> dict[tuple, dict]:
     """An actual period's cost per case by material (DEC-20261117-01 point 4): the standard plus its share of each pool's
     variance at its plant, read at Finance's grain — a standard material, its own-label variants weighed in by their
-    cases. Keys are the grid's per-case figures; nothing is split into price and usage or rate and efficiency."""
+    cases. Keys are the grid's per-case figures; nothing is split into price and usage or rate and efficiency. Read from
+    the plan's own copy of the actuals (ambiguity #417 (xiv))."""
     if not periods:
         return {}
     rows = q(f"""select m.standard_material material_code, a.period, sum(a.cases) cases,
@@ -841,7 +844,7 @@ def actual_costs(periods: list[str]) -> dict[tuple, dict]:
                         sum(a.cases * a.var_material) vs_material, sum(a.cases * a.var_labour) vs_labour, sum(a.cases * a.var_oh) vs_var_oh,
                         sum(a.cases * a.fixed_oh) vs_fixed_oh, sum(a.cases * a.var_total) vs_total
                  from plan.actual_unit_cost a join dims.dim_material m using (material_code)
-                 where a.period in ({','.join('?' * len(periods))}) group by all""", *periods)
+                 where a.version_id = ? and a.period in ({','.join('?' * len(periods))}) group by all""", version_id, *periods)
     out = {}
     for r in rows:
         n, key = r.pop("cases") or 0, (r.pop("material_code"), r.pop("period"))

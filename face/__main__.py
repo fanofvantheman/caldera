@@ -1308,8 +1308,8 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
                     if k[2] in grand_of:
                         buckets[(grand_of[k[2]], p["period"])].append(k)
         # an actual period's cost: the ledger's through the pools, a material's share apportioned (DEC-20261117-01)
-        costs_at = _once(reads.actual_costs)(vp["actual"])
-        for r in _once(reads.finance_actuals)(vp["actual"]):
+        costs_at = _once(reads.actual_costs)(version, vp["actual"])
+        for r in _once(reads.finance_actuals)(version, vp["actual"]):
             if r["account_code"] in A and r["material_code"] in M:
                 c = {"source": "actual", "cases": r["cases"], "net_sales": r["net_sales"], "source_cases": r["cases"], "source_net_sales": r["net_sales"],
                      "price": None, "source_price": None, "unit_cost": None, "cogs": None, "margin": None}
@@ -1670,7 +1670,7 @@ def _year_figure(who: str, version: str, v: dict, fy: int, fc: str, node: str, m
     wc = finance_live.working_copy(who, version, FINANCE, create=True)
     A, M_ = wc.grid.accounts_under.get(fc, set()), wc.grid.materials_under.get(node, set())
     actual = [{"source": "actual", "cases": r["cases"], "net_sales": r["net_sales"], "price": None, "unit_cost": None, "cogs": None, "margin": None}
-              for r in reads.finance_actuals(vp["actual"]) if r["account_code"] in A and r["material_code"] in M_
+              for r in reads.finance_actuals(version, vp["actual"]) if r["account_code"] in A and r["material_code"] in M_
               and int(next((p["fiscal_year"] for p in vp["periods"] if p["period"] == r["period"]), 0)) == fy]
     got = finance_live.type_year(wc, fc, node, fy, fy_plan, measure, value, actual)
     if not wc.typed and not wc.history.can_undo():

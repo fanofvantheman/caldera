@@ -72,7 +72,7 @@ def main() -> None:
         g = grid()
         A, Ms = g.accounts_under["ALL"], g.materials_under.get(node, set())
         with app.test_request_context():
-            return [{"source": "actual", "cases": r["cases"], "net_sales": r["net_sales"], "price": None} for r in M.reads.finance_actuals(vp["actual"])
+            return [{"source": "actual", "cases": r["cases"], "net_sales": r["net_sales"], "price": None} for r in M.reads.finance_actuals(V, vp["actual"])
                     if r["account_code"] in A and r["material_code"] in Ms and r["period"] in acts]
 
     def year(node, measure="volume"):
