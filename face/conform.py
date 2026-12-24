@@ -407,5 +407,21 @@ def check_entry(facts: str | tuple[str, ...]) -> dict:
             "a planner spreads it on the fact's page in the Fact library"}
 
 
+def check_load(fact: str, version: str | None, periods: list[str]) -> dict:
+    """A load's check (#417 (c) as revised by period): where the fact is held finer than the load writes, a figure in the
+    version's actual periods — before its horizon — may land and read in a no member, as a record does; a figure in its
+    forecast periods may not: the open plan goes deeper by a spread, never by landing in a no member."""
+    v = reads.version(version) if version else None
+    start = str((v or {}).get("horizon_start") or "")              # a period code, e.g. 2027P05
+    weeks = sorted({str(p) for p in periods if p})
+    period_of = {str(r["week_start"]): r["period"] for r in q("select week_start, period from dims.dim_week")} if start and weeks else {}
+    ahead = [w for w in weeks if start and (period_of.get(w) or "9999") >= start]   # a week off the calendar is not taken for an actual
+    ok = not held_finer(fact) or not ahead
+    return {"check": "forecast periods at the grain they are held at", "ok": ok,
+            "says": ("it is" if not held_finer(fact) else "every period sent is an actual period — it reads in a no member") if ok else
+            f"{fact.replace('_', ' ')} is held at a grain finer than this load sends, and {len(ahead)} of its weeks from {ahead[0]} are "
+            "forecast periods, which would read in a no member — a planner spreads it on the fact's page in the Fact library"}
+
+
 def stamp() -> str:
     return dt.datetime.now().isoformat(timespec="seconds")

@@ -2684,6 +2684,7 @@ def forecast_take_in():
         {"check": "account takes the forecast", "ok": source == "FORECAST", "says": f"{acct}'s baseline comes from the forecasting system" if source == "FORECAST" else f"{acct or 'that account'}'s baseline is calculated in the plan"},
         {"check": "version open", "ok": bool(version), "says": f"into {version}" if version else "no open version"},
         reviews.check_open(version, BASELINE_FACT),      # baseline volume is atomic: the take-in is its push, refused once its review is closed (ambiguity #407 (d))
+        conform.check_load(BASELINE_FACT, version, [x.get("week_start", "") for x in rows]),   # forecast periods never land in a no member (ambiguity #417)
         *door.declared(fcst.DECLARATIONS, h, rows),
     ]
     placed = receipts.judge(checks)
