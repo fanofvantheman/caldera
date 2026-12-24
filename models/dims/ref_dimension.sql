@@ -17,8 +17,13 @@
    the plural set, or the name made plural (-y after a consonant to -ies, -s, -x, -ch, -sh with -es, else -s). `dimension_word` and `level` stay the build's: the keys are never touched — the facts'
    rows, the role types, the totals and every check read them. Refused (dimension_name_known): an act on a dimension or level
    the list does not hold; a name another dimension has, or another level of the same dimension; a name carrying a colon, a
-   multiplication sign or a bracket, which the grain's words are read by. */
-MODEL (name dims.ref_dimension, kind FULL, grain (dimension, level), audits (dimension_name_known));
+   multiplication sign or a bracket, which the grain's words are read by.
+   Meaning (ambiguity #419 (c)): one sentence a dimension (`dimension_says`) and one a level (`says`) — what a member of it is,
+   in the business's terms, and what it is not where that is the mistake people make. It is what a name does not change: the
+   Dimensions page shows the two side by side. The sentence is the method's where its notes describe the thing, the build's own
+   where they do not (the entry's Built paragraph lists which). The attributes the plan reads are dims.ref_attribute, kept apart
+   so that no reader of the levels — the grain picker above all — takes one for a level. */
+MODEL (name dims.ref_dimension, kind FULL, grain (dimension, level), audits (dimension_name_known, dimension_meaning_said));
 WITH b AS (SELECT t.* FROM (VALUES
   ('site',             'Site',             'plant',             1,  'site',        'plant'),
   ('site',             'Site',             'node',              2,  'site',        'site'),
@@ -48,6 +53,50 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('fact',             'Fact',             'fact',              25, NULL,          NULL),
   ('process',          'Planning process', 'planning process',  26, NULL,          NULL)
 ) AS t (dimension, dimension_word, level, ord, role_type, role_level)),
+m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own sentence
+  ('site',             '',                 'Where we make, hold and ship from: a physical point of our own network.'),
+  ('site',             'plant',            'A point of our network that makes — a factory of ours, belonging to one company.'),
+  ('site',             'node',             'Any stocking point of our network — a plant, our own distribution centre or a third party''s; a customer''s distribution centre is never one.'),
+  ('customer',         '',                 'Who we sell to: one party answering who we plan demand for, who we agree terms with, and where the product goes.'),
+  ('customer',         'planning unit',    'The group of accounts one demand planner plans and submits for, through which submissions roll to the head of demand.'),
+  ('customer',         'account',          'Who orders from us, is invoiced and holds the terms, and whom demand is planned for — not a banner over stores we never invoice.'),
+  ('customer',         'ship-to',          'The customer''s receiving point — their distribution centre, a store, a port — where the product goes; not one of our stocking points.'),
+  ('material',         '',                 'What we make, sell and buy: every item once, a finished good and an input alike.'),
+  ('material',         'category',         'The market definition at which share is read and category growth is planned, in our terms; an input has none.'),
+  ('material',         'product',          'The concept the demand planner thinks in — one recipe or variant across its pack formats; an input has none.'),
+  ('material',         'format',           'The pack format and size — container, size and units per pack; an input has none.'),
+  ('material',         'material',         'The item itself — a product in a format, or a physically distinct variant of one, or an input we buy or make — held in one master.'),
+  ('period',           '',                 'When: one trading calendar of days, weeks and periods, declared once, every week in exactly one period.'),
+  ('period',           'period',           'A fiscal period of the trading calendar — four or five whole weeks, never a calendar month.'),
+  ('period',           'fiscal year',      'The fiscal year: twelve fiscal periods.'),
+  ('period',           'day',              'A calendar day — the resolution a dated thing is entered at, read in its week and period.'),
+  ('cost_centre',      '',                 'Where cost is planned and answered for: the plan''s own cost centres, one normalised set over each company''s ledger.'),
+  ('cost_centre',      'function',         'A group of cost centres doing one function, at which a finance role may be held above the cost centre.'),
+  ('cost_centre',      'cost centre',      'A planning cost centre, where cost is entered and compared; the ledger''s own cost centres map to it and are never planned on.'),
+  ('source',           '',                 'Where a material''s supply comes from when it is bought.'),
+  ('source',           'contract',         'A supply contract with a supplier or a grower, its price and volume agreed.'),
+  ('source',           'source',           'An open-market source a material is bought from outside contract.'),
+  ('entity',           '',                 'The legal companies of the business, each with its own ledger; each reads alone and together, and nothing is consolidated.'),
+  ('entity',           'entity',           'A legal company of the business, holding its own ledger.'),
+  ('storage_class',    '',                 'The kinds of storage a stocking point offers, by the conditions a position holds.'),
+  ('storage_class',    'storage class',    'One kind of storage position — by the conditions it holds — counted in pallet positions.'),
+  ('role',             '',                 'The job classifications the factories staff.'),
+  ('role',             'role',             'A job classification the factory staffs, priced through its labour agreement.'),
+  ('agreement',        '',                 'The labour agreements that set what each classification is paid.'),
+  ('agreement',        'agreement',        'A labour agreement, setting the rates of the classifications it covers.'),
+  ('line',             '',                 'The production lines inside the plants.'),
+  ('line',             'line',             'A production line inside a plant — the lowest level of where we make.'),
+  ('bill',             '',                 'The bills of materials.'),
+  ('bill',             'bill',             'A bill of materials: what one unit of a material made takes of each component, at a plant.'),
+  ('contract_element', '',                 'The parts of supply contracts that supply is expected against.'),
+  ('contract_element', 'contract element', 'One part of a supply contract that supply is expected against, day by day.'),
+  ('reason',           '',                 'Why a sale was lost.'),
+  ('reason',           'reason',           'One constraint a sale was lost to — material, production and the rest, each a fact of its own.'),
+  ('fact',             '',                 'The numbers the plan holds, as the Fact library declares them.'),
+  ('fact',             'fact',             'One number the plan holds, as the Fact library declares it.'),
+  ('process',          '',                 'The planning processes, each keeping its plans and setting up its roles.'),
+  ('process',          'planning process', 'A planning process — integrated business planning, financial planning — that keeps plans and sets up their roles.')
+),
 acts AS (
   SELECT dimension::TEXT AS dimension, COALESCE(level::TEXT, '') AS level, trim(COALESCE(name::TEXT, '')) AS name, trim(COALESCE(plural::TEXT, '')) AS plural
   FROM bronze.reg_dimension_name
@@ -67,5 +116,5 @@ n AS (
 SELECT n.dimension, n.dimension_name, n.level, n.ord, n.role_type, n.role_level,
        CASE WHEN lower(n.level_name) = lower(n.dimension_name) THEN n.dimension_name ELSE n.dimension_name || ': ' || n.level_name END AS level_words,
        n.dimension_word, n.dimension_plural, n.level_name, COALESCE(n.level_plural_set, CASE WHEN regexp_matches(n.level_name, '[^aeiouAEIOU]y$') THEN left(n.level_name, length(n.level_name) - 1) || 'ies' WHEN regexp_matches(n.level_name, '(s|x|ch|sh)$') THEN n.level_name || 'es' ELSE n.level_name || 's' END) AS level_plural,
-       n.own_level, n.dimension_named, n.level_named
-FROM n
+       n.own_level, n.dimension_named, n.level_named, ml.says, md.says AS dimension_says
+FROM n LEFT JOIN m ml ON ml.dimension = n.dimension AND ml.level = n.level LEFT JOIN m md ON md.dimension = n.dimension AND md.level = ''

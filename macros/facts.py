@@ -1,6 +1,6 @@
 """After a run: every figure a fact names is there (ambiguity #373 (a), (c)) — the table and the column of each reading in
-dims.ref_fact_figure, and each column dims.ref_fact_written says carries a dimension, in every table of the fact's
-figures; and that a fact held by no plan is held in tables with no plan, and the other way round (ambiguity #386 (e)). Asked
+dims.ref_fact_figure, and each column dims.ref_fact_written says carries a dimension — or a level beneath the one entered,
+held by a declared spread — in every table of the fact's figures; and that a fact held by no plan is held in tables with no plan, and the other way round (ambiguity #386 (e)). Asked
 once the run has made every table, as a model's audit cannot be: a table made in the same run is not there
 when an earlier model is audited. A figure named that is not there stops the run and is said."""
 from sqlmesh import macro
@@ -23,6 +23,10 @@ def facts_tied(evaluator):
         held.setdefault(f, set()).add(t)
     bad += [f"{f}: its {lv} is carried by {c}, which {', '.join(sorted(t for t in held.get(f, ()) if (t, c) not in have)) or 'no table of its figures'} does not have"
             for f, lv, c in fetch("SELECT fact, level, column_name FROM dims.ref_fact_written WHERE column_name IS NOT NULL")      # the grain written (#417)
+            if not held.get(f) or any((t, c) not in have for t in held[f])]
+    # a level held at beneath the level entered is carried by a column of every table of the fact's figures (#418 (b))
+    bad += [f"{f}: it is held at {lv} by {c}, which {', '.join(sorted(t for t in held.get(f, ()) if (t, c) not in have)) or 'no table of its figures'} does not have"
+            for f, lv, c in fetch("SELECT fact, held_level, held_column FROM dims.ref_fact_written WHERE held_column IS NOT NULL")
             if not held.get(f) or any((t, c) not in have for t in held[f])]
     # a fact held by no plan is held in tables with no plan, and one whose tied figures carry no plan anywhere is held by none (#386 (e))
     planned = {t for t, c in have if c == "version_id"}

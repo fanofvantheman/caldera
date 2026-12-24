@@ -239,3 +239,29 @@ SELECT fact, version_id, dimension, level, parent, member FROM @this_model f
 WHERE NOT part_known OR NOT share_known OR NOT shares_within
    OR (SELECT COUNT(*) FROM @this_model x WHERE x.fact = f.fact AND x.version_id = f.version_id AND x.dimension = f.dimension AND x.level = f.level
        AND x.parent = f.parent AND x.member = f.member) > 1;
+
+AUDIT (name fact_written_spread_known);
+/* blocking: a fact said to be held at a level beneath the one it is entered at (ambiguity #418 (b)) where no structure the build
+   holds takes that level up to the level entered — a spread with nothing to spread from; or a level held at said without the
+   column that carries it and the rule that spreads it */
+SELECT fact, dimension, level, held_level FROM @this_model
+WHERE NOT held_beneath
+   OR ((held_level IS NOT NULL OR held_column IS NOT NULL OR spread_by IS NOT NULL)
+       AND (held_level IS NULL OR held_column IS NULL OR spread_by IS NULL OR role IS NOT NULL));
+
+AUDIT (name dimension_meaning_said);
+/* blocking: a dimension or a level with no sentence of what a member of it is (ambiguity #419 (c)) — a dimension that cannot
+   say what it means is not ready to be listed */
+SELECT dimension, level FROM @this_model WHERE says IS NULL OR trim(says) = '' OR dimension_says IS NULL OR trim(dimension_says) = '';
+
+AUDIT (name attribute_known);
+/* blocking: an attribute of a level the register of dimensions does not hold, one named as a level of its own dimension — a
+   reader of the levels would take it for one — or one with no sentence of meaning (ambiguity #419 (a), (b)) */
+SELECT dimension, level, attribute FROM @this_model WHERE NOT level_known OR named_as_level OR says IS NULL OR trim(says) = '';
+
+AUDIT (name behaviour_known);
+/* blocking: a behaviour of a dimension, level or attribute the registers do not hold; a kept that is neither refused nor done,
+   or one said without what keeps it, or the other way round; a sentence empty (ambiguity #419 (d)). That what keeps it is
+   there is asked after the run (macros/behaviours.py) */
+SELECT ord, dimension, level FROM @this_model
+WHERE NOT known OR (kept IS NULL) <> (kept_by IS NULL) OR kept NOT IN ('refused', 'done') OR says IS NULL OR trim(says) = '';

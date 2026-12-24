@@ -23,6 +23,8 @@ after_all:
   - "@hold_closed_plans()"
   # and every figure a fact names is there (macros/facts.py; ambiguity #373)
   - "@facts_tied()"
+  # and what keeps each behaviour of a dimension is there (macros/behaviours.py; ambiguity #419)
+  - "@behaviours_kept()"
 
 variables:
   # The fiscal year the plan is written for; history runs up to the latest closed period before it.

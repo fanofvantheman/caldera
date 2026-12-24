@@ -24,7 +24,7 @@ from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import abort, redirect, request, url_for
 
-from . import FACT, _entries as menu_entries, conform, graph, planning_roles, reads
+from . import FACT, _entries as menu_entries, conform, dimensions, graph, planning_roles, reads
 from .words import dim
 
 # what a fact is (ambiguity #407): who moves the number — the word, as shown, and what it means; the one place they are named
@@ -79,7 +79,7 @@ def _grain_dims(levels: list[dict]) -> list[dict]:
     out: dict = {}
     for x in levels:
         g = out.setdefault(x["dimension"], {"dimension": x["dimension"], "name": dim(x["dimension"]), "levels": []})
-        g["levels"].append({"level": x["level"], "name": dim(x["dimension"], x["level"])})
+        g["levels"].append({"level": x["level"], "name": dim(x["dimension"], x["level"]), "says": x.get("says") or ""})    # its sentence (#419 (e))
     return list(out.values())
 
 STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:8rem;max-width:10rem;overflow-wrap:anywhere}table.lib td:nth-child(2){min-width:13rem}table.lib td:nth-child(3){min-width:26rem}
@@ -141,17 +141,21 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
 {% if may_grain %}<dialog id="grain-dlg" class="owner-dlg"><form method="post" action="{{ url_for('plan.fact_library_grain') }}">{% for f in filters if f.on %}<input type="hidden" name="{{ f.key }}" value="{{ f.on }}">{% endfor %}{% if opened %}<input type="hidden" name="open" value="{{ opened|join(',') }}">{% endif %}
 <input type="hidden" name="fact"><h3>The grain of <span data-say="gname"></span></h3>
 <p class="small muted">Each dimension it is held by, at a level; where it is held twice at one level, the words each is held by. One grain for every period. A change writes nothing: its figures stay at the grain they were written at and are read at the new one — the next page says how, before anything is set.</p>
-<table class="pick"><thead><tr><th>Dimension</th><th>Level</th><th>Held twice as</th></tr></thead><tbody>{% for d in grain_dims %}<tr><td>{{ d.name }}</td><td><select name="l|{{ d.dimension }}" class="access"><option value="">not held</option>{% for lv in d.levels %}<option value="{{ lv.level }}">{{ lv.name }}</option>{% endfor %}</select></td><td><select name="t|{{ d.dimension }}" class="access"><option value="">once</option>{% for a, b in pairs %}<option value="{{ loop.index0 }}">{{ a }} and {{ b }}</option>{% endfor %}</select></td></tr>{% endfor %}</tbody></table>
+<table class="pick"><thead><tr><th>Dimension</th><th>Level</th><th>Held twice as</th><th>What a member of the level is</th></tr></thead><tbody>{% for d in grain_dims %}<tr><td>{{ d.name }}</td><td><select name="l|{{ d.dimension }}" class="access"><option value="" data-mean="">not held</option>{% for lv in d.levels %}<option value="{{ lv.level }}" data-mean="{{ lv.says }}" title="{{ lv.says }}">{{ lv.name }}</option>{% endfor %}</select></td><td><select name="t|{{ d.dimension }}" class="access"><option value="">once</option>{% for a, b in pairs %}<option value="{{ loop.index0 }}">{{ a }} and {{ b }}</option>{% endfor %}</select></td><td class="small muted" data-says-of="{{ d.dimension }}"></td></tr>{% endfor %}</tbody></table>
+<p class="small muted">Only levels are offered: an attribute — an account's channel, the stores a ship-to serves — selects figures and holds none. What the plan does and does not do at each level: <a href="{{ url_for('plan.dimension_behaviours') }}">What each dimension does</a>.</p>
 <p><button class="primary" value="set">Set the grain</button> <button type="button" data-close>Cancel</button></p></form></dialog>
 <script>(() => { const dlg = document.getElementById("grain-dlg"), PAIRS = {{ pairs|tojson }};
   if (!dlg || !dlg.showModal) return;
+  const says = () => dlg.querySelectorAll("select[name^='l|']").forEach(s => { const c = dlg.querySelector("[data-says-of='" + s.name.slice(2) + "']");
+    if (c) c.textContent = (s.selectedOptions[0] || {}).dataset ? s.selectedOptions[0].dataset.mean || "" : ""; });
+  dlg.addEventListener("change", says);
   document.addEventListener("click", e => { const a = e.target.closest("a.grain-pick"); if (!a) return; e.preventDefault();
     const fm = dlg.querySelector("form"), parts = JSON.parse(a.dataset.parts || "[]");
     fm.fact.value = a.dataset.fact; dlg.querySelector("[data-say=gname]").textContent = a.dataset.name;
     fm.querySelectorAll("select").forEach(s => s.value = "");
     parts.forEach(p => { const l = fm.elements["l|" + p.dimension]; if (l) l.value = p.level;
       if (p.role) { const i = PAIRS.findIndex(x => x.includes(p.role)); const t = fm.elements["t|" + p.dimension]; if (t && i >= 0) t.value = String(i); } });
-    dlg.showModal(); });
+    says(); dlg.showModal(); });
   dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close()); })();</script>{% endif %}
 <p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Two things are set on this page. A fact's grain — what it is <b>held by</b> — by whoever sets up the business{% if not may_grain %} ({{ grain_setters|join(', ') or 'nobody yet' }}){% endif %}: a change writes nothing — its figures stay at the grain they were written at and are read at the new one, a level they were never written at in its no member. Who sees a fact, by whoever sets up its planning process's roles{% if not may_any %} — {{ setters|join(', ') or 'nobody yet' }}{% endif %}: an <b>open</b> fact is seen by everyone in the main plan, to look at; a screen that shows a <b>controlled</b> fact opens only for whoever prepares one of the screen's facts, or has been given the screen.</p>""" + STYLE
 
@@ -187,6 +191,8 @@ CONFIRM = """<h1>Set the grain of {{ fact_name }}<small><a href="{{ back }}">Fac
 <table><thead><tr><th>Held by</th><th>How its figures read</th></tr></thead><tbody>{% for x in parts %}<tr><td>{{ x.words }}</td><td>{{ x.how }}</td></tr>{% endfor %}</tbody></table>
 <p>How much will read in a no member, in each plan:</p>
 <table><thead><tr><th>Plan</th><th>Reading</th><th class="n" title="How many cells its figures make at the new grain">Cells read</th><th class="n">Total</th><th class="n">In a no member</th><th class="n">Share</th><th>Periods in a no member</th></tr></thead><tbody>{% for x in preview %}<tr><td>{{ x.plan|planfull if x.plan else 'every plan alike' }}</td><td>{{ x.reading }}</td><td class="n">{{ '{:,}'.format(x.n or 0) }}</td><td class="n">{{ x.total_said }}</td><td class="n">{{ x.none_said }}</td><td class="n">{{ x.share_said }}</td><td>{{ x.periods_said }}</td></tr>{% endfor %}</tbody></table>
+{% if limits %}<p>What the plan does not do at the levels of the new grain — check the process you have in mind against it:</p>
+<table><thead><tr><th>Held by</th><th>What the plan does not do there</th><th>Kept</th></tr></thead><tbody>{% for x in limits %}<tr><td>{{ x.words }}</td><td>{{ x.says }}</td><td class="small">{{ x.kept_said }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <p class="hint">One grain for every period. Actuals and closed plans are never rewritten: they read at the new grain as they were written. A figure reads in a no member only where it was never held by the level; an open plan's figures leave it when a planner spreads them on the fact's page, and nothing is entered or loaded into one. Setting the grain back reads every figure as before.</p>
 <form method="post" action="{{ url_for('plan.fact_library_grain') }}">{% for k, v in form %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="hidden" name="confirm" value="{{ total }}">
 <p><button class="primary">Set the grain — nothing written changes</button> <a href="{{ back }}">Cancel</a></p></form>"""
@@ -243,6 +249,10 @@ def _load() -> dict:
     for x in q("select x.*, r.level_words || coalesce(' (' || x.role || ')', '') as words from dims.ref_fact_written x "
                "join dims.ref_dimension r on r.dimension = x.dimension and r.level = x.level order by x.ord"):
         written.setdefault(x["fact"], []).append(x)
+    lw = {(x["dimension"], x["level"]): x["level_words"] for x in q("select dimension, level, level_words from dims.ref_dimension")}
+    for xs in written.values():                         # entered at one level, held beneath it by a declared spread (#418 (b))
+        for x in xs:
+            x["held_words"] = lw.get((x["dimension"], x.get("held_level")), x.get("held_level")) if x.get("held_level") else None
     pages: dict[str, list[dict]] = {}
     for where, e in menu_entries():
         for v in e.verbs:
@@ -341,7 +351,7 @@ def _total_and_split(f: dict, d: dict, version: str | None) -> list[dict]:
             out.append(_attr(f"Total · {label}", None, optional=True, none=f"not read — {why}"))
             continue
         sm = next(x for x in conform.summary(fact, version) if x["reading"] == g["reading"])
-        balance = [s for s in p["parts"] if s["how"] in ("held", "total") and s["from"]["combine"] == "balance"]
+        balance = [s for s in p["parts"] if s["how"] in ("held", "spread", "total") and s["from"]["combine"] == "balance"]
         if sm["adds"]:
             out.append(_attr(f"Total · {label}", [_item(_num(sm["total"], g["unit"]), note=f"at the last {pw(balance[0])}, a balance" if balance else None)] if sm["total"] is not None else None,
                              optional=True, none=f"nothing held{scope}", says=f"Summed over every dimension{', at the last ' + pw(balance[0]) if balance else ''}{scope}."))
@@ -363,13 +373,13 @@ def _total_and_split(f: dict, d: dict, version: str | None) -> list[dict]:
                                  none=f"not read — it would be summed over {', '.join(pw(o) for o in others)}, whose members are not added"))
                 continue
             rows = conform.split(fact, g, version, i, p)
-            bal = s["how"] in ("held", "total") and s["from"]["combine"] == "balance"
+            bal = s["how"] in ("held", "spread", "total") and s["from"]["combine"] == "balance"
             rows.sort(key=(lambda r: str(r["m"])) if bal else (lambda r: -abs(float(r["v"] or 0))))
             shown = rows[:SPLIT_SHOWN]
             items = [_item(f"{none_of(s, r['under']) if r['is_none'] else r['m']}: {_num(r['v'], g['unit'])}", note=("spread here by a planner" if r["spread"] and not r["is_none"] and s["how"] in ("under", "none") else None)) for r in shown]
             if len(rows) > len(shown):
                 items.append(_item(f"… and {len(rows) - len(shown)} more", note="the largest are shown" if not bal else "the first are shown"))
-            how = {"held": "", "total": f" Added up from the {pw(s['from'])} it was written at.", "under": f" Written at {pw(s['from'])}: each reads in the no member under it.",
+            how = {"held": "", "spread": f" Held here by the plan, spread from the {words.get((s['dimension'], s['from'].get('entered')), s['from'].get('entered'))} it is entered at by {s['from'].get('spread_by')}.", "total": f" Added up from the {pw(s['from'])} it was written at.", "under": f" Written at {pw(s['from'])}: each reads in the no member under it.",
                    "none": " Never written by it: every figure reads in its no member."}[s["how"]]
             comb = (s["from"] or {}).get("combine")
             out.append(_attr(f"Split by {pw(s)} · {label}", items, optional=True, none=f"nothing held{scope}",
@@ -448,10 +458,15 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
         _attr("Held by", [_item(x["words"], note=f"carried by {x['column_name']}" if x["column_name"] else ("carried by no column of its figures yet" if figs else None)) for x in dims],
               says="Its dimensions, each at the level it is held at."),
         # the grain its figures are stored at, and each change of the grain it is held at (ambiguity #417 (a), (g)) — audit only
-        _attr("Written at", [_item(" × ".join(x["words"] for x in d["written"].get(fact, [])))] if d["written"].get(fact) else None, optional=True,
+        _attr("Written at", [_item(" × ".join(x["words"] for x in d["written"].get(fact, [])))]
+              + [_item(f"entered at {x['words']}, held at {x['held_words']}", note=f"spread by {x['spread_by']}") for x in d["written"].get(fact, []) if x.get("held_words")]
+              if d["written"].get(fact) else None, optional=True,
               none="nothing — it is held by nothing yet",
-              says="The grain the build writes its figures at. A change of grain writes nothing: they stay here and are read at the grain it is held at."
-                   if d["written"].get(fact) and [x["words"] for x in d["written"][fact]] != [x["words"] for x in dims] else None),
+              says=("The grain the build writes its figures at. " if d["written"].get(fact) and [x["words"] for x in d["written"][fact]] != [x["words"] for x in dims] else "")
+                   + ("Entered at one level and held beneath it: the plan spreads what is entered to the level held by the rule named, so set at that level its figures read as the plan's own, never in a no member. "
+                      if any(x.get("held_words") for x in d["written"].get(fact, [])) else "")
+                   + ("A change of grain writes nothing: they stay here and are read at the grain it is held at."
+                      if d["written"].get(fact) and [x["words"] for x in d["written"][fact]] != [x["words"] for x in dims] else "") or None),
         _attr("Grain history", [_item(f"{x['on'][:10]}, {x['by']}: from {x['from']} to {x['to']}") for x in conform.grain_history(fact)] if split else None,
               optional=True, none="never changed — held at the grain the build writes" if split else "on the fact's own page",
               says="Each change of the grain it is held at, oldest first. A record only: how a figure reads is never decided from it." if split else None),
@@ -682,6 +697,7 @@ def _preview(fact: str, parts: list[dict], cp: dict, held: list[dict], words: di
     how = []
     for x in cp["parts"]:
         how.append({"words": pw(x), "how": {"held": "as written",
+                                            "spread": f"as the plan holds it — spread from the {words.get((x['dimension'], x['from'].get('entered')), x['from'].get('entered'))} it is entered at by {x['from'].get('spread_by')}; nothing reads in a no member" if x["from"] else "",
                                             "total": f"added up from the {pw(x['from'])} it was written at" if x["from"] else "",
                                             "under": f"in the no {names.get(x['level'], x['level'])} under each {pw(x['from'])} it was written at" if x["from"] else "",
                                             "none": f"in the no {names.get(x['level'], x['level'])}: it was never written by it"}[x["how"]]})
@@ -960,10 +976,12 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             form = [(k, v) for k, v in f.items() if k != "confirm"]
             try:
                 preview, how = _preview(fact, parts, cp, held, words)
+                limits = [{"words": words.get((p["dimension"], p["level"]), p["level"]), **b}      # what the plan does not do there (#419 (e))
+                          for p in {(x["dimension"], x["level"]): x for x in parts}.values() for b in dimensions.does_not(p["dimension"], p["level"])]
             except Busy as e:
                 return busy("Fact library", e)
             return page(CONFIRM, title=f"Set the grain of {fx['fact_name']}", active="fact_library", fact_name=fx["fact_name"], was=fx.get("grain"), now=said,
-                        parts=how, preview=preview, total=total, form=form, back=back)
+                        parts=how, preview=preview, total=total, form=form, back=back, limits=limits)
         placed = receipts.judge(checks)
         if placed:
             at = dt.datetime.now().isoformat(timespec="seconds")

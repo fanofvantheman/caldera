@@ -4,9 +4,28 @@
    stored is never rewritten when a fact's grain is set under Admin: a grain set stands in place of these rows for how the fact
    is held and read (dims.ref_fact_dimension), and the figures written here are conformed to it when read — a dimension they
    hold and the grain does not added away by the combine, a dimension the grain holds and they do not read as its no member
-   under the deepest parent they hold. The words of each column below are dims.ref_fact_dimension's. */
-MODEL (name dims.ref_fact_written, kind FULL, grain (fact, dimension, level, role));
-SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
+   under the deepest parent they hold. The words of each column below are dims.ref_fact_dimension's.
+   Entered at, held at, spread by (ambiguity #418 (b)): a row may say a level beneath the one the fact is entered at where the
+   build holds its figures there by a spread the method declares — `held_level`, the column of its figures that carries it
+   (`held_column`), and the rule in a few words (`spread_by`). Read at that level the figures are the plan's own, spread from
+   the level entered; never a no member. Said only where the method declares the spread, never because a table happens to
+   carry a finer column. Refused (fact_written_spread_known): a level held at that is not beneath the level entered through a
+   structure the build holds, or one said without its column and its rule; that the column is in every table of the fact's
+   figures is asked after the run (macros/facts.py). */
+MODEL (name dims.ref_fact_written, kind FULL, grain (fact, dimension, level, role), audits (fact_written_spread_known));
+-- the demand stack's declared spread: entered at the account, held at the ship-to by the history shape (plan.baseline_in_force;
+-- plan.unconstrained_demand and plan.demand_financialised hold every demand figure at material × ship-to × week)
+WITH RECURSIVE up (dimension, level, to_level) AS (      -- a level and every level of its dimension it totals to
+  SELECT dimension, level, to_level FROM dims.ref_level_total WHERE to_dimension = dimension
+  UNION SELECT u.dimension, u.level, t.to_level FROM up u JOIN dims.ref_level_total t ON t.dimension = u.dimension AND t.level = u.to_level AND t.to_dimension = t.dimension
+),
+spread (fact, dimension, level, held_level, held_column, spread_by) AS (VALUES
+  ('baseline_volume', 'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
+  ('demand_forecast', 'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
+  ('revenue',         'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
+  ('gross_revenue',   'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape')
+),
+w AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('baseline_volume',           'material',          'material',          'material_code',  'add', NULL),
   ('baseline_volume',           'customer',         'account',         'account_code',   'add', NULL),
   ('baseline_volume',           'period',           'period',           'period',         'add', NULL),
@@ -152,3 +171,7 @@ SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('financial_review_close',    'process',          'planning process', NULL,             'apart', NULL),
   ('financial_review_reopen',   'process',          'planning process', NULL,             'apart', NULL)
 ) AS t (fact, dimension, level, column_name, combine, role)
+)
+SELECT w.fact, w.dimension, w.level, w.column_name, w.combine, w.role, w.ord, s.held_level, s.held_column, s.spread_by,
+       s.held_level IS NULL OR (w.dimension, s.held_level, w.level) IN (SELECT (dimension, level, to_level) FROM up) AS held_beneath
+FROM w LEFT JOIN spread s ON s.fact = w.fact AND s.dimension = w.dimension AND s.level = w.level AND w.role IS NULL

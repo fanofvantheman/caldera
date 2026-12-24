@@ -308,6 +308,8 @@ PROCESSES = [
         # set on its row there by whoever holds the right to set up the business
         Area("business_setup", "Business set-up", [
             Section("dimensions", "Dimensions", "plan.dimensions", verbs=READ + SETUP + [DIMENSIONS_VERB]),
+            # what the plan does, and will not do, because a figure is held by a dimension, a level or an attribute (#419 (e))
+            Section("dimension_behaviours", "What each dimension does", "plan.dimension_behaviours", verbs=READ + SETUP + [DIMENSIONS_VERB]),
             Section("fact_library", "Fact library", "plan.fact_library", verbs=READ + SETUP + [DIMENSIONS_VERB]),
         ]),
         # read-only: what the plan was given, from whom and when, and what is not yet fit to plan — maintained elsewhere

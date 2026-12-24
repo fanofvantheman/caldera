@@ -2,6 +2,9 @@
 it was written at (dims.ref_fact_written) and is conformed to the grain set (dims.ref_fact_dimension) when it is read:
 
     held          the grain holds the dimension at the level the figure was written at: read as written
+    spread        the grain holds a level beneath the one the figure is entered at, where the build holds it there by a spread
+                  the method declares (dims.ref_fact_written's held_level, #418): read there as the plan's own figure, said to
+                  be spread from the level entered by the rule named — never a no member
     total         the figure was written finer, and a structure the build holds takes its members up to the grain's level
                   (dims.ref_level_total): added up by the fact's combine — a balance read at its last member
     no member     the grain holds a level the figure was not written at: it reads in that level's no member, under the
@@ -15,7 +18,12 @@ A no member is structural, never a row of a master: shown, filtered and cut like
 load (#417 (c)): an act entering a fact whose grain is finer than the figures the build writes is refused (`check_entry`). An
 open plan's figures leave it only by a planner's spread (`spreads`, plan/reg_fact_spread) — a share of what reads in the no
 member under a parent given to each member under it, over the plan's own periods; actuals and a closed plan are never spread.
-A spread is read over the figures, never written into them, and is shown as a spread."""
+A spread is read over the figures, never written into them, and is shown as a spread.
+
+A level the build already holds by a declared spread (#418) is none of this: the figures read there as the plan's own, no
+entry or load into it reads in a no member, and no planner's spread is offered there — another split is entered where demand
+is entered, as an adjustment on that slice, so the stack and everything worked from it follow. Where no spread is declared,
+none is supplied."""
 from __future__ import annotations
 
 import csv
@@ -95,7 +103,23 @@ def _map_sql(way: list[tuple]) -> str | None:
 
 
 def written(fact: str) -> list[dict]:
-    return q("select dimension, level, role, column_name, combine from dims.ref_fact_written where fact = ? order by ord", fact)
+    """The grain a fact's figures are written at, a row a part; where a part is entered at one level and held beneath it by a
+    declared spread (#418), `held_level`, `held_column` and `spread_by` say so."""
+    try:
+        return q("select dimension, level, role, column_name, combine, held_level, held_column, spread_by from dims.ref_fact_written where fact = ? order by ord", fact)
+    except Busy:
+        raise
+    except Exception:                                   # noqa: BLE001 — a warehouse not yet run with the spread declared
+        return [{**r, "held_level": None, "held_column": None, "spread_by": None}
+                for r in q("select dimension, level, role, column_name, combine from dims.ref_fact_written where fact = ? order by ord", fact)]
+
+
+def _held(w: dict) -> dict | None:
+    """A part written at one level as it is held beneath it by a declared spread: the level held at and the column that carries
+    it in place of the level entered; None where no spread is declared."""
+    if not w.get("held_level"):
+        return None
+    return {**w, "level": w["held_level"], "column_name": w["held_column"], "entered": w["level"]}
 
 
 def grain_set(fact: str) -> list[dict]:
@@ -113,11 +137,15 @@ def plan(fact: str, parts: list[dict] | None = None, steps: dict | None = None, 
         sk, role = (s["dimension"], s["level"]), s.get("role") or None
         cand = [(i, w) for i, w in enumerate(wrote) if (w["role"] or None) == role]
         hit = next(((i, w, "held", []) for i, w in cand if (w["dimension"], w["level"]) == sk), None)
+        if not hit:                                  # entered coarser and held at this level by a declared spread (#418 (c))
+            hit = next(((i, h, "spread", []) for i, w in cand if (h := _held(w)) and (h["dimension"], h["level"]) == sk), None)
         if not hit:                                  # written finer, a structure taking it up to the grain's level
             ways = sorted(((len(p), i, w, p) for i, w in cand if (p := path((w["dimension"], w["level"]), sk, steps)) is not None), key=lambda x: x[0])
             hit = (ways[0][1], ways[0][2], "total", ways[0][3]) if ways else None
-        if not hit:                                  # written coarser: the no member under the deepest parent the figure holds
-            ways = sorted(((len(p), i, w, p) for i, w in cand if (p := path(sk, (w["dimension"], w["level"]), steps)) is not None), key=lambda x: x[0])
+        if not hit:                                  # written coarser: the no member under the deepest parent the figure holds —
+            #                                          the level held at, where a declared spread holds it beneath the level entered
+            ways = sorted(((len(p), i, v, p) for i, w in cand for v in ([_held(w)] if _held(w) else []) + [w]
+                           if (p := path(sk, (v["dimension"], v["level"]), steps)) is not None), key=lambda x: x[0])
             hit = (ways[0][1], ways[0][2], "under", ways[0][3]) if ways else None
         if hit:
             used.add(hit[0])
@@ -137,6 +165,7 @@ def plan(fact: str, parts: list[dict] | None = None, steps: dict | None = None, 
     lacking = [w for w in [p["from"] for p in out if p["from"]] + added if not w["column_name"]]
     return {"parts": out, "added": added, "refused": refused, "unread": unread, "lacking": lacking, "written": wrote,
             "finer": any(p["how"] in ("under", "none") for p in out),
+            "spread": [p for p in out if p["how"] == "spread"],
             "splits": all((w["combine"] in SPLITS) for w in wrote)}
 
 
@@ -169,7 +198,7 @@ def frame(fact: str, g: dict, version: str | None, p: dict, spreads: list[dict] 
     joins, sel, keep = [], [], []
     for i, s in enumerate(p["parts"]):
         w = s["from"]
-        if s["how"] == "held":
+        if s["how"] in ("held", "spread"):
             sel.append(f"x.{w['column_name']}::text k{i}, false n{i}, null::text u{i}")
         elif s["how"] == "total":
             joins.append(f"left join {_map_sql(s['way'])} m{i} on m{i}.f = x.{w['column_name']}::text")
@@ -245,7 +274,7 @@ def readable(p: dict) -> str | None:
 def _end(p: dict, skip: int | None = None) -> str:
     """Where a part held as written is a balance, the figure is read at its last member, never summed over it."""
     return "".join(f" and k{j} = (select max(k{j}) from y)" for j, s in enumerate(p["parts"])
-                   if j != skip and s["how"] in ("held", "total") and s["from"]["combine"] == "balance")
+                   if j != skip and s["how"] in ("held", "spread", "total") and s["from"]["combine"] == "balance")
 
 
 def summary(fact: str, version: str | None, parts: list[dict] | None = None, with_spreads: bool = True) -> list[dict]:
@@ -398,7 +427,8 @@ def held_finer(fact: str) -> bool:
 
 def check_entry(facts: str | tuple[str, ...]) -> dict:
     """The receipt's check that what is entered is entered at the grain its fact is held at (#417 (c)): nothing enters a no
-    member by entry or load. A fact whose grain is finer than what this page writes is spread from the Fact library."""
+    member by entry or load. A fact whose grain is finer than what this page writes is spread from the Fact library — unless
+    the finer level is one a declared spread holds it at (#418 (e)), where what is entered is spread as it is taken in."""
     facts = (facts,) if isinstance(facts, str) else tuple(dict.fromkeys(facts))
     finer = [f for f in facts if held_finer(f)]
     return {"check": "entered at the grain it is held at", "ok": not finer,
