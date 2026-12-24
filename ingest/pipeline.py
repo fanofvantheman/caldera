@@ -128,6 +128,7 @@ PLAN = {
     "reg_fact_access": (),
     "reg_dimension_name": (),                                        # the business's names for the dimensions and levels (ambiguity #414 (d))
     "reg_fact_grain": (),                                            # a fact's grain set under Admin, an act a whole grain (ambiguity #414 (f))
+    "reg_fact_spread": ("share",),                                   # a no member's figures spread by a planner in an open plan (ambiguity #417 (c))
     "reg_planning_role": (),
     "reg_planning_assignment": (),
     "reg_entitlement": ("value",),
@@ -188,6 +189,7 @@ READ_BY = {
     "reg_fact_access": ("dims.fact_access",),
     "reg_dimension_name": ("dims.ref_dimension",),
     "reg_fact_grain": ("dims.ref_fact_dimension",),
+    "reg_fact_spread": ("plan.fact_spread",),
     "reg_planning_role": ("dims.planning_role",),
     "reg_planning_assignment": ("dims.planning_assignment",),
     "reg_entitlement": ("dims.reg_entitlement",),

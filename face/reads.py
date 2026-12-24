@@ -1052,6 +1052,11 @@ def entering(who: str, facts: str | tuple[str, ...], site: str | None = None) ->
     """The receipt's check for an act that enters a fact: who prepares it, said."""
     facts = (facts,) if isinstance(facts, str) else tuple(dict.fromkeys(facts))
     ok = any(may_enter(who, f, site) for f in facts)
+    if ok:                                          # nothing enters a no member by entry (ambiguity #417 (c))
+        from . import conform
+        g = conform.check_entry(tuple(f for f in facts if may_enter(who, f, site)))
+        if not g["ok"]:
+            return g
     owners = sorted({fact_preparer(f).get("type_name") or "nobody yet" for f in facts})
     where = f" at {site}" if site else ""
     return {"check": "who prepares it", "ok": ok,

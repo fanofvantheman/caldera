@@ -21,7 +21,7 @@ from flask import redirect, request, url_for
 
 import datetime as dt
 
-from . import purchasing_plan, reviews
+from . import conform, purchasing_plan, reviews
 from .purchasing_plan import FREIGHT_ACTS
 
 FACT = "transfer_freight"
@@ -169,7 +169,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 amounts[k] = x
         checks = [{"check": "who keeps freight", "ok": may, "says": f"{who} prepares freight on transfers" if may else f"kept by {owner.get('type_name') or 'nobody yet'} — set under Admin → Planning roles"},
                   {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
-                  reviews.check_open(version, FACT),
+                  reviews.check_open(version, FACT), conform.check_entry(FACT),
                   {"check": "amounts", "ok": not bad, "says": "; ".join(bad) if bad else f"{len(amounts)} changed" if amounts else "nothing changed"}]
         placed = receipts.judge(checks) and bool(amounts)
         if placed:
@@ -216,7 +216,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                          "set_on": dt.datetime.now().isoformat(timespec="seconds")})
         version = version_of()
         checks = [{"check": "who sets the rates", "ok": may, "says": f"{who} prepares freight rates between plants" if may else f"kept by {owner.get('type_name') or 'nobody yet'} — set under Admin → Planning roles"},
-                  reviews.check_open(version, RATES),
+                  reviews.check_open(version, RATES), conform.check_entry(RATES),
                   {"check": "rates", "ok": not bad and bool(rows), "says": "; ".join(bad) if bad else f"{len(rows)} set" if rows else "no rate typed"}]
         placed = receipts.judge(checks)
         if placed:

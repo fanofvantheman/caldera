@@ -231,3 +231,11 @@ UNION ALL
 SELECT DISTINCT x.dimension, '', x.dimension_name FROM @this_model x JOIN @this_model y ON y.dimension <> x.dimension AND lower(y.dimension_name) = lower(x.dimension_name)
 UNION ALL
 SELECT x.dimension, x.level, x.level_name FROM @this_model x JOIN @this_model y ON y.dimension = x.dimension AND y.level <> x.level AND lower(y.level_name) = lower(x.level_name);
+
+AUDIT (name fact_spread_known);
+/* blocking: a spread of a no member on a fact or a part the registers do not hold, a share outside nothing to the whole, shares
+   under one parent adding to more than the whole, or a member twice in one act (ambiguity #417 (c)) */
+SELECT fact, version_id, dimension, level, parent, member FROM @this_model f
+WHERE NOT part_known OR NOT share_known OR NOT shares_within
+   OR (SELECT COUNT(*) FROM @this_model x WHERE x.fact = f.fact AND x.version_id = f.version_id AND x.dimension = f.dimension AND x.level = f.level
+       AND x.parent = f.parent AND x.member = f.member) > 1;

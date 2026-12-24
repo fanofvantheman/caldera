@@ -75,6 +75,8 @@ def refused() -> list[str]:
     light = {}
     for r in _safe("select fact, other_fact from dims.ref_fact_relation where relation = 'uses' and way = 'decided_in_light_of'"):
         light.setdefault(r["fact"], set()).add(r["other_fact"])
+    from . import conform
+    steps = conform._steps()
     bad, seen = [], {}
     for p in rows:
         name = p["page_label"]
@@ -88,8 +90,9 @@ def refused() -> list[str]:
         while r:
             under.add(r); r = rests.get(r)
         for f in p["facts"]:
-            if (p["cut_dimension"], p["cut_level"]) not in held.get(f, set()):
-                bad.append(f"{name}: {f} is not held by {p['cut_dimension'].replace('_', ' ')} at {p['cut_level']}")
+            cut = (p["cut_dimension"], p["cut_level"])      # held at the cut, or at a level read up to it (ambiguity #417)
+            if not any(lv == cut or conform.path(lv, cut, steps) is not None for lv in held.get(f, set())):
+                bad.append(f"{name}: {f} is not held by {p['cut_dimension'].replace('_', ' ')} at {p['cut_level']}, nor by a level that totals to it")
             if review_of.get(f) not in under:
                 bad.append(f"{name}: {f} is of the {review_of.get(f) or 'no'} review, neither the page's nor one it rests on")
             other = seen.setdefault((p["review"], f), name)

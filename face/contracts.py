@@ -35,7 +35,7 @@ from flask import redirect, request, url_for
 
 from calc import contracts as C
 
-from . import figures, purchasing_plan, reviews
+from . import conform, figures, purchasing_plan, reviews
 from .figures import LIST_STYLE, Filter, Measure
 from .planning_roles import _latest
 
@@ -524,7 +524,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         old = next((c for c in contracts if c["contract_code"] == code), None)
         main = reads.default_version()                  # a standing register typed in the main plan: its save is a push (#377 (d))
         owns = reads.may_enter(who, FACT)
-        checks = [chk, *([reviews.check_open(main, FACT)] if owns else []), {"check": "the source", "ok": bool(re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{1,19}", code)) and (code not in used if new else old is not None),
+        checks = [chk, *([reviews.check_open(main, FACT), conform.check_entry(FACT)] if owns else []), {"check": "the source", "ok": bool(re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{1,19}", code)) and (code not in used if new else old is not None),
                         "says": (f"{code} is new" if code not in used else f"{code} has been used — a code is never reused") if new else (f"{code} is on file" if old else f"{code or 'no code'} is not a live source")}]
         at = dt.datetime.now().isoformat(timespec="seconds")
         carry = lambda o: {k: ("" if o.get(k) is None else o.get(k)) for k in CONTRACTS.columns}

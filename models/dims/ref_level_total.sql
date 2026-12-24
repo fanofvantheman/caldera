@@ -14,5 +14,10 @@ FROM (VALUES
   ('site',   'plant',  'entity', 'entity',      'the company each plant belongs to'),
   -- the customer structure (ambiguity #408 (b)): a ship-to belongs to one account, an account to one planning unit
   ('customer', 'ship-to', 'customer', 'account',       'the customer structure'),
-  ('customer', 'account', 'customer', 'planning unit', 'the customer structure')
+  ('customer', 'account', 'customer', 'planning unit', 'the customer structure'),
+  -- the finished structure (ambiguity #417): a material belongs to one product and one format, a product to one category; an
+  -- input has none of them, and reads in the level's no member when a fact is read at one (a format spans categories)
+  ('material', 'material', 'material', 'product',     'the finished structure'),
+  ('material', 'material', 'material', 'format',      'the finished structure'),
+  ('material', 'product',  'material', 'category',    'the finished structure')
 ) AS t (dimension, level, to_dimension, to_level, through)

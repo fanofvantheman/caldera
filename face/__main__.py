@@ -21,7 +21,7 @@ from chassis import warehouse as _warehouse
 from chassis.warehouse import Busy, q
 
 from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, controlled_refused, held_of, roles, session, setup_refused
-from . import reads
+from . import conform, reads
 from . import words as _words
 from . import my_plans
 from . import supply_requests
@@ -620,6 +620,7 @@ def _enter(f: dict, who: str) -> tuple[dict, bool, str]:
         {"check": "value is a number", "ok": value is not None and value != 0, "says": "a number" if value is not None and value != 0 else "not a number, or zero"},
         {"check": "vocabulary", "ok": f["value_kind"] in KINDS and f["spread_rule"] in SPREADS and f["effect_type"] in EFFECTS, "says": "kind, spread and effect are known"},
         reviews.check_open(version, DEMAND_FACT),        # nothing of a closed review is saved (ambiguity #377 (f))
+        conform.check_entry(DEMAND_FACT),                # nothing enters a no member by entry (ambiguity #417 (c))
     ]
     placed = receipts.judge(checks)
     eid = f"LE-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"

@@ -181,7 +181,7 @@ PAGE = PAGE.replace("{% include_lines %}", LINE_FORM)
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
-    from . import reads, reviews
+    from . import conform, reads, reviews
 
     def keeper(who: str, plant: str | None = None) -> tuple[bool, dict, dict]:
         chk = reads.entering(who, FACT, plant)
@@ -313,7 +313,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                       {"check": "named", "ok": bool(head["bill_name"]), "says": head["bill_name"] or "a name"},
                       {"check": "hours it adds", "ok": isinstance(hours, float) and hours >= 0 or hours is None, "says": "a number of hours, zero or more" if hours == "bad" or (isinstance(hours, float) and hours < 0) else "as given"},
                       {"check": "its lines", "ok": bool(lines) and not bad, "says": "; ".join(bad) if bad else (f"{len(lines)} line{'s' if len(lines) != 1 else ''}" if lines else "at least one line")},
-                      reviews.check_open(main, FACT),
+                      reviews.check_open(main, FACT), conform.check_entry(FACT),
                       {"check": "primary", "ok": True, "says": "the product's primary at the plant — it has no other bill there" if head["is_primary"] else "another bill of the product, which may be put in use"}]
         else:
             key = (f.get("key") or "").strip()
@@ -322,7 +322,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                       {"check": "a bill not yet in the ERP", "ok": bool(b) and b["where"] == "anticipated",
                        "says": f"{b['bill_code']} is not yet in the ERP" if b and b["where"] == "anticipated" else
                        (f"{b['bill_code']} is {WHERE[b['where']]} — a changed recipe is a new bill under a new code" if b else f"{key or 'no bill'} is not on file")},
-                      reviews.check_open(main, FACT),
+                      reviews.check_open(main, FACT), conform.check_entry(FACT),
                       {"check": "its lines", "ok": bool(lines) and not bad, "says": "; ".join(bad) if bad else (f"{len(lines)} line{'s' if len(lines) != 1 else ''}" if lines else "at least one line")}]
             head = {k: (b or {}).get(k, "") for k in HEADS.columns} | {"approved": "Y" if (b or {}).get("approved") else "", "is_primary": "Y" if (b or {}).get("primary") else "",
                                                                        "status": "live", "reason": "lines saved", "set_by": who, "set_on": at}
@@ -360,7 +360,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                   {"check": "not the product's only bill", "ok": bool(b) and (not b["primary"] or bool(others)),
                    "says": ("another bill of the product stands at the plant: " + ", ".join(x["bill_code"] for x in others)) if others else
                            "the product's only bill at the plant — write or match another first" if b and b["primary"] else "not its primary"},
-                  reviews.check_open(main, FACT),
+                  reviews.check_open(main, FACT), conform.check_entry(FACT),
                   {"check": "what read it", "ok": True, "flag": bool(on), "says": ("no longer read in " + "; ".join(on)) if on else "no plan puts it in use"}]
         placed = receipts.judge(checks)
         if placed:
@@ -395,7 +395,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                   {"check": "a bill not yet in the ERP", "ok": bool(b) and b["where"] == "anticipated", "says": f"{b['bill_code']} is not yet in the ERP" if b and b["where"] == "anticipated" else f"{key or 'no bill'} is not a bill waiting to be matched"},
                   {"check": "the ERP's bill it may be", "ok": other in cands, "says": f"{other.split('|')[-1]}: same product and plant, in the ERP, not matched to another" if other in cands
                    else f"{other.split('|')[-1] or 'no bill'} is not one of the ERP's bills that may be it — the same product at the plant, not matched to another, primary for primary, and not said not to be it"},
-                  *([reviews.check_open(main, FACT)] if f.get("match") else [])]
+                  *([reviews.check_open(main, FACT), conform.check_entry(FACT)] if f.get("match") else [])]
         placed = receipts.judge(checks)
         at = dt.datetime.now().isoformat(timespec="seconds")
         if placed:
