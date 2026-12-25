@@ -220,7 +220,7 @@ WHERE NOT (review_known AND cut_known AND condition_known AND commentary_known A
 AUDIT (name dimension_name_known);
 /* blocking: a name set on a dimension or a level the list does not hold, a name carrying a colon, a multiplication sign or a
    bracket — the grain's words are read by them — or a name another dimension has, or another level of the same dimension
-   (ambiguity #414 (d)) */
+   (ambiguity #414 (d)); or a dimension or level named with the word or the name of a level of another dimension (#420 (δ)) */
 WITH a AS (SELECT dimension::TEXT AS dimension, COALESCE(level::TEXT, '') AS level, COALESCE(name::TEXT, '') AS name FROM bronze.reg_dimension_name
            QUALIFY ROW_NUMBER() OVER (PARTITION BY dimension::TEXT, COALESCE(level::TEXT, '') ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1)
 SELECT dimension, level, name FROM a
@@ -230,7 +230,14 @@ WHERE (level = '' AND dimension NOT IN (SELECT dimension FROM @this_model))
 UNION ALL
 SELECT DISTINCT x.dimension, '', x.dimension_name FROM @this_model x JOIN @this_model y ON y.dimension <> x.dimension AND lower(y.dimension_name) = lower(x.dimension_name)
 UNION ALL
-SELECT x.dimension, x.level, x.level_name FROM @this_model x JOIN @this_model y ON y.dimension = x.dimension AND y.level <> x.level AND lower(y.level_name) = lower(x.level_name);
+SELECT x.dimension, x.level, x.level_name FROM @this_model x JOIN @this_model y ON y.dimension = x.dimension AND y.level <> x.level AND lower(y.level_name) = lower(x.level_name)
+UNION ALL
+-- nor the word or the name of a level of another dimension (ambiguity #420 (δ)): a grain would read 'account × account'
+SELECT x.dimension, x.level, x.level_name FROM @this_model x JOIN @this_model y ON y.dimension <> x.dimension
+   AND (lower(y.level_name) = lower(x.level_name) OR lower(y.level) = lower(x.level_name))
+UNION ALL
+SELECT DISTINCT x.dimension, '', x.dimension_name FROM @this_model x JOIN @this_model y ON y.dimension <> x.dimension
+   AND (lower(y.level_name) = lower(x.dimension_name) OR lower(y.level) = lower(x.dimension_name));
 
 AUDIT (name fact_spread_known);
 /* blocking: a spread of a no member on a fact or a part the registers do not hold, a share outside nothing to the whole, shares

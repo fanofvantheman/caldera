@@ -22,7 +22,9 @@ WITH a AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('site',        'node',        'node kind',    'dims.dim_node.node_kind',
    'A plant, our own distribution centre or a third party''s; what the node may do — make, store, ship — follows from it.'),
   ('cost_centre', 'cost centre', 'labour model', 'dims.dim_cost_centre.labour_model',
-   'How the cost centre''s labour lines are planned — by role, priced through the agreement, or by name.')
+   'How the cost centre''s labour lines are planned — by role, priced through the agreement, or by name.'),
+  ('gl_account',  'GL account',  'cost family',  'dims.dim_gl_account.cost_family',
+   'The kind of cost the account books — material, labour, energy and the rest, from the plan''s short list; it arrives with the chart.')
 ) AS t (dimension, level, attribute, held_in, says))
 SELECT a.dimension, a.level, a.attribute, a.ord, a.held_in, a.says,
        (a.dimension, a.level) IN (SELECT (dimension, level) FROM dims.ref_dimension) AS level_known,

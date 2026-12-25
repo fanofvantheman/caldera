@@ -13,6 +13,7 @@ MODEL (name dims.ref_dimension_behaviour, kind FULL, grain (ord), audits (behavi
 WITH b AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   -- every dimension
   (NULL, NULL, TRUE,  'A name changes the word wherever it is shown, and nothing the dimension does: the code, its place in the structure, every fact''s grain and every refusal stay as they are.', 'done', 'model:dims.ref_dimension'),
+  (NULL, NULL, FALSE, 'No dimension or level takes the word or the name of a level of another dimension, nor of another level of its own: a grain would read the one word twice.', 'refused', 'audit:dimension_name_known'),
   (NULL, NULL, FALSE, 'A business does not add a dimension, a level or an attribute: the list is the plan''s, and a new one is a capability asked for.', 'refused', 'audit:fact_dimension_known'),
   (NULL, NULL, FALSE, 'A member is kept in the business''s own systems: the plan shows the structure as loaded and reports what changed, and does not repair it.', 'done', 'model:dims.structure_change'),
   (NULL, NULL, FALSE, 'No figure is held by an attribute, no planning role is held at one, and an attribute has no no member — a member without the value is not set.', 'refused', 'audit:fact_dimension_known'),
@@ -52,6 +53,16 @@ WITH b AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('cost_centre', 'cost centre', TRUE,  'A planning role may be held at a cost centre.', 'refused', 'audit:planning_type_level_known'),
   ('cost_centre', 'cost centre', TRUE,  'A ledger cost centre maps to one planning cost centre at a time — many to one, never one to many.', 'refused', 'audit:cost_centre_map_one_target'),
   ('cost_centre', 'labour model', TRUE,  'A cost centre''s labour lines come from the one labour model declared for it, never both.', 'refused', 'audit:labour_model_declared'),
+  -- GL account (ambiguity #420 (δ))
+  ('gl_account', NULL, TRUE,  'A cell of the ledger — company × cost centre × GL account — is on one statement line at a time, by the most specific rule of the map; a cost in a cost pool reaches cost of goods sold through the cost of a case, and is shown under it, not added to it.', 'done', 'model:plan.cost_pool_cell'),
+  ('gl_account', NULL, FALSE, 'Actuals are not rewritten when the map changes: they are read through the map as it stands, so a rule changed is a reading changed, and no actual — nor a plan''s own copy of them — is touched.', 'done', 'code:face/costs.py:cost_actuals'),
+  ('gl_account', NULL, TRUE,  'A cell carrying money that no rule puts on a statement line is shown apart wherever a page totals by statement line, and waits on the map''s queue until a rule reaches it.', 'done', 'model:plan.worklist_cost_pool_unmapped'),
+  ('gl_account', NULL, TRUE,  'A rule of the map names a pool, a statement line or both, each a pool and a line the plan holds; cost of goods sold is never named, because the pools answer for it.', 'refused', 'audit:cost_pool_rule_known'),
+  ('gl_account', NULL, FALSE, 'A figure the plan works from operations — sales, the cost of goods, freight planned — carries no GL account: it reaches its statement line by what it is.', NULL, NULL),
+  ('gl_account', NULL, FALSE, 'No budget goes back to the ledger by the company''s own accounts where several of them share a statement line.', NULL, NULL),
+  ('gl_account', 'cost family', TRUE,  'Every GL account is in one cost family of the plan''s short list; an account in another is refused when the chart is loaded.', 'refused', 'audit:gl_account_family_known'),
+  ('gl_account', 'cost family', FALSE, 'A material account is never a line of the cost schedule: material is costed from the bill, and its actuals reach cost of goods through the cost pools.', 'done', 'code:calc/schedule.py:read_inputs'),
+  ('gl_account', 'cost family', TRUE,  'A labour account in a cost centre planned by name is individual pay: it is shown only to those who may read pay, and left out of every total for everyone else.', 'done', 'code:face/costs.py:pay_withheld'),
   -- entity
   ('entity', NULL, FALSE, 'Nothing is consolidated: the companies are read alone and together, with no eliminations.', NULL, NULL)
 ) AS t (dimension, level, does, says, kept, kept_by))

@@ -57,7 +57,7 @@ LEDGER_COST_CENTRES = [
     ("RBF", "LX-ENV", "Environment and water licences", ""),          # left unmapped: the queue's item
 ]
 
-# the one chart: account, name, cost family (for reading), labour
+# the one chart: account, name, cost family (one of the plan's short list, dims.ref_cost_family — ambiguity #420 (δ)), labour
 GL_ACCOUNTS = [
     ("5100", "Ingredients consumed",          "material",                 False),
     ("5200", "Packaging consumed",            "material",                 False),
@@ -263,21 +263,33 @@ _BY_ACCOUNT = {"6100": "INDIRECT_LABOUR", "6150": "INDIRECT_LABOUR", "6200": "SI
                "6400": "MAINTENANCE", "6600": "VAR_HANDLING", "6700": "DEPN_LEASES", "6720": "SITE_ENERGY", "6750": "DEPN_LEASES"}
 
 
+# the statement line a cost outside cost of goods is on, by account where the account says enough (ambiguity #420 (ε)): set on
+# the same rules as the pools where an account has one, so one rule says the pool it is in at a factory and the line it is on
+# elsewhere. 6990 Fees, licences and services fits no single line — fees, licences and services are three — and is left on
+# none, so the map's queue shows it with money behind it, as LX-ENV was left unmapped on the ledgers' queue.
+_LINE_BY_ACCOUNT = {"6100": "personnel_costs", "6150": "personnel_costs", "6200": "premises_and_occupancy", "6210": "premises_and_occupancy",
+                    "6300": "premises_and_occupancy", "6500": "freight_and_transportation", "6510": "freight_and_transportation",
+                    "6600": "warehousing_and_storage", "6700": "premises_and_occupancy", "6720": "insurance", "6750": "depreciation_ppe",
+                    "6800": "it_and_communications", "6900": "advertising_and_brand_marketing", "6950": "travel_and_entertainment"}
+
+
 def pool_rules() -> list[dict]:
-    """The map of the plan's cost centre × account onto the cost pools, as Finance set it up: each rule an act, the
-    latest per key standing. Distribution, selling and administration are not in cost of goods; quality is its own pool;
-    by account where the account says enough; in a production hall electricity and consumables are driven by the cases
-    made there. Draws nothing."""
-    rows = [("", cc, "", "NOT_COGS", "below gross margin") for cc in _NOT_IN_COGS]
-    rows += [("", "CC_QA", "", "QUALITY", "quality and technical, whatever the account")]
-    rows += [("", "", acct, pool, "by account") for acct, pool in _BY_ACCOUNT.items()]
-    rows += [("", cc, "6200", "PROCESS_ENERGY", "a production hall's power runs with its lines") for cc in _HALL_CCS]
-    rows += [("", cc, "6400", "CONSUMABLES", "a production hall's consumables run with its lines") for cc in _HALL_CCS]
+    """The map of the plan's cost centre × account onto the cost pools and the statement lines, as Finance set it up: each rule
+    an act, the latest per key standing. Distribution, selling and administration are not in cost of goods; quality is its own
+    pool; by account where the account says enough — the pool, and the line it is on outside cost of goods; in a production hall
+    electricity and consumables are driven by the cases made there. Draws nothing."""
+    rows = [("", cc, "", "NOT_COGS", "", "below gross margin") for cc in _NOT_IN_COGS]
+    rows += [("", "CC_QA", "", "QUALITY", "", "quality and technical, whatever the account")]
+    rows += [("", "", acct, pool, _LINE_BY_ACCOUNT.get(acct, ""), "by account") for acct, pool in _BY_ACCOUNT.items()]
+    rows += [("", cc, "6200", "PROCESS_ENERGY", "", "a production hall's power runs with its lines") for cc in _HALL_CCS]
+    rows += [("", cc, "6400", "CONSUMABLES", "", "a production hall's consumables run with its lines") for cc in _HALL_CCS]
     # material consumed, in the ledgers' actuals only: a plan reads material from the bill (DEC-20261117-01 point 6)
-    rows += [("", "", "5100", "INGREDIENTS", "material consumed, as the ledger books it"), ("", "", "5200", "PACKAGING", "material consumed, as the ledger books it")]
+    rows += [("", "", "5100", "INGREDIENTS", "", "material consumed, as the ledger books it"), ("", "", "5200", "PACKAGING", "", "material consumed, as the ledger books it")]
+    # the line alone, where the account has no pool of its own: the cost centre's rule says whether it is in cost of goods
+    rows += [("", "", acct, "", line, "by account: its statement line outside cost of goods") for acct, line in _LINE_BY_ACCOUNT.items() if acct not in _BY_ACCOUNT]
     return [{"act_id": f"POOL-{i:03d}", "action": "set", "entity_code": e, "cost_centre_code": cc, "account_code": a, "pool_code": pool,
-             "set_by": "finance.manager@caldera", "set_at": "2026-07-01T09:00:00", "reason": why}
-            for i, (e, cc, a, pool, why) in enumerate(rows, start=1)]
+             "statement_line": line, "set_by": "finance.manager@caldera", "set_at": "2026-07-01T09:00:00", "reason": why}
+            for i, (e, cc, a, pool, line, why) in enumerate(rows, start=1)]
 
 
 AGREEMENTS = {"CF": ("CFPA-2025", "Caldera Food Processing Agreement 2025", 1.00), "RBF": ("RBF-2024", "Riverbend Fruit Agreement 2024", 0.97)}

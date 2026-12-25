@@ -196,3 +196,20 @@ WHERE var_total IS NULL
    OR ABS(var_total - (COALESCE(var_material, 0) + COALESCE(var_labour, 0) + COALESCE(var_oh, 0) + COALESCE(fixed_oh, 0))) > 1e-6
    OR (NOT typed_material AND (var_material IS NULL OR ABS(var_material - (COALESCE(mat_bill, 0) + COALESCE(mat_price, 0) + COALESCE(mat_usage, 0))) > 1e-6))
    OR (NOT typed_labour AND (var_labour IS NULL OR ABS(var_labour - (COALESCE(lab_bill, 0) + COALESCE(lab_mix, 0) + COALESCE(lab_rate, 0) + COALESCE(lab_eff, 0))) > 1e-6));
+
+AUDIT (name gl_account_family_known);
+/* blocking: a GL account in a cost family the plan's list does not hold (ambiguity #420 (δ)) — the family is an attribute the plan
+   reads, so its values are the plan's and arrive with the chart; one outside the list is refused at the load */
+SELECT account_code, cost_family FROM @this_model WHERE NOT family_known;
+
+AUDIT (name statement_line_known);
+/* blocking: a statement line laid out under a section the short list does not hold, a normal balance that is neither debit nor
+   credit, or a line with no sentence of meaning (ambiguity #420 (α)) */
+SELECT statement_line FROM @this_model WHERE NOT section_known OR normal_balance NOT IN ('debit', 'credit') OR says IS NULL OR trim(says) = '';
+
+AUDIT (name cost_pool_rule_known);
+/* blocking: a rule of the map in force that names a pool or a statement line the registers do not hold, that names cost of goods
+   sold as its line — a cell in cost of goods is answered by its pool and reaches the line through the cost of a case — or that
+   says neither (ambiguity #420 (β)) */
+SELECT entity_code, cost_centre_code, account_code, pool_code, statement_line FROM @this_model
+WHERE NOT pool_known OR NOT line_known OR (pool_code IS NULL AND statement_line IS NULL);

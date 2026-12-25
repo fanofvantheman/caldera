@@ -51,7 +51,7 @@ def said(verb: str | None) -> str:
 # or a level as what a column, a filter, a choice of the context block or a role type's level is reads it; a page's or a menu
 # entry's name, a fact's name and the sentences of hints and receipts keep the build's words.
 _BUILD = {"site": "Site", "customer": "Customer", "material": "Material", "period": "Period", "cost_centre": "Cost centre",
-          "source": "Source", "entity": "Entity", "storage_class": "Storage class", "role": "Role", "agreement": "Agreement",
+          "gl_account": "GL account", "source": "Source", "entity": "Entity", "storage_class": "Storage class", "role": "Role", "agreement": "Agreement",
           "line": "Line", "bill": "Bill", "contract_element": "Contract element", "reason": "Reason", "fact": "Fact",
           "process": "Planning process"}
 

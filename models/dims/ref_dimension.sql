@@ -9,6 +9,9 @@
    Material is one dimension, a finished good and an input alike (#408 (c)): `material` is every member; category, product and
    format are the finished structure's, which an input has none of. Customer has its structure's levels (#408 (b)).
    The build's list, not the business's: a new dimension is a capability.
+   GL account (ambiguity #420 (δ)): the company's own chart as loaded, dimension and level one word so that it is never
+   *account*, which is a level of customer. No fact of the library is held by it yet, as none is by cost centre: the ledgers'
+   actuals and the schedule's lines are held at it, and reach a statement line through the map.
    Names (ambiguity #414 (d), #415): the business may call a dimension or a level by a name of its own — `banner` for account,
    `SKU` for material — set on the Dimensions page under Admin, a register of acts (plan/reg_dimension_name): the latest act on
    a dimension, or on a level of it, standing; an empty name gives the build's word back. `dimension_name` and `level_name` are
@@ -39,19 +42,20 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('period',           'Period',           'day',               12, NULL,          NULL),
   ('cost_centre',      'Cost centre',      'function',          13, 'cost_centre', 'function'),
   ('cost_centre',      'Cost centre',      'cost centre',       14, 'cost_centre', 'cost_centre'),
-  ('source',           'Source',           'contract',          15, NULL,          NULL),
-  ('source',           'Source',           'source',            16, NULL,          NULL),
+  ('gl_account',       'GL account',       'GL account',        15, NULL,          NULL),
+  ('source',           'Source',           'contract',          16, NULL,          NULL),
+  ('source',           'Source',           'source',            17, NULL,          NULL),
   -- the few one fact alone has
-  ('entity',           'Entity',           'entity',            17, NULL,          NULL),
-  ('storage_class',    'Storage class',    'storage class',     18, NULL,          NULL),
-  ('role',             'Role',             'role',              19, NULL,          NULL),
-  ('agreement',        'Agreement',        'agreement',         20, NULL,          NULL),
-  ('line',             'Line',             'line',              21, NULL,          NULL),
-  ('bill',             'Bill',             'bill',              22, NULL,          NULL),
-  ('contract_element', 'Contract element', 'contract element',  23, NULL,          NULL),
-  ('reason',           'Reason',           'reason',            24, NULL,          NULL),
-  ('fact',             'Fact',             'fact',              25, NULL,          NULL),
-  ('process',          'Planning process', 'planning process',  26, NULL,          NULL)
+  ('entity',           'Entity',           'entity',            18, NULL,          NULL),
+  ('storage_class',    'Storage class',    'storage class',     19, NULL,          NULL),
+  ('role',             'Role',             'role',              20, NULL,          NULL),
+  ('agreement',        'Agreement',        'agreement',         21, NULL,          NULL),
+  ('line',             'Line',             'line',              22, NULL,          NULL),
+  ('bill',             'Bill',             'bill',              23, NULL,          NULL),
+  ('contract_element', 'Contract element', 'contract element',  24, NULL,          NULL),
+  ('reason',           'Reason',           'reason',            25, NULL,          NULL),
+  ('fact',             'Fact',             'fact',              26, NULL,          NULL),
+  ('process',          'Planning process', 'planning process',  27, NULL,          NULL)
 ) AS t (dimension, dimension_word, level, ord, role_type, role_level)),
 m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own sentence
   ('site',             '',                 'Where we make, hold and ship from: a physical point of our own network.'),
@@ -73,6 +77,8 @@ m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own se
   ('cost_centre',      '',                 'Where cost is planned and answered for: the plan''s own cost centres, one normalised set over each company''s ledger.'),
   ('cost_centre',      'function',         'A group of cost centres doing one function, at which a finance role may be held above the cost centre.'),
   ('cost_centre',      'cost centre',      'A planning cost centre, where cost is entered and compared; the ledger''s own cost centres map to it and are never planned on.'),
+  ('gl_account',       '',                 'What a cost is, as the company''s ledger books it: its own chart of accounts as loaded, read through the map onto the plan''s statement lines.'),
+  ('gl_account',       'GL account',       'A line of the ledger''s chart — an account the company posts to and its trial balance lists. It says what the cost is, never who owns it: that is the cost centre.'),
   ('source',           '',                 'Where a material''s supply comes from when it is bought.'),
   ('source',           'contract',         'A supply contract with a supplier or a grower, its price and volume agreed.'),
   ('source',           'source',           'An open-market source a material is bought from outside contract.'),

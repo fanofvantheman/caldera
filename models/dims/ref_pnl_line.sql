@@ -2,7 +2,10 @@
    another line is another row. A line is a trial-balance number (CH, 2026-12-20): a fact whose money is no such number — a lost
    sale, a gap judged, a sale between two of the business's own companies — is on none. A cost that moves in a scenario lands as
    a variance, never restating the standard (#410 (3)): so the variance line stands after cost of goods. Read by dims.ref_fact
-   (`pnl_line`) and the Fact library's Measure. */
+   (`pnl_line`) and the Fact library's Measure.
+   Since ambiguity #420 (α) the six are the sections the statement lines are laid out in (dims.ref_statement_line, the method's
+   line items, each under one): the keys are untouched, and a fact still names one of them. The method declares no balance
+   sheet, so that section has no statement line — the story's thinness there is not design. */
 MODEL (name dims.ref_pnl_line, kind FULL, grain (pnl_line));
 SELECT * FROM (VALUES
   ('revenue',            'Revenue',            1),

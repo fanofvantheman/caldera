@@ -152,7 +152,18 @@ def clashes(rows: list[dict]) -> list[str]:
         levels.setdefault((r["dimension"], r["level_shown"].lower()), set()).add(r["level"])
     out += [f"{n} would name {len(ds)} dimensions" for n, ds in dims.items() if len(ds) > 1]
     out += [f"{n} would name {len(ls)} levels of {d.replace('_', ' ')}" for (d, n), ls in levels.items() if len(ls) > 1]
-    return out
+    # nor the word or the name of a level of another dimension (ambiguity #420 (δ)): account is a level of customer, and a grain
+    # holding both would read 'account × account'
+    taken: dict = {}
+    for r in rows:
+        for w in {r["level"].lower(), r["level_shown"].lower()}:
+            taken.setdefault(w, set()).add(r["dimension"])
+    for r in rows:
+        for shown, what in ((r["dimension_name"], "dimension"), (r["level_shown"], "level")):
+            other = sorted(taken.get(shown.lower(), set()) - {r["dimension"]})
+            if other:
+                out.append(f"{shown} would name a {what} of {r['dimension'].replace('_', ' ')} and is a level of {other[0].replace('_', ' ')}")
+    return sorted(set(out))
 
 
 def register(bp, page, who_fn, busy, session) -> None:

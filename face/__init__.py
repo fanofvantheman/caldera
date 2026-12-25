@@ -277,10 +277,12 @@ PROCESSES = [
                 Tab("cc_entities", "Entities and ledgers", "plan.cost_entities", verbs=COST_READ, uses=("entity",)),
                 Tab("cc_actuals", "Actuals", "plan.cost_actuals", verbs=COST_READ),
                 Tab("cc_mapping", "Mapping review", "plan.cost_mapping", verbs=["register.cost_centre_map.maintain", "read.proof"], uses=())]),
-            # the cost pools a case's cost is made of, and the map of cost centre × account onto them (DEC-20261116-03)
+            # the cost pools a case's cost is made of, the map of cost centre × account onto them and onto the statement lines
+            # (DEC-20261116-03; ambiguity #420)
             Section("costpools", "Cost pools", "plan.cost_pools", uses=("version",), tabs=[
                 Tab("pools_set", "Pools", "plan.cost_pools", verbs=COST_READ + FIN_READ),
-                Tab("pools_map", "The map", "plan.cost_pool_map", verbs=COST_READ + FIN_READ)]),
+                Tab("pools_map", "The map", "plan.cost_pool_map", verbs=COST_READ + FIN_READ),
+                Tab("pools_lines", "Statement lines", "plan.statement_lines_page", verbs=COST_READ + FIN_READ)]),
             # the one set every plan is valued with — everyone who plans reads it; Finance amends it (DEC-20261113-10)
             Section("assumptions", "Assumptions", "plan.assumptions", uses=("version", "fy"), verbs=sorted(set(READ + FIN_READ + COST_READ))),
         ]),

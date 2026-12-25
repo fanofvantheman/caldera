@@ -117,20 +117,20 @@ ENTITIES = """<h1>Entities and ledgers<small>each legal entity, the ledger it ke
 <td class="n">{{ l.year|aud }}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">One chart of accounts for both: Riverbend moved onto Caldera's accounts when it was bought and kept its own cost centres. The mapping is effective-dated, so a ledger that re-cuts its cost centres is read through the mapping in force at each period's start.</p>"""
 
-ACTUALS = """<h1>Actuals<small>FY{{ fy }} · the ledgers' actuals by {{ "each ledger's own cost centre" if at == 'ledger' else "the plan's cost centre" }} × account · closed periods · {{ entity_label }}</small></h1>
+ACTUALS = """<h1>Actuals<small>FY{{ fy }} · the ledgers' actuals by {{ "statement line" if at == 'line' else ("each ledger's own cost centre" if at == 'ledger' else "the plan's cost centre") }} × GL account · closed periods · {{ entity_label }}</small></h1>
 <form class="toolbar" method="get">{{ context_fields() }}<label>year<select name="year" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {{ 'selected' if y == fy }}>FY{{ y }}</option>{% endfor %}</select></label>
-<label>read at<select name="at" onchange="this.form.submit()"><option value="">the plan's cost centres</option><option value="ledger" {{ 'selected' if at == 'ledger' }}>each ledger's own</option></select></label></form>
+<label>read at<select name="at" onchange="this.form.submit()"><option value="">the plan's cost centres</option><option value="ledger" {{ 'selected' if at == 'ledger' }}>each ledger's own</option><option value="line" {{ 'selected' if at == 'line' }}>the statement lines</option></select></label></form>
 """ + TABS_NOTE + """
 {% if not periods %}<p class="muted">No closed period in FY{{ fy }}.</p>{% else %}
-<div class="wide"><table class="plan"><thead><tr><th class="sticky">{{ 'Ledger cost centre' if at == 'ledger' else 'Cost centre' }} · account</th>{% if at != 'ledger' %}<th>Entity · ledger</th>{% else %}<th>Plan's cost centre</th>{% endif %}
+<div class="wide"><table class="plan"><thead><tr><th class="sticky">{{ 'Statement line' if at == 'line' else ('Ledger cost centre' if at == 'ledger' else 'Cost centre') }} · GL account</th>{% if at == 'line' %}<th>Laid out under</th>{% elif at != 'ledger' %}<th>Entity · ledger</th>{% else %}<th>Plan's cost centre</th>{% endif %}
 {% for p in periods %}<th class="n">{{ p[2:4] }}·{{ p[5:] }}</th>{% endfor %}<th class="n">FY{{ fy }}{{ " to date" if periods|length < 12 }}</th></tr></thead><tbody>
-{% for g in groups %}<tr class="l0"><td class="sticky"><b>{{ g.label }}</b></td><td class="small">{{ g.beneath }}</td>{% for p in periods %}<td class="n"><b>{{ g.by.get(p)|k }}</b></td>{% endfor %}<td class="n"><b>{{ g.total|k }}</b></td></tr>
+{% for g in groups %}<tr class="l0{{ ' apart' if g.apart }}"><td class="sticky"><b>{{ g.label }}</b>{% if g.apart %} <a class="small" href="{{ url_for('plan.cost_pool_map', show='line') }}#unmapped">set a rule</a>{% endif %}</td><td class="small">{{ g.beneath }}</td>{% for p in periods %}<td class="n"><b>{{ g.by.get(p)|k }}</b></td>{% endfor %}<td class="n"><b>{{ g.total|k }}</b></td></tr>
 {% for r in g.rows %}<tr><td class="sticky" style="padding-left:1.4rem">{{ r.account_code }} {{ r.account_name }}</td><td></td>{% for p in periods %}<td class="n">{{ r.by.get(p)|k }}</td>{% endfor %}<td class="n">{{ r.total|k }}</td></tr>{% endfor %}{% endfor %}
 <tr class="total"><td class="sticky">Total in the plan</td><td></td>{% for p in periods %}<td class="n">{{ total.get(p)|k }}</td>{% endfor %}<td class="n">{{ total_all|k }}</td></tr>
 {% for g in outside %}<tr class="off"><td class="sticky"><code>{{ g.code }}</code> {{ g.label }} <span class="state">{{ g.state }}</span></td><td class="small">{{ g.beneath }}</td>{% for p in periods %}<td class="n">{{ g.by.get(p)|k }}</td>{% endfor %}<td class="n">{{ g.total|k }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
-<p class="hint">Each actual is read through the mapping in force at its period's start. A ledger cost centre no mapping carries is shown apart, outside the plan's total, until it is decided on the mapping review — never dropped.</p>
-<style>.wide{overflow-x:auto}table.plan{font-size:.82rem;width:max-content;min-width:100%}table.plan .sticky{position:sticky;left:0;background:var(--panel)}table.plan tr.l0 td{background:var(--soft)}</style>"""
+<p class="hint">Each actual is read through the mapping in force at its period's start. A ledger cost centre no mapping carries is shown apart, outside the plan's total, until it is decided on the mapping review — never dropped.{% if at == 'line' %} Each cost centre × GL account is read onto its statement line through <a href="{{ url_for('plan.cost_pool_map', show='line') }}">the map</a> as it stands now — a rule changed is a reading changed, and no actual is rewritten. <b>Cost of goods sold</b> here is the spend in the cost pools: it reaches the statement through the cost of a case, so it is shown under the line and is not the line's figure. <b>On no statement line</b>: a cost not in cost of goods that no rule puts on a line — inside the plan's total, apart from every line, until a rule reaches it.{% endif %}</p>
+<style>.wide{overflow-x:auto}table.plan{font-size:.82rem;width:max-content;min-width:100%}table.plan .sticky{position:sticky;left:0;background:var(--panel)}table.plan tr.l0 td{background:var(--soft)}table.plan tr.apart td{color:var(--bad,#a33)}</style>"""
 
 MAPPING = """<h1>Mapping review<small>a ledger cost centre with no planning cost centre — map it to one of ours, open a planning cost centre for it, or leave it out with a reason; the decision stands for every later load</small></h1>
 """ + TABS_NOTE + """
@@ -227,11 +227,19 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles=None) -> None:
             years = [int(r["fiscal_year"]) for r in q("select distinct fiscal_year from plan.cost_actual order by 1 desc")]
             fy = int(request.args.get("year") or (years[0] if years else 0))
             node, entity, mine = node_of(ctx_fn())
-            at = "ledger" if request.args.get("at") == "ledger" else ""
+            at = request.args.get("at") if request.args.get("at") in ("ledger", "line") else ""
             ents = entities()
             periods = [r["period"] for r in q("select period from dims.dim_period where fiscal_year = ? and period_state = 'CLOSED' order by period", fy)]
             cond, paid = pay(who_fn())
-            rows = q(f"""select * from plan.cost_actual where fiscal_year = ? and (? = '' or entity_code = ?) and {cond} order by entity_code, ledger_cost_centre, account_code""",
+            # the statement line is worked as the actuals are read, from the map as it stands (ambiguity #420 (γ)): never held on an actual
+            rows = q(f"""select a.*, c.statement_line, c.line_name, c.line_ord, c.line_by, c.unmapped as pool_unmapped, c.no_line, s.method_section,
+                                p.line_name as section_name
+                         from plan.cost_actual a
+                         left join plan.cost_pool_cell c on c.entity_code = a.entity_code and c.cost_centre_code = a.cost_centre_code and c.account_code = a.account_code
+                         left join dims.ref_statement_line s on s.statement_line = c.statement_line
+                         left join dims.ref_pnl_line p on p.pnl_line = s.pnl_line
+                         where a.fiscal_year = ? and (? = '' or a.entity_code = ?) and {cond.replace('is_labour', 'a.is_labour').replace('cost_centre_code,', 'a.cost_centre_code,')}
+                         order by a.entity_code, a.ledger_cost_centre, a.account_code""",
                      fy, entity, entity) if periods else []
             groups: dict = {}
             outside: dict = {}
@@ -246,11 +254,17 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles=None) -> None:
                                            "state": "not mapped" if r["state"] == "unmapped" else "left out", "beneath": r["entity_code"], "by": {}, "total": 0})
                     g["by"][r["period"]] = g["by"].get(r["period"], 0) + r["amount"]; g["total"] += r["amount"]
                     continue
-                if at == "ledger":
+                if at == "line":
+                    if r["statement_line"]:
+                        key, label = (r["line_ord"], r["statement_line"]), r["line_name"]
+                        beneath = r["section_name"] + (" — through the cost of a case, not added to it" if r["line_by"] == "pool" else "")
+                    else:
+                        key, label, beneath = (999, ""), "On no statement line", "waiting on the map"
+                elif at == "ledger":
                     key, label, beneath = (r["entity_code"], r["ledger_cost_centre"]), f"{r['ledger_cost_centre']} {r['ledger_name']}", f"{r['cost_centre_name']} · {r['entity_code']}"
                 else:
                     key, label, beneath = r["cost_centre_code"], r["cost_centre_name"], None
-                g = groups.setdefault(key, {"label": label, "beneath": beneath, "ledgers": set(), "by": {}, "total": 0, "rows": {}})
+                g = groups.setdefault(key, {"label": label, "beneath": beneath, "ledgers": set(), "by": {}, "total": 0, "rows": {}, "apart": at == "line" and not r["statement_line"]})
                 g["ledgers"].add(f"{r['entity_code']} {r['ledger_cost_centre']}")
                 g["by"][r["period"]] = g["by"].get(r["period"], 0) + r["amount"]; g["total"] += r["amount"]
                 a = g["rows"].setdefault(r["account_code"], {"account_code": r["account_code"], "account_name": r["account_name"], "by": {}, "total": 0})
@@ -258,7 +272,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles=None) -> None:
                 total[r["period"]] = total.get(r["period"], 0) + r["amount"]
             out = []
             order = {c_["code"]: i for i, c_ in enumerate(planning_cost_centres())}
-            for k in sorted(groups, key=lambda k: (order.get(k, 999), str(k)) if at != "ledger" else (k[0] != "CF", k[1])):
+            sort = {"ledger": lambda k: (k[0] != "CF", k[1]), "line": lambda k: k}.get(at, lambda k: (order.get(k, 999), str(k)))
+            for k in sorted(groups, key=sort):
                 g = groups[k]
                 out.append({**g, "beneath": g["beneath"] or " · ".join(sorted(g["ledgers"])), "rows": [g["rows"][a] for a in sorted(g["rows"])]})
             label = next((e["entity_name"] for e in ents if e["entity_code"] == entity), "both entities")
