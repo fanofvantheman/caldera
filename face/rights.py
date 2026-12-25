@@ -37,9 +37,9 @@ RIGHTS = """<h1>Rights<small>every right the plan has — what a role is made of
 
 ROLES = """<h1>Roles<small>the set we ship, and your own beside it — each a named set of rights; held by a person at a node, for a kind of plan</small></h1>
 <p class="hint">{{ n_shipped }} shipped, {{ n_own }} of your own.{% if may %} <a href="{{ url_for('plan.role_compose') }}">Compose a role</a> from the rights; composing grants nothing until someone is assigned it.{% endif %}</p>
-<table><thead><tr><th>Role</th><th>Rights</th><th>Held by — where, for which plans</th>{% if may %}<th></th>{% endif %}</tr></thead><tbody>
-{% for r in roles %}<tr><td><b>{{ r.role_name }}</b>{% if r.own %} <span class="state">your own</span>{% endif %}<div class="small muted">{{ r.description or '' }}</div>{% if r.own %}<div class="small muted">composed by {{ r.composed_by }}, {{ (r.composed_on or '')[:10] }}</div>{% endif %}</td>
-<td class="small">{% for c in r.by_class %}<div><b>{{ c.label }}</b> {{ c.rights|join('; ') }}</div>{% endfor %}</td>
+<style>table.roles th{white-space:normal;vertical-align:bottom}table.roles td{vertical-align:top}table.roles td.says{min-width:20rem}table.roles td.rname{min-width:14rem}html main,html.side-closed main{max-width:none}</style><table class="roles"><thead><tr><th>Role</th><th>Rights</th><th>Held by — where, for which plans</th>{% if may %}<th></th>{% endif %}</tr></thead><tbody>
+{% for r in roles %}<tr><td class="rname"><b>{{ r.role_name }}</b>{% if r.own %} <span class="state">your own</span>{% endif %}<div class="small muted">{{ r.description or '' }}</div>{% if r.own %}<div class="small muted">composed by {{ r.composed_by }}, {{ (r.composed_on or '')[:10] }}</div>{% endif %}</td>
+<td class="small says">{% for c in r.by_class %}<div><b>{{ c.label }}</b> {{ c.rights|join('; ') }}</div>{% endfor %}</td>
 <td class="small">{% for h in r.holders %}<div>{{ h.principal }} · {{ h.scope_dimension }} {{ h.scope_node }} · {{ h.kind }}</div>{% else %}<span class="muted">nobody yet</span>{% endfor %}</td>
 {% if may %}<td class="acts small">{% if r.own %}<a href="{{ url_for('plan.role_compose', role=r.role_code) }}">change…</a>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table>"""
 

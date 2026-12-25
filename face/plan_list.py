@@ -15,8 +15,8 @@ from .words import said
 PAGE = """<h1>Plans and their figures<small>each plan that feeds the IBP plan · who owns it · what it owns and what it reads</small></h1>
 <p class="hint">Every key figure has one plan that owns it — it is typed there and pushed from there; every other plan reads it, as a copy taken in. The IBP plan owns none: it holds what was pushed to it and published in it. A plan is listed once it is built.</p>
 """ + BAR + """
-{% if rows %}<table><thead><tr><th>Plan</th><th>Feeds</th><th>Owned by</th><th>Taken</th><th>Key figure</th><th>Grain</th><th></th><th>From</th><th>Carries</th></tr></thead><tbody>
-{% for f in rows %}<tr><td>{{ f.plan }}</td><td class="small">{{ f.stage }}</td><td class="small">{{ f.owners }}<div class="muted">{{ f.right }}</div></td><td class="small">{{ f.taken }}</td><td><b>{{ f.figure_name }}</b></td><td class="small">{{ f.grain }}</td><td>{{ f.relation_says }}</td><td class="small">{{ f.from_says }}</td><td class="small">{{ f.fields or '' }}</td></tr>{% endfor %}
+{% if rows %}<style>table.fig th{white-space:normal;vertical-align:bottom}table.fig td{vertical-align:top}table.fig td.says{min-width:14rem}html main,html.side-closed main{max-width:none}</style><table class="fig"><thead><tr><th>Plan</th><th>Feeds</th><th>Owned by</th><th>Taken</th><th>Key figure</th><th>Grain</th><th></th><th>From</th><th>Carries</th></tr></thead><tbody>
+{% for f in rows %}<tr><td>{{ f.plan }}</td><td class="small">{{ f.stage }}</td><td class="small says">{{ f.owners }}<div class="muted">{{ f.right }}</div></td><td class="small">{{ f.taken }}</td><td><b>{{ f.figure_name }}</b></td><td class="small">{{ f.grain }}</td><td>{{ f.relation_says }}</td><td class="small">{{ f.from_says }}</td><td class="small">{{ f.fields or '' }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="lede">No plan is listed yet.</p>{% endif %}"""
 
 

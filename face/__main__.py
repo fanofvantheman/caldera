@@ -1809,11 +1809,11 @@ def finance_release():
 
 # ---- where each number comes from: the slot register ----
 SLOTS = """<h1>Where each number comes from<small>the financial plan is one chain; each step is filled by the model behind it or by a Finance assumption, declared per step — what reads a step never knows which</small></h1>
-<table><thead><tr><th></th><th>Step</th><th>From the operational model</th><th>As a Finance assumption</th><th>Declared</th><th>Today</th></tr></thead><tbody>
+<style>table.slots th{white-space:normal;vertical-align:bottom}table.slots td{vertical-align:top}table.slots td.says{min-width:16rem}</style><table class="slots"><thead><tr><th></th><th>Step</th><th>From the operational model</th><th>As a Finance assumption</th><th>Declared</th><th>Today</th></tr></thead><tbody>
 {% for s in slots %}<tr class="{{ '' if s.built else 'off' }}"><td class="n">{{ s.ord }}</td><td><b>{% if s.href %}<a href="{{ s.href }}">{{ s.slot }}</a>{% else %}{{ s.slot }}{% endif %}</b></td>
 <td class="small {{ '' if s.declared == 'model' else 'muted' }}">{{ s.from_model }}</td><td class="small {{ '' if s.declared == 'assumption' else 'muted' }}">{{ s.as_assumption }}</td>
 <td>{% if s.declared == 'model' %}the model{% elif s.declared == 'assumption' %}an assumption{% else %}<span class="state">not yet filled</span>{% endif %}</td>
-<td class="small">{{ s.today or '' }}{% if s.says %}<div class="muted">{{ s.says }}</div>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<td class="small says">{{ s.today or '' }}{% if s.says %}<div class="muted">{{ s.says }}</div>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">A business early in its planning runs the right-hand column — a rate on last year, a standard per material, weeks of cover — and each move replaces one assumption with its model; nothing downstream changes, because downstream reads the step. Where both exist, the assumption is read against the model.</p>
 <h2 id="fed">Fed or built<span class="count">Finance's volume and price, declared per account × material · FY{{ fy }} on {{ version|plan }}</span></h2>
 <table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>{{ dim('material', 'material', plural=True) }}</th><th>Source</th><th>Declared</th><th class="n">Finance's plan</th><th class="n">Demand plan beneath</th><th>Note</th></tr></thead><tbody>
@@ -1872,7 +1872,7 @@ RULES = """<h1>How each figure is calculated<small>every grid a person types int
 <td class="small">{{ r.rollup_says }}</td><td class="small">{{ r.breakback_says }}</td>
 <td class="small">{% if r.verb %}{{ r.holders|join(', ') or 'nobody yet' }}{% elif r.set_by == 'from a source' %}<span class="muted">kept at its source</span>{% else %}<span class="muted">nobody — calculated</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">How a figure adds up at a total and how a figure typed at a total spreads are settings: the calculation reads them from this table, so a changed row changes what the grid does. The formulas are written into the calculation and checked against the words above every time the build is tested — no formula is worked out from this page. A figure typed at a total is written down to every figure beneath it the moment it is typed; the total is then their sum, and the last figure typed wins. A greyed row is named and not yet calculable. Where each figure's source is declared: <a href="{{ url_for('plan.slots') }}">Where each number comes from</a>.</p>
-<style>table.rules td{vertical-align:top}table.rules td:nth-child(2){min-width:18rem}</style>"""
+<style>table.rules td{vertical-align:top}table.rules th{white-space:normal;vertical-align:bottom}table.rules td:nth-child(2){min-width:18rem}table.rules td:nth-child(3){min-width:20rem}table.rules td:nth-child(4),table.rules td:nth-child(5){min-width:11rem}html main,html.side-closed main{max-width:none}</style>"""
 
 
 @plan.get("/rules")
@@ -2886,8 +2886,8 @@ RUN = """<h1 title="Load the landing, evaluate every model and every check">Run 
 <p class="hint">{{ pending|length }} file{{ '' if pending|length == 1 else 's' }} placed since the last run{{ ' — the run takes them in' if pending }}.</p>
 <div class="actions"><button class="primary" {{ 'disabled' if not may_run }}>Run</button><span class="hint">{{ 'as ' + who if may_run else who + ' may not run the plan' }}</span></div></form>
 {% if run_log %}<h2>Last run</h2><pre>{{ run_log }}</pre>{% endif %}</div>
-<div class="stands quiet">{% if health %}<h2>Health<span class="count">{{ health|length }}</span></h2><div class="scroll"><table><thead><tr><th>Worklist</th><th>Severity</th><th class="n">Items</th><th>What to do</th><th>Whose</th></tr></thead><tbody>
-{% for h in health %}<tr><td>{{ h.name }}</td><td><span class="severity">{{ h.severity }}</span></td><td class="n">{{ h['items'] }}</td><td>{{ h.what_to_do }}</td><td>{{ h.whose }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<div class="stands quiet">{% if health %}<h2>Health<span class="count">{{ health|length }}</span></h2><div class="scroll"><style>table.health th{white-space:normal;vertical-align:bottom}table.health td{vertical-align:top}table.health td.says{min-width:18rem}table.health td.whose{min-width:24rem}html main,html.side-closed main{max-width:none}</style><table class="health"><thead><tr><th>Worklist</th><th>Severity</th><th class="n">Items</th><th>What to do</th><th>Whose</th></tr></thead><tbody>
+{% for h in health %}<tr><td>{{ h.name }}</td><td><span class="severity">{{ h.severity }}</span></td><td class="n">{{ h['items'] }}</td><td class="says">{{ h.what_to_do }}</td><td class="whose">{{ h.whose }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if pending %}<h2 style="margin-top:1rem">Waiting for the next run<span class="count">{{ pending|length }}</span></h2><div class="scroll"><table><thead><tr><th>File</th></tr></thead><tbody>{% for p in pending %}<tr><td><code>{{ p.name }}</code></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 <h2 style="margin-top:1rem">Recent acts<span class="count">{{ receipts|length }}</span></h2><div class="scroll"><table><thead><tr><th>At</th><th>Act</th><th>By</th><th>Subject</th><th>Placed</th></tr></thead><tbody>
 {% for r in receipts %}<tr><td>{{ r.at }}</td><td>{{ r.act }}</td><td>{{ r.by }}</td><td><code>{{ r.subject }}</code></td><td class="{{ 'ok' if r.placed else 'no' }}">{{ '✓' if r.placed else '✕' }}</td></tr>{% endfor %}</tbody></table></div></div></div>"""
