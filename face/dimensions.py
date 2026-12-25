@@ -36,9 +36,12 @@ NOT_IN_A_NAME = re.compile(r"[:×()\[\]]")       # the grain's words are read by
 OPENABLE = ("dimension", "level")               # the plus beside each opens its code and plural
 KEPT = {"refused": "refused by the plan", "done": "done by the plan"}     # what keeps a behaviour, as the page says it (#419 (g))
 
-STYLE = """<style>table.dims td{vertical-align:top}input.nm{font:inherit;width:11rem;border:1px solid var(--line,#ccc);border-radius:.3rem;background:var(--panel);color:inherit;padding:.1rem .3rem}
+STYLE = """<style>table.dims td{vertical-align:top}table.dims th{white-space:normal;vertical-align:bottom}table.dims td.says{min-width:20rem}table.dims td.dsays{min-width:11rem}input.nm{font:inherit;width:9.5rem;border:1px solid var(--line,#ccc);border-radius:.3rem;background:var(--panel);color:inherit;padding:.1rem .3rem}
 input.nm.pl{width:9rem}.nd{color:var(--faint);font-style:italic}
 a.plus{display:inline-block;width:1.2rem;height:1.2rem;line-height:1.1rem;margin-right:.4rem;text-align:center;border:1px solid var(--ink);border-radius:.3rem;background:var(--panel);color:var(--ink);text-decoration:none;font-weight:600;font-size:.85rem;letter-spacing:0}a.plus:hover{background:var(--ink);color:var(--paper)}</style>"""
+
+# The Dimensions table reads two sentences a row beside nine other columns: it takes the window's width, never the page's usual one.
+WIDE = "<style>html main,html.side-closed main{max-width:none}main>p.hint{max-width:62rem}</style>"
 
 PAGE = """<h1>Dimensions<small>what a fact can be held by · each dimension's levels, in order</small></h1>
 <p class="hint">A fact is held by dimensions, each at a level — a plant, an account, a period. A <b>level</b> holds figures: each of its members belongs to one member of the level it <b>totals to</b>, so a figure held at the first can be read at the second, and a fact's grain may be set at it. An <b>attribute</b> is a column of a level's members — an account's channel, the stores a ship-to serves: it selects and groups figures and never holds them, so no fact's grain is set at it and no planning role is held at it. <b>What it does</b> counts what the plan does, and will not do, at the row; it opens the list — check a process against it before you design one. The <b>name</b> is the business's word for a dimension or a level, and is what every heading, filter and choice shows; <b>a name changes the word and nothing the dimension does</b> — its meaning, beside it, and what the plan does there stay as they are. {% if may %}Type a name to set it; empty it to give the build's word back.{% else %}Names are set by whoever sets up the business{{ ' — ' ~ setters|join(', ') if setters else '' }}.{% endif %} Page names, menu entries, a fact's name and the sentences of hints keep the build's words. <a href="{{ url_for('plan.dimension_behaviours', dimension='every') }}">What holds of every dimension</a>.</p>
@@ -53,17 +56,17 @@ PAGE = """<h1>Dimensions<small>what a fact can be held by · each dimension's le
 {% for r in rows %}<tr>
 <td>{% if may and r.first %}<input class="nm" name="n|{{ r.dimension }}|" value="{{ r.dimension_set }}" placeholder="{{ r.dimension_word }}" title="The business's name for the dimension; empty gives the build's word, {{ r.dimension_word }}. A name changes the word and nothing the dimension does.">{% else %}{{ r.dimension_name }}{% endif %}</td>
 {% if 'dimension' in opened %}<td class="small"><code>{{ r.dimension }}</code></td><td class="small">{% if may and r.first %}<input class="nm pl" name="p|{{ r.dimension }}|" value="{{ r.dimension_plural_set }}" placeholder="{{ r.dimension_plural }}">{% else %}{{ r.dimension_plural }}{% endif %}</td>{% endif %}
-<td class="small">{% if r.first %}{{ r.dimension_says or '' }}{% endif %}</td>
+<td class="small dsays">{% if r.first %}{{ r.dimension_says or '' }}{% endif %}</td>
 <td>{% if may and r.kind == 'level' %}<input class="nm" name="n|{{ r.dimension }}|{{ r.level }}" value="{{ r.level_set }}" placeholder="{{ r.level_shown }}" title="The business's name for the level; empty gives {{ r.level_shown }}. A name changes the word and nothing the level does.">{% else %}{{ r.level_shown }}{% endif %}</td>
 {% if 'level' in opened %}<td class="small">{% if r.kind == 'level' %}<code>{{ r.level }}</code>{% endif %}</td><td class="small">{% if r.kind != 'level' %}{% elif may %}<input class="nm pl" name="p|{{ r.dimension }}|{{ r.level }}" value="{{ r.level_plural_set }}" placeholder="{{ r.level_plural }}">{% else %}{{ r.level_plural }}{% endif %}</td>{% endif %}
-<td class="small">{{ r.kind }}</td><td class="small">{{ r.of_level or '' }}</td><td class="small">{{ r.says or '' }}</td>
+<td class="small">{{ r.kind }}</td><td class="small">{{ r.of_level or '' }}</td><td class="small says">{{ r.says or '' }}</td>
 <td class="small">{% for t in r.totals %}<span title="through {{ t.through }}">{{ t.words }}</span>{{ ', ' if not loop.last }}{% endfor %}</td>
 <td class="small">{{ r.twice|join(', ') }}</td>
 <td class="small">{% if r.role_level %}<a href="{{ url_for('plan.planning_types') }}" title="A role type may be told apart by this level">{{ r.role_types or 'may be held here' }}</a>{% endif %}</td>
 <td class="small">{% if r.facts %}<a href="{{ url_for('plan.fact_library', held=r.dimension ~ '|' ~ r.level) }}">{{ r.facts }}</a>{% endif %}</td>
 <td class="small">{% if r.behaviours %}<a href="{{ url_for('plan.dimension_behaviours', dimension=r.dimension, level=r.level) }}">{{ r.behaviours }}</a>{% endif %}</td></tr>{% else %}<tr><td colspan="99" class="muted">No level matches.</td></tr>{% endfor %}
 </tbody></table>
-{% if may %}<p><button class="primary">Save the names</button> <span class="hint">saved by {{ saver }} — shown here at once, and everywhere else when the run that comes after is done. A name changes the word and nothing the dimension does.</span></p>{% endif %}</form>""" + STYLE
+{% if may %}<p><button class="primary">Save the names</button> <span class="hint">saved by {{ saver }} — shown here at once, and everywhere else when the run that comes after is done. A name changes the word and nothing the dimension does.</span></p>{% endif %}</form>""" + STYLE + WIDE
 
 
 BEHAVIOURS = """<h1>What each dimension does<small>what the plan does, and will not do, because a figure is held by a dimension, a level or an attribute</small></h1>
