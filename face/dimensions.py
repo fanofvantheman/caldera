@@ -66,7 +66,9 @@ PAGE = """<h1>Dimensions<small>what a fact can be held by · each dimension's le
 <td class="small">{% if r.facts %}<a href="{{ url_for('plan.fact_library', held=r.dimension ~ '|' ~ r.level) }}">{{ r.facts }}</a>{% endif %}</td>
 <td class="small">{% if r.behaviours %}<a href="{{ url_for('plan.dimension_behaviours', dimension=r.dimension, level=r.level) }}">{{ r.behaviours }}</a>{% endif %}</td></tr>{% else %}<tr><td colspan="99" class="muted">No level matches.</td></tr>{% endfor %}
 </tbody></table>
-{% if may %}<p><button class="primary">Save the names</button> <span class="hint">saved by {{ saver }} — shown here at once, and everywhere else when the run that comes after is done. A name changes the word and nothing the dimension does.</span></p>{% endif %}</form>""" + STYLE + WIDE
+{% if may %}<p><button class="primary">Save the names</button> <span class="hint">saved by {{ saver }} — shown here at once, and everywhere else when the run that comes after is done. A name changes the word and nothing the dimension does.</span></p>
+{% if standing_n %}<p><button formaction="{{ url_for('plan.dimensions_names_reset') }}" onclick="return confirm({{ ('Put the build’s words back? ' ~ standing_say ~ ' It changes every name at once, whatever this page is filtered to; anything typed above and not saved is dropped.')|tojson|forceescape }})">Put the build’s words back</button> <span class="hint">gives the build’s word back for everything the business has named: {{ standing_say }}. Every dimension and level at once, not only the rows shown; it asks first.</span></p>
+{% else %}<p class="hint">No name or plural is set: every dimension and level is under the build’s word.</p>{% endif %}{% endif %}</form>""" + STYLE + WIDE
 
 
 BEHAVIOURS = """<h1>What each dimension does<small>what the plan does, and will not do, because a figure is held by a dimension, a level or an attribute</small></h1>
@@ -96,6 +98,19 @@ def _build_words() -> list[dict]:
             raise
         except Exception:                               # noqa: BLE001
             return q("select dimension, dimension_name as dimension_word, level, ord, role_type, role_level, null as says, null as dimension_says from dims.ref_dimension order by ord")
+
+
+def _standing_say() -> dict:
+    """What a reset would put back, in the page's words: how many names and plurals stand, and of which."""
+    held = {k: r for k, r in standing().items() if (r.get("name") or "").strip() or (r.get("plural") or "").strip()}
+    n = sum(1 for r in held.values() if (r.get("name") or "").strip())
+    p = sum(1 for r in held.values() if (r.get("plural") or "").strip())
+    d = sorted(k[0] for k in held if not k[1])
+    lv = sorted(f"{k[0]} {k[1]}" for k in held if k[1])
+    say = f"{n} name{'' if n == 1 else 's'} and {p} plural{'' if p == 1 else 's'}"
+    if held:
+        say += " — " + "; ".join(x for x in (("dimensions " + ", ".join(d).replace("_", " ")) if d else "", ("levels " + ", ".join(lv).replace("_", " ")) if lv else "") if x) + " —"
+    return {"standing_n": len(held), "standing_say": say}
 
 
 def attributes() -> list[dict]:
@@ -221,7 +236,7 @@ def register(bp, page, who_fn, busy, session) -> None:
                               "role_types": ", ".join(sorted(types.get((r["role_type"], r["role_level"]), []))) if r.get("role_type") else ""})
             setters = planning_roles.holders(VERB)
             return page(PAGE, title="Dimensions", active="dimensions", rows=shown, total=len(every), dim_options=dim_options, pick=pick, kind=kind, opened=opened,
-                        toggle=toggle, may=who in setters, setters=setters, saver=who)
+                        toggle=toggle, may=who in setters, setters=setters, saver=who, **_standing_say())
         except Busy as e:
             return busy("Dimensions", e)
 
@@ -317,6 +332,42 @@ def register(bp, page, who_fn, busy, session) -> None:
         if placed:
             planning_roles.apply_later(who)             # saved and back at once; the run follows (DEC-20261124-10)
             session.say(f"saved: {says} — a name changes the word and nothing the dimension does; every other page follows when the run is done", True)
+        else:
+            session.say("not saved: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
+        return redirect(back)
+
+    @bp.post("/dimensions/names/reset")
+    def dimensions_names_reset():
+        """Every name and plural standing given back to the build's word, at once: one empty act for each dimension or level
+        that stands with either (ambiguity #421). Asked of whoever may set the names, as the save is."""
+        who = who_fn()
+        back = url_for("plan.dimensions", dimension=request.form.get("dimension_filter") or None, kind=request.form.get("kind_filter") or None,
+                       open=request.form.get("open") or None)
+        try:
+            build = _build_words()
+            stands = standing()
+            setters = planning_roles.holders(VERB)
+        except Busy as e:
+            return busy("Dimensions", e)
+        held = {k: r for k, r in stands.items() if (r.get("name") or "").strip() or (r.get("plural") or "").strip()}
+        after = resolve(build, {k: {"name": "", "plural": ""} for k in stands})
+        clash = clashes(after)
+        n = sum(1 for r in held.values() if (r.get("name") or "").strip())
+        p = sum(1 for r in held.values() if (r.get("plural") or "").strip())
+        says = f"{n} name{'' if n == 1 else 's'} and {p} plural{'' if p == 1 else 's'} given back to the build’s words" if held else "no name or plural is set"
+        checks = [{"check": "who may name the dimensions", "ok": who in setters,
+                   "says": f"{who} sets up the business" if who in setters else f"{who} does not hold the right to set up the business — held by {', '.join(setters) or 'nobody yet'}"},
+                  {"check": "a name or plural to give back", "ok": bool(held), "says": says},
+                  {"check": "one name, one dimension or level", "ok": not clash, "says": "no two share a name" if not clash else "; ".join(clash)},
+                  {"check": "what the dimension does", "ok": True, "says": "unchanged — a name changes the word wherever it is shown, and nothing the dimension or level means or does"}]
+        placed = receipts.judge(checks)
+        if placed:
+            at = dt.datetime.now().isoformat(timespec="seconds")
+            NAMES.place([{"dimension": d, "level": lv, "name": "", "plural": "", "set_by": who, "set_on": at} for (d, lv) in sorted(held)], who)
+        session.last = receipts.write("dimensions.names.reset", who, f"{len(held)} names", checks, placed)
+        if placed:
+            planning_roles.apply_later(who)
+            session.say(f"saved: {says} — every other page follows when the run is done", True)
         else:
             session.say("not saved: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
         return redirect(back)
