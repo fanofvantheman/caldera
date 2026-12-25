@@ -33,3 +33,12 @@ again.
   another, a closed column shows one field and a plus beside it opens the others, each in a column
   of its own (CH, 2026-12-18: "I don't like tables that include multiple data fields in the same
   column / cell"; "a plus next to each column that opens the other fields").
+- **A column of sentences gets room.** Where a column's entries are typically discursive — a
+  meaning, a reason, what something does, a note — it is wide enough to read in two or three
+  lines, never left at the width of its heading. A table's headings do not wrap by default, so a
+  table of many columns sits at the width of its headings and a sentence beside them runs to eight
+  lines. Three moves, in order, on that table alone: let its headings wrap; give the sentence column
+  a minimum width (about 20rem); and where the columns still do not fit, let the page take the
+  window's width in place of its usual one. The Dimensions page does all three
+  (`face/dimensions.py`, `STYLE` and `WIDE`). Codes, numbers and short names give the width up
+  (CH, 2026-12-25: wider columns "when discursive entries are typical").
