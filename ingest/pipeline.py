@@ -137,6 +137,8 @@ PLAN = {
     "reg_capex": ("spend", "life_years", "lifetime_units", "rate", "lease_charge"),
     "reg_cost_pool_rule": (),
     "reg_profit_definition": (),                                     # the definitions of profit and the one steered by (ambiguity #425)
+    "reg_agent": (),                                                 # the agents (ambiguity #426 (a))
+    "reg_agent_setting": (),                                         # what an agent may do on each act (ambiguity #426 (c))
     "reg_purchase_act": (),
     "reg_unit_cost_act": ("per_case",),
     "reg_sourcing": ("share",),
@@ -201,6 +203,8 @@ READ_BY = {
     "reg_capex": ("plan.capex_item",),
     "reg_cost_pool_rule": ("plan.cost_pool_map",),
     "reg_profit_definition": ("dims.profit_definition",),
+    "reg_agent": ("dims.agent",),
+    "reg_agent_setting": ("dims.agent_setting",),
     "reg_purchase_act": ("plan.purchase_act", "plan.purchase_published", "plan.purchase_published_version", "plan.transfer_act", "plan.transfer_published",
                          "plan.transfer_freight"),
     "reg_unit_cost_act": ("plan.unit_cost_act",),

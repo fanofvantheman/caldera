@@ -312,7 +312,7 @@ def place_by(period: str, lead: int, cal: list[dict] | None = None) -> str | Non
     return str(at["period_start"])[:10]
 
 
-def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, by_agent: bool = False) -> tuple[list[dict], bool, dict | None]:
+def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str) -> tuple[list[dict], bool, dict | None]:
     """One request sent from the main plan's working scenario, on one cell: checked, and if it holds, the file written to the
     outbox and the act recorded. Moves no figure in any plan."""
     from . import reads, reviews
@@ -325,8 +325,8 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
     name = reads.plan_codes().get(version, (version, version))[1] if version else "no plan"
     checks = [
         reads.entering(who, FACT, pl),
-        {"check": "sent by a person", "ok": not by_agent or reviews.AGENT_MAY.get("send", False),
-         "says": "an agent may not send a request" if by_agent else f"sent by {who}"},
+        {"check": "sent by a person", "ok": not reviews.is_agent(who) or reviews.agent_may("send"),
+         "says": "an agent may not send a request" if reviews.is_agent(who) else f"sent by {who}"},
         {"check": "from the main plan", "ok": bool(version) and version == working and v.get("status") == "open",
          "says": f"from {name}, the plan everyone works in" if version == working else f"{name} is not the plan everyone works in — a request goes from that plan only"},
         {"check": "pushed there", "ok": cell in planned_in(version),
@@ -372,7 +372,7 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
         w.writerow(row)
     REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "send", "request_ref": ref, "version_id": version, "input_code": i,
                      "plant_code": pl, "source_code": src, "period": per, "quantity": offer["quantity"], "price": row["price"], "place_by": by or "",
-                     "reason": reason, "entered_by": who, "entered_at": row["requested_at"], "by_agent": "false", "kind": "purchase"}], who)
+                     "reason": reason, "entered_by": who, "entered_at": row["requested_at"], "by_agent": "true" if reviews.is_agent(who) else "false", "kind": "purchase"}], who)
     checks.append({"check": "written for the ERP", "ok": True, "says": f"{ref}: {offer['quantity']:,.0f} {row['unit']} of {row['material_name']} at {row['plant_name']}, "
                                                                      f"needed in {row['needed_in']}, place by {by or '—'} — {path.name}"})
     return checks, True, {**row, "file": str(path)}
@@ -380,7 +380,7 @@ def send(who: str, version: str, cell: tuple[str, str, str, str], reason: str, b
 
 def not_coming(who: str, ref: str) -> tuple[list[dict], bool]:
     """Its owner marks a request refused or dropped: what is sent on it may be asked for again."""
-    from . import reads
+    from . import reads, reviews
     r = requests_all(None).get(ref)
     checks = [{"check": "a request sent", "ok": bool(r), "says": ref if r else f"no request {ref}"}]
     if r and (r.get("kind") or "purchase") == "contract":
@@ -394,14 +394,14 @@ def not_coming(who: str, ref: str) -> tuple[list[dict], bool]:
         at = dt.datetime.now()
         REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "not_coming", "request_ref": ref, "version_id": r["version_id"],
                          "input_code": r["input_code"], "plant_code": r["plant_code"], "source_code": r["source_code"], "period": r["period"],
-                         "entered_by": who, "entered_at": at.isoformat(timespec="seconds"), "by_agent": "false"}], who)
+                         "entered_by": who, "entered_at": at.isoformat(timespec="seconds"), "by_agent": "true" if reviews.is_agent(who) else "false"}], who)
     return checks, placed
 
 
 def take_back(who: str, ref: str) -> tuple[list[dict], bool]:
     """Whoever may mark a request not coming takes that back — the ERP holds it after all: a further act on the record, and
     the request counts as open again. Nothing is removed."""
-    from . import reads
+    from . import reads, reviews
     reqs = requests_all(None)
     r = reqs.get(ref)
     checks = [{"check": "a request sent", "ok": bool(r), "says": ref if r else f"no request {ref}"}]
@@ -422,7 +422,7 @@ def take_back(who: str, ref: str) -> tuple[list[dict], bool]:
         at = dt.datetime.now()
         REQUESTS.place([{"act_id": f"SRQ-{at.strftime('%Y%m%d-%H%M%S-%f')}", "act": "take_back", "request_ref": ref, "version_id": r["version_id"],
                          "input_code": r["input_code"], "plant_code": r["plant_code"], "source_code": r["source_code"], "period": r["period"],
-                         "entered_by": who, "entered_at": at.isoformat(timespec="seconds"), "by_agent": "false"}], who)
+                         "entered_by": who, "entered_at": at.isoformat(timespec="seconds"), "by_agent": "true" if reviews.is_agent(who) else "false"}], who)
     return checks, placed
 
 
@@ -738,7 +738,7 @@ def source_ties(contracts: list[dict], lines: list[dict], prov: list[dict], held
     return out
 
 
-def send_contract(who: str, code: str, by_agent: bool = False) -> tuple[list[dict], bool, dict | None]:
+def send_contract(who: str, code: str) -> tuple[list[dict], bool, dict | None]:
     """A request for a contract (#400): an anticipated source sent, with what the main plan's working scenario plans on it by
     plant and period. One request stands open a source; sending again names the one it replaces. Moves no figure."""
     import json
@@ -750,8 +750,8 @@ def send_contract(who: str, code: str, by_agent: bool = False) -> tuple[list[dic
     was = standing_request(code, reqs)
     working = working_scenario()
     checks = [reads.entering(who, CFACT),
-              {"check": "sent by a person", "ok": not by_agent or reviews.AGENT_MAY.get("send", False),
-               "says": "an agent may not send a request" if by_agent else f"sent by {who}"},
+              {"check": "sent by a person", "ok": not reviews.is_agent(who) or reviews.agent_may("send"),
+               "says": "an agent may not send a request" if reviews.is_agent(who) else f"sent by {who}"},
               {"check": "a source procurement expects", "ok": bool(src) and src.get("state") == "anticipated",
                "says": f"{code}, anticipated" if src and src.get("state") == "anticipated"
                        else f"{code} is the ERP's already" if src and src.get("state") == "agreed"

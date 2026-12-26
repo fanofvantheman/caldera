@@ -12,8 +12,9 @@ that reopens a review of the process reopens it, whole, with a reason — and wi
 refused while a review it rests on is open. What a close approved is not yet kept as a record to show again (slice 3); a
 reopening loses only the mark, since no figure moves at a close.
 
-Whether an agent may do an act is a setting on the act (`AGENT_MAY`): for now the build's own list — push yes, close and
-reopen no. The face acts for a person, so every act it writes says no agent made it.
+Whether an agent may do an act is a setting on the act, read from a register (dims.agent_setting; ambiguity #426 (c)) — as first
+set push yes, close, reopen and send no. Whether an act is an agent's is read from who made it (dims.agent; #426 (b)): never
+an argument a caller passes.
 
 What a movement puts in doubt (ambiguity #378 (g) to (i), #393) is read in plan.fact_state and shown by the look-again mark
 beside the fact's name (face/again.py, ambiguity #394).
@@ -38,7 +39,19 @@ FACT_ACT_COLUMNS = ["act_id", "version_id", "fact", "place", "act", "reason", "e
 FACT_ACTS = LogLanding("plan", "reg_fact_act", FACT_ACT_COLUMNS)
 REVIEW_ACT_COLUMNS = ["act_id", "version_id", "review", "act", "reason", "entered_by", "entered_at", "by_agent"]
 REVIEW_ACTS = LogLanding("plan", "reg_review_act", REVIEW_ACT_COLUMNS)
-AGENT_MAY = {"push": True, "close": False, "reopen": False, "send": False}   # the setting on each act, as first set (#377 (j)); sending a request to the ERP, #391
+def is_agent(who: str) -> bool:
+    """Whether the principal is an agent: the register of agents lists it (#426 (a)), and nothing else tells them apart."""
+    return bool(_safe("select 1 as x from dims.agent where principal = ?", who or ""))
+
+
+def agent_may(act: str) -> bool:
+    """Whether an agent may do the act: the setting on it (dims.agent_setting; #426 (c)). An act with no setting: no."""
+    return bool((_safe("select may from dims.agent_setting where act = ?", act) or [{}])[0].get("may"))
+
+
+def agent_named(who: str) -> str:
+    """Who made a thing, said as an agent's where it is one (#426 (b))."""
+    return f"{who} (an agent)" if who and is_agent(who) else (who or "")
 STATE_SAID = {"not yet pushed": "not yet pushed", "published": "published", "approved": "approved"}
 
 
@@ -103,12 +116,12 @@ def check_open(version: str, facts: str | tuple[str, ...], process: str | None =
     return {"check": "its review is open", "ok": not said, "says": said or "open"}
 
 
-def pushed(version: str, fact: str, place: str, who: str, reason: str = "", stamp: str | None = None, by_agent: bool = False,
-           process: str | None = None) -> None:
+def pushed(version: str, fact: str, place: str, who: str, reason: str = "", stamp: str | None = None, process: str | None = None) -> None:
     """A push recorded: what the role owns of the fact, at its place, put into the main plan. A fact held by no plan is pushed
     into none: its act carries no plan, and is read in every plan (#386 (e)) — in its own process; in another it is that
     process's plan's, and the act carries the plan and the process (#424 (c))."""
-    if by_agent and not AGENT_MAY["push"]:
+    by_agent = is_agent(who)                 # read from who acts, never passed (#426 (b))
+    if by_agent and not agent_may("push"):
         raise ValueError("an agent may not push")
     other = bool(process) and process != own_process(fact)
     if no_plan(fact) and not other:
@@ -185,7 +198,7 @@ PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what eac
 <table><thead><tr><th>Review</th><th>Fact</th><th>Owned by</th><th>Place</th><th>State</th><th>Last pushed</th><th class="n">Pushes</th></tr></thead><tbody>
 {% for r in rows %}<tr><td class="small">{{ r.review_name }}</td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}">{{ r.fact_name }}</a>{{ r.again or '' }}{% if r.worked == 'calculated' %}<div class="small muted">worked from others</div>{% elif r.no_plan %}<div class="small muted">one register across every plan</div>{% endif %}</td>
 <td class="small">{{ r.owner or '' }}</td><td class="small">{{ r.place_name }}</td><td><span class="state {{ r.state|replace(' ', '-') }}">{{ r.state }}</span></td>
-<td class="small">{% if r.pushed_at %}{{ when(r.pushed_at) }} by {{ r.pushed_by }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="n">{{ r.pushes or '' }}</td></tr>
+<td class="small">{% if r.pushed_at %}{{ when(r.pushed_at) }} by {{ agent_named(r.pushed_by) }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="n">{{ r.pushes or '' }}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">nothing to show — the plan has not been run with its reviews yet</td></tr>{% endfor %}</tbody></table>
 <p class="hint">{{ again_legend }} <b>Upstream change</b>: something this depends on was pushed after it was last pushed here — hover or focus the mark to see what, and when. The figure stands and nothing is worked again; its owner pushing it again, changed or not, takes the mark away.</p>
 {% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
@@ -245,7 +258,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         may_reopen=bool(reads.prepares(who, proc.get("reopen_fact") or "")),
                         closers=(reads.fact_preparer(proc.get("close_fact") or "") or {}).get("type_name"),
                         reopeners=(reads.fact_preparer(proc.get("reopen_fact") or "") or {}).get("type_name"),
-                        last=session.last, when=when, again_legend=again.mark("something this depends on was pushed after it was"), **kept)
+                        last=session.last, when=when, agent_named=agent_named, again_legend=again.mark("something this depends on was pushed after it was"), **kept)
         except Busy as e:
             return busy("Reviews", e)
 
@@ -269,6 +282,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
              "says": {"close": "close — approves everything in it as it stands; final until reopened",
                       "reopen": f"reopen — {reason}" if reason else "a reopening says why"}.get(act, "close or reopen")},
             {"check": "who may", "ok": may, "says": f"{who} owns {holds.replace('_', ' ')}" if may else f"done by {by} — set under Admin → Planning roles"},
+            *([{"check": "an agent may", "ok": agent_may(act), "says": f"an agent may {'' if agent_may(act) else 'not '}{act} a review"}] if is_agent(who) else []),
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
             {"check": "where it stands", "ok": bool(r) and r["state"] == ("open" if act == "close" else "closed"),
              "says": f"it is {r['state']}" if r else "—"},
@@ -284,7 +298,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             todo = [r] + (falls if act == "reopen" else [])
             REVIEW_ACTS.place([{"act_id": f"REV-{stamp}-{x['review']}", "version_id": version, "review": x["review"], "act": act,
                                 "reason": reason if x is r else f"{reason} — with the {r['review_name'].lower()}" if act == "reopen" else reason,
-                                "entered_by": who, "entered_at": at, "by_agent": "false"} for x in todo], who)
+                                "entered_by": who, "entered_at": at, "by_agent": "true" if is_agent(who) else "false"} for x in todo], who)
         session.last = receipts.write(f"review.{act or 'act'}", who, f"{version}:{f.get('review')}", checks, placed)
         if placed and overrides._RUN.get("run") and not overrides._RUN["run"](who, ""):
             return redirect(url_for("plan.run"))

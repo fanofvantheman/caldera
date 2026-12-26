@@ -292,3 +292,12 @@ AUDIT (name profit_steered_not_coarse);
 /* blocking: the profit steered by cutting an amount the plan holds as one figure — it takes in some of its lines and not
    others (ambiguity #425 (d)). Name another, or let the definition take in all of the amount's lines or none */
 SELECT definition, amount, part FROM @this_model WHERE steered AND reading = 'too coarse';
+
+AUDIT (name agent_known);
+/* blocking: a principal listed as an agent twice, or with no name (ambiguity #426 (a)) */
+SELECT principal FROM @this_model WHERE n_listed > 1 OR agent_name IS NULL;
+
+AUDIT (name agent_setting_known);
+/* blocking: a setting on an act the workflow does not have, one neither yes nor no, or an act of the workflow with none
+   (ambiguity #426 (c)) */
+SELECT act FROM @this_model WHERE NOT act_known OR NOT COALESCE(said, FALSE);

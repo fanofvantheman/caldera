@@ -24,7 +24,7 @@ from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 from markupsafe import Markup, escape
 
-from . import again, bills, purchasing_plan as W
+from . import again, bills, plan_acts, purchasing_plan as W
 from .figures import LIST_STYLE
 from .words import dim
 
@@ -34,6 +34,14 @@ RFACT = "planned_requirement"
 # fact is read from the register, where the row's column is a fact's figure on plan.material_stock
 ENTERED_BEHIND = {"consumption_quantity": RFACT, "transfer_quantity": TFACT, "sold_quantity": AFACT, "taken_quantity": AFACT}
 
+
+
+def own_source(name: str, supplier: str, material: str, plant: str, price: float, lead: int = 1) -> dict:
+    """A source the planner expects, held in a plan of their own with its price (#298 (e)) — the row a page or an agent keeps."""
+    import re
+    code = "OWN-" + re.sub(r"[^A-Z0-9]+", "-", name.upper()).strip("-")[:20]
+    return {"contract_code": code, "contract_name": name.strip(), "supplier": supplier, "input_code": material, "plants": plant, "kind": "continuous",
+            "price": price, "lead_periods": lead}
 
 def look_again(table: list[dict], version: str | None, plant: str, who: str | None = None) -> bool:
     """Each row's look-again mark (ambiguity #394), for the fact it holds at the plant, as it stands in the main plan given;
@@ -778,13 +786,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 if was and abs(_f(was.get("quantity")) - x) < 1e-9:
                     continue
                 cells[(mat, plant, code, period)] = x
-        checks = [reads.entering(who, tuple(sorted(asked)) or (CFACT, MFACT), plant),
-                  {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
-                  {"check": "a quantity on an open source", "ok": bool(cells) and not bad,
-                   "says": "; ".join(bad) if bad else (f"{len(cells)} cell{'s' if len(cells) != 1 else ''}" if cells else "nothing typed differs from what was shown")}]
-        kept = receipts.judge(checks)
-        if kept:
-            W.set_purchases(p["id"], cells, {}, who)
+        checks, kept = plan_acts.keep_purchases(who, p, plant, tuple(sorted(asked)) or (CFACT, MFACT), cells, bad)     # one checked act (#426 (d))
         session.last = receipts.write("balance.plan", who, f"{len(cells)} cells", checks, kept)
         session.say(f"{len(cells)} planned purchase{'s' if len(cells) != 1 else ''} kept in {p['name']} — push from My plans to put them into the main plan" if kept
                     else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
@@ -881,11 +883,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     pr = float((f.get("price") or "").replace(",", ""))
                     if pr <= 0:
                         raise ValueError
-                    import re as _re
-                    code = "OWN-" + _re.sub(r"[^A-Z0-9]+", "-", f["name"].upper()).strip("-")[:20]
-                    W.keep_source(p["id"], {"contract_code": code, "contract_name": f["name"].strip(), "supplier": (f.get("supplier") or "").strip(), "input_code": mat,
-                                            "plants": plant, "kind": "continuous", "price": pr, "lead_periods": int(_f(f.get("lead"))) if f.get("lead") else 1}, who)
-                    ok, says = True, f"{f['name'].strip()} held in your plan as a source you expect"
+                    _, ok = plan_acts.keep_source(who, p, plant, fct, own_source(f["name"], (f.get("supplier") or "").strip(), mat, plant, pr,
+                                                                                 int(_f(f.get("lead"))) if f.get("lead") else 1))      # one checked act (#426 (d))
+                    says = f"{f['name'].strip()} held in your plan as a source you expect"
             except (ValueError, KeyError):
                 says = "a price above zero"
         else:
@@ -901,7 +901,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         f = request.form; who = who_fn(); p = _mine(who)
         mat, plant, other = f.get("material") or "", f.get("plant") or "", f.get("other") or ""
         scope = reads.prepares(who, TFACT)
-        ok_both = bool(scope) and ("ALL" in scope or {plant, other} <= scope)
+        ok_both = bool(scope) and ("ALL" in scope or {plant, other} <= scope)      # what the form reads; the act asks it again (#426 (d))
         moved, bad = {}, []
         if p and ok_both and W.applies(p, {"input_code": mat, "from_plant": other, "to_plant": plant}):
             now = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
@@ -916,11 +916,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     bad.append(f"{raw!r} in {per(period)}"); continue
                 if abs(x - _f(now[period].get("transfer_quantity"))) > 1e-9:
                     moved[(mat, plant, other, period)] = x
-        checks = [{"check": "who prepares transfers at both plants", "ok": ok_both, "says": "yours to type" if ok_both else "typed by someone whose roles prepare transfers at both plants"},
-                  {"check": "a transfer typed", "ok": bool(moved) and not bad, "says": "; ".join(bad) if bad else f"{len(moved)} period{'s' if len(moved) != 1 else ''}" if moved else "nothing differs"}]
-        kept = receipts.judge(checks) and bool(p)
-        if kept:
-            W.set_net(p["id"], moved, who)
+        checks, kept = plan_acts.set_transfers(who, p, mat, plant, other, moved, bad)
         session.last = receipts.write("balance.transfer", who, f"{len(moved)} transfers", checks, kept)
         session.say(f"transfers kept in {p['name']} — both plants' balances move" if kept else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
         return redirect(_back())

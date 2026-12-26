@@ -19,7 +19,7 @@ from flask import redirect, render_template_string, request, url_for
 
 from calc import bills as B
 
-from . import purchasing_plan
+from . import plan_acts, purchasing_plan
 
 FACT = "bills_in_use"
 
@@ -221,27 +221,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         f = request.form; who = who_fn()
         try:
             p = _plan(who)
-            scope = reads.prepares(who, FACT)
-            owner = reads.fact_preparer(FACT) or {}
         except Busy as e:
             return busy("Material balance", e)
-        alts = {(a["parent_material"], a["plant_code"], a["bill_code"]) for a in purchasing_plan.alternates(p)} if p else set()
         picked = [tuple(x.split("~")) for x in f.getlist("product") if x.count("~") == 2]
         start, end = f.get("from") or "", f.get("to") or ""
-        ps = purchasing_plan.periods(p)["plan"] if p else []
-        bad = [f"{m} at {pl} on {bc}: not another bill of the product at the plant in this plan's bills" for m, pl, bc in picked if (m, pl, bc) not in alts]
-        away = sorted({pl for _, pl, _ in picked if not (scope and ("ALL" in scope or pl in scope))})
-        checks = [{"check": "who chooses the bill in use", "ok": bool(scope) and not away,
-                   "says": (f"{who} prepares bills in use" if scope else f"chosen by {owner.get('type_name') or 'nobody yet'} — set under Admin → Planning roles")
-                           + (f"; not at {', '.join(away)}" if away else "")},
-                  {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
-                  {"check": "products on another bill", "ok": bool(picked) and not bad, "says": "; ".join(bad) if bad else f"{len(picked)} product{'s' if len(picked) != 1 else ''}" if picked else "no product chosen"},
-                  {"check": "periods of the plan", "ok": start in ps and end in ps and start <= end, "says": f"{per(start)} to {per(end)}" if start in ps and end in ps and start <= end else "a from and a to among the plan's periods, in order"},
-                  {"check": "one bill a product and plant", "ok": len({(m, pl) for m, pl, _ in picked}) == len(picked), "says": "each product once" if len({(m, pl) for m, pl, _ in picked}) == len(picked) else "a product chosen on two bills at once"}]
-        placed = receipts.judge(checks)
-        if placed:
-            for (pl, bc), group in _by_bill(picked).items():
-                purchasing_plan.hold_bill(p["id"], group, pl, start, end, bc, (f.get("reason") or "").strip(), who)
+        checks, placed = plan_acts.hold_bills(who, p, picked, start, end, (f.get("reason") or "").strip())      # one checked act (#426 (d))
         session.last = receipts.write("bill.hold", who, f"{len(picked)} products", checks, placed)
         session.say(f"{len(picked)} product{'s' if len(picked) != 1 else ''} on the bill chosen, {per(start)} to {per(end)}, in {p['name']} — the balance has moved; push it from My plans to put it into the main plan"
                     if placed else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
@@ -261,9 +245,3 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             session.say(f"back on the primary bill in {p['name']} — the balance has moved", True)
         return redirect(_back("#bills"))
 
-
-def _by_bill(picked: list[tuple[str, str, str]]) -> dict[tuple[str, str], list[str]]:
-    out: dict = {}
-    for m, pl, bc in picked:
-        out.setdefault((pl, bc), []).append(m)
-    return out

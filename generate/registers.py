@@ -313,7 +313,18 @@ PLANNING_ASSIGNMENTS = [
     ("product.development@caldera", "1080"),        # who writes what each product is made of (ambiguity #392 (i))
     # who types each function's cost centres today (ambiguity #424 (f)): the plant manager operations', the finance manager the others'
     ("plant.manager@caldera", "1091"), ("finance.manager@caldera", "1092"), ("finance.manager@caldera", "1093"), ("finance.manager@caldera", "1094"),
+    # an agent, one more holder of the central materials planner's role (ambiguity #426 (a)): the story's
+    ("agent.materials@caldera", "1018"),
 ]
+# The register of agents (ambiguity #426 (a)): a principal listed here is an agent; the world's row
+AGENTS = [("agent.materials@caldera", "Materials planning agent")]
+# Whether an agent may do each act of the workflow (ambiguity #426 (c)): as first set, supplied with the story
+AGENT_SETTINGS = [("push", "yes"), ("close", "no"), ("reopen", "no"), ("send", "no")]
+
+
+def agents() -> dict[str, list[dict]]:
+    return {"reg_agent": [{"principal": p, "agent_name": n, **SET} for p, n in AGENTS],
+            "reg_agent_setting": [{"act": a, "may": m, **SET} for a, m in AGENT_SETTINGS]}
 PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and it is the only level — a fact carries its owner and nothing else (#363); fact and type of one process; seeing a screen is the screen's right (#357)
     "demand_forecast": {"DEMAND_PLANNER": "prepare"},
     "baseline_volume": {"DEMAND_PLANNER": "prepare"},      # layer 1, which the demand planner enters and decides already (ambiguity #406)

@@ -16,3 +16,27 @@ arrivals:
     object: g_receipts
     from: the field team
     change: {kind: estimate, material: PEACH, region: Riverland, pct: 60}
+
+# The agent's script (ambiguity #426 (g)): the agent that works it, and the responses in order — each a plan started from the
+# plan the planner asks on, each step one of the acts a page uses, with its figures:
+#   buy       a source of the plan's own at a spot price, and the tonnes bought on it a period (material, plant, source, price, periods)
+#   transfer  the net in at one plant from the other, a period (material, from, to, periods)
+#   bill      another bill in use for products at a plant, from one period to another (plant, bill, products, from, to, reason)
+# A response with no steps is a plan started and left as it is (do nothing). The figures are placeholders, declared, as the
+# crop's estimate is: the story holds them open, to be typed by the presenter in rehearsal (short_crop.md).
+agent:
+  principal: agent.materials@caldera
+  name: the materials planning agent
+  responses:
+    - name: buy elsewhere
+      steps:
+        - {act: buy, material: PEACH, plant: LOX, source: Spot peach, supplier: on the open market, price: 900, periods: {2027P08: 200, 2027P09: 200}}
+    - name: from Echuca
+      steps:
+        - {act: transfer, material: PEACH, from: ECH, to: LOX, periods: {2027P08: 100, 2027P09: 100}}
+    - name: frozen-fruit bill
+      steps:
+        - {act: bill, plant: LOX, bill: FROZEN, products: [CUP_PEACH-CUP_4x120, CUP_PEACH-CUP_6x120, CUP_PEACH-CUP_12x120, CUP_PEACH-CUP_FS_120],
+           from: 2027P08, to: 2027P10, reason: the fresh peach runs short}
+    - name: do nothing
+      steps: []

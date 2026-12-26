@@ -7,7 +7,7 @@
 MODEL (name plan.review_state, kind FULL, grain (version_id, review), audits (review_act_known));
 WITH acts AS (
   SELECT act_id::TEXT AS act_id, version_id::TEXT AS version_id, review::TEXT AS review, act::TEXT AS act, COALESCE(reason::TEXT, '') AS reason,
-         entered_by::TEXT AS entered_by, entered_at::TEXT AS entered_at, COALESCE(LOWER(by_agent::TEXT), '') IN ('true', '1', 'yes') AS by_agent,
+         entered_by::TEXT AS entered_by, entered_at::TEXT AS entered_at, entered_by::TEXT IN (SELECT principal FROM dims.agent) AS by_agent,      -- read from who made it (ambiguity #426 (b))
          source_file, file_row_number
   FROM bronze.reg_review_act WHERE NULLIF(act_id::TEXT, '') IS NOT NULL
 ),

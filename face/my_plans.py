@@ -11,7 +11,7 @@ from chassis import receipts
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
-from . import overrides, purchasing_plan as W, reviews
+from . import agent, overrides, plan_acts, purchasing_plan as W, reviews
 from . import supply_requests as SR
 from .purchases import VERB, per, when
 from .words import said
@@ -26,8 +26,9 @@ PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each
 </div>
 
 <h2>Plans<span class="count">yours</span>{% if may %}<span class="right"><a class="button primary" href="#new">New plan</a></span>{% endif %}</h2>
-{% if rows %}<table class="plans"><thead><tr><th>Plan</th><th>Actuals to</th><th>Consumption copied from</th><th>Dependencies</th><th class="n">Typed</th><th class="n">Changed</th><th>Pushed to</th><th></th></tr></thead><tbody>
+{% if rows %}<table class="plans"><thead><tr><th>Plan</th><th>Made by</th><th>Refused</th><th>Actuals to</th><th>Consumption copied from</th><th>Dependencies</th><th class="n">Typed</th><th class="n">Changed</th><th>Pushed to</th><th></th></tr></thead><tbody>
 {% for r in rows %}<tr class="{{ 'chosen' if chosen and r.p.id == chosen.id }}"><td><b><a href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}">{{ r.p.name }}</a></b><div class="small muted">made {{ when(r.p.made_at) }}{% if r.p.made_from %}, from “{{ r.p.made_from }}”{% else %}, nothing copied{% endif %}</div></td>
+<td class="small">{% if r.p.made_by %}{{ r.p.made_by }} (an agent){% else %}you{% endif %}</td><td class="small says">{{ r.p.refused or '' }}</td>
 <td>{{ per(r.p.actuals_to) }}<div class="small muted">through {{ per(r.p.through) }}</div></td>
 <td>{% if r.sources|length == 1 %}{{ r.sources[0]|planfull }}<div class="small muted">copy of {{ when(r.taken[0]) }}</div>{% else %}{{ r.p.plants|length }} plants, {{ r.sources|length }} source{{ '' if r.sources|length == 1 else 's' }}<div class="small muted">{% for pl, c in r.reads.consumption.items() %}{{ plants.get(pl, pl) }}: {% if c %}{{ c.source|planfull }}, copy of {{ when(c.taken_at) }}{% else %}<b>not yet received</b>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
 <td>{{ r.received }} of {{ r.inputs }} received{% for pl in r.missing %}<div class="small"><b>○ {{ plants.get(pl, pl) }}</b></div>{% endfor %}{% if r.n_moved %}<div class="small"><span class="moved">↓ {{ r.n_moved }} changed since</span> <a class="drill" title="open the material balance" aria-label="open the material balance" href="{{ url_for('plan.material_purchases', purchasing=r.p.id) }}">↗</a></div>{% endif %}</td>
@@ -38,6 +39,7 @@ PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each
 <p class="hint">Dependencies is how many of what the plan depends on it holds a copy of, and how many of those have changed at their source since the copy was taken. Typed is the receipts typed in the plan; changed is how many are new or different since it was last pushed. A plan is always yours. Pushing puts a copy of it into the main plan — the receipts you typed, as they stand at that moment — and the plan stays here to go on working. The main plan works out the rest again. A receipt is a quantity and a price together; one without the other is not taken.</p>
 
 {% if chosen %}<h2 id="chosen">{{ chosen.name }}<span class="count">the plan chosen above · <a href="{{ url_for('plan.material_purchases', purchasing=chosen.id) }}">open its material balance</a></span></h2>
+{% if agent and not chosen.made_by %}<form class="toolbar" method="post" action="{{ url_for('plan.purchasing_agent') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="act">Ask {{ agent.name }}</button><span class="hint">{{ agent.name }} works the responses {{ agent.responses|length }} ways, each a plan of yours started from this one, and stops; it pushes nothing and leaves this plan as it is. What its role does not reach it is refused, and the receipt says so.</span></form>{% endif %}
 <div class="card" id="dependencies"><h3>Dependencies <span class="small muted" style="font-weight:400">— {{ cur.received }} of {{ cur.inputs }} received{% if cur.n_moved %} · {{ cur.n_moved }} changed since{% endif %} · copies, not connections</span></h3>
 <table class="dep"><thead><tr><th>Dependency</th><th>Taken from</th><th>How</th><th>Received</th><th>Copy taken</th><th>Changed since</th><th></th></tr></thead><tbody>
 {% macro moved_mark(c, why, pl=None) %}{% if not c %}<span class="muted">—</span>{% elif why %}<span class="moved">↓ changed</span> <a class="drill" title="open the material balance" aria-label="open the material balance" href="{{ url_for('plan.material_purchases', purchasing=chosen.id, plant=pl) }}">↗</a><div class="small muted">{{ why }}</div>{% else %}<span class="latest">the latest</span>{% endif %}{% endmacro %}
@@ -126,7 +128,7 @@ a.button{display:inline-block;font-size:.74rem;font-weight:500;padding:.18rem .6
 a.button:hover{background:var(--soft);border-color:var(--faint)} a.button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);text-transform:none;letter-spacing:0;font-size:.86rem;padding:.42rem 1rem}
 table.dep{width:100%} table.dep tr.sub td{border-left:3px solid var(--ink);padding:.7rem 1rem;background:rgba(0,0,0,.03)} table.dep tr.sub form{margin:0;align-items:center} table.dep td.acts button.act[aria-expanded=true]{background:var(--ink) !important;color:#fff !important;border-color:var(--ink)} table.dep td{vertical-align:top} table.dep .ok{white-space:nowrap} table.dep td:nth-child(4),table.dep td:nth-child(5){white-space:nowrap}
 a.drill{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--ink);border-radius:4px;padding:0 .3rem;font-size:.8rem;font-weight:700;line-height:1.35} a.drill:hover{background:var(--ink);color:#fff} .moved{display:inline-block;border:1px solid var(--ink);border-radius:999px;padding:0 .55rem;font-size:.8rem;font-weight:700;white-space:nowrap} .latest{color:var(--muted);font-size:.85rem}
-table.plans td:first-child{min-width:13rem} table.plans td:nth-child(7){min-width:10rem} table.plans td:nth-child(4){white-space:nowrap}</style>"""
+table.plans td:first-child{min-width:13rem} table.plans td:nth-child(9){min-width:10rem} table.plans td:nth-child(6){white-space:nowrap} table.plans td:nth-child(3){min-width:16rem}</style>"""
 
 
 def _pull_doubt(pid: str, plant: str) -> str:
@@ -359,7 +361,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     may=reads.entering(who, PLAN_FACTS)["ok"], start=start, new_name=f"{start_name} — copy" if start_name else "",
                     all_sources=[v for v in targets if pv[v["version_id"]]["n"] == 0], default_source=(open_sources[0]["version_id"] if open_sources else None),
                     asked=asked, asked_of_me=asked_of_me, answerable=lambda r: W.sources(r["actuals_to"]),
-                    pn=lambda codes, sep: sep.join(plants.get(c, c) for c in codes), key_plants=W.key_plants(), sheet_columns=W.sheet_columns(), per=per, when=when, **ctx)
+                    pn=lambda codes, sep: sep.join(plants.get(c, c) for c in codes), key_plants=W.key_plants(), sheet_columns=W.sheet_columns(), per=per, when=when,
+                    agent=agent.offered(who), **ctx)
 
     @bp.get("/purchasing")
     def purchasing_plans():
@@ -377,20 +380,26 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         c = reads.entering(who, PLAN_FACTS)
         return None if c["ok"] else c["says"]
 
+    @bp.post("/purchasing/agent")
+    def purchasing_agent():
+        """An agent invoked on a plan of the person's own (#426 (f)): one act, one receipt — a line for each step of its script."""
+        who = who_fn(); p = _mine(who)
+        lines = agent.run(who, p)
+        made = any(x["ok"] for x in lines)
+        session.last = receipts.write("agent.run", who, f"{(agent.script() or {}).get('principal', 'an agent')} on {p['name'] if p else 'no plan'}", lines, made)
+        session.say(f"the agent worked {sum(1 for x in lines if x['ok'] and x['says'].startswith('started'))} plans from {p['name']} — {sum(1 for x in lines if not x['ok'])} refused; the receipt says each"
+                    if made else "refused: " + "; ".join(x["says"] for x in lines if not x["ok"]), made)
+        return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if p else None))
+
     @bp.post("/purchasing/new")
     def purchasing_new():
         who = who_fn(); f = request.form
         name = (f.get("name") or "").strip()
         covers = f.get("covers") or "ALL"
         plants = W.key_plants() if covers == "ALL" else [covers] if covers in W.key_plants() else []
-        no = _refused(who) or (None if name else "a plan has a name") or (None if plants else "a plan buys for a plant")
-        if no:
-            session.say("refused: " + no, False)
-            return redirect(url_for("plan.purchasing_plans") + "#new")
-        try:
-            p = W.make(who, name, f.get("source") or "", plants, f.get("start_from") or None)
-        except ValueError as e:
-            session.say(f"refused: {e}", False)
+        checks, made, p = plan_acts.start(who, who, name, f.get("source") or "", plants, f.get("start_from") or None)     # one checked act (#426 (d))
+        if not made:
+            session.say("refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
             return redirect(url_for("plan.purchasing_plans") + "#new")
         receipts.act("purchasing.plan.make", who, p["name"], True, f"made {p['name']}{' from ' + p['made_from'] if p.get('made_from') else ''}: actuals to {p['actuals_to']}, through {p['through']}, for {', '.join(plants)}")
         session.say(f"{p['name']} made — consumption copied from {reads.plan_codes().get(f.get('source'), (f.get('source'),) * 2)[1]}", True)

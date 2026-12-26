@@ -19,7 +19,7 @@ SELECT act_id::TEXT AS act_id,
        CASE WHEN fact::TEXT IN (SELECT fact FROM dims.ref_fact WHERE no_plan) AND act_process IS NOT DISTINCT FROM owning_process THEN ''
             ELSE COALESCE(version_id::TEXT, '') END AS version_id, fact::TEXT AS fact, COALESCE(place::TEXT, '') AS place, act::TEXT AS act,
        COALESCE(reason::TEXT, '') AS reason, entered_by::TEXT AS entered_by, entered_at::TEXT AS entered_at,
-       COALESCE(LOWER(by_agent::TEXT), '') IN ('true', '1', 'yes') AS by_agent,
+       entered_by::TEXT IN (SELECT principal FROM dims.agent) AS by_agent,      -- read from who made it, never passed (ambiguity #426 (b))
        fact::TEXT IN (SELECT fact FROM dims.ref_fact) AS fact_known,
        COALESCE(fact::TEXT IN (SELECT fact FROM dims.ref_fact WHERE no_plan), FALSE) AS fact_no_plan,
        act_process AS process, act_process IS NOT DISTINCT FROM owning_process AS own_process,
