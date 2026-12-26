@@ -365,6 +365,8 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     # for integrated business planning, the financial planner for financial planning
     "ibp_review_close": {"IBP_MANAGER": "prepare"}, "ibp_review_reopen": {"IBP_MANAGER": "prepare"},
     "financial_review_close": {"FINANCIAL_PLANNER": "prepare"}, "financial_review_reopen": {"FINANCIAL_PLANNER": "prepare"},
+    "profit_steered_by": {"FINANCIAL_PLANNER": "prepare"},      # who prepares the definitions of profit (ambiguity #425 (h)): the story's
+
     # what a gap costs, as facts of the object it is on: who prepares one answers for it (ambiguity #345)
     "lost_sales_material": {"PURCHASING_MANAGER": "prepare"},
     "excess_material_write_off": {"PURCHASING_MANAGER": "prepare"},
@@ -388,6 +390,27 @@ OWNED_IN_ANOTHER_PROCESS = {
     "COMMERCIAL_FINANCE": ("standard_cost", "raw_material_average_cost"),
     "HEAD_OF_DEMAND": ("revenue", "gross_revenue"),      # answers for the demand plan valued, and enters nothing of it
 }
+
+
+# The business's definitions of profit and the one it steers by (ambiguity #425 (h)): each a name and the statement lines it
+# takes in. Caldera's two are the words its delegation limits already use. **Placeholders, Fable's and not CH's** (as #343 (o)).
+_GROSS = ["gross_revenue", "returns_and_allowances", "trade_discounts", "trade_promotions_and_spend", "cost_of_goods_sold",
+          "material_variances", "labour_variances", "overhead_variances", "production_volume_variances", "inventory_and_cost_adjustments"]
+_OPERATING = _GROSS + ["freight_and_transportation", "warehousing_and_storage", "handling_and_fulfilment", "distribution_packaging",
+                       "returns_and_reverse_logistics", "personnel_costs", "premises_and_occupancy", "it_and_communications",
+                       "travel_and_entertainment", "motor_vehicle_expenses", "advertising_and_brand_marketing", "research_and_development",
+                       "professional_and_legal_fees", "insurance", "other_operating_expenses", "depreciation_ppe", "amortisation_intangibles"]
+PROFIT_DEFINITIONS = [("gross_profit", "Gross profit", _GROSS), ("operating_profit", "Operating profit", _OPERATING)]
+PROFIT_STEERED_BY = "operating_profit"
+
+
+def profit_definitions() -> list[dict]:
+    """The register of acts on the entry Profit steered by, as set up: each definition declared, then the one steered by named."""
+    by, at = "finance.manager@caldera", "2026-06-29T09:00:00"
+    rows = [{"act_id": f"PD-SETUP-{i:02d}", "act": "declare", "definition": d, "definition_name": n, "statement_lines": ";".join(ls),
+             "reason": "as set up", "set_by": by, "set_at": at} for i, (d, n, ls) in enumerate(PROFIT_DEFINITIONS, 1)]
+    return rows + [{"act_id": "PD-SETUP-STEER", "act": "steer", "definition": PROFIT_STEERED_BY, "definition_name": "", "statement_lines": "",
+                    "reason": "as set up", "set_by": by, "set_at": at}]
 
 
 def planning_roles() -> dict[str, list[dict]]:

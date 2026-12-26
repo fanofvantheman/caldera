@@ -31,6 +31,7 @@ from . import plan_list
 from . import one_table
 from . import fact_library
 from . import dimensions
+from . import profit
 from . import why_moved
 from . import exposure
 from . import dashboard
@@ -3033,6 +3034,7 @@ my_plans.register(plan, _page, _who, _ctx, _busy, session, roles)
 plan_list.register(plan, _page, _who, _ctx, _busy, session, roles)
 fact_library.register(plan, _page, _who, _ctx, _busy, session, roles)
 dimensions.register(plan, _page, _who, _busy, session)
+profit.register(plan, _page, _who, _busy, session, _run_plan, SCOPED)      # the definitions of profit (ambiguity #425)
 why_moved.register(plan, _page, _who, _ctx, _busy, session, roles)
 graph.register(plan, _page, _who, _ctx, _busy, session, roles)
 exposure.register(plan, _page, _who, _ctx, _busy, session, roles)

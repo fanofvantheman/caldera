@@ -276,3 +276,19 @@ AUDIT (name behaviour_known);
    there is asked after the run (macros/behaviours.py) */
 SELECT ord, dimension, level FROM @this_model
 WHERE NOT known OR (kept IS NULL) <> (kept_by IS NULL) OR kept NOT IN ('refused', 'done') OR says IS NULL OR trim(says) = '';
+
+AUDIT (name profit_definition_known);
+/* blocking: a definition of profit taking in no line, or a line the plan does not hold; a name another definition has; once
+   any is declared, other than exactly one steered by, or one named steered by that is not declared (ambiguity #425 (a), (b)) */
+SELECT definition, statement_line FROM @this_model
+WHERE statement_line IS NULL OR NOT line_known OR NOT name_unique OR NOT steer_declared
+   OR (SELECT COUNT(DISTINCT definition) FROM @this_model WHERE steered) <> 1;
+
+AUDIT (name gap_amount_line_known);
+/* blocking: an amount a gap is figured in standing on a line the plan does not hold (ambiguity #425 (c)) */
+SELECT amount, part, statement_line FROM @this_model WHERE NOT line_known;
+
+AUDIT (name profit_steered_not_coarse);
+/* blocking: the profit steered by cutting an amount the plan holds as one figure — it takes in some of its lines and not
+   others (ambiguity #425 (d)). Name another, or let the definition take in all of the amount's lines or none */
+SELECT definition, amount, part FROM @this_model WHERE steered AND reading = 'too coarse';

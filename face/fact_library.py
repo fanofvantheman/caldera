@@ -227,7 +227,12 @@ def _load() -> dict:
     people: dict[tuple, list[str]] = {}
     for a in q("select distinct fact, type_code, person, site from dims.planning_authority where level = 'prepare' order by person"):
         people.setdefault((a["fact"], a["type_code"]), []).append(a["person"] + (f" at {a['site']}" if a.get("site") else ""))
-    measures = {m["measure"]: m for m in q("select * from dims.ref_gap_measure")}
+    # what a fact is valued in, in words (ambiguity #425 (e)): the profit steered by — whichever definition the business names —
+    # working capital, or its own money
+    steered = (q("select measure_name from dims.ref_gap_measure where steered") or [{}])[0].get("measure_name")
+    measures = {"steered": {"measure": "steered", "stock": False, "measure_name": f"the profit steered by ({steered.lower()})" if steered else "the profit steered by — none named yet"},
+                "working_capital": {"measure": "working_capital", "stock": True, "measure_name": "working capital"},
+                "own_money": {"measure": "own_money", "stock": False, "measure_name": "its own money"}}
     limits = {l["fact"]: l for l in q("select * from dims.ref_delegation_limit")}      # by fact (ambiguity #383 (a))
     responses = q("select * from dims.ref_response order by ord")
     grid = q("select relation, label, unit, rollup_says, grid_label from plan.ref_grid_measure order by grid, ord")

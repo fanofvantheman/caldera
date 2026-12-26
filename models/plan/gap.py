@@ -5,7 +5,8 @@ The three outcomes of the Material balance name it as their figures (dims.ref_fa
 is written when a plan closes and read back unchanged (calc/held.py). Whose decision a gap is is not held: it is read from
 the limits when asked. Product and customer are empty for the two outcomes that have none. Finished stock passing its life
 unsold (ambiguity #384 (e)) is worked from the inventory flow for every plan that has one (`calc.gaps.past_life`): a product
-at a stocking point, no input material, the stocking point in `plant_code`."""
+at a stocking point, no input material, the stocking point in `plant_code`. `amount_kind`, `net_sales` and `cost` say which
+amount a row is and, for a sale lost, its two parts (ambiguity #425 (c)); `measure` what the fact is valued in."""
 from __future__ import annotations
 
 import re
@@ -18,7 +19,7 @@ from sqlmesh import ExecutionContext, model
 from calc.gaps import figures, past_life
 
 COLUMNS = {"version_id": "TEXT", "fact": "TEXT", "input_code": "TEXT", "plant_code": "TEXT", "material_code": "TEXT", "account_code": "TEXT",
-           "period": "TEXT", "quantity": "DOUBLE", "measure": "TEXT", "amount": "DOUBLE"}
+           "period": "TEXT", "quantity": "DOUBLE", "measure": "TEXT", "amount": "DOUBLE", "amount_kind": "TEXT", "net_sales": "DOUBLE", "cost": "DOUBLE"}
 READS = ["plan.material_stock", "plan.finance_plan", "plan.production_requirement", "plan.bill_in_use_act", "plan.allocation_act", "dims.ref_bom", "dims.ref_bill",
          "dims.ref_key_material", "dims.ref_customer_class", "dims.ref_product_class", "dims.ref_cut_order", "dims.ref_cover_held", "dims.ref_fact",
          "plan.inventory_flow", "plan.standard_cost", "dims.ref_route"]

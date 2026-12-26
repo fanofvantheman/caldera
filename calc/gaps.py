@@ -13,6 +13,12 @@ Every figure is read from the plan as it stands, so it is net of what the plan a
 (#343 (g2)): what the gap costs settled at its own object, nothing else in the plan moved. Figures overlap across objects
 and are not added. Costs are below zero, working capital held above zero.
 
+Each row says which amount it is (`amount_kind`, ambiguity #425 (c)): `sale_lost` — its net sales and its cost held apart
+(`net_sales`, `cost`, each as its effect on profit: the net sales lost below zero, the cost not spent above), `amount` their
+sum; `write_off` — excess, and finished stock past its life; `above_cover` — a balance. The statement lines each stands on are
+declared as data (dims.ref_gap_amount); which profit a gap is read in is the business's (dims.profit_definition), so `measure`
+says only what the fact is valued in: the profit steered by, or working capital.
+
 A fourth kind is on no object of the graph (ambiguity #384 (e), (g)): `past_life`, finished stock passing its life unsold
 — cases of a product at a stocking point in the period its life ends, read off the flow by age (calc/inventory.py
 `aged`), valued at the standard cost, in gross profit (`past_life`). Its rows have a product and a stocking point and no
@@ -118,7 +124,8 @@ def level(readings: list[tuple[str, float]], limits: dict[str, tuple[float, floa
 
 
 def worked(by: dict[str, list[float]], measures: list[dict]) -> dict[str, list[float]]:
-    """The measures worked from others (operating profit: gross profit + opex + depreciation, costs below zero)."""
+    """The measures worked from others, where one is (none since ambiguity #425 (e): the business's definitions are each their
+    own lines)."""
     out = dict(by)
     for m in measures:
         if m.get("worked_from"):
@@ -145,12 +152,12 @@ def world(read, version: str) -> dict:
                          from plan.finance_plan where version_id = ? and material_code in (select parent_material from dims.ref_bom
                          where component_material in (select input_code from dims.ref_key_material)) group by 1, 2, 3""", version):
             if r["c"]:
-                fin.setdefault((r["material_code"], r["period"]), []).append((r["account_code"], float(r["c"]), float(r["s"] or 0) - float(r["k"] or 0)))
+                fin.setdefault((r["material_code"], r["period"]), []).append((r["account_code"], float(r["c"]), float(r["s"] or 0), float(r["k"] or 0)))
     avg = {}
     for (m, _), xs in fin.items():
         a = avg.setdefault(m, {})
-        for acc, c, gp in xs:
-            e = a.setdefault(acc, [0.0, 0.0]); e[0] += c; e[1] += gp
+        for acc, c, ns, k in xs:
+            e = a.setdefault(acc, [0.0, 0.0, 0.0]); e[0] += c; e[1] += ns; e[2] += k
     return {"bom": bom, "fin": fin, "avg": avg,
             "ccls": {r["account_code"]: r["customer_class"] for r in read("select account_code, customer_class from dims.ref_customer_class")},
             "pcls": {r["material_code"]: r["product_class"] for r in read("select material_code, product_class from dims.ref_product_class")}}
@@ -178,11 +185,12 @@ def demand_lines(w: dict, plant: str, material: str, periods: list[str], product
                 continue
             bill = held.get((m, p))
             per_case = per_bill.get((m, bill), 0.0) if bill else std[m]
-            xs = w["fin"].get((m, p)) or [(acc, c, gp) for acc, (c, gp) in (w["avg"].get(m) or {}).items()]
-            tot = sum(c for _, c, _ in xs)
-            for acc, c, gp in xs:
+            xs = w["fin"].get((m, p)) or [(acc, c, ns, k) for acc, (c, ns, k) in (w["avg"].get(m) or {}).items()]
+            tot = sum(x[1] for x in xs)
+            for acc, c, ns, k in xs:
                 if tot > 0 and c > 0:
-                    out.setdefault(p, []).append({"product": m, "account": acc, "cases": made * c / tot, "per_case": per_case, "gp_case": gp / c,
+                    out.setdefault(p, []).append({"product": m, "account": acc, "cases": made * c / tot, "per_case": per_case, "gp_case": (ns - k) / c,
+                                                  "ns_case": ns / c, "cost_case": k / c,
                                                   "customer_class": w["ccls"].get(acc), "product_class": w["pcls"].get(m)})
     return out
 
@@ -216,9 +224,12 @@ def figures(read, version: str, balance: list[dict], own: dict | None = None) ->
     for r in balance:
         by_mp.setdefault((r["input_code"], r["plant_code"]), []).append(r)
     out = []
-    row = lambda kind, mat, pl, period, quantity, measure, amount, product=None, customer=None: out.append(
+    row = lambda kind, mat, pl, period, quantity, measure, amount, product=None, customer=None, amount_kind=None, net_sales=None, cost=None: out.append(
         {"kind": kind, "input_code": mat, "plant_code": pl, "material_code": product, "account_code": customer, "period": period,
-         "quantity": quantity, "measure": measure, "amount": amount})
+         "quantity": quantity, "measure": measure, "amount": amount, "amount_kind": amount_kind, "net_sales": net_sales, "cost": cost})
+
+    def lost(mat, pl, period, l, c):           # a sale lost: its net sales and its cost held apart, each as its effect on profit (#425 (c))
+        row("short", mat, pl, period, c, "steered", -l["gp_case"] * c, l["product"], l["account"], "sale_lost", -l["ns_case"] * c, l["cost_case"] * c)
     for (mat, pl), rs in sorted(by_mp.items()):
         rs = sorted(rs, key=lambda r: r["period"])
         idx = {r["period"]: i for i, r in enumerate(rs)}
@@ -234,7 +245,7 @@ def figures(read, version: str, balance: list[dict], own: dict | None = None) ->
                 for l in ls:
                     if tot and lost > 1e-9:
                         c = l["cases"] / tot * lost
-                        row("short", mat, pl, p, c, "gross_profit", -l["gp_case"] * c, l["product"], l["account"]); costed.add(p)
+                        lost(mat, pl, p, l, c); costed.add(p)
         for i, r in enumerate(rs):
             if sf[i] > 1e-9:
                 ls = [l for l in lines.get(r["period"], []) if (l["product"], r["period"]) not in shared]
@@ -242,18 +253,18 @@ def figures(read, version: str, balance: list[dict], own: dict | None = None) ->
                 scale = (float(r.get("requirement") or 0) / drawn) if drawn > 1e-9 and r.get("requirement") else 1.0
                 ls = [{**l, "per_case": l["per_case"] * scale} for l in ls]      # the lines draw what the balance requires
                 for l, c in cut(sf[i], ls, order):
-                    row("short", mat, pl, r["period"], c, "gross_profit", -l["gp_case"] * c, l["product"], l["account"]); costed.add(r["period"])
+                    lost(mat, pl, r["period"], l, c); costed.add(r["period"])
                 if r["period"] not in costed:
-                    row("short", mat, pl, r["period"], None, "gross_profit", 0.0)
+                    row("short", mat, pl, r["period"], None, "steered", 0.0, amount_kind="sale_lost", net_sales=0.0, cost=0.0)
         for r in rs:
             if float(r.get("excess_value") or 0.0) > 0.5:
-                row("excess", mat, pl, r["period"], float(r.get("excess_quantity") or 0.0), "gross_profit", -float(r["excess_value"]))
+                row("excess", mat, pl, r["period"], float(r.get("excess_quantity") or 0.0), "steered", -float(r["excess_value"]), amount_kind="write_off")
         wc = held_above(rs, cover.get((mat, pl)))
         for i, r in enumerate(rs):
             if wc[i] > 0.5:
                 q = float(r.get("closing_quantity") or 0.0)
                 cost = (float(r["closing_value"]) / q) if q > 1e-9 and r.get("closing_value") is not None else 0.0
-                row("above_cover", mat, pl, r["period"], wc[i] / cost if cost else None, "working_capital", wc[i])
+                row("above_cover", mat, pl, r["period"], wc[i] / cost if cost else None, "working_capital", wc[i], amount_kind="above_cover")
     return out
 
 
@@ -281,5 +292,6 @@ def past_life(read, version: str) -> list[dict]:
     for r in rows:
         c, q = cost(r["material_code"], int(r["fiscal_year"])), float(r["past_life"])
         out.append({"kind": PAST_LIFE, "input_code": None, "plant_code": r["node_code"], "material_code": r["material_code"], "account_code": None,
-                    "period": r["period"], "quantity": q, "measure": "gross_profit", "amount": -q * c if c is not None else None})
+                    "period": r["period"], "quantity": q, "measure": "steered", "amount": -q * c if c is not None else None, "amount_kind": "write_off",
+                    "net_sales": None, "cost": None})
     return out

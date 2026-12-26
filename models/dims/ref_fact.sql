@@ -23,7 +23,10 @@
      financial  what it is in money, where no measure values it — a quantity's total value, a rate's unit (ambiguity #359); the
                 rate a quantity's value is worked at is no word here but a relation, valued_at (dims.ref_fact_relation, #374);
                 'none': it has no reading in money; null: not said yet — read from its figure where one is tied, as physical
-     valued_in  the measure it is valued in (dims.ref_gap_measure); null: not valued, or not said yet
+     valued_in  what it is valued in (ambiguity #425 (e)): 'steered' — the profit the business steers by, whichever definition is
+                named (dims.profit_definition), so naming another re-values the fact and rewrites none; 'own_money' — a fact
+                whose own money is one line, valued in that money whatever is steered by; 'working_capital' — a balance;
+                null: not valued, or not said yet
      gap_kind   for a fact for consumption, the kind of gap calc/gaps.py works it as (its figures: plan.gap); the Material balance judges
                 three of them, and `past_life` (finished stock passing its life, ambiguity #384 (e)) is on no object of the graph
    Where a fact's figures are held is dims.ref_fact_figure; what it is held by, and the grain in words worked from that,
@@ -117,7 +120,9 @@ WITH t AS (SELECT * FROM (VALUES
   ('ibp_review_close',         'Closing an IBP review',                 'administrative', NULL, 93, 'ibp', NULL),
   ('ibp_review_reopen',        'Reopening an IBP review',               'administrative', NULL, 94, 'ibp', NULL),
   ('financial_review_close',   'Closing the finance review',            'administrative', NULL, 95, 'financial', NULL),
-  ('financial_review_reopen',  'Reopening the finance review',          'administrative', NULL, 96, 'financial', NULL)
+  ('financial_review_reopen',  'Reopening the finance review',          'administrative', NULL, 96, 'financial', NULL),
+  -- administrative (ambiguity #425 (b)): the business's definitions of profit, and the one it steers by
+  ('profit_steered_by',        'Profit steered by',                     'administrative', NULL, 97, 'financial', NULL)
 ) AS t (fact, fact_name, kind, right_verb, ord, process, function)),
 s AS (SELECT * FROM (VALUES
   ('baseline_volume',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer would buy of each product in each period with nothing planned on top: the forecasting system''s run for the accounts it sends, our own calculation from history for the rest.'),
@@ -137,7 +142,7 @@ s AS (SELECT * FROM (VALUES
   ('purchase_prices',          'atomic', 'none', '$ a unit of the material', NULL, NULL, 'The price paid for a key raw material at a plant in a period.'),
   ('overflow_storage_rates',   'atomic', 'none', NULL, NULL, NULL, 'What a pallet a week of storage costs at each site in each class of storage, where stock overflows what the site holds of its own.'),
   ('storage_capacity',         'atomic', NULL, 'none', NULL, NULL, 'The pallet positions each site has in each class of storage.'),
-  ('finished_stock_past_life', 'consumption', NULL, NULL, 'gross_profit', 'past_life', 'Finished goods at each stocking point whose life ends before they are sold, counted in the period it ends. Shown, never written off: the cases stay in the stock and are shipped later.'),
+  ('finished_stock_past_life', 'consumption', NULL, NULL, 'steered', 'past_life', 'Finished goods at each stocking point whose life ends before they are sold, counted in the period it ends. Shown, never written off: the cases stay in the stock and are shipped later.'),
   ('shrinkage_volume',         'atomic', NULL, 'none', NULL, NULL, 'The stock expected to be lost in store, by material, site and period.'),
   ('shrinkage_expense',        'consumption', 'none', '$', NULL, NULL, 'The cost of the stock lost in store, by entity and period.'),
   ('factory_headcount',        'atomic', NULL, 'none', NULL, NULL, 'The positions each plant runs with, by role and period.'),
@@ -156,25 +161,26 @@ s AS (SELECT * FROM (VALUES
   ('intercompany_material_sales', 'calculated', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
   ('material_write_offs',      'atomic', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),
   ('supply_contracts',         'atomic', NULL, NULL, NULL, NULL, 'What has been agreed with each supplier of a key raw material, and where it delivers.'),
-  ('transfer_freight',         'atomic', 'none', NULL, 'opex', NULL, 'What each transfer between plants costs to move: the pallets moved at the lane''s rate, or what logistics typed over it.'),
+  ('transfer_freight',         'atomic', 'none', NULL, 'own_money', NULL, 'What each transfer between plants costs to move: the pallets moved at the lane''s rate, or what logistics typed over it.'),
   ('bills_in_use',             'atomic', 'the component''s unit a case', '$ a case', NULL, NULL, 'The bill of materials each product runs on at each plant in each period: its primary bill, or another bill of the product.'),
   ('expected_supply',          'atomic', 'the material''s unit', 'none', NULL, NULL, 'The quantity now expected from each piece of contracted ground, and when, as last estimated.'),
   ('bills_of_materials',       'atomic', NULL, 'none', NULL, NULL, 'What a unit of each material made takes of each key component at each plant, by bill: a case of a product, or a unit of a material made from another. A component made at the plant has a bill of its own, so a product is read down to what is bought.'),
   ('supply_allocation',        'atomic', NULL, 'none', NULL, NULL, 'What a key raw material at a plant is given to in a period: made into another material, packed beyond demand, shared among the products that take it where there is not enough for all, or sold.'),
   ('customer_class',           'atomic', 'none', 'none', NULL, NULL, 'The class of each customer, A to D: the order a shortage is cut in.'),
   ('product_class',            'atomic', 'none', 'none', NULL, NULL, 'The class of each product, A to D: the order a shortage is cut in.'),
-  ('lost_sales_material',      'consumption', NULL, NULL, 'gross_profit', 'short',       'The sales lost because a key raw material is not at the plant when production needs it.'),
-  ('excess_material_write_off','consumption', NULL, NULL, 'gross_profit', 'excess',      'Key raw material that will pass its life unused and be written off.'),
+  ('lost_sales_material',      'consumption', NULL, NULL, 'steered', 'short',       'The sales lost because a key raw material is not at the plant when production needs it.'),
+  ('excess_material_write_off','consumption', NULL, NULL, 'steered', 'excess',      'Key raw material that will pass its life unused and be written off.'),
   ('stock_above_cover',        'consumption', NULL, NULL, 'working_capital', 'above_cover', 'Key raw material held beyond the cover the business declares.'),
-  ('lost_sales',               'consumption', 'cases', NULL, 'gross_profit', NULL, 'The sales lost, for whichever reason: a case lost is counted once, though it is lost for want of material and of production both.'),
-  ('lost_sales_production',    'consumption', 'cases', '$', 'gross_profit', NULL,          'The sales lost because a plant cannot make what is asked of it.'),
+  ('lost_sales',               'consumption', 'cases', NULL, 'steered', NULL, 'The sales lost, for whichever reason: a case lost is counted once, though it is lost for want of material and of production both.'),
+  ('lost_sales_production',    'consumption', 'cases', '$', 'steered', NULL,          'The sales lost because a plant cannot make what is asked of it.'),
   ('ibp_roles_setup',          'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of integrated business planning.'),
   ('financial_roles_setup',    'set_up', 'none', 'none', NULL, NULL, 'Who sets up the planning roles of financial planning.'),
   ('delegation_limits',        'set_up', 'none', '$', NULL, NULL, 'How far the role that answers for a fact, and the review the fact belongs to, may settle a gap on it alone.'),
   ('ibp_review_close',         'set_up', 'none', 'none', NULL, NULL, 'Who closes a review of integrated business planning, which approves everything in it.'),
   ('ibp_review_reopen',        'set_up', 'none', 'none', NULL, NULL, 'Who reopens a closed review of integrated business planning, and every review resting on it.'),
   ('financial_review_close',   'set_up', 'none', 'none', NULL, NULL, 'Who closes the finance review, which approves everything in it.'),
-  ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.')
+  ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.'),
+  ('profit_steered_by',        'set_up', 'none', 'none', NULL, NULL, 'The definitions of profit the business declares — each the statement lines it takes in — and the one it steers by.')
 ) AS s (fact, category, physical, financial, valued_in, gap_kind, says)),
 -- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
@@ -210,5 +216,5 @@ SELECT t.fact, t.fact_name,
        s.valued_in, s.gap_kind, m.pnl_line, m.pnl_line IS NULL OR m.pnl_line IN (SELECT pnl_line FROM dims.ref_pnl_line) AS pnl_line_known,
        CASE WHEN t.kind = 'administrative' THEN NULL ELSE t.fact IN (SELECT fact FROM n) END AS no_plan,
        (SELECT COUNT(*) FROM n WHERE n.fact NOT IN (SELECT fact FROM t)) = 0 AS no_plan_listed_known,
-       s.fact IS NOT NULL AS shaped, (s.valued_in IS NULL OR s.valued_in IN (SELECT measure FROM dims.ref_gap_measure)) AS valued_known
+       s.fact IS NOT NULL AS shaped, (s.valued_in IS NULL OR s.valued_in IN ('steered', 'own_money', 'working_capital')) AS valued_known
 FROM t LEFT JOIN s USING (fact) LEFT JOIN m USING (fact)

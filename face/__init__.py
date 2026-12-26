@@ -268,6 +268,7 @@ PROCESSES = [
                 Tab("fp_versions", "Plans", "plan.versions", {"via": "finplan"}, verbs=VERSION_VERBS + FIN_READ),
                 Tab("fp_history", "Change history", "plan.change_history", {"via": "finplan"}, verbs=VERSION_VERBS + FIN_READ, uses=("version",))]),
             Section("fp_reviews", "Reviews", "plan.reviews", {"via": "finplan"}, uses=("version",), verbs=facts("financial_review_close", "financial_review_reopen") + FIN_READ),
+            Section("fp_profit", "Profit steered by", "plan.profit", {"via": "finplan"}, verbs=facts("profit_steered_by") + FIN_READ),
             Section("fp_workflow", "Workflow", "plan.workflow", {"via": "finplan"}, uses=("version",),
                     verbs=["schedule.line.enter", "headcount.enter", "capex.project.enter", "overlay.finance.enter", "review.opex.close", "read.proof"]),
             Section("slots", "Where each number comes from", "plan.slots", verbs=FIN_READ),
