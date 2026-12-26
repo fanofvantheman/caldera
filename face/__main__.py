@@ -405,8 +405,31 @@ def _head(who: str, held: set[str]) -> str:
                  series=series, chart=dashboard.chart(series, fy), mine=_mine(who, held), actions=actions)
 
 
+# The development map is the home page for now (CH, 2026-12-26): the kinds of object in the solution on one page, with how
+# clear and how complete each is. It is a working picture kept beside the build, not in it, so it is read from there and a
+# copy of the build without that folder opens home as it was. What each person is expected to do today is one link away.
+DEV_MAP = pathlib.Path(__file__).resolve().parents[2] / "20_working" / "object_kinds.html"
+HOME_MAP = """<p class="hint">The development map is the home page for now · <a href="{{ url_for('plan.home', mine=1) }}">what the processes you reach expect of you today</a></p>
+<div id="devmap" style="overflow:hidden"><iframe src="{{ url_for('plan.development_map') }}" title="Development map" style="width:1672px;height:1600px;border:0;transform-origin:0 0"></iframe></div>
+<script>(function () {  // the picture is drawn 1672 wide: scale it down to the room there is, never up
+  var box = document.getElementById('devmap'), f = box.firstElementChild;
+  function fit() { var k = Math.min(1, box.clientWidth / 1672); f.style.transform = 'scale(' + k + ')'; box.style.height = Math.ceil(f.offsetHeight * k) + 'px'; }
+  f.addEventListener('load', function () { f.style.height = f.contentDocument.body.offsetHeight + 'px'; fit(); });
+  window.addEventListener('resize', fit); fit();
+})();</script>"""
+
+
+@plan.get("/development-map")
+def development_map():
+    if not DEV_MAP.exists():
+        return redirect(url_for("plan.home"))
+    return DEV_MAP.read_text(encoding="utf-8")
+
+
 @plan.get("/")
 def home():
+    if DEV_MAP.exists() and "mine" not in request.args:
+        return _page(HOME_MAP, title="Home", active=None, width="none")
     try:
         who = _who(); held = held_of(who)
         if "demand.plan.submit" in held:
