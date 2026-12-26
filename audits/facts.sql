@@ -57,15 +57,17 @@ SELECT plan, process, version_kind, read_against FROM @this_model WHERE NOT proc
 
 AUDIT (name fact_plan_row_known);
 /* blocking: how a plan comes by a fact said of a fact or a plan the build does not have, or of an entry that is set-up; in a
-   word that is none of taken, worked and allocated; in a plan of the fact's own process, anything but taken — there it is
-   the source unless that plan takes it from another; a taken fact that does not say whether it is adjusted there or what
+   word that is none of taken, worked, allocated and source; in a plan of the fact's own process, anything but taken, source
+   or worked — there its category says which unless that plan takes it from another or says the other (ambiguity #424 (b)); a
+   source or worked in a plan of another process; a taken fact that does not say whether it is adjusted there or what
    it is taken from, or anything else that does; a fact taken from the plan itself or from one not in the list (ambiguity
    #398 (c)); an allocation naming no basis, one the register does not declare, or itself (#395 (c)); a weight named for a
    fact that is not taken, or a weight this fact does not value (#396 (d)) */
 SELECT fact, plan, comes_by FROM @this_model
 WHERE NOT fact_known OR NOT plan_known OR kind = 'administrative'
-   OR comes_by NOT IN ('taken', 'worked', 'allocated')
-   OR (own_process AND comes_by <> 'taken')
+   OR comes_by NOT IN ('taken', 'worked', 'allocated', 'source')
+   OR (own_process AND comes_by NOT IN ('taken', 'source', 'worked'))
+   OR (NOT own_process AND comes_by = 'source')
    OR (comes_by = 'taken') <> (adjusted IS NOT NULL)
    OR (comes_by = 'taken') <> (taken_from IS NOT NULL) OR NOT from_known OR taken_from = plan
    OR (comes_by = 'allocated') <> (basis_fact IS NOT NULL) OR NOT basis_known OR basis_fact = fact
@@ -183,8 +185,10 @@ SELECT fact FROM @this_model WHERE NOT no_plan_listed_known OR (no_plan AND kind
 
 AUDIT (name fact_act_known);
 /* blocking: an act on a fact the plan does not have, or an act that is none the workflow knows — push, so far (ambiguity #377 (b));
-   an act carrying no plan on a fact each plan holds its own of (ambiguity #386 (e)) */
-SELECT act_id, fact, act FROM @this_model WHERE NOT fact_known OR act NOT IN ('push') OR (version_id = '' AND NOT fact_no_plan);
+   an act carrying no plan on a fact each plan holds its own of (ambiguity #386 (e)), or made in another process (#424 (c)); an
+   act made in a process the list does not have */
+SELECT act_id, fact, act FROM @this_model WHERE NOT fact_known OR act NOT IN ('push') OR (version_id = '' AND NOT (fact_no_plan AND own_process))
+   OR NOT COALESCE(process_known, FALSE);
 
 AUDIT (name review_act_known);
 /* blocking: a review closed or reopened by an act that is neither (ambiguity #377 (f)) */

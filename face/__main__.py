@@ -1292,9 +1292,9 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
         reading = "finance"                              # the reading of money is not offered on the cost of a case (DEC-20261116-01 point 7)
     tab_parts = TAB_PARTS.get(measure, [])
     part = page.get("part") if per_case and page.get("part") in dict(tab_parts) else (tab_parts[0][0] if tab_parts else "unit_cost")
-    kind = v.get("version_kind")                         # a right held for one kind of plan opens the grid on that kind only
-    may, is_open = roles.may(who, "overlay.finance.enter", kind=kind), v.get("status") == "open"
-    may_type = {m: bool(rules[m]["verb"]) and roles.may(who, rules[m]["verb"], kind=kind) for m in lines}
+    # who types Finance's figures is who owns, in financial planning, the fact each pushes (ambiguity #424 (d)); no right gates it
+    may_type = {m: m in FIN_FACT and _fin_owns(who, m) for m in lines}
+    may, is_open = any(_fin_owns(who, m) for m in FIN_FACT), v.get("status") == "open"
     editable = bool(version) and may and is_open and reading == "finance" and may_type.get(measure, False) and measure in rules and bool(rules[measure]["breakback"])     # a tab takes input in its own measure only
     kids = dict(_once(reads.material_tree_under)(fm))
     # a category's detail on screen: each product followed by its materials, so the selection is the node and what is
@@ -1524,7 +1524,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
             "from": vp["from"], "n_actual": len(vp["actual"]), "n_plan": len(vp["plan"]), "through": vp["through"], "past_fy": len(periods) - len(in_fy),
             "n_quarters": len(qcols), "quarters_through": q_periods[-1] if q_periods else None,
             "any_built": any(r["built"] for r in rows) or any(s == "built" for s in decl.values()),
-            "editable": editable, "may": may, "open": is_open, "status": v.get("status", "unknown"), "holders": _once(reads.holders)("overlay.finance.enter"),
+            "editable": editable, "may": may, "open": is_open, "status": v.get("status", "unknown"), "holders": [_fin_owner_said()],
             "post_keep": {**page, "version": version or "", "fy": fy}, "live_context": {"page": {**page, "version": version or "", "fy": fy}},
             "undo": _step_says(wc.history.done[-1]) if wc and wc.history.can_undo() else None, "toast": toast,
             "unsaved_n": len(wc.typed) if wc else 0, "unsaved_here": sum(1 for t in (wc.typed if wc else []) if grid is not None and grid.accounts_under.get(t.customer, set()) <= grid.accounts_under.get(fc, set())), "say": say,
@@ -1569,8 +1569,6 @@ def _back(f) -> str:
 
 def _cell_refusal(who: str, version: str, v: dict, fc: str, node: str, period: str, measure: str, value: float | None, raw) -> str | None:
     """Why a figure cannot go into the working copy — the same rules a save is held to, judged as it is typed."""
-    if not roles.may(who, "overlay.finance.enter", kind=v.get("version_kind")):
-        return f"{who} does not hold {said('overlay.finance.enter')}{reads.for_kind(roles, who, 'overlay.finance.enter', v)} — Finance's figures are typed by {', '.join(reads.holders('overlay.finance.enter'))}"
     if v.get("status") != "open":
         return f"{version} is {v.get('status', 'unknown')} — nothing is typed on it"
     if fc not in {c["code"] for c in reads.finance_customer_nodes()}:
@@ -1578,8 +1576,10 @@ def _cell_refusal(who: str, version: str, v: dict, fc: str, node: str, period: s
     rule = finance_live.rules().get(measure)
     if not rule or not rule["breakback"]:
         return f"{measure} is not typed" + (f" — {rule['label'].lower()} = {rule['formula_says']}" if rule and rule["formula_says"] else "")
-    if not roles.may(who, rule["verb"], kind=v.get("version_kind")):
-        return f"{who} does not hold {said(rule['verb'])} — {rule['label'].lower()} is typed by {', '.join(reads.holders(rule['verb']))}"
+    if measure in FIN_FACT and not _fin_owns(who, measure):      # who owns the fact it pushes in financial planning (ambiguity #424 (d))
+        return f"{rule['label'].lower()} pushes {FIN_FACT_NAME[measure]} in financial planning, which is owned by {reviews.owner_named(FIN_FACT[measure], 'financial')}"
+    if measure in FIN_FACT and (shut := reviews.closed_says(version, FIN_FACT[measure], "financial")):
+        return shut
     if not reads.material_node(node):
         return f"{node} is not a node of the material structure"
     vp = reads.version_periods(version)
@@ -1597,6 +1597,35 @@ def _cell_refusal(who: str, version: str, v: dict, fc: str, node: str, period: s
 
 
 FIN_MAX = {"volume": 100_000_000, "price": 100_000}       # one figure: cases at a node in a period; net per case
+# what a figure typed on Finance's grid pushes, in financial planning (ambiguity #424 (d)): a volume the demand forecast, a price the
+# prices — each owned there by financial planning's owner of the fact, and refused while the finance review is closed in the plan
+FIN_FACT = {"volume": "demand_forecast", "price": "sales_prices"}
+FIN_FACT_NAME = {"volume": "the sales demand forecast", "price": "the sales prices"}
+
+
+def _fin_owns(who: str, measure: str) -> bool:
+    return bool(reviews.owner_places(who, FIN_FACT[measure], "financial"))
+
+
+def _fin_owner_said() -> str:
+    return reviews.owner_named(FIN_FACT["volume"], "financial")
+
+
+def _fin_pushes(who: str, version: str, measures: set[str], reason: str) -> None:
+    """A save, or the release of one, is a push in financial planning of each fact a figure in it was typed for (#424 (d))."""
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    for m in sorted(x for x in measures if x in FIN_FACT):
+        places = reviews.owner_places(who, FIN_FACT[m], "financial") or [""]
+        reviews.pushed(version, FIN_FACT[m], places[0], who, reason, stamp, process="financial")
+
+
+def _fin_checks(who: str, version: str, measures: set[str]) -> list[dict]:
+    """Who owns each fact the figures push in financial planning, and that the review it answers to there is open."""
+    out = []
+    for m in sorted(x for x in measures if x in FIN_FACT):
+        out.append(reviews.owns_check(who, FIN_FACT[m], "financial", what=f"{FIN_FACT_NAME[m]} in financial planning"))
+        out.append(reviews.check_open(version, FIN_FACT[m], "financial"))
+    return out
 
 
 @plan.post("/finance/cell")
@@ -1771,16 +1800,16 @@ def finance_save():
     """One save: every figure in the person's working copy, under one reason, as one file — each figure as typed and
     where, and the cells it wrote at account × material × period, which are what stand — then released: the run scoped to
     Finance's part of the plan (the whole run when another file is waiting). Nothing here touches the demand stack."""
-    f = request.form; who = _who(); verb = "overlay.finance.enter"; page = _page_args(f)
+    f = request.form; who = _who(); page = _page_args(f)
     version = page.get("version") or reads.default_version(); v = reads.version(version) or {}
     reason = f.get("reason_code", ""); note = (f.get("note") or "").strip()
     reasons = {r["reason_code"]: r for r in reads.finance_reasons()}
     with finance_live.COPIES.lock(who):        # a figure still being applied lands before the copy is read
         wc = finance_live.working_copy(who, version, FINANCE)
         n = len(wc.typed) if wc else 0
-        may = roles.may(who, verb, kind=v.get("version_kind"))
+        measures = {t.measure for t in wc.typed} if wc else set()
         checks = [
-            {"check": "who may type", "ok": may, "says": f"{who} holds {said(verb)}" if may else f"{who} does not hold {said(verb)} — Finance's figures are typed by {', '.join(reads.holders(verb))}"},
+            *_fin_checks(who, version, measures),      # a save is a push in financial planning (ambiguity #424 (d))
             {"check": "version open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
             {"check": "something to save", "ok": n > 0, "says": f"{n} figure{'s' if n != 1 else ''} typed and not saved" if n else "nothing typed since the last save"},
             {"check": "a reason we know", "ok": reason in reasons, "says": reasons[reason]["description"] if reason in reasons else f"{reason or 'no reason'} is not one of Finance's reasons"},
@@ -1791,6 +1820,7 @@ def finance_save():
         stamp = dt.datetime.now(); save_id = f"FS-{stamp.strftime('%Y%m%d-%H%M%S-%f')}"
         if placed:
             FINANCE.place(finance_live.rows_for_save(wc, save_id, stamp, who, reason, note), who)
+            _fin_pushes(who, version, measures, f"{save_id} saved on Finance's grid")
             finance_live.discard(who, version)
     session.last = receipts.write("finance.save", who, save_id, checks, placed)
     if not placed:
@@ -1806,12 +1836,12 @@ def finance_save():
 def finance_release():
     """Release a save whole: its figures return to the demand plan (or, where built, are gone) — and carried into the plan
     at once, by the same run a save makes."""
-    f = request.form; who = _who(); sid = f.get("save_id", ""); verb = "overlay.finance.enter"; page = _page_args(f)
+    f = request.form; who = _who(); sid = f.get("save_id", ""); page = _page_args(f)
     version = page.get("version") or reads.default_version(); v = reads.version(version) or {}
     s = reads.finance_save(sid)
-    may = roles.may(who, verb)
+    measures = {r["measure"] for r in q("select distinct measure from plan.finance_edit where save_id = ?", sid)} if s else set()
     checks = [
-        {"check": "who may release", "ok": may, "says": f"{who} holds {said(verb)}" if may else f"{who} does not hold {said(verb)}"},
+        *_fin_checks(who, version, measures),          # the release of a save is a push too (ambiguity #424 (d))
         {"check": "save on file", "ok": bool(s and s["version_id"] == version), "says": f"{sid} on {version}" if s and s["version_id"] == version else f"{sid} is not on {version}"},
         {"check": "not already released", "ok": bool(s and not s["released"]), "says": "stands" if s and not s["released"] else "already released"},
         {"check": "version open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
@@ -1820,6 +1850,7 @@ def finance_release():
     if placed:
         FINANCE.place([{"edit_id": f"FR-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}", "action": "release", "withdraws": sid, "version_id": version,
                         "entered_by": who, "entered_on": dt.datetime.now().isoformat(timespec="microseconds")}], who)
+        _fin_pushes(who, version, measures, f"{sid} released on Finance's grid")
     session.last = receipts.write("finance.release", who, sid, checks, placed)
     if not placed:
         session.say("release refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)

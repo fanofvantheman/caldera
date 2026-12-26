@@ -122,6 +122,16 @@ w AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('transfer_freight',          'site',             'plant',            'from_plant',     'add', 'from'),
   ('transfer_freight',          'site',             'plant',            'to_plant',       'add', 'to'),
   ('transfer_freight',          'period',           'period',           'period',         'add', NULL),
+  -- financial planning's typed figures (ambiguity #424 (e)): the schedule by entity, cost centre, GL account and period; the capital
+  -- plan by entity, cost centre, period and the item — a dimension only it has, its members the items entered
+  ('operating_expenses',        'entity',           'entity',           'entity_code',    'add', NULL),
+  ('operating_expenses',        'cost_centre',      'cost centre',      'cost_centre_code', 'add', NULL),
+  ('operating_expenses',        'gl_account',       'GL account',       'account_code',   'add', NULL),
+  ('operating_expenses',        'period',           'period',           'period',         'add', NULL),
+  ('capital_plan',              'entity',           'entity',           'entity_code',    'add', NULL),
+  ('capital_plan',              'cost_centre',      'cost centre',      'cost_centre_code', 'add', NULL),
+  ('capital_plan',              'period',           'period',           'period',         'add', NULL),
+  ('capital_plan',              'item',             'capital item',     'item_id',        'add', NULL),
   ('bills_in_use',              'material',          'material',          NULL,             'apart', NULL),
   ('bills_in_use',              'site',             'plant',            NULL,             'apart', NULL),
   ('bills_in_use',              'period',           'period',           NULL,             'apart', NULL),

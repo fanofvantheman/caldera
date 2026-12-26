@@ -53,6 +53,7 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('line',             'Line',             'line',              22, NULL,          NULL),
   ('bill',             'Bill',             'bill',              23, NULL,          NULL),
   ('contract_element', 'Contract element', 'contract element',  24, NULL,          NULL),
+  ('item',             'Capital item',     'capital item',      28, NULL,          NULL),
   ('reason',           'Reason',           'reason',            25, NULL,          NULL),
   ('fact',             'Fact',             'fact',              26, NULL,          NULL),
   ('process',          'Planning process', 'planning process',  27, NULL,          NULL)
@@ -96,6 +97,8 @@ m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own se
   ('bill',             'bill',             'A bill of materials: what one unit of a material made takes of each component, at a plant.'),
   ('contract_element', '',                 'The parts of supply contracts that supply is expected against.'),
   ('contract_element', 'contract element', 'One part of a supply contract that supply is expected against, day by day.'),
+  ('item',             '',                 'The items of the capital plan.'),
+  ('item',             'capital item',     'One item of the capital plan — a project, a sustaining rate or a lease, or an asset as loaded — as it is entered.'),
   ('reason',           '',                 'Why a sale was lost.'),
   ('reason',           'reason',           'One constraint a sale was lost to — material, production and the rest, each a fact of its own.'),
   ('fact',             '',                 'The numbers the plan holds, as the Fact library declares them.'),

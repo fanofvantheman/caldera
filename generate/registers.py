@@ -274,11 +274,14 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
     ("PRODUCT_DEVELOPMENT", "Product development", "Writes what each product is made of and answers for the bill being right.", "single", "", "", ""),      # ambiguity #389
     # financial planning (DEC-20261124-08): its own types, not reconciled with those above
     ("FINANCIAL_PLANNER", "Financial planner", "Values the plan: stock, overhead and shrinkage.", "single", "", "", "", "financial"),
+    # the budget holder of the method's notes (ambiguity #424 (f)): told apart by cost centre, at the function — the story's to say otherwise
+    ("COST_CENTRE_OWNER", "Cost centre owner", "Enters and stands behind the operating expenses and the capital plan of the cost centres of one function.",
+     "multiple", "", "", "function", "financial"),
 ]
 TYPE_DOMAIN = {  # the domain of its process each type plans in (dims.ref_domain)
     "HEAD_OF_DEMAND": "demand", "DEMAND_PLANNER": "demand", "SUPPLY_PLANNER": "supply", "PLANT_MANAGER": "manufacturing",
     "PROCUREMENT_MANAGER": "procurement", "PURCHASING_MANAGER": "procurement", "CENTRAL_MATERIALS_PLANNER": "procurement", "LOGISTICS_PLANNER": "inventory", "GROWER_SERVICES": "procurement", "PEOPLE": "people", "COMMERCIAL_FINANCE": "finance",
-    "FINANCIAL_PLANNER": "fpa",
+    "FINANCIAL_PLANNER": "fpa", "COST_CENTRE_OWNER": "fpa",
 }
 PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1000", "HEAD_OF_DEMAND", "Head of demand planning", "", "", ""),
@@ -293,6 +296,9 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1045", "LOGISTICS_PLANNER", "Logistics planner", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
     ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""), ("1070", "IBP_MANAGER", "IBP manager", "", "", ""),
     ("1080", "PRODUCT_DEVELOPMENT", "Product development", "", "", ""),      # the storyline's person (ambiguity #389, #392 (i))
+    # a cost centre owner for each function of the plan's cost centres (ambiguity #424 (f); Fable's placeholder, the story's to say otherwise)
+    ("1091", "COST_CENTRE_OWNER", "Cost centre owner, Operations", "", "", "OPS"), ("1092", "COST_CENTRE_OWNER", "Cost centre owner, Supply chain and planning", "", "", "SC"),
+    ("1093", "COST_CENTRE_OWNER", "Cost centre owner, Commercial", "", "", "COM"), ("1094", "COST_CENTRE_OWNER", "Cost centre owner, Finance and administration", "", "", "FIN"),
 ]
 PLANNING_ASSIGNMENTS = [
     ("head.demand@caldera", "1000"), ("planner.carters@caldera", "1001"), ("planner.horeca@caldera", "1002"), ("planner.independents@caldera", "1003"),
@@ -305,6 +311,8 @@ PLANNING_ASSIGNMENTS = [
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"), ("ibp.manager@caldera", "1070"),
     ("product.development@caldera", "1080"),        # who writes what each product is made of (ambiguity #392 (i))
+    # who types each function's cost centres today (ambiguity #424 (f)): the plant manager operations', the finance manager the others'
+    ("plant.manager@caldera", "1091"), ("finance.manager@caldera", "1092"), ("finance.manager@caldera", "1093"), ("finance.manager@caldera", "1094"),
 ]
 PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and it is the only level — a fact carries its owner and nothing else (#363); fact and type of one process; seeing a screen is the screen's right (#357)
     "demand_forecast": {"DEMAND_PLANNER": "prepare"},
@@ -346,6 +354,8 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     # CH's case of a fact in two processes (ambiguity #395 (g), #396 (a)): the price is IBP's, entered by Commercial finance
     "sales_prices": {"COMMERCIAL_FINANCE": "prepare"}, "revenue": {"FINANCIAL_PLANNER": "prepare"},
     "gross_revenue": {"FINANCIAL_PLANNER": "prepare"},      # beside net revenue (ambiguity #410 (1))
+    # financial planning's typed figures (ambiguity #424 (e), (f)): the budget holder's, told apart by cost centre at the function
+    "operating_expenses": {"COST_CENTRE_OWNER": "prepare"}, "capital_plan": {"COST_CENTRE_OWNER": "prepare"},
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
     "demand_summary_commentary": {"DEMAND_PLANNER": "prepare"},      # a review page's commentary, its owner the page's own (ambiguity #409 (d))

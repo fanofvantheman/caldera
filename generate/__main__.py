@@ -213,7 +213,7 @@ def main() -> None:
                                                                   "reason", "entered_by", "entered_at"])
     # the workflow of the plan (ambiguity #377 (b), (f)): the acts on a fact — a push, so far — and the closing and reopening
     # of a review; none yet. And freight typed by logistics against the transfers standing in the main plan (#377 (c))
-    header_only(Path(args.out) / "plan" / "reg_fact_act.csv", ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent"])
+    header_only(Path(args.out) / "plan" / "reg_fact_act.csv", ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent", "process"])
     # what is written on a review page at each copy (ambiguity #409 (f)): none until a planner writes some
     header_only(Path(args.out) / "plan" / "reg_page_commentary.csv", ["act_id", "version_id", "page", "member", "words", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_review_act.csv", ["act_id", "version_id", "review", "act", "reason", "entered_by", "entered_at", "by_agent"])

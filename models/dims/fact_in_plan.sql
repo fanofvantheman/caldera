@@ -28,6 +28,9 @@
    one of those or a total of one; `grain_against`: *same* — the finest itself; *twice* — its levels, one held twice; *total*
    — a total of it, over `beyond`, the finest's levels the fact does not hold. NULL for a fact worked from nothing.
    `rested_by_code`: the codes of the facts in `rested_by`.
+   `entered`: the plan enters the fact — it is its source, or it takes it and adjusts it (ambiguity #424 (a)). How a plan comes
+   by a fact is who moves its number there, and no second word is kept beside it: a plan that enters a fact of another
+   process gives that fact a state in the plan's own process (plan.fact_state), owned by the fact's owner there.
    Refused by the run: a fact a plan holds or rests on with no named owner there (point 5); a fact calculated here at a grain finer than what it is calculated from (#404 (c)); a fact taken at a grain its
    owner's does not total to (point 6: the finer grain is the owner's); a fact taken from a plan that does not hold it, or
    that holds it at a second grain of its own; an allocation with no grain of its own, or at a grain totalling reaches —
@@ -172,6 +175,7 @@ SELECT c.fact, c.fact_name, c.plan, c.plan_name, c.plan_ord, c.process, c.owning
        c.finest_grain, c.grain_within, c.grain_against, c.beyond,
        c.grain, c.grain_declared, c.grain_differs, c.grain_totals, c.grain_way, c.totalled_over,
        c.owner_type, c.owner_name, c.falls_to, c.falls_to_name, c.whole,
+       c.comes_by = 'source' OR (c.comes_by = 'taken' AND COALESCE(c.adjusted, FALSE)) AS entered,
        CASE WHEN r.plan IS NOT NULL THEN c.plan_read_against END AS read_against, CASE WHEN r.plan IS NOT NULL THEN c.plan_read_against_name END AS read_against_name
 FROM cells c
 LEFT JOIN cells s ON s.fact = c.fact AND s.plan = c.taken_from

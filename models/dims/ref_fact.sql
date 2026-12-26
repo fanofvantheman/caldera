@@ -85,6 +85,10 @@ WITH t AS (SELECT * FROM (VALUES
   ('revenue',                  'Revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
   -- volume at the list price, before promotions and terms: the revenue line, net revenue's beside it (ambiguity #410 (1))
   ('gross_revenue',            'Gross revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
+  -- financial planning's typed figures (ambiguity #424 (e)): what each cost centre is expected to spend, and the capital plan —
+  -- filled from a calculation, then held and adjusted by the budget holder; in the cycle, in no part of the chain
+  ('operating_expenses',       'Operating expenses', 'calculated', NULL, 35, 'financial', NULL),
+  ('capital_plan',             'Capital plan',       'calculated', NULL, 36, 'financial', NULL),
   ('material_transfers',       'Material transfers between plants', 'calculated', 'register.supply_plan.maintain', 17, 'ibp', 'Materials'),
   ('material_write_offs',      'Material write-off assumptions',             'standing',   NULL, 26, 'ibp', 'Materials'),
   ('supply_contracts',         'Supply contracts',   'standing',   NULL, 24, 'ibp', 'Materials'),
@@ -146,6 +150,8 @@ s AS (SELECT * FROM (VALUES
   ('sales_prices',             'atomic', 'none', '$ a case, net of terms', NULL, NULL, 'What a case of each product sells for to each customer in a period, after the terms agreed with them: the price lists and the terms as they stand.'),
   ('revenue',                  'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at their price, by product and period: net sales.'),
   ('gross_revenue',            'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at the list price, before promotions and terms, by product and period: gross sales. Promotions and terms take it to net sales.'),
+  ('operating_expenses',       'atomic', 'none', NULL, NULL, NULL, 'What each cost centre is expected to spend on each account in each period: a line''s driver and rate, and a month following them until its owner adjusts or locks it. It reaches a line of the statement through the map of cost centres and accounts, and names none itself. The lines filled by the labour model, the capital plan and the freight on transfers are worked, and are not this.'),
+  ('capital_plan',             'atomic', 'none', NULL, NULL, NULL, 'What is planned to be spent on each project, sustaining rate and lease, with the period it comes into service, its class and its life.'),
   ('material_transfers',       'atomic', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
   ('intercompany_material_sales', 'calculated', 'the material''s unit', '$, at the raw material average cost of the plant it leaves', NULL, NULL, 'What a transfer between plants of two companies is in each company''s books: a sale by the company the material leaves and a purchase by the one it reaches, at cost — what each is owed and owes, its sales and their cost, and the stock that moves.'),
   ('material_write_offs',      'atomic', NULL, 'none', NULL, NULL, 'What is assumed written off of each key raw material at each plant.'),

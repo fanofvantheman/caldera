@@ -24,11 +24,11 @@ from flask import redirect, request, url_for
 
 from . import finance_live
 from . import schedule as S
+from . import reviews
 from .words import said
 
 GRIDS = {"demand": "the demand plan", "finance": "Finance's plan", "schedule": "the opex schedule"}
 RECORD = {"demand": "demand plan", "finance": "Finance's plan", "schedule": "opex schedule"}
-FIN_VERB = "overlay.finance.enter"
 SHOWN = 40                                                 # changed figures listed on the confirmation; the rest counted
 
 CONFIRM = """<h1>Withdraw<small>{{ grid_label }} · {{ version|plan }} · {{ 'a whole save' if is_save else 'one figure' }} — taken out of force by a later act, never deleted</small></h1>
@@ -105,18 +105,30 @@ def effect(grid: str, version: str, subject: str) -> dict:
             "head": ["Period", "As", "Change"], "nkeys": 2, "rows": rows, "total": None, "n": len(rows)}
 
 
+FIN_FACT = {"volume": ("demand_forecast", "the sales demand forecast in financial planning"), "price": ("sales_prices", "the sales prices in financial planning")}
+
+
+def pushes_of(grid: str, subject: str) -> list[tuple[str, str, str]]:
+    """What withdrawing a save or an act of Finance's grid or the opex schedule pushes in financial planning (#424 (d), (g)):
+    (fact, place, what) — each fact a figure in it was typed for; the operating expenses at each function a line belongs to."""
+    if grid == "finance":
+        ms = {r["measure"] for r in q("select distinct measure from plan.finance_edit where edit_id = ? or save_id = ?", subject, subject)}
+        return [(FIN_FACT[m][0], "", FIN_FACT[m][1]) for m in sorted(ms) if m in FIN_FACT]
+    ccs = {r["cost_centre_code"] for r in q("select distinct cost_centre_code from plan.schedule_edit where edit_id = ? or save_id = ?", subject, subject)}
+    return [(S.FACT, fn, "the operating expenses") for fn in sorted({S.function_of(c) for c in ccs})]
+
+
 def checks_for(grid: str, version: str, subject: str, acts: list[dict], who: str, roles, reads, reason: str | None) -> list[dict]:
     """The same rules for every grid: on file and seen by the warehouse, still standing, the version open, who may."""
     v = reads.version(version) or {}
     standing = [a for a in acts if a["standing"] == "stands" and a["act"] not in ("withdraw", "withdrawal", "release")]
     authors = {a["by_whom"] for a in acts}
-    if grid == "finance":
-        may, verb = roles.may(who, FIN_VERB, kind=v.get("version_kind")), FIN_VERB
-    elif grid == "schedule":
-        verbs = [x for x in (S._verb("rate"),) if x]
-        ccs = {r["cost_centre_code"] for r in q("select distinct cost_centre_code from plan.schedule_edit where edit_id = ? or save_id = ?", subject, subject)}
-        month_ok = bool(ccs) and bool(S._verb("amount")) and all(roles.may(who, S._verb("amount"), c, dimension="organisation", kind=v.get("version_kind")) for c in ccs)
-        may, verb = (authors == {who}) or any(roles.may(who, x, kind=v.get("version_kind")) for x in verbs) or month_ok, verbs[0] if verbs else "the schedule's verbs"
+    owns: list[dict] = []
+    if grid in ("finance", "schedule"):
+        # a withdrawal is a push in financial planning, asked of who owns what it pushes there (ambiguity #424 (d), (g))
+        owns = [c for fact, place, what in pushes_of(grid, subject)
+                for c in (reviews.owns_check(who, fact, "financial", place, what=what), reviews.check_open(version, fact, "financial"))]
+        may, verb = True, None
     else:
         layer = acts[0]["what"].split(" ")[1] if acts else "?"
         verb = f"layer.{layer}.withdraw"
@@ -125,7 +137,8 @@ def checks_for(grid: str, version: str, subject: str, acts: list[dict], who: str
         {"check": "on file", "ok": bool(acts), "says": f"{subject} on {version}, {len(acts)} act{'s' if len(acts) != 1 else ''}" if acts else f"{subject} is not on {version}, or the warehouse has not seen it yet"},
         {"check": "still standing", "ok": bool(standing), "says": f"{len(standing)} of them stand" if standing else "nothing in it stands — already withdrawn, overwritten or refused"},
         {"check": "version open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
-        {"check": "who may withdraw", "ok": bool(may), "says": f"{who} {'made it' if authors == {who} else 'holds ' + said(verb)}" if may else f"{who} did not make it and does not hold {said(verb)}"},
+        *([{"check": "who may withdraw", "ok": bool(may), "says": f"{who} {'made it' if authors == {who} else 'holds ' + said(verb)}" if may else f"{who} did not make it and does not hold {said(verb)}"}]
+          if verb else owns),
     ]
     if reason is not None:
         out.append({"check": "a reason", "ok": bool(reason), "says": reason or "a withdrawal says why"})
@@ -179,6 +192,11 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, entries_landing, 
                                     "entered_by": who, "entered_on": dt.date.today().isoformat(), "reason_code": "", "effect_type": "primary",
                                     "scope_material": "", "scope_customer": "", "period_from": "", "period_to": "", "value_kind": "cases", "value": 0,
                                     "spread_rule": "baseline_shape", "note": reason}], who)
+        if placed and grid in ("finance", "schedule"):
+            for fact, place, _ in pushes_of(grid, subject):
+                if grid == "finance":
+                    place = (reviews.owner_places(who, fact, "financial") or [""])[0]
+                reviews.pushed(version, fact, place, who, f"{subject} withdrawn: {reason}", f"{stamp}-w", process="financial")
         session.last = receipts.write(f"withdrawal.{grid or 'unknown'}", who, subject, checks, placed)
         if not placed:
             session.say("withdrawal refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
@@ -208,7 +226,9 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, entries_landing, 
             acts = q(f"select *, cast(acted_at as text) at_text from plan.change_record {where} order by acted_at desc nulls last, act_id desc limit 400", *params)
             v = reads.version(version) or {}
             is_open = v.get("status") == "open"
-            may = {"finance": roles.may(who, FIN_VERB), "schedule": bool(S._verb("rate")) and roles.may(who, S._verb("rate"))}
+            # who owns what each grid pushes in financial planning offers the withdrawal; its confirmation asks at each place (#424)
+            may = {"finance": bool(reviews.owner_places(who, "demand_forecast", "financial") or reviews.owner_places(who, "sales_prices", "financial")),
+                   "schedule": bool(reviews.owner_places(who, S.FACT, "financial"))}
             held = set(roles.actions_held(who)) if hasattr(roles, "actions_held") else set()
             for x in acts:
                 x["at_shown"] = _shown_at(x["at_text"])

@@ -34,7 +34,7 @@ from flask import redirect, request, url_for
 
 from .one_table import BAR, pick
 
-FACT_ACT_COLUMNS = ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent"]
+FACT_ACT_COLUMNS = ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent", "process"]
 FACT_ACTS = LogLanding("plan", "reg_fact_act", FACT_ACT_COLUMNS)
 REVIEW_ACT_COLUMNS = ["act_id", "version_id", "review", "act", "reason", "entered_by", "entered_at", "by_agent"]
 REVIEW_ACTS = LogLanding("plan", "reg_review_act", REVIEW_ACT_COLUMNS)
@@ -60,9 +60,23 @@ def no_plan(fact: str) -> bool:
     return bool((_safe("select no_plan from dims.ref_fact where fact = ?", fact) or [{}])[0].get("no_plan"))
 
 
-def closed_says(version: str, fact: str) -> str | None:
+def own_process(fact: str) -> str:
+    return (_safe("select process from dims.ref_fact where fact = ?", fact) or [{}])[0].get("process") or ""
+
+
+def closed_says(version: str, fact: str, process: str | None = None) -> str | None:
     """Why nothing more of the fact is taken in this plan — its review is closed — or None. A fact held by no plan is shut
-    while its review is closed in any plan still open, whichever plan is in context (#386 (e))."""
+    while its review is closed in any plan still open, whichever plan is in context (#386 (e)). In a process other than the
+    fact's own (#424 (c)) the review asked is the one the fact answers to there, in this plan alone."""
+    if process and process != own_process(fact):
+        r = (_safe("""select s.review_name, s.closed_by, s.closed_at from plan.review_state s
+                      where s.version_id = ? and s.state = 'closed'
+                        and s.review in (select review from plan.fact_state where version_id = ? and fact = ? and process = ?)""",
+                   version, version, fact, process) or [None])[0]
+        if not r:
+            return None
+        return (f"the {r['review_name'][0].lower() + r['review_name'][1:]} is closed in this plan — by {r['closed_by']}, "
+                f"{str(r['closed_at'] or '')[:16].replace('T', ' ')}; nothing in it changes until it is reopened")
     if no_plan(fact):
         shut = _safe("""select s.version_id, s.review_name, s.closed_by, s.closed_at from plan.review_state s join dims.ref_fact f on f.review = s.review
                         join dims.ctl_version v on v.version_id = s.version_id
@@ -82,24 +96,58 @@ def closed_says(version: str, fact: str) -> str | None:
             f"{str(r['closed_at'] or '')[:16].replace('T', ' ')}; nothing in it changes until it is reopened")
 
 
-def check_open(version: str, facts: str | tuple[str, ...]) -> dict:
-    """The receipt's check that the review of each fact entered is open."""
+def check_open(version: str, facts: str | tuple[str, ...], process: str | None = None) -> dict:
+    """The receipt's check that the review of each fact entered is open — in the process the act is made in, where given."""
     facts = (facts,) if isinstance(facts, str) else facts
-    said = next((x for x in (closed_says(version, f) for f in facts) if x), None)
+    said = next((x for x in (closed_says(version, f, process) for f in facts) if x), None)
     return {"check": "its review is open", "ok": not said, "says": said or "open"}
 
 
-def pushed(version: str, fact: str, place: str, who: str, reason: str = "", stamp: str | None = None, by_agent: bool = False) -> None:
+def pushed(version: str, fact: str, place: str, who: str, reason: str = "", stamp: str | None = None, by_agent: bool = False,
+           process: str | None = None) -> None:
     """A push recorded: what the role owns of the fact, at its place, put into the main plan. A fact held by no plan is pushed
-    into none: its act carries no plan, and is read in every plan (#386 (e))."""
+    into none: its act carries no plan, and is read in every plan (#386 (e)) — in its own process; in another it is that
+    process's plan's, and the act carries the plan and the process (#424 (c))."""
     if by_agent and not AGENT_MAY["push"]:
         raise ValueError("an agent may not push")
-    if no_plan(fact):
+    other = bool(process) and process != own_process(fact)
+    if no_plan(fact) and not other:
         version = ""
     now = dt.datetime.now()
-    FACT_ACTS.place([{"act_id": f"PSH-{stamp or now.strftime('%Y%m%d-%H%M%S-%f')}-{fact}-{place or 'all'}", "version_id": version, "fact": fact,
-                      "place": place or "", "act": "push", "reason": reason, "entered_by": who, "entered_at": now.isoformat(timespec="seconds"),
-                      "by_agent": "true" if by_agent else "false"}], who)
+    FACT_ACTS.place([{"act_id": f"PSH-{stamp or now.strftime('%Y%m%d-%H%M%S-%f')}-{fact}-{place or 'all'}" + (f"-{process}" if other else ""), "version_id": version,
+                      "fact": fact, "place": place or "", "act": "push", "reason": reason, "entered_by": who, "entered_at": now.isoformat(timespec="seconds"),
+                      "by_agent": "true" if by_agent else "false", "process": process if other else ""}], who)
+
+
+def owner_places(who: str, fact: str, process: str) -> list[str] | None:
+    """Where the person owns the fact in a planning process, through the live roles they are assigned (dims.fact_owner; #424
+    (d), (g)): None — nowhere; else each role's member, '' for a role of the whole of it."""
+    rows = _safe("""select coalesce(r.site, r.customer, r.cost_centre, '') as place from dims.fact_owner o
+                    join dims.planning_role r on r.type_code = o.type_code and r.live
+                    join dims.planning_assignment a on a.role_no = r.role_no and a.live
+                    where o.fact = ? and o.process = ? and a.person = ?""", fact, process, who)
+    return sorted({r["place"] for r in rows}) if rows else None
+
+
+def owner_named(fact: str, process: str, place: str = "") -> str:
+    """Who owns the fact in a process, in words: the role type and the people holding its roles — at the place, where given."""
+    rows = _safe("""select o.type_name, string_agg(distinct a.person, ', ' order by a.person) as people from dims.fact_owner o
+                    left join dims.planning_role r on r.type_code = o.type_code and r.live and (? = '' or coalesce(r.site, r.customer, r.cost_centre, '') in ('', ?))
+                    left join dims.planning_assignment a on a.role_no = r.role_no and a.live
+                    where o.fact = ? and o.process = ? group by 1""", place or "", place or "", fact, process)
+    if not rows:
+        return "nobody yet — set under Admin → Planning roles"
+    return f"the {rows[0]['type_name'][0].lower() + rows[0]['type_name'][1:]}" + (f" ({rows[0]['people']})" if rows[0]["people"] else "")
+
+
+def owns_check(who: str, fact: str, process: str, place: str = "", what: str = "") -> dict:
+    """The receipt's check that the person owns the fact in the process — at the place given, where one is (#424 (d), (g))."""
+    places = owner_places(who, fact, process) or []
+    ok = ("" in places) or (place in places) if place else bool(places)
+    name = (_safe("select fact_name from dims.ref_fact where fact = ?", fact) or [{}])[0].get("fact_name") or fact
+    at = f" at {place}" if place else ""
+    return {"check": "who owns it", "ok": ok,
+            "says": f"{who} owns {what or name}{at}" if ok else f"{what or name}{at} is owned by {owner_named(fact, process, place)}"}
 
 
 def place_of(who: str, fact: str, member: str | None = None) -> str:

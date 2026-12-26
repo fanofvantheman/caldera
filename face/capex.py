@@ -18,9 +18,9 @@ from flask import redirect, request, url_for
 
 from calc.capex import check_item
 
-from .words import said
 
-VERB = "capex.project.enter"
+VERB = "capex.project.enter"      # gates the step's submission, no longer the act (ambiguity #424 (g))
+FACT = "capital_plan"
 COLUMNS = ["act_id", "action", "withdraws", "version_id", "kind", "item_id", "item_name", "project_kind", "asset_class", "entity_code",
            "cost_centre_code", "plant_code", "spend", "spend_from", "spend_to", "in_service_period", "life_years", "lifetime_units", "rate",
            "lease_charge", "lease_to_period", "tier", "note", "entered_by", "entered_on", "copied_from"]
@@ -44,7 +44,7 @@ PAGE = """<h1 title="{{ version|plan }} · FY{{ fy }} · the assets as loaded, t
 <label>rate a year<input name="rate" size="5" placeholder="0.03"></label><label>charge a period<input name="lease_charge" size="8"></label>
 <label>lease to<select name="lease_to_period"><option></option>{% for p in plan_all %}<option>{{ p }}</option>{% endfor %}</select></label>
 <label class="grow">the tier it steps<input name="tier" placeholder="optional"></label><label class="grow">note<input name="note"></label>
-<div class="actions"><button class="primary">Enter</button><span class="hint">in the plan after the run; no approval</span></div></form>{% else %}<p class="hint">Items are entered by the holders of {{ verb_said }} at the cost centre: {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}
+<div class="actions"><button class="primary">Enter</button><span class="hint">in the plan after the run; no approval</span></div></form>{% else %}<p class="hint">Items are entered by whoever owns {{ verb_said }} at the cost centre's function: {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}
 {% if last and last.act and last.act.startswith('capex') %}<h2 style="margin-top:1.2rem">Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✕' }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <div class="stands quiet" style="margin-top:1.2rem"><div class="cards"><div class="card stat"><b>{{ tot.spend|aud }}</b><span>capital spend in FY{{ fy }}'s plan periods · the cash step's capex</span></div>
@@ -136,14 +136,30 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
     scoped["capex"] = {"what": "capital plan",
                        "says": "run completed — the capital plan, and the schedule lines it charges, read what was entered"}
 
+    def _owner() -> str:
+        from .reviews import owner_named
+        return owner_named(FACT, "financial")
+
     def _where() -> tuple[str, int]:
         c = ctx_fn()
         version = c.get("version") or reads.default_version()
         return version, int(c.get("fy") or (reads.version(version) or {}).get("fiscal_year") or 0)
 
     def _may(who: str, cc: str, version: str) -> bool:
+        """Whether the person enters an item at the cost centre: they own the capital plan at its function, in financial planning
+        (ambiguity #424 (g)). The right no longer gates the act — it gates the step's submission."""
+        from .reviews import owner_places
+        from .schedule import function_of
         v = reads.version(version) or {}
-        return v.get("status") == "open" and roles.may(who, VERB, cc, dimension="organisation", kind=v.get("version_kind"))
+        places = owner_places(who, FACT, "financial") or []
+        return v.get("status") == "open" and ("" in places or (bool(places) and function_of(cc) in places))
+
+    def _owns(who: str, cc: str, version: str) -> list[dict]:
+        """The checks of an act on the capital plan: who owns it at the cost centre's function, and its review open there."""
+        from . import reviews
+        from .schedule import function_of
+        fn = function_of(cc)
+        return [reviews.owns_check(who, FACT, "financial", fn, what="the capital plan"), reviews.check_open(version, FACT, "financial")]
 
     @bp.get("/capex")
     def capex():
@@ -156,7 +172,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
                        if c["kind"] not in ("company", "function") for e in costs.entities() if _may(who, c["code"], version)
                        and q("select 1 ok from plan.cost_actual where cost_centre_code = ? and entity_code = ? limit 1", c["code"], e["entity_code"])]
             return page(WITHDRAW + PAGE, title="Projects and depreciation", active="capex", version=version, fy=fy, **s, centres=centres,
-                        may_enter=bool(centres), holders=reads.holders(VERB), verb_said=said(VERB), last=session.last, receipt_acts=("capex",))
+                        may_enter=bool(centres), holders=[_owner()], verb_said="the capital plan", last=session.last, receipt_acts=("capex",))
         except Busy as e:
             return busy("Projects and depreciation", e)
 
@@ -166,6 +182,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         act_id = f"CX-{stamp.strftime('%Y%m%d-%H%M%S-%f')}"
         if placed:
             LANDING.place([{**{c: "" for c in COLUMNS}, **row, "act_id": act_id, "entered_by": who, "entered_on": stamp.isoformat(timespec="microseconds")}], who)
+            from . import reviews
+            from .schedule import function_of
+            reviews.pushed(row["version_id"], FACT, function_of(row.get("cost_centre_code") or ""), who,      # a push of the capital plan (#424 (g))
+                           f"{act_id}: {row.get('item_name') or row.get('item_id')} {'entered' if what == 'enter' else 'withdrawn'}", stamp.strftime("%Y%m%d-%H%M%S-%f"),
+                           process="financial")
         session.last = receipts.write(f"capex.{what}", who, act_id, checks, placed)
         if not placed:
             session.say(f"{what} refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), False)
@@ -193,8 +214,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         periods = [r["period"] for r in q("select period from dims.dim_period order by period")]
         plan_all = vp["plan"]
         classes = {c["asset_class"]: c for c in q("select * from dims.ref_asset_class")}
-        checks = [{"check": "who may enter", "ok": _may(who, cc, version),
-                   "says": f"{who} holds {said(VERB)} at {cc}" if _may(who, cc, version) else f"{who} does not hold {said(VERB)} at {cc or 'no cost centre'}"},
+        checks = [*_owns(who, cc, version),
                   {"check": "version open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"}]
         checks += check_item(row, classes, periods, plan_all)
         from .workflow import locked
@@ -209,8 +229,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         it = item[0] if item else {}
         reason = (f.get("reason") or "").strip()
         checks = [{"check": "an item that stands", "ok": bool(it), "says": it.get("item_name") or f"{f.get('item_id')} is not an item standing on {version}"},
-                  {"check": "who may withdraw", "ok": bool(it) and (_may(who, it["cost_centre_code"], version)),
-                   "says": f"{who} holds {said(VERB)} at {it.get('cost_centre_code')}" if it and _may(who, it["cost_centre_code"], version) else f"{who} may not withdraw it"},
+                  *(_owns(who, it["cost_centre_code"], version) if it else []),
                   {"check": "a reason", "ok": bool(reason), "says": reason or "no reason given"}]
         row = {"action": "withdraw", "withdraws": it.get("item_id", ""), "version_id": version, "kind": it.get("kind", ""), "item_id": it.get("item_id", ""),
                "item_name": it.get("item_name", ""), "entity_code": it.get("entity_code", ""), "cost_centre_code": it.get("cost_centre_code", ""), "note": reason}

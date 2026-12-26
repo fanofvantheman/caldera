@@ -53,7 +53,7 @@ def said(verb: str | None) -> str:
 _BUILD = {"site": "Site", "customer": "Customer", "material": "Material", "period": "Period", "cost_centre": "Cost centre",
           "gl_account": "GL account", "source": "Source", "entity": "Entity", "storage_class": "Storage class", "role": "Role", "agreement": "Agreement",
           "line": "Line", "bill": "Bill", "contract_element": "Contract element", "reason": "Reason", "fact": "Fact",
-          "process": "Planning process"}
+          "process": "Planning process", "item": "Capital item"}
 
 
 def _register() -> dict:

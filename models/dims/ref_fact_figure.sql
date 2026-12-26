@@ -39,6 +39,8 @@ SELECT * FROM (VALUES
   ('material_transfers',        'physical',  'plan.transfer_act',           'quantity',                 NULL,   'the material''s unit'),
   ('supply_allocation',         'physical',  'plan.allocation_act',         'quantity',                 NULL,   'the material''s unit'),
   ('transfer_freight',          'financial', 'plan.transfer_freight',       'amount',                   NULL,   '$'),
+  ('operating_expenses',        'financial', 'plan.opex_schedule',         'amount',                   NULL,   '$'),
+  ('capital_plan',              'financial', 'plan.capex_line',            'spend',                    NULL,   '$'),
   ('freight_rates',             'financial', 'dims.reg_freight_rate',       'rate_per_pallet',          NULL,   '$ a pallet'),
   -- every bill read as one, a product's and one that makes one material from another (ambiguity #411 (b), (c))
   ('bills_of_materials',        'physical',  'dims.bill_line',              'quantity_per_unit',        NULL,   'the component''s unit a unit of the material made'),

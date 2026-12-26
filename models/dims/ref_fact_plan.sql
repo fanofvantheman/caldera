@@ -10,11 +10,13 @@
                 an owner of its own; it adds back to the amount and takes no adjustment
    In a plan of the process that owns the number a fact has no row: there it is the source, or worked where it is a step
    or an outcome — unless that plan takes it from another plan of the same process, which is a row (the standard is the
-   budget's, and the forecast takes it). No row in a plan of another process: that plan does not hold the fact — though
+   budget's, and the forecast takes it), or says the other of the two (ambiguity #424 (b)): *source* where the fact's
+   category would have it worked — revenue typed in a budget — or *worked* where it would have it entered. The fact's
+   category (dims.ref_fact) is what it is in a plan of its own process that says nothing else. No row in a plan of another process: that plan does not hold the fact — though
    its figures may rest on it, which is worked out and not declared (dims.fact_in_plan). The grain a plan takes a fact
    at, where it is not the owner's, is dims.ref_fact_plan_dimension. The rows are the build's: how the plans are joined in
    this build, which a business would set. Refused: a fact or a plan the build does not have; an entry that is set-up; a
-   word that is none of the three; in a plan of the fact's own process, anything but taken; a taken fact that does not
+   word that is none of these; in a plan of the fact's own process, anything but taken, source or worked; a taken fact that does not
    say whether it is adjusted or what it is taken from, or anything else that does; a fact taken from the plan itself or
    from one not in the list; an allocation naming no basis, or a basis the register does not declare; a weight named for
    a fact not taken, or one the register does not declare, or one this fact does not value. */

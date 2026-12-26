@@ -159,7 +159,7 @@ LIST = """<h1>Fact library<small>every planning fact · what explains it, define
   dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close()); })();</script>{% endif %}
 <p class="hint">The facts and what each carries are declared in the build; who answers for each is set under <a href="{{ url_for('plan.planning_entitlements') }}">Planning roles › Entitlements</a>. Two things are set on this page. A fact's grain — what it is <b>held by</b> — by whoever sets up the business{% if not may_grain %} ({{ grain_setters|join(', ') or 'nobody yet' }}){% endif %}: a change writes nothing — its figures stay at the grain they were written at and are read at the new one, a level they were never written at in its no member. Who sees a fact, by whoever sets up its planning process's roles{% if not may_any %} — {{ setters|join(', ') or 'nobody yet' }}{% endif %}: an <b>open</b> fact is seen by everyone in the main plan, to look at; a screen that shows a <b>controlled</b> fact opens only for whoever prepares one of the screen's facts, or has been given the screen.</p>""" + STYLE
 
-FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.category, 'a fact') }} · {{ f.function or 'set-up' }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
+FACT_PAGE = """<h1>{{ f.fact_name }}<small>{{ role_name.get(f.category, 'a fact') }} · {{ f.function or ('set-up' if f.category == 'set_up' else 'in no part of the chain') }} · <a href="{{ url_for('plan.fact_library') }}">Fact library</a></small></h1>
 <p class="lede">{{ f.says }}</p>
 <p class="small muted">Code <code>{{ f.fact }}</code></p>
 <table class="attr"><thead><tr><th>Group</th><th>Attribute</th><th>Declared</th></tr></thead><tbody>
@@ -417,7 +417,7 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
         _attr("Definition", [_item(f["says"])] if f.get("says") else None),
         _attr("Code", [_item(fact)], says="What the registers, the rights and the addresses refer to, and what a number's source is named by."),
         _attr("Planning process", [_item(d["processes"].get(f["process"], f["process"]), note=None if setup else "a plan of this process owns the number — see Integrate for each plan")]),
-        _attr("Function", [_item(f["function"], note="where it sits in the chain")] if f.get("function") else None, optional=setup, none="none — set-up has no function"),
+        _attr("Function", [_item(f["function"], note="where it sits in the chain")] if f.get("function") else None, optional=setup, none="none — set-up has no function" if setup else "none — it is in no part of the chain"),
         # a review each (ambiguity #409 (i)): the page the fact is on there, read back from the pages, and the mark where its close approves it
         *[_attr(f"In {rn}", [_item(x["page_label"], x.get("href"), f"cut at {x['cut']}; {x['condition']}; produced by {x['by']}; its commentary, {x['commentary_name']}")
                              if (x := d["on_page"].get((fact, rv))) else None,

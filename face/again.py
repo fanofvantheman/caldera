@@ -56,7 +56,8 @@ def marks(version: str | None) -> dict[tuple[str, str], dict]:
     if not version:
         return {}
     try:
-        rows = q("select * from plan.fact_state where version_id = ? and doubt_since is not null", version)
+        rows = q("""select s.* from plan.fact_state s left join dims.ref_fact f using (fact) where s.version_id = ? and s.doubt_since is not null
+                    order by s.process is not distinct from f.process""", version)      # a fact's own process last: it is the mark shown (#424 (c))
     except Busy:
         raise
     except Exception:                                   # noqa: BLE001 — a warehouse not yet built with the reviews
