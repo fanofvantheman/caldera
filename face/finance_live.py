@@ -188,9 +188,8 @@ def undo(wc: WorkingCopy) -> list[Typed] | None:
 def take_out(wc: WorkingCopy, edit_id: str) -> list[Typed] | None:
     """One figure taken out wherever it sits in the steps — the mark on the cell it was typed at: its step leaves, the
     rest are put again in the order typed. Nothing is kept to put back."""
-    step = next((s for s in wc.history.done if any(t.edit_id == edit_id for t in s)), None)
+    step = wc.history.take_out(lambda s: any(t.edit_id == edit_id for t in s))      # the chassis's, from wherever it sits
     if step is not None:
-        wc.history.done.remove(step)
         _rebuild(wc)
     return step
 
