@@ -33,7 +33,9 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       adjusted as the owner chooses. At a plant its owner does not keep, the
                                                       plan reads the main plan's, by its consumption copy
   workspaces/purchasing/plans/<plan>/copies/<copy>/   each copy it has taken, never changed
-  workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, what it carried
+  workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, by whom, its note, what it
+                                                      carried — and `pushes`, every push of the plan so far without what it
+                                                      carried (ambiguity #428 (c))
   shared/standing/purchasing/<IBP plan>/<fact>--<place>.json
                                                       what stands in an IBP plan, a piece a fact and place (ambiguity
                                                       #377 (c)): a push replaces whole the pieces of the facts its sender
@@ -1548,6 +1550,13 @@ def sent(pid: str) -> dict | None:
     return json.loads(f.read_text()) if f.exists() else None
 
 
+def pushes(pid: str) -> list[dict]:
+    """Every push of the plan, the first first: into which IBP plan, when, by whom, its note (#428 (c)). A plan last pushed
+    before they were kept says its last push alone."""
+    s = sent(pid)
+    return [] if not s else s.get("pushes") or [{k: s.get(k) or "" for k in ("version", "at", "by", "note")}]
+
+
 def _cell(r: dict) -> tuple:
     return (r["input_code"], r["plant_code"], r.get("source_code") or "", r["period"])
 
@@ -1725,7 +1734,8 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         if p and any(f == "material_transfers" for f, _ in go):
             carry_freight(p["id"])                      # freight the plan kept before it left there, onto what now stands (#377 (c))
         if p:
-            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({"version": version, "at": meta["at"], "receipts": taken, "transfers": moved, "bills": held,
+            this = {"version": version, "at": meta["at"], "by": who, "note": note}
+            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({**this, "pushes": pushes(p["id"]) + [this], "receipts": taken, "transfers": moved, "bills": held,
                                                                           "allocations": given, "requirements": [r for r in needs if (REQ_FACT, r["plant_code"]) in go],
                                                                           "pieces": [list(k) for k in sorted(go)]}, indent=1))
     copy = standing(version) if placed else {"version": version, "receipts": [r for k, x in go.items() for r in x["receipts"]], **meta}
