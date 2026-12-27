@@ -25,6 +25,8 @@ after_all:
   - "@facts_tied()"
   # and what keeps each behaviour of a dimension is there (macros/behaviours.py; ambiguity #419)
   - "@behaviours_kept()"
+  # and the list of what is the model's and what is the business's names every register (ambiguity #427)
+  - "@whose_kept()"
 
 variables:
   # The fiscal year the plan is written for; history runs up to the latest closed period before it.

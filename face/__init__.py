@@ -152,7 +152,7 @@ PROCESSES = [
             # pallet positions against capacity by class, and the stress test as a reading (DEC-20261117-03)
             Section("storage", "Storage", "plan.storage", uses=("version",), verbs=facts("storage_capacity") + seen("storage")),
             # transfers between plants, logistics' side: the freight on each, and the lanes against what is planned on them (ambiguity #288)
-            Section("transfers", "Transfers", "plan.transfers", uses=("version",), verbs=facts("transfer_freight", "material_transfers") + seen("transfers")),
+            Section("transfers", "Transfers", "plan.transfers", uses=("version",), verbs=facts("transfer_freight", "material_transfers", "freight_rates") + seen("transfers")),
             # the alternate bills of materials in use in the Plan, with the hours and the store they take (ambiguity #289, #293)
             Section("bills", "Bills in use", "plan.bills_in_use", uses=("version",), verbs=facts("bills_in_use") + seen("bills_in_use")),
             # what each product is made of at each plant: the ERP's bills and the bills planning holds before the ERP does (ambiguity #389, #392)
@@ -314,6 +314,8 @@ PROCESSES = [
             # what the plan does, and will not do, because a figure is held by a dimension, a level or an attribute (#419 (e))
             Section("dimension_behaviours", "What each dimension does", "plan.dimension_behaviours", verbs=READ + SETUP + [DIMENSIONS_VERB]),
             Section("fact_library", "Fact library", "plan.fact_library", verbs=READ + SETUP + [DIMENSIONS_VERB]),
+            # what the plan fixes and what a business sets, with what its choice must respect (ambiguity #427): read, never set, here
+            Section("whose", "What is the business’s", "plan.whose", verbs=READ + SETUP),
         ]),
         # read-only: what the plan was given, from whom and when, and what is not yet fit to plan — maintained elsewhere
         # set-up: the rights the plan has, the roles made of them, and composing one of the client's own (DEC-20261114-04)

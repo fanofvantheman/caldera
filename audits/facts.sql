@@ -301,3 +301,30 @@ AUDIT (name agent_setting_known);
 /* blocking: a setting on an act the workflow does not have, one neither yes nor no, or an act of the workflow with none
    (ambiguity #426 (c)) */
 SELECT act FROM @this_model WHERE NOT act_known OR NOT COALESCE(said, FALSE);
+
+AUDIT (name whose_known);
+/* blocking: a thing said twice or with no sentence, of a kind that is none of the nine, or whose it is in a word other than the
+   model's or the business's; a business's thing with no word for how it is set, or a model's with one or with an entry; a thing set
+   on a page with no entry; an entry the library of facts or the rights do not hold; a set-up entry of the library that no thing
+   names (ambiguity #427 (d)). The registers and the pages are asked after the run (macros/behaviours.py) */
+WITH e AS (SELECT thing, UNNEST(string_split(entry, ';')) AS entry FROM @this_model WHERE entry IS NOT NULL)
+SELECT thing, 'the row' AS what FROM @this_model
+WHERE says IS NULL OR trim(says) = '' OR whose NOT IN ('model', 'business') OR (whose = 'model') <> (how IS NULL)
+   OR (whose = 'model' AND entry IS NOT NULL) OR how NOT IN ('page', 'supplied', 'loaded') OR (how = 'page' AND entry IS NULL)
+   OR held_in IS NULL OR kind NOT IN ('Dimensions', 'Facts', 'The graph', 'Rules', 'Roles', 'Workflow', 'Change log', 'Manifestations', 'Integrations')
+UNION ALL
+SELECT thing, 'said twice' FROM @this_model GROUP BY thing HAVING COUNT(*) > 1
+UNION ALL
+SELECT thing, entry FROM e
+WHERE NOT ((starts_with(entry, 'fact:') AND substr(entry, 6) IN (SELECT fact FROM dims.ref_fact))
+        OR (starts_with(entry, 'right:') AND substr(entry, 7) IN (SELECT verb FROM dims.ref_verb)))
+UNION ALL
+SELECT fact, 'a set-up entry no thing names' FROM dims.ref_fact WHERE category = 'set_up' AND 'fact:' || fact NOT IN (SELECT entry FROM e);
+
+AUDIT (name must_respect_known);
+/* blocking: what a choice must respect said of a thing the list does not hold or that is the model's; a sentence of its own beside
+   a behaviour named, or neither; opening words that begin no behaviour of a dimension, or more than one; a kept other than refused,
+   or one said without what keeps it, or the other way round (ambiguity #427 (c)) */
+SELECT ord, thing FROM @this_model
+WHERE NOT of_the_business OR own_sentence = (behaviour IS NOT NULL) OR (behaviour IS NOT NULL AND behaviours <> 1)
+   OR says IS NULL OR trim(says) = '' OR (kept IS NULL) <> (kept_by IS NULL) OR kept <> 'refused';
