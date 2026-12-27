@@ -209,7 +209,7 @@ PAGE = figures.SAVE_BAR + MACROS + """<h1 title="FY{{ fy }} · {{ version|plan }
 {% call save_bar(discard=url_for('plan.schedule_discard'), held=s.unsaved or 0, note='one reason for everything not yet saved · Save changes writes it to ' ~ (version|plan) ~ ' and carries it into the plan · Recalculate sets every month not locked to driver × rate again, each with its adjustment, and leaves locked months alone') %}<label class="small">reason <select name="reason_code">{% for r in s.reasons %}<option value="{{ r.reason_code }}">{{ r.description }}</option>{% endfor %}</select></label>
 <label class="small grow">note <input name="note" placeholder="what the driver does not know"></label>
 <button class="act" formaction="{{ url_for('plan.schedule_recalculate') }}">Recalculate</button>{% if s.undo %}<button class="act" formaction="{{ url_for('plan.schedule_undo') }}" title="takes out {{ s.undo }}">Undo</button>{% endif %}{% if s.redo %}<button class="act" formaction="{{ url_for('plan.schedule_redo') }}" title="puts back {{ s.redo }}">Redo</button>{% endif %}{% endcall %}</form>
-{% elif s.open %}<p class="hint">A line's months, driver and rate are typed by whoever owns the operating expenses at its cost centre's function — {{ s.month_holders|join(', ') }}.</p>{% endif %}
+{% elif s.open %}<p class="hint">A line's months, driver and rate are typed by whoever owns the operating expenses at its cost centre in this plan — {{ s.month_holders|join(', ') }}.</p>{% endif %}
 </div>
 {% if last and last.act and last.act.startswith('schedule') %}<h2 style="margin-top:1.2rem">Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
@@ -248,15 +248,20 @@ def _scope(who: str) -> set | None:
 FACT = "operating_expenses"         # what the schedule's lines are, a fact of financial planning (ambiguity #424 (e))
 
 
-def _owner_said() -> str:
+def _owner_said(version: str | None = None, cc: str = "") -> str:
     from .reviews import owner_named
-    return owner_named(FACT, "financial")
+    return owner_named(FACT, "financial", owner_place(cc) if cc else "", version)
 
 
-def function_of(cc: str) -> str:
-    """The function a cost centre belongs to — the place its owner holds the schedule at (#424 (f)); the cost centre itself
-    where it is a function, '' where it is none."""
+def owner_place(cc: str) -> str:
+    """The place a cost centre's operating expenses and capital plan are owned at: the member of the owner's level the cost
+    centre is or falls under (#429 (a): the cost centre itself, where the owner is held at the cost centre; its function, where
+    a business holds it at the function); '' where it is none."""
+    lv = (q("""select t.cost_centre_level from dims.fact_owner o join dims.planning_role_type t on t.type_code = o.type_code
+               where o.fact = ? and o.process = 'financial'""", FACT) or [{}])[0].get("cost_centre_level")
     rows = {r["cost_centre_code"]: r for r in q("select cost_centre_code, parent_code, kind from dims.dim_cost_centre")}
+    if lv != "function":
+        return cc if cc in rows else ""
     n, seen = cc, set()
     while n and n in rows and n not in seen:
         if rows[n]["kind"] == "function":
@@ -265,12 +270,12 @@ def function_of(cc: str) -> str:
     return ""
 
 
-def _may_month(roles, who: str, cc: str, kind: str | None = None) -> bool:
-    """Whether the person types a line at a cost centre: they own the operating expenses at its function, in financial planning
-    (ambiguity #424 (g)). The schedule's rights no longer gate it — they gate the step's submission."""
+def _may_month(roles, who: str, cc: str, version: str | None = None) -> bool:
+    """Whether the person types a line at a cost centre: they own the operating expenses at its place, in financial planning,
+    in the version's plan (ambiguity #424 (g), #429). The schedule's rights no longer gate it — they gate the step's submission."""
     from .reviews import owner_places
-    places = owner_places(who, FACT, "financial") or []
-    return "" in places or (bool(places) and function_of(cc) in places)
+    places = owner_places(who, FACT, "financial", version) or []
+    return "" in places or (bool(places) and owner_place(cc) in places)
 
 
 def view(who: str, version: str, fy: int, page: dict, roles, say: str | None = None) -> dict:
@@ -296,7 +301,7 @@ def view(who: str, version: str, fy: int, page: dict, roles, say: str | None = N
     leaf = kind_of.get(cc) not in ("company", "function")          # entry is at a cost centre; a node above one is read only
     shown = under.get(cc, set()) & visible
     from .reviews import owner_places
-    may_method = bool(owner_places(who, FACT, "financial"))      # a line's driver and rate are its owner's, as its months are (#424 (g))
+    may_method = bool(owner_places(who, FACT, "financial", version))      # a line's driver and rate are its owner's, as its months are (#424 (g))
     accounts = {a["account_code"]: a["account_name"] for a in q("select account_code, account_name from dims.dim_gl_account")}
     # the version says which periods are actual, not the calendar: its actual periods of the year it is named for, then
     # the periods the schedule plans — its own window, never longer than the version's horizon — past the year end
@@ -318,7 +323,7 @@ def view(who: str, version: str, fy: int, page: dict, roles, say: str | None = N
     may_cc = {}
     def may_at(cc_: str) -> bool:                  # one question per cost centre, not per line
         if cc_ not in may_cc:
-            may_cc[cc_] = _may_month(roles, who, cc_, v.get("version_kind"))
+            may_cc[cc_] = _may_month(roles, who, cc_, version)
         return may_cc[cc_]
     order = {c["code"]: i for i, c in enumerate(tree)}
     groups: dict[str, dict] = {}
@@ -388,7 +393,7 @@ def view(who: str, version: str, fy: int, page: dict, roles, say: str | None = N
             "drivers": drivers, "driver_label": {d["driver"]: d["driver_label"] for d in drivers},
             "measures": [r for r in rules.values()], "reasons": q("select * from plan.ref_schedule_reason"),
             "withheld": withheld, "pay_holders": R.holders(costs.PAY_VERB), "pay_verb": costs.PAY_VERB,
-            "month_holders": [_owner_said()], "method_holders": [_owner_said()]}
+            "month_holders": [_owner_said(version)], "method_holders": [_owner_said(version)]}
 
 
 def parts(s: dict) -> dict[str, str]:
@@ -438,8 +443,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
                 if upto and period and period <= upto:
                     return f"{period} is an actual period of {version} — nothing is typed there, by anyone"
                 return f"{period} is not a period the schedule plans"
-            if not _may_month(roles, who, line[1], v.get("version_kind")):
-                return f"{line[1]} is of the function {function_of(line[1]) or 'none'}, where the operating expenses are owned by {_owner_said()}"
+            if not _may_month(roles, who, line[1], version):
+                return f"at {line[1]} the operating expenses of {version} are owned by {_owner_said(version, line[1])}"
             if line in b["inp"].labour_lines:
                 return "a labour line is filled by the labour model, from the headcount and the agreement — not typed here"
             if line in b["inp"].capex_lines:
@@ -451,8 +456,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
             if abs(_num(raw)) > MAX_MONTH:
                 return f"{raw} is beyond what one month of one line can be — at most {MAX_MONTH:,.0f}"
         else:
-            if not _may_month(roles, who, line[1], v.get("version_kind")):
-                return f"{line[1]} is of the function {function_of(line[1]) or 'none'}, where the operating expenses — a line's driver and rate among them — are owned by {_owner_said()}"
+            if not _may_month(roles, who, line[1], version):
+                return f"at {line[1]} the operating expenses of {version} — a line's driver and rate among them — are owned by {_owner_said(version, line[1])}"
             if line in b["inp"].labour_lines:
                 return "a labour line takes its amount from the labour model — it has no driver or rate to type"
             if line in b["inp"].capex_lines:
@@ -656,10 +661,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         from . import reviews
         with COPIES.lock(who):                    # a month still being applied lands before the copy is read
             wc = working_copy(who, version); n = len(wc.acts) if wc else 0
-            # a save is a push of the operating expenses at each function a line saved belongs to (ambiguity #424 (g))
-            functions = sorted({function_of(a["cost_centre_code"]) for a in (wc.acts if wc else [])})
+            # a save is a push of the operating expenses at each cost centre a line saved belongs to (ambiguity #424 (g), #429 (b))
+            functions = sorted({owner_place(a["cost_centre_code"]) for a in (wc.acts if wc else [])})
             checks = [
-                *[reviews.owns_check(who, FACT, "financial", fn, what="the operating expenses") for fn in functions],
+                *[reviews.owns_check(who, FACT, "financial", fn, what="the operating expenses", version=version) for fn in functions],
                 *([reviews.check_open(version, FACT, "financial")] if functions else []),
                 {"check": "version open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
                 {"check": "something to save", "ok": n > 0, "says": f"{n} change{'s' if n != 1 else ''} typed and not saved" if n else "nothing typed since the last save"},

@@ -39,6 +39,10 @@ SELECT role_no FROM @this_model r WHERE live AND (
    OR (SELECT COUNT(*) FROM @this_model x WHERE x.live AND x.type_code = r.type_code
          AND COALESCE(x.site, '') = COALESCE(r.site, '') AND COALESCE(x.customer, '') = COALESCE(r.customer, '') AND COALESCE(x.cost_centre, '') = COALESCE(r.cost_centre, '')) > 1);
 
+AUDIT (name planning_assignment_plan_known);
+/* blocking: an assignment held for a plan its role's process does not keep (ambiguity #429 (c)) */
+SELECT person, role_no, plan FROM @this_model WHERE NOT plan_known;
+
 AUDIT (name fact_one_owner_a_process);
 /* blocking: two role types of one planning process owning a fact — it has two owners there (DEC-20261218-01 point 4); or an
    entry that is set-up, not a fact of the plan, owned outside its own process (ambiguity #395 (a)) */

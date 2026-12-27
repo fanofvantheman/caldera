@@ -274,9 +274,10 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
     ("PRODUCT_DEVELOPMENT", "Product development", "Writes what each product is made of and answers for the bill being right.", "single", "", "", ""),      # ambiguity #389
     # financial planning (DEC-20261124-08): its own types, not reconciled with those above
     ("FINANCIAL_PLANNER", "Financial planner", "Values the plan: stock, overhead and shrinkage.", "single", "", "", "", "financial"),
-    # the budget holder of the method's notes (ambiguity #424 (f)): told apart by cost centre, at the function — the story's to say otherwise
-    ("COST_CENTRE_OWNER", "Cost centre owner", "Enters and stands behind the operating expenses and the capital plan of the cost centres of one function.",
-     "multiple", "", "", "function", "financial"),
+    # the budget holder of the method's notes (ambiguity #424 (f), #429 (a)): told apart by cost centre, at the cost centre —
+    # the grain its two facts are held at
+    ("COST_CENTRE_OWNER", "Cost centre owner", "Enters and stands behind the operating expenses and the capital plan of one cost centre.",
+     "multiple", "", "", "cost_centre", "financial"),
 ]
 TYPE_DOMAIN = {  # the domain of its process each type plans in (dims.ref_domain)
     "HEAD_OF_DEMAND": "demand", "DEMAND_PLANNER": "demand", "SUPPLY_PLANNER": "supply", "PLANT_MANAGER": "manufacturing",
@@ -296,9 +297,18 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1045", "LOGISTICS_PLANNER", "Logistics planner", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
     ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""), ("1070", "IBP_MANAGER", "IBP manager", "", "", ""),
     ("1080", "PRODUCT_DEVELOPMENT", "Product development", "", "", ""),      # the storyline's person (ambiguity #389, #392 (i))
-    # a cost centre owner for each function of the plan's cost centres (ambiguity #424 (f); Fable's placeholder, the story's to say otherwise)
-    ("1091", "COST_CENTRE_OWNER", "Cost centre owner, Operations", "", "", "OPS"), ("1092", "COST_CENTRE_OWNER", "Cost centre owner, Supply chain and planning", "", "", "SC"),
-    ("1093", "COST_CENTRE_OWNER", "Cost centre owner, Commercial", "", "", "COM"), ("1094", "COST_CENTRE_OWNER", "Cost centre owner, Finance and administration", "", "", "FIN"),
+    # a cost centre owner for each cost centre a line is entered at (ambiguity #429 (a)): the story's twenty; the four held at a
+    # function (#424 (f)) are gone, their numbers not used again
+    ("1100", "COST_CENTRE_OWNER", "Cost centre owner, Echuca fruit hall", "", "", "CC_E_FRUIT"), ("1101", "COST_CENTRE_OWNER", "Cost centre owner, Echuca tomato hall", "", "", "CC_E_TOM"),
+    ("1102", "COST_CENTRE_OWNER", "Cost centre owner, Echuca beans and spaghetti", "", "", "CC_E_BEANS"), ("1103", "COST_CENTRE_OWNER", "Cost centre owner, Echuca spreads", "", "", "CC_E_SPRD"),
+    ("1104", "COST_CENTRE_OWNER", "Cost centre owner, Echuca engineering and maintenance", "", "", "CC_E_MAINT"), ("1105", "COST_CENTRE_OWNER", "Cost centre owner, Echuca warehouse", "", "", "CC_E_WHSE"),
+    ("1106", "COST_CENTRE_OWNER", "Cost centre owner, Loxton production", "", "", "CC_L_PROD"), ("1107", "COST_CENTRE_OWNER", "Cost centre owner, Loxton engineering and maintenance", "", "", "CC_L_MAINT"),
+    ("1108", "COST_CENTRE_OWNER", "Cost centre owner, Loxton warehouse", "", "", "CC_L_WHSE"), ("1109", "COST_CENTRE_OWNER", "Cost centre owner, Logistics", "", "", "CC_LOG"),
+    ("1110", "COST_CENTRE_OWNER", "Cost centre owner, Quality and technical", "", "", "CC_QA"), ("1111", "COST_CENTRE_OWNER", "Cost centre owner, Procurement and grower intake", "", "", "CC_PROC"),
+    ("1112", "COST_CENTRE_OWNER", "Cost centre owner, Planning", "", "", "CC_PLAN"), ("1113", "COST_CENTRE_OWNER", "Cost centre owner, Sales and key accounts", "", "", "CC_SALES"),
+    ("1114", "COST_CENTRE_OWNER", "Cost centre owner, Marketing", "", "", "CC_MKT"), ("1115", "COST_CENTRE_OWNER", "Cost centre owner, Trade marketing", "", "", "CC_TM"),
+    ("1116", "COST_CENTRE_OWNER", "Cost centre owner, Finance", "", "", "CC_FIN"), ("1117", "COST_CENTRE_OWNER", "Cost centre owner, People and culture", "", "", "CC_HR"),
+    ("1118", "COST_CENTRE_OWNER", "Cost centre owner, IT", "", "", "CC_IT"), ("1119", "COST_CENTRE_OWNER", "Cost centre owner, Executive", "", "", "CC_EXEC"),
 ]
 PLANNING_ASSIGNMENTS = [
     ("head.demand@caldera", "1000"), ("planner.carters@caldera", "1001"), ("planner.horeca@caldera", "1002"), ("planner.independents@caldera", "1003"),
@@ -311,8 +321,15 @@ PLANNING_ASSIGNMENTS = [
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"), ("ibp.manager@caldera", "1070"),
     ("product.development@caldera", "1080"),        # who writes what each product is made of (ambiguity #392 (i))
-    # who types each function's cost centres today (ambiguity #424 (f)): the plant manager operations', the finance manager the others'
-    ("plant.manager@caldera", "1091"), ("finance.manager@caldera", "1092"), ("finance.manager@caldera", "1093"), ("finance.manager@caldera", "1094"),
+    # who holds each cost centre (ambiguity #429 (d)): the plant manager the eleven of Operations, the finance manager the other
+    # nine for every plan, and the sales director Sales and key accounts for the budget alone, beside the finance manager
+    ("plant.manager@caldera", "1100"), ("plant.manager@caldera", "1101"), ("plant.manager@caldera", "1102"), ("plant.manager@caldera", "1103"),
+    ("plant.manager@caldera", "1104"), ("plant.manager@caldera", "1105"), ("plant.manager@caldera", "1106"), ("plant.manager@caldera", "1107"),
+    ("plant.manager@caldera", "1108"), ("plant.manager@caldera", "1109"), ("plant.manager@caldera", "1110"),
+    ("finance.manager@caldera", "1111"), ("finance.manager@caldera", "1112"), ("finance.manager@caldera", "1113"), ("finance.manager@caldera", "1114"),
+    ("finance.manager@caldera", "1115"), ("finance.manager@caldera", "1116"), ("finance.manager@caldera", "1117"), ("finance.manager@caldera", "1118"),
+    ("finance.manager@caldera", "1119"),
+    ("sales.director@caldera", "1113", "budget"),
     # an agent, one more holder of the central materials planner's role (ambiguity #426 (a)): the story's
     ("agent.materials@caldera", "1018"),
 ]
@@ -365,7 +382,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     # CH's case of a fact in two processes (ambiguity #395 (g), #396 (a)): the price is IBP's, entered by Commercial finance
     "sales_prices": {"COMMERCIAL_FINANCE": "prepare"}, "revenue": {"FINANCIAL_PLANNER": "prepare"},
     "gross_revenue": {"FINANCIAL_PLANNER": "prepare"},      # beside net revenue (ambiguity #410 (1))
-    # financial planning's typed figures (ambiguity #424 (e), (f)): the budget holder's, told apart by cost centre at the function
+    # financial planning's typed figures (ambiguity #424 (e), #429 (a)): the budget holder's, told apart by cost centre
     "operating_expenses": {"COST_CENTRE_OWNER": "prepare"}, "capital_plan": {"COST_CENTRE_OWNER": "prepare"},
     # the classes the default cut of a shortage runs through, and how far each level may settle a gap (ambiguity #343 (d), (e))
     "customer_class": {"HEAD_OF_DEMAND": "prepare"},
@@ -433,7 +450,9 @@ def planning_roles() -> dict[str, list[dict]]:
                                     + [{"fact": f, "type_code": t, "level": "prepare", **SET} for t, fs in OWNED_IN_ANOTHER_PROCESS.items() for f in fs],
         "reg_planning_role": [{"role_no": no, "type_code": t, "role_name": n, "purpose": "", "site": s, "customer": cu, "cost_centre": cc, "status": "live", **SET}
                               for no, t, n, s, cu, cc in PLANNING_ROLES],
-        "reg_planning_assignment": [{"person": p, "role_no": no, "valid_from": "2026-06-29", "valid_to": "", **SET} for p, no in PLANNING_ASSIGNMENTS],
+        # the plan an assignment is held for, one its role's process keeps; empty for every one (ambiguity #429 (c))
+        "reg_planning_assignment": [{"person": p, "role_no": no, "valid_from": "2026-06-29", "valid_to": "", "plan": (pl or [""])[0], **SET}
+                                    for p, no, *pl in PLANNING_ASSIGNMENTS],
     }
 
 

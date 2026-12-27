@@ -1038,7 +1038,7 @@ def fact_preparer(fact: str) -> dict:
 def prepares(who: str, fact: str) -> set[str] | None:
     """Where the person prepares the fact, through the roles they are assigned: None — nowhere; {"ALL"} — everywhere (a
     role naming no site); else the sites of their roles."""
-    rows = q("select site from dims.planning_authority where person = ? and fact = ? and level = 'prepare'", who, fact)
+    rows = q("select site from dims.planning_authority where person = ? and fact = ? and level = 'prepare' and plan is null", who, fact)   # held for every plan (#429 (c))
     if not rows:
         return None
     return {"ALL"} if any(r["site"] is None for r in rows) else {r["site"] for r in rows}

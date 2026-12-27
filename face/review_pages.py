@@ -117,7 +117,7 @@ def page_at(screen: str, member: str | None) -> tuple[dict, dict] | None:
 
 def may_write(who: str, p: dict, c: dict) -> bool:
     """Whether the person prepares the page's commentary fact at the copy: through the role that produces it."""
-    return bool(_safe("select 1 from dims.planning_authority where person = ? and fact = ? and level = 'prepare' and role_no = ?",
+    return bool(_safe("select 1 from dims.planning_authority where person = ? and fact = ? and level = 'prepare' and role_no = ? and plan is null",
                       who, p["commentary_fact"], c["role_no"])) if c.get("role_no") else False
 
 

@@ -345,7 +345,7 @@ def answers_for(who: str | None, fact: str, part: dict, under: str) -> bool:
     parent (the figures never held the dimension) is answered for by a role of the whole fact alone."""
     if not who:
         return False
-    rows = q("select site, customer, cost_centre from dims.planning_authority where person = ? and fact = ? and level = 'prepare'", who, fact)
+    rows = q("select site, customer, cost_centre from dims.planning_authority where person = ? and fact = ? and level = 'prepare' and plan is null", who, fact)
     if not rows:
         return False
     if any(all(r[k] is None for k in ("site", "customer", "cost_centre")) for r in rows):

@@ -1295,8 +1295,8 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
     tab_parts = TAB_PARTS.get(measure, [])
     part = page.get("part") if per_case and page.get("part") in dict(tab_parts) else (tab_parts[0][0] if tab_parts else "unit_cost")
     # who types Finance's figures is who owns, in financial planning, the fact each pushes (ambiguity #424 (d)); no right gates it
-    may_type = {m: m in FIN_FACT and _fin_owns(who, m) for m in lines}
-    may, is_open = any(_fin_owns(who, m) for m in FIN_FACT), v.get("status") == "open"
+    may_type = {m: m in FIN_FACT and _fin_owns(who, m, version) for m in lines}
+    may, is_open = any(_fin_owns(who, m, version) for m in FIN_FACT), v.get("status") == "open"
     editable = bool(version) and may and is_open and reading == "finance" and may_type.get(measure, False) and measure in rules and bool(rules[measure]["breakback"])     # a tab takes input in its own measure only
     kids = dict(_once(reads.material_tree_under)(fm))
     # a category's detail on screen: each product followed by its materials, so the selection is the node and what is
@@ -1526,7 +1526,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
             "from": vp["from"], "n_actual": len(vp["actual"]), "n_plan": len(vp["plan"]), "through": vp["through"], "past_fy": len(periods) - len(in_fy),
             "n_quarters": len(qcols), "quarters_through": q_periods[-1] if q_periods else None,
             "any_built": any(r["built"] for r in rows) or any(s == "built" for s in decl.values()),
-            "editable": editable, "may": may, "open": is_open, "status": v.get("status", "unknown"), "holders": [_fin_owner_said()],
+            "editable": editable, "may": may, "open": is_open, "status": v.get("status", "unknown"), "holders": [_fin_owner_said(version)],
             "post_keep": {**page, "version": version or "", "fy": fy}, "live_context": {"page": {**page, "version": version or "", "fy": fy}},
             "undo": _step_says(wc.history.done[-1]) if wc and wc.history.can_undo() else None, "toast": toast,
             "unsaved_n": len(wc.typed) if wc else 0, "unsaved_here": sum(1 for t in (wc.typed if wc else []) if grid is not None and grid.accounts_under.get(t.customer, set()) <= grid.accounts_under.get(fc, set())), "say": say,
@@ -1578,8 +1578,8 @@ def _cell_refusal(who: str, version: str, v: dict, fc: str, node: str, period: s
     rule = finance_live.rules().get(measure)
     if not rule or not rule["breakback"]:
         return f"{measure} is not typed" + (f" — {rule['label'].lower()} = {rule['formula_says']}" if rule and rule["formula_says"] else "")
-    if measure in FIN_FACT and not _fin_owns(who, measure):      # who owns the fact it pushes in financial planning (ambiguity #424 (d))
-        return f"{rule['label'].lower()} pushes {FIN_FACT_NAME[measure]} in financial planning, which is owned by {reviews.owner_named(FIN_FACT[measure], 'financial')}"
+    if measure in FIN_FACT and not _fin_owns(who, measure, version):      # who owns the fact it pushes in financial planning (ambiguity #424 (d))
+        return f"{rule['label'].lower()} pushes {FIN_FACT_NAME[measure]} in financial planning, which is owned by {reviews.owner_named(FIN_FACT[measure], 'financial', version=version)}"
     if measure in FIN_FACT and (shut := reviews.closed_says(version, FIN_FACT[measure], "financial")):
         return shut
     if not reads.material_node(node):
@@ -1605,19 +1605,19 @@ FIN_FACT = {"volume": "demand_forecast", "price": "sales_prices"}
 FIN_FACT_NAME = {"volume": "the sales demand forecast", "price": "the sales prices"}
 
 
-def _fin_owns(who: str, measure: str) -> bool:
-    return bool(reviews.owner_places(who, FIN_FACT[measure], "financial"))
+def _fin_owns(who: str, measure: str, version: str | None = None) -> bool:
+    return bool(reviews.owner_places(who, FIN_FACT[measure], "financial", version))
 
 
-def _fin_owner_said() -> str:
-    return reviews.owner_named(FIN_FACT["volume"], "financial")
+def _fin_owner_said(version: str | None = None) -> str:
+    return reviews.owner_named(FIN_FACT["volume"], "financial", version=version)
 
 
 def _fin_pushes(who: str, version: str, measures: set[str], reason: str) -> None:
     """A save, or the release of one, is a push in financial planning of each fact a figure in it was typed for (#424 (d))."""
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     for m in sorted(x for x in measures if x in FIN_FACT):
-        places = reviews.owner_places(who, FIN_FACT[m], "financial") or [""]
+        places = reviews.owner_places(who, FIN_FACT[m], "financial", version) or [""]
         reviews.pushed(version, FIN_FACT[m], places[0], who, reason, stamp, process="financial")
 
 
@@ -1625,7 +1625,7 @@ def _fin_checks(who: str, version: str, measures: set[str]) -> list[dict]:
     """Who owns each fact the figures push in financial planning, and that the review it answers to there is open."""
     out = []
     for m in sorted(x for x in measures if x in FIN_FACT):
-        out.append(reviews.owns_check(who, FIN_FACT[m], "financial", what=f"{FIN_FACT_NAME[m]} in financial planning"))
+        out.append(reviews.owns_check(who, FIN_FACT[m], "financial", what=f"{FIN_FACT_NAME[m]} in financial planning", version=version))
         out.append(reviews.check_open(version, FIN_FACT[m], "financial"))
     return out
 

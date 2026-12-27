@@ -110,12 +110,12 @@ FIN_FACT = {"volume": ("demand_forecast", "the sales demand forecast in financia
 
 def pushes_of(grid: str, subject: str) -> list[tuple[str, str, str]]:
     """What withdrawing a save or an act of Finance's grid or the opex schedule pushes in financial planning (#424 (d), (g)):
-    (fact, place, what) — each fact a figure in it was typed for; the operating expenses at each function a line belongs to."""
+    (fact, place, what) — each fact a figure in it was typed for; the operating expenses at each cost centre a line belongs to (#429 (b))."""
     if grid == "finance":
         ms = {r["measure"] for r in q("select distinct measure from plan.finance_edit where edit_id = ? or save_id = ?", subject, subject)}
         return [(FIN_FACT[m][0], "", FIN_FACT[m][1]) for m in sorted(ms) if m in FIN_FACT]
     ccs = {r["cost_centre_code"] for r in q("select distinct cost_centre_code from plan.schedule_edit where edit_id = ? or save_id = ?", subject, subject)}
-    return [(S.FACT, fn, "the operating expenses") for fn in sorted({S.function_of(c) for c in ccs})]
+    return [(S.FACT, fn, "the operating expenses") for fn in sorted({S.owner_place(c) for c in ccs})]
 
 
 def checks_for(grid: str, version: str, subject: str, acts: list[dict], who: str, roles, reads, reason: str | None) -> list[dict]:
@@ -127,7 +127,7 @@ def checks_for(grid: str, version: str, subject: str, acts: list[dict], who: str
     if grid in ("finance", "schedule"):
         # a withdrawal is a push in financial planning, asked of who owns what it pushes there (ambiguity #424 (d), (g))
         owns = [c for fact, place, what in pushes_of(grid, subject)
-                for c in (reviews.owns_check(who, fact, "financial", place, what=what), reviews.check_open(version, fact, "financial"))]
+                for c in (reviews.owns_check(who, fact, "financial", place, what=what, version=version), reviews.check_open(version, fact, "financial"))]
         may, verb = True, None
     else:
         layer = acts[0]["what"].split(" ")[1] if acts else "?"
@@ -195,7 +195,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, entries_landing, 
         if placed and grid in ("finance", "schedule"):
             for fact, place, _ in pushes_of(grid, subject):
                 if grid == "finance":
-                    place = (reviews.owner_places(who, fact, "financial") or [""])[0]
+                    place = (reviews.owner_places(who, fact, "financial", version) or [""])[0]
                 reviews.pushed(version, fact, place, who, f"{subject} withdrawn: {reason}", f"{stamp}-w", process="financial")
         session.last = receipts.write(f"withdrawal.{grid or 'unknown'}", who, subject, checks, placed)
         if not placed:
@@ -227,8 +227,8 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, entries_landing, 
             v = reads.version(version) or {}
             is_open = v.get("status") == "open"
             # who owns what each grid pushes in financial planning offers the withdrawal; its confirmation asks at each place (#424)
-            may = {"finance": bool(reviews.owner_places(who, "demand_forecast", "financial") or reviews.owner_places(who, "sales_prices", "financial")),
-                   "schedule": bool(reviews.owner_places(who, S.FACT, "financial"))}
+            may = {"finance": bool(reviews.owner_places(who, "demand_forecast", "financial", version) or reviews.owner_places(who, "sales_prices", "financial", version)),
+                   "schedule": bool(reviews.owner_places(who, S.FACT, "financial", version))}
             held = set(roles.actions_held(who)) if hasattr(roles, "actions_held") else set()
             for x in acts:
                 x["at_shown"] = _shown_at(x["at_text"])

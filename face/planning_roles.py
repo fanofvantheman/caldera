@@ -41,7 +41,7 @@ DEFAULT_PROCESS = "ibp"
 ENTITLEMENTS = LogLanding("plan", "reg_planning_entitlement", ["fact", "type_code", "level", "set_by", "set_on"])
 ACCESS = LogLanding("plan", "reg_fact_access", ["fact", "access", "set_by", "set_on"])      # who sees a fact: open or controlled (ambiguity #364); set on the Fact library
 ROLES = LogLanding("plan", "reg_planning_role", ["role_no", "type_code", "role_name", "purpose", "site", "customer", "cost_centre", "status", "set_by", "set_on"])
-ASSIGNMENTS = LogLanding("plan", "reg_planning_assignment", ["person", "role_no", "valid_from", "valid_to", "set_by", "set_on"])
+ASSIGNMENTS = LogLanding("plan", "reg_planning_assignment", ["person", "role_no", "valid_from", "valid_to", "plan", "set_by", "set_on"])
 DIMS = (("site", "Site"), ("customer", "Customer"), ("cost_centre", "Cost centre"))
 # each dimension's levels: what it is called, and its members
 LEVELS = {
@@ -187,11 +187,12 @@ P_ASG = FLOW + """{{ flow('assignments') }}<div class="make"><div>
 {% if may %}<form class="card lead" method="post" action="{{ url_for('plan.planning_assignment_give') }}"><input type="hidden" name="process" value="{{ process }}"><h2>Assign a role</h2>
 <label class="field small">Person <select name="person">{% for p in people %}<option>{{ p }}</option>{% endfor %}</select></label>
 <label class="field small">Role <select name="role_no">{% for r in roles %}<option value="{{ r.role_no }}">{{ r.role_no }} · {{ r.role_name }}</option>{% endfor %}</select></label>
+<label class="field small" title="Who fills the role in one plan; left at every plan, in each plan the process keeps">Plan <select name="plan"><option value="">every plan</option>{% for p in plans %}<option value="{{ p.plan }}">{{ p.plan_name }}</option>{% endfor %}</select></label>
 <div class="fields" style="grid-template-columns:1fr 1fr"><label class="field small">From <input type="date" name="valid_from" value="{{ today }}"></label><label class="field small" title="Left empty, the assignment is open-ended">To <input type="date" name="valid_to"></label></div>
 <div class="actions"><button class="primary" onclick="this.textContent='Assigning…'">Assign role</button></div></form>{% else %}<p class="hint">Roles are assigned by {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}{{ receipt(last) }}
 </div><div class="stands quiet"><h2>Assignments<span class="count" data-n="asg">{{ rows|length }}</span></h2>{{ ctx(rows|map(attribute='person')|unique|sort) }}
-<style>table.asg th{white-space:normal;vertical-align:bottom}table.asg td{vertical-align:top}table.asg td.says{min-width:16rem}</style><div class="scroll"><table class="asg"><thead><tr><th>Person</th><th>Domain</th><th>Role</th><th>From</th><th>To</th><th>Owns</th><th></th></tr></thead><tbody>
-{% for a in rows %}<tr class="{{ 'muted' if not a.live }}" {{ at(a, 'asg') }}><td>{{ a.person }}</td><td class="small{{ ' muted' if not a.domain }}">{{ a.domain_name }}</td><td><span class="small muted">{{ a.role_no }}</span> {{ a.role_name }}{{ pn(a) }}</td><td class="small">{{ a.valid_from or '' }}</td><td class="small{{ ' muted' if not a.valid_to }}">{{ a.valid_to or 'open' }}</td><td class="small says">{{ a.prepares|join('; ') }}</td>
+<style>table.asg th{white-space:normal;vertical-align:bottom}table.asg td{vertical-align:top}table.asg td.says{min-width:16rem}</style><div class="scroll"><table class="asg"><thead><tr><th>Person</th><th>Domain</th><th>Role</th><th>Plan</th><th>From</th><th>To</th><th>Owns</th><th></th></tr></thead><tbody>
+{% for a in rows %}<tr class="{{ 'muted' if not a.live }}" {{ at(a, 'asg') }}><td>{{ a.person }}</td><td class="small{{ ' muted' if not a.domain }}">{{ a.domain_name }}</td><td><span class="small muted">{{ a.role_no }}</span> {{ a.role_name }}{{ pn(a) }}</td><td class="small{{ ' muted' if not a.plan }}">{{ a.plan_name or 'every plan' }}</td><td class="small">{{ a.valid_from or '' }}</td><td class="small{{ ' muted' if not a.valid_to }}">{{ a.valid_to or 'open' }}</td><td class="small says">{{ a.prepares|join('; ') }}</td>
 <td class="acts">{% if may and a.live %}<form class="inline" method="post" action="{{ url_for('plan.planning_assignment_end') }}"><input type="hidden" name="process" value="{{ a.process }}"><input type="hidden" name="person" value="{{ a.person }}"><input type="hidden" name="role_no" value="{{ a.role_no }}"><button class="act" title="It held until yesterday: kept here as history">End</button></form>{% endif %}{% if may %}<form class="inline" method="post" action="{{ url_for('plan.planning_assignment_delete') }}"><input type="hidden" name="process" value="{{ a.process }}"><input type="hidden" name="person" value="{{ a.person }}"><input type="hidden" name="role_no" value="{{ a.role_no }}"><button class="act" title="It should never have been there: it leaves this list">Delete</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 <div class="two" style="margin-top:1.2rem"><div class="card"><h3 style="margin-top:0">Roles nobody holds</h3>{% if empty %}<table><thead><tr><th>Role</th><th>Left without an owner</th></tr></thead><tbody>
@@ -309,9 +310,17 @@ def reg_assignments() -> list[dict]:
         vf, vt = _day(r.get("valid_from")), _day(r.get("valid_to"))
         if vf and vt and vt < vf:
             continue
-        out.append({"person": r["person"], "role_no": r["role_no"], "valid_from": vf, "valid_to": vt, "set_by": r.get("set_by"), "set_on": r.get("set_on"),
+        out.append({"person": r["person"], "role_no": r["role_no"], "valid_from": vf, "valid_to": vt, "plan": r.get("plan") or "", "set_by": r.get("set_by"), "set_on": r.get("set_on"),
                     "live": (vf is None or vf <= today) and (vt is None or vt >= today)})
     return sorted(out, key=lambda a: (not a["live"], a["role_no"], a["person"]))
+
+
+def _plans(process: str | None) -> list[dict]:
+    """The plans a process keeps (dims.ref_process_plan) — every process's where none is given."""
+    try:
+        return q("select plan, plan_name, process from dims.ref_process_plan" + (" where process = ?" if process else "") + " order by ord", *([process] if process else []))
+    except Exception:
+        return []
 
 
 def reg_cells() -> list[dict]:
@@ -774,7 +783,11 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             rows = [{**a, **{k: by_no[a["role_no"]][k] for k in ("role_name", "process", "process_name", "scope", "levels", "domain", "domain_name")},
                      "prepares": prepares(by_no[a["role_no"]]) if a["live"] else []} for a in every["asg"] if a["role_no"] in by_no]
             people = [r["principal"] for r in q("select distinct principal from dims.ctl_role_assignment order by 1")]
-            return show(P_ASG, "Assignments", "planning_roles", rows=rows, roles=s["roles"], people=people, today=dt.date.today().isoformat(),
+            plans = _plans(current_process())
+            pname = {p["plan"]: p["plan_name"] for p in _plans(None)}
+            for r in rows:
+                r["plan_name"] = pname.get(r.get("plan") or "", r.get("plan") or "")
+            return show(P_ASG, "Assignments", "planning_roles", rows=rows, roles=s["roles"], people=people, today=dt.date.today().isoformat(), plans=plans,
                         empty=[{**r, "prepares": prepares(r)} for r in every["roles"] if not r["held"]], cover=[r for r in every["roles"] if len(r["held"]) > 1])
         except Busy as e:
             return busy("Assignments", e)
@@ -788,13 +801,17 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         today = dt.date.today()
         vf = (cur["valid_from"].isoformat() if cur and cur["valid_from"] else "") if end else (f.get("valid_from") or today.isoformat())
         vt = (today - dt.timedelta(days=1)).isoformat() if end else (f.get("valid_to") or "")
+        plan = (cur.get("plan") or "") if end and cur else (f.get("plan") or "").strip()
+        kept = {p["plan"]: p["plan_name"] for p in _plans(role.get("process") if role else current_process())}
         checks = [who_may(who),
+                  {"check": "a plan its process keeps", "ok": not plan or plan in kept,      # the run refuses one too (ambiguity #429 (c))
+                   "says": (f"held for the {kept[plan].lower()}" if plan in kept else f"{plan} is not a plan of the role's process") if plan else "held for every plan"},
                   {"check": "a person", "ok": known, "says": person if known else "a person the plan knows"},
                   {"check": "a role", "ok": bool(role), "says": f"{no} {role['role_name']}" if role else "a role that is defined"},
                   {"check": "holding it" if end else "the dates", "ok": bool(cur and cur["live"]) if end else (not vt or vt >= vf),
                    "says": (f"held since {vf}; ended as of {vt}" if cur and cur["live"] else "not holding it") if end else (f"from {vf}" + (f" to {vt}" if vt else ", open") if not vt or vt >= vf else "it ends before it starts")}]
         return done("planning.assignment.end" if end else "planning.assignment.give", who, f"{person} · {no}", checks,
-                    lambda: ASSIGNMENTS.place([{"person": person, "role_no": no, "valid_from": vf, "valid_to": vt, "set_by": who, "set_on": now()}], who),
+                    lambda: ASSIGNMENTS.place([{"person": person, "role_no": no, "valid_from": vf, "valid_to": vt, "plan": plan, "set_by": who, "set_on": now()}], who),
                     f"{person} {'no longer holds' if end else 'is assigned'} {role['role_name'] if role else no}", url_for("plan.planning_assignments", process=current_process()))
 
     @bp.post("/planning/assignments/give")

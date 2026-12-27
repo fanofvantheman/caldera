@@ -17,8 +17,10 @@ WHERE (a.valid_to IS NULL OR a.valid_to >= CURRENT_DATE)
 UNION
 -- a right a planning fact names is held through the role architecture and nowhere else (DEC-20261124-07): by whoever
 -- is assigned a role whose type prepares the fact, at the role's site and beneath (a role naming no site: everywhere)
-SELECT DISTINCT pa.person, f.right_verb, 'location', b.descendant_code, pa.type_code, NULL
+-- held for one plan, for that plan's kind of version (ambiguity #429 (c))
+SELECT DISTINCT pa.person, f.right_verb, 'location', b.descendant_code, pa.type_code, pp.version_kind
 FROM dims.planning_authority pa
 JOIN dims.ref_fact f ON f.fact = pa.fact AND f.right_verb IS NOT NULL
+LEFT JOIN dims.ref_process_plan pp ON pp.plan = pa.plan
 JOIN bridges b ON b.scope_dimension = 'location' AND b.ancestor_code = COALESCE(pa.site, 'ALL')
 WHERE pa.level = 'prepare'

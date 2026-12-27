@@ -132,41 +132,65 @@ def pushed(version: str, fact: str, place: str, who: str, reason: str = "", stam
                       "by_agent": "true" if by_agent else "false", "process": process if other else ""}], who)
 
 
-def owner_places(who: str, fact: str, process: str) -> list[str] | None:
+def plan_of(version: str | None, process: str) -> str | None:
+    """The plan of the process a version is an issue of (dims.ref_process_plan, by the version's kind); None where none is."""
+    if not version:
+        return None
+    r = _safe("""select p.plan from dims.ref_process_plan p join dims.ctl_version v on v.version_kind = p.version_kind
+                 where v.version_id = ? and p.process = ?""", version, process)
+    return r[0]["plan"] if r else None
+
+
+def _for_plan(plan: str | None) -> tuple[str, list]:
+    """Which assignments answer (ambiguity #429 (c)): in a plan, those held for it and those held for every plan; a check that
+    names no plan, only those held for every plan — so a caller that leaves the plan out refuses and does not admit."""
+    return ("(a.plan is null or a.plan = ?)", [plan]) if plan else ("a.plan is null", [])
+
+
+def owner_places(who: str, fact: str, process: str, version: str | None = None) -> list[str] | None:
     """Where the person owns the fact in a planning process, through the live roles they are assigned (dims.fact_owner; #424
-    (d), (g)): None — nowhere; else each role's member, '' for a role of the whole of it."""
-    rows = _safe("""select coalesce(r.site, r.customer, r.cost_centre, '') as place from dims.fact_owner o
+    (d), (g)): None — nowhere; else each role's member, '' for a role of the whole of it. In a version, an assignment held
+    for another of the process's plans does not answer (#429 (c))."""
+    cond, args = _for_plan(plan_of(version, process))
+    rows = _safe(f"""select coalesce(r.site, r.customer, r.cost_centre, '') as place from dims.fact_owner o
                     join dims.planning_role r on r.type_code = o.type_code and r.live
-                    join dims.planning_assignment a on a.role_no = r.role_no and a.live
-                    where o.fact = ? and o.process = ? and a.person = ?""", fact, process, who)
+                    join dims.planning_assignment a on a.role_no = r.role_no and a.live and {cond}
+                    where o.fact = ? and o.process = ? and a.person = ?""", *args, fact, process, who)
     return sorted({r["place"] for r in rows}) if rows else None
 
 
-def owner_named(fact: str, process: str, place: str = "") -> str:
-    """Who owns the fact in a process, in words: the role type and the people holding its roles — at the place, where given."""
-    rows = _safe("""select o.type_name, string_agg(distinct a.person, ', ' order by a.person) as people from dims.fact_owner o
+def owner_named(fact: str, process: str, place: str = "", version: str | None = None) -> str:
+    """Who owns the fact in a process, in words: the role type and the people holding its roles — at the place, where given;
+    in a version, those whose assignment answers in its plan."""
+    plan = plan_of(version, process)
+    cond = "(a.plan is null or a.plan = ?)" if plan else "true"
+    rows = _safe(f"""select o.type_name, string_agg(distinct a.person, ', ' order by a.person) as people from dims.fact_owner o
                     left join dims.planning_role r on r.type_code = o.type_code and r.live and (? = '' or coalesce(r.site, r.customer, r.cost_centre, '') in ('', ?))
-                    left join dims.planning_assignment a on a.role_no = r.role_no and a.live
-                    where o.fact = ? and o.process = ? group by 1""", place or "", place or "", fact, process)
+                    left join dims.planning_assignment a on a.role_no = r.role_no and a.live and {cond}
+                    where o.fact = ? and o.process = ? group by 1""", place or "", place or "", *([plan] if plan else []), fact, process)
     if not rows:
         return "nobody yet — set under Admin → Planning roles"
     return f"the {rows[0]['type_name'][0].lower() + rows[0]['type_name'][1:]}" + (f" ({rows[0]['people']})" if rows[0]["people"] else "")
 
 
-def owns_check(who: str, fact: str, process: str, place: str = "", what: str = "") -> dict:
-    """The receipt's check that the person owns the fact in the process — at the place given, where one is (#424 (d), (g))."""
-    places = owner_places(who, fact, process) or []
+def owns_check(who: str, fact: str, process: str, place: str = "", what: str = "", version: str | None = None) -> dict:
+    """The receipt's check that the person owns the fact in the process — at the place given, where one is (#424 (d), (g)); in
+    the version's plan, where one is given (#429 (c))."""
+    places = owner_places(who, fact, process, version) or []
     ok = ("" in places) or (place in places) if place else bool(places)
     name = (_safe("select fact_name from dims.ref_fact where fact = ?", fact) or [{}])[0].get("fact_name") or fact
     at = f" at {place}" if place else ""
+    plan = plan_of(version, process)
+    pn = (_safe("select plan_name from dims.ref_process_plan where plan = ?", plan) or [{}])[0].get("plan_name") if plan else None
+    inn = f" in the {pn.lower()}" if pn else ""
     return {"check": "who owns it", "ok": ok,
-            "says": f"{who} owns {what or name}{at}" if ok else f"{what or name}{at} is owned by {owner_named(fact, process, place)}"}
+            "says": f"{who} owns {what or name}{at}{inn}" if ok else f"{what or name}{at}{inn} is owned by {owner_named(fact, process, place, version)}"}
 
 
 def place_of(who: str, fact: str, member: str | None = None) -> str:
     """The place of the role through which a person enters a fact: empty for a role of the whole of it; the member given where
     one of their roles holds it; else their one role's member."""
-    rows = _safe("select site, customer, cost_centre from dims.planning_authority where person = ? and fact = ? and level = 'prepare'", who, fact)
+    rows = _safe("select site, customer, cost_centre from dims.planning_authority where person = ? and fact = ? and level = 'prepare' and plan is null", who, fact)
     members = [r["site"] or r["customer"] or r["cost_centre"] for r in rows]
     if not rows or any(m is None for m in members):
         return ""
