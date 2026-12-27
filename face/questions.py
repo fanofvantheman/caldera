@@ -16,7 +16,7 @@ import pathlib
 
 from . import purchasing_plan as W
 
-STANDS = {"open": "open", "sent": "a response sent", "own": "your own plan sent", "nothing": "nothing taken"}
+STANDS = {"open": "open", "sent": "a response sent", "own": "your own plan sent", "nothing": "nothing taken", "taken": "settled — steps taken"}
 
 
 def _dir() -> pathlib.Path:
@@ -54,8 +54,12 @@ def read(who: str, plans: list[dict]) -> list[dict]:
     """Each question with what answered it, read from the person's plans and their pushes (#428 (b), (c))."""
     qs = asked_by(who)
     out = []
+    every = {**{p["id"]: p for p in W.plans(who, branches=True)}, **{p["id"]: p for p in plans}}
     for r in qs:
-        made = {p["id"]: p for p in plans if p.get("run") == r["id"]}
+        made = {pid: p for pid, p in every.items() if p.get("run") == r["id"]}
+        if any(p.get("branch_of") for p in made.values()):
+            out.append(_branched(r, qs, made, every))
+            continue
         named = {x["plan"]: x["response"] for x in r["lines"] if x.get("plan")}
         own = next((p for p in plans if p["id"] == r["plan"]), None)
         later = min((x["asked_at"] for x in qs if x["plan"] == r["plan"] and x["id"] > r["id"]), default=None)
@@ -85,3 +89,62 @@ def note_for(p: dict, qs: list[dict]) -> str:
     if not r:
         return ""
     return f"{r['words']} — {next((x['response'] for x in r['lines'] if x.get('plan') == p['id']), p['name'])}"
+
+
+def _branched(r: dict, qs: list[dict], made: dict, every: dict) -> dict:
+    """A question answered in branches (#430 (k)): a branch is never pushed, so it is read from the plan asked on alone — open
+    until that plan is pushed or asked on again. What was taken is read: the steps adopted from its branches that stood in the
+    plan's History when it was settled; none is nothing taken."""
+    own = every.get(r["plan"])
+    later = min((x["asked_at"] for x in qs if x["plan"] == r["plan"] and x["id"] > r["id"]), default=None)
+    pushes = [{**s, "plan": own["id"], "plan_name": own["name"], "response": "", "own": True}
+              for s in (W.pushes(own["id"]) if own else []) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
+    pushes.sort(key=lambda s: s["at"])
+    first = pushes[0] if pushes else None
+    settled = first["at"] if first else later
+    ids = set(made)
+    taken = W.adopted_at(r["plan"], settled, ids) if settled and own else []
+    stands = ("taken" if taken else "nothing") if settled else "open"
+    refused = {x["response"] for x in r["lines"] if not x["ok"]}
+    adopted = W.adopted_from(r["plan"]) if own else []
+    n_adopted = sum(1 for x in adopted if x["adopted"]["branch"] in ids)
+    return {**r, "branched": True, "stands": stands, "stands_said": STANDS[stands] if stands != "taken" else f"settled — {len(taken)} step{'s' if len(taken) != 1 else ''} taken",
+            "last": pushes[-1] if pushes else None, "earlier": pushes[:-1][::-1], "n_made": len(made), "n_refused": len(refused),
+            "n_adopted": n_adopted, "taken": taken, "settled_at": settled, "rows": [], "own_there": bool(own), "made": made}
+
+
+def review(r: dict) -> list[dict]:
+    """The review of a question answered in branches (#430 (j)): a row a step of each branch — the response, whether its branch
+    is in step, the step, what it does in words, done or refused and why, adopted and when or taken out since. A response
+    with no step, or not made, has one row that says so."""
+    by_resp: dict = {}
+    for x in r["lines"]:
+        by_resp.setdefault(x["response"], []).append(x)
+    standing = {x["adopted"]["step"]: x for x in W.adopted_from(r["plan"])} if r.get("own_there") else {}
+    gone = {}
+    if r.get("own_there"):
+        for st in W.history(r["plan"])["steps"]:
+            t = st.get("took_out")
+            if t and t.get("adopted"):
+                gone[t["adopted"]["step"]] = st
+    out = []
+    for resp, lines in by_resp.items():
+        pid = next((x["plan"] for x in lines if x.get("plan")), None)
+        b = r["made"].get(pid) if pid else None
+        ok, why = W.in_step(b) if b else (False, None)
+        steps = W.history(b["id"])["steps"] if b else []
+        refused = [x for x in lines if not x["ok"]]
+        base = {"response": resp, "branch": b, "in_step": ok, "out_by": W.said(why) if why else ""}
+        for st in steps:
+            a = standing.get(st["id"])
+            t = gone.get(st["id"])
+            how = "adopted" if a else ("taken out" if t else "not adopted")
+            out.append({**base, "step": st, "said": W.said(st), "done": True, "why": "", "how": how,
+                        "adopted_at": a["at"] if a else (t.get("took_out") or {}).get("at") if t else None, "out_at": t["at"] if t and not a else None})
+        for x in refused:
+            out.append({**base, "step": None, "said": x["step"] or "started", "done": False, "why": x["says"], "how": "refused",
+                        "adopted_at": None, "out_at": None})
+        if not steps and not refused:
+            out.append({**base, "step": None, "said": "no step — the response is the plan as it stood" if b else "not made", "done": bool(b),
+                        "why": "" if b else "; ".join(x["says"] for x in lines), "how": "no step", "adopted_at": None, "out_at": None})
+    return out

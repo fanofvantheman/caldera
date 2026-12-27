@@ -104,6 +104,7 @@ td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line
 </style>"""
 
 PAGE = """<h1 title="{% filter striptags %}The balance of one key material at one plant in {{ p.name }}, period by period. Each row has one source: the opening is the stock on hand at the close of {{ per(p.actuals_to) }}, then the period before's closing; receipts in transit, scheduled receipts (orders placed with the supplier) and the open orders' dates are the ERP's; expected intake is a crop's; planned purchases are yours — a quantity against the source it comes from, in the period it arrives, priced by the source; usage is the production plan through the bill in use. Click a row to see and change what is behind it.{% endfilter %}">Material balance<small>{{ p.name }} · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a></small></h1>
+{% if p.branch_of %}<p class="warn small"><b>A branch</b> of {{ branch_of_name }}, made by the agent — read here, never typed in: adopt a step from it on its question's review, or start a plan of your own from it on My plans.</p>{% endif %}
 <form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}">
 <label class="field small">{{ dim('material', 'material') }} <select name="material" onchange="this.form.submit()">{% for code, name in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ name }}</option>{% endfor %}</select></label>
 <label class="field small">{{ dim('site', 'plant') }} <select name="plant" onchange="this.form.submit()">{% for code in p.plants %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
@@ -679,7 +680,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                       f"in season {season_says(rows)}" if rows and rows[0].get("season") else "", f"{life} days of life when new" if life and not fresh else ("keeps without end" if life is None and rows else "")] if x)
         row = request.args.get("row") or ""
         against = request.args.get("against") or ""
-        againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + [("stands", "What stands in the main plan this plan reads")]
+        # a plan's branches are offered as plans are (#430 (b)); a branch is compared with the plan it was asked on and its siblings
+        root = p.get("branch_of") or p["id"]
+        againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + \
+                   [(f"plan:{b['id']}", f"{b['name']} — a branch") for b in W.branches_of(root) if b["id"] != p["id"]] + [("stands", "What stands in the main plan this plan reads")]
         made_here = any(b["output_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
         takes_here = any(b["input_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
         mine_req = {r["period"]: r for r in W.planned(p["id"]) if r["plant_code"] == plant and r["input_code"] == mat} if W.keeps_requirement(p, plant) else {}
@@ -701,6 +705,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             a = {"material": mat, "plant": plant, "against": against or None, "row": row or None, **kw}
             return url_for("plan.material_purchases", **{x: v for x, v in a.items() if v}) + ("#behind" if kw.get("row") else "")
         return page(PAGE, title="Material balance", active="purchases", width="none", p=p, marked_again=marked_again,
+                    branch_of_name=(W.plan(p["branch_of"]) or {}).get("name", "a plan") if p.get("branch_of") else "",
                     again_legend=again.mark("something this depends on was pushed after it was"),
                     again_in=reads.plan_codes().get(main, (main, main))[1] if main else None, materials=mats, mat=mat, plant=plant, plants=plants, names=names, held_mats=held,
                     rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",

@@ -5,8 +5,15 @@ work in — and returns its checks and whether it was done; the page's route cal
 caller's: a page writes one for each act, an agent's run one for the run.
 
 Who may work in a plan (#426 (e)): its owner; or the agent that made it for its owner, on the run that made it, and in no
-other plan. Whether the actor is an agent is read from the register of agents (face/reviews.is_agent), never passed."""
+other plan. Whether the actor is an agent is read from the register of agents (face/reviews.is_agent), never passed. A
+branch (#430 (b)) is worked by its agent alone: its owner reads it, adopts a step from it, or starts a plan of their own from it.
+
+Each act that does is one step of the plan's History (#430 (c)), kept with the act and what it was asked with, so that a step
+of a branch can be adopted — made again, by the person, in the plan asked on, through the same act (`adopt`) — and a step
+taken out of a person's own plan (`take_out`)."""
 from __future__ import annotations
+
+from chassis.warehouse import q
 
 from . import purchasing_plan as W
 from . import reads
@@ -17,9 +24,13 @@ TFACT, BFACT = "material_transfers", "bills_in_use"
 
 
 def may_work(actor: str, p: dict | None, run: str | None = None) -> dict:
-    """A plan the actor may work in: the owner's, or the agent's that made it for the owner on this run (#426 (e))."""
+    """A plan the actor may work in: the owner's, or the agent's that made it for the owner on this run (#426 (e)); a branch,
+    only the agent's that made it, on that run (#430 (b))."""
     if not p:
         return {"check": "a plan of yours", "ok": False, "says": "no plan of yours is chosen"}
+    if p.get("branch_of") and not is_agent(actor):
+        return {"check": "a plan of yours", "ok": False,
+                "says": f"{p['name']} is a branch the agent made — it is read, not typed in: adopt a step from it, or start a plan of your own from it"}
     if is_agent(actor):
         ok = p.get("made_by") == actor and bool(run) and p.get("run") == run
         return {"check": "a plan the agent made", "ok": ok, "says": f"{p['name']}, made by {actor} on this run" if ok
@@ -55,6 +66,18 @@ def start(actor: str, owner: str, name: str, source: str, plants: list[str], sta
     return checks, True, p
 
 
+def branch(actor: str, owner: str, asked: dict | None, name: str, run: str | None) -> tuple[list[dict], bool, dict | None]:
+    """A response made as a branch of the plan asked on (#430 (a)): an agent, invoked by the plan's owner, forks it whole."""
+    checks = [reads.entering(actor, PLAN_FACTS),
+              {"check": "asked on a plan of the owner's", "ok": bool(asked) and asked.get("owner") == owner and not asked.get("branch_of"),
+               "says": asked["name"] if asked and asked.get("owner") == owner and not asked.get("branch_of") else "a branch is made of a plan of the owner's own"},
+              {"check": "for whoever invoked it", "ok": is_agent(actor) and bool(run) and owner != actor,
+               "says": f"for {owner}" if is_agent(actor) and run else "an agent makes a branch only when invoked"}]
+    if not all(x["ok"] for x in checks):
+        return checks, False, None
+    return checks, True, W.fork(asked, owner, name, actor, run)
+
+
 def keep_source(actor: str, p: dict | None, plant: str, fact: str, row: dict, run: str | None = None) -> tuple[list[dict], bool]:
     """A source of the plan's own held in it, with its price (#298 (e)): typed by whoever prepares `fact` at the plant."""
     may = reads.may_enter(actor, fact, plant)
@@ -63,7 +86,9 @@ def keep_source(actor: str, p: dict | None, plant: str, fact: str, row: dict, ru
                else f"typed by whoever prepares {fact.replace('_', ' ')} at {plant} — {actor} does not"}]
     if not all(x["ok"] for x in checks):
         return checks, False
-    W.keep_source(p["id"], row, actor)
+    with _step(actor, p, run, "keep_source", f"source kept: {row.get('contract_name') or row.get('contract_code')} for {row.get('input_code')} at {plant}"
+               + (f", at {float(row['price']):,.2f}" if str(row.get("price") or "").strip() else ""), {"plant": plant, "fact": fact, "row": row}):
+        W.keep_source(p["id"], row, actor)
     return checks, True
 
 
@@ -72,13 +97,44 @@ def keep_purchases(actor: str, p: dict | None, plant: str, facts: tuple[str, ...
     """Planned purchases typed in the plan (#298 (b)): {(material, plant, source, period): quantity or None}. `bad` — what the
     caller found wrong with the cells as typed."""
     bad = bad or []
-    checks = [reads.entering(actor, facts, plant), may_work(actor, p, run),
+    checks = [reads.entering(actor, facts, plant), may_work(actor, p, run), buyable(p, cells),
               {"check": "a quantity on an open source", "ok": bool(cells) and not bad,
                "says": "; ".join(bad) if bad else (f"{len(cells)} cell{'s' if len(cells) != 1 else ''}" if cells else "nothing typed differs from what was shown")}]
     if not all(x["ok"] for x in checks):
         return checks, False
-    W.set_purchases(p["id"], cells, {}, actor)
+    tonnes = sum(v for v in cells.values() if v)
+    with _step(actor, p, run, "keep_purchases", f"planned purchases: {len(cells)} cell{'s' if len(cells) != 1 else ''} at {plant}"
+               + (f", {tonnes:,.0f} in all" if tonnes else ""), {"plant": plant, "facts": list(facts), "cells": [[*k, v] for k, v in cells.items()]}):
+        W.set_purchases(p["id"], cells, {}, actor)
     return checks, True
+
+
+def buyable(p: dict | None, cells: dict) -> dict:
+    """Whether each purchase is on a source the plan can buy from (#430 (g), moved here from the page): one of the plan's own
+    sources for the material at the plant, or a source the register holds for it there. A cell emptied asks nothing. The
+    sources wanted are carried (`wants`), so a caller can say which row is missing."""
+    if not p:
+        return {"check": "a source the plan buys from", "ok": True, "says": "no plan", "wants": []}
+    own = {r["contract_code"]: r for r in W.own_sources(p["id"])}
+    reg = W.register_sources()
+    try:
+        lines = {(r["contract_code"], r["plant_code"]) for r in q("select contract_code, plant_code from dims.supply_contract_line")}
+    except Exception:                      # noqa: BLE001 — a warehouse not yet rebuilt with sources
+        lines = set()
+    wants = []
+    for (m, pl, src, per), x in cells.items():
+        if x is None:
+            continue
+        o = own.get(src)
+        if o and o.get("input_code") == m and pl in str(o.get("plants") or "").split(";") + str(o.get("plants") or "").split(","):
+            continue
+        r = reg.get(src)
+        if r and r.get("input_code") == m and (src, pl) in lines:
+            continue
+        wants.append((src, m, pl))
+    wants = sorted(set(wants))
+    return {"check": "a source the plan buys from", "ok": not wants, "wants": wants,
+            "says": "; ".join(f"{src} is not a source of {m} at {pl} in this plan" for src, m, pl in wants) if wants else "every source is the plan's"}
 
 
 def set_transfers(actor: str, p: dict | None, material: str, plant: str, other: str, moved: dict, bad: list[str] | None = None,
@@ -95,7 +151,9 @@ def set_transfers(actor: str, p: dict | None, material: str, plant: str, other: 
               {"check": "a transfer typed", "ok": bool(moved) and not bad, "says": "; ".join(bad) if bad else f"{len(moved)} period{'s' if len(moved) != 1 else ''}" if moved else "nothing differs"}]
     if not all(x["ok"] for x in checks):
         return checks, False
-    W.set_net(p["id"], moved, actor)
+    with _step(actor, p, run, "set_transfers", f"transfers of {material} between {other} and {plant}: {len(moved)} period{'s' if len(moved) != 1 else ''}",
+               {"material": material, "plant": plant, "other": other, "moved": [[*k, v] for k, v in moved.items()]}):
+        W.set_net(p["id"], moved, actor)
     return checks, True
 
 
@@ -121,6 +179,88 @@ def hold_bills(actor: str, p: dict | None, picked: list[tuple[str, str, str]], s
     groups: dict = {}
     for m, pl, bc in picked:
         groups.setdefault((pl, bc), []).append(m)
-    for (pl, bc), group in groups.items():
-        W.hold_bill(p["id"], group, pl, start, end, bc, reason, actor)
+    with _step(actor, p, run, "hold_bills", f"{len(picked)} product{'s' if len(picked) != 1 else ''} on {', '.join(sorted({bc for _, _, bc in picked}))} "
+               f"at {', '.join(sorted({pl for _, pl, _ in picked}))}, {start} to {end}",
+               {"picked": [list(x) for x in picked], "start": start, "end": end, "reason": reason}):
+        for (pl, bc), group in groups.items():
+            W.hold_bill(p["id"], group, pl, start, end, bc, reason, actor)
     return checks, True
+
+
+def _step(actor: str, p: dict, run: str | None, act: str, says: str, asked: dict):
+    """The act's one step in the plan's History, with what it was asked with (#430 (c)); an agent's in its own branch on its run."""
+    return W.step(p["id"], actor, act, says, asked, writer=(actor, run) if is_agent(actor) else None)
+
+
+def redo(actor: str, p: dict, act: str, asked: dict) -> tuple[list[dict], bool]:
+    """The act that made a step made again, with what it was asked with, by `actor` in `p` — through the same checked act."""
+    a = asked or {}
+    if act == "keep_source":
+        return keep_source(actor, p, a.get("plant", ""), a.get("fact", ""), a.get("row") or {})
+    if act == "keep_purchases":
+        return keep_purchases(actor, p, a.get("plant", ""), tuple(a.get("facts") or ()), {tuple(c[:4]): c[4] for c in a.get("cells") or []})
+    if act == "set_transfers":
+        return set_transfers(actor, p, a.get("material", ""), a.get("plant", ""), a.get("other", ""), {tuple(c[:4]): c[4] for c in a.get("moved") or []})
+    if act == "hold_bills":
+        return hold_bills(actor, p, [tuple(x) for x in a.get("picked") or []], a.get("start", ""), a.get("end", ""), a.get("reason", ""))
+    return [{"check": "an act that can be made again", "ok": False, "says": f"{act or 'this step'} is not an act that can be adopted"}], False
+
+
+def adopt(who: str, branch: dict | None, sid: str, question: dict | None) -> tuple[list[dict], bool]:
+    """A step of a branch adopted (#430 (f), (g)): the act that made it made again, with what it was asked with, in the plan
+    asked on, by the person — so the person's own role is what is asked, and whatever the act refuses is refused with its
+    reason. The step it makes says it was adopted: the agent, the question, the branch and which of its steps. The branch is
+    not changed. A step adopted and still standing is not adopted twice."""
+    asked = W.plan(branch["branch_of"]) if branch else None
+    st = next((x for x in W.history(branch["id"])["steps"] if x["id"] == sid), None) if branch else None
+    twice = bool(asked) and any(x["adopted"]["step"] == sid for x in W.adopted_from(asked["id"], branch["id"]))
+    checks = [{"check": "a branch of a plan of yours", "ok": bool(branch and asked) and asked.get("owner") == who and branch.get("owner") == who,
+               "says": f"{branch['name']}, a branch of {asked['name']}" if branch and asked else "no branch of a plan of yours"},
+              {"check": "its question open", "ok": bool(question) and question.get("stands") == "open",
+               "says": "open" if question and question.get("stands") == "open" else "a step is adopted while its question is open"},
+              {"check": "a step of the branch", "ok": bool(st), "says": W.said(st) if st else "no such step in the branch"},
+              {"check": "not adopted already", "ok": not twice, "says": "adopted and still standing in your plan" if twice else "not yet in your plan"}]
+    if not all(c["ok"] for c in checks):
+        return checks, False
+    with W.marked(adopted={"agent": branch.get("made_by"), "question": branch.get("run"), "branch": branch["id"], "branch_name": branch["name"],
+                           "step": sid, "step_said": W.said(st)}):
+        done_checks, done = redo(who, asked, st.get("act") or "", st.get("asked") or {})
+    if not done:                                       # a row an earlier step of the branch wrote, and that does not stand in the plan (#430 (g))
+        for c in done_checks:
+            if c["ok"] or not c.get("wants"):
+                continue
+            standing = {x["adopted"]["step"] for x in W.adopted_from(asked["id"], branch["id"])}
+            need = [x for x in W.history(branch["id"])["steps"] if x["id"] != sid and x["id"] not in standing
+                    and any(ch["file"] == "sources.csv" and ch["key"][0] in {w[0] for w in c["wants"]} for ch in x.get("changes") or [])]
+            if need:
+                c["says"] += " — adopt first the branch's step that keeps it: " + "; ".join(W.said(x) for x in need)
+    return checks + done_checks, done
+
+
+def take_out(who: str, p: dict | None, sid: str) -> tuple[list[dict], bool, list[str]]:
+    """A step taken out of a plan of the person's own, from wherever it sits (#430 (h)): each row it changed put back to what it
+    held before, where the row still holds what the step left; a row changed since is left and said. Taking out is a step at
+    the head, in words, naming the step it took out. Asked: a plan of the person's own, and of each fact it puts back, who
+    prepares it at the plant. A step that took a copy, and a taking-out, are not taken out."""
+    st = next((x for x in W.history(p["id"])["steps"] if x["id"] == sid), None) if p else None
+    rows = [c for c in (st or {}).get("changes") or [] if c["file"] in W.KEYS]
+    copy = any(c["file"] == "reads" for c in (st or {}).get("changes") or [])
+    checks = [may_work(who, p), {"check": "a step that stands", "ok": bool(st), "says": W.said(st) if st else "no such step stands in the plan"},
+              {"check": "a step that changed rows", "ok": bool(rows) and not copy and not (st or {}).get("took_out"),
+               "says": "taking a copy is not taken out" if copy else "a taking-out is not taken out" if (st or {}).get("took_out")
+               else f"{len(rows)} row{'s' if len(rows) != 1 else ''}" if rows else "it changed no row"}]
+    barred = []
+    for c in rows:
+        r = c["after"] or c["before"] or {}
+        plants = [x for x in (r.get("plant_code"), r.get("to_plant"), r.get("from_plant")) if x] or [x for x in str(r.get("plants") or "").replace(",", ";").split(";") if x]
+        for pl in plants or [None]:
+            if not reads.entering(who, W.KEPT_FACT.get(c["file"], ()), pl)["ok"]:
+                barred.append(f"{W.row_said(c)}{' at ' + pl if pl else ''}")
+    checks.append({"check": "who prepares what it puts back", "ok": not barred,
+                   "says": "you prepare every row it put in" if not barred else "not yours to put back: " + "; ".join(sorted(set(barred)))})
+    if not all(c["ok"] for c in checks):
+        return checks, False, []
+    with W.step(p["id"], who, "take_out", f"took out: {W.said(st)}", None, took_out=st):
+        n, left = W.put_back(p["id"], st)
+    checks.append({"check": "put back", "ok": True, "says": f"{n} row{'s' if n != 1 else ''} put back" + (f"; changed since, left as they stand: {'; '.join(left)}" if left else "")})
+    return checks, True, left

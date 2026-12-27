@@ -1,6 +1,6 @@
 """An agent invoked on a plan of one's own (ambiguity #426 (f), (g), first slice): a principal the register of agents lists,
-holding a role the person holds, works through a script the demonstration declares. Each response in the script is a plan
-started from the plan asked on, owned by the person who invoked it and made by the agent; each step is one of the checked
+holding a role the person holds, works through a script the demonstration declares. Each response in the script is a branch
+of the plan asked on, forked whole (#430 (a)), owned by the person who invoked it and made by the agent; each step is one of the checked
 acts a page uses (face/plan_acts.py), done or refused with its reason. One act, one receipt: the agent, the plan asked on, a
 line for each step. The agent stops when the script ends; it is handed no act that pushes, pulls from the main plan, or
 touches the plan asked on. The ask carries the person's question; it is kept when the run ends (face/questions.py; #428).
@@ -55,14 +55,13 @@ def run(who: str, asked: dict, words: str) -> list[dict]:
     s = offered(who)
     if not s:
         return [{"check": "an agent offered", "ok": False, "says": "no agent shares a role of yours, or the demonstration declares no script"}]
-    if not asked or asked.get("owner") != who:
+    if not asked or asked.get("owner") != who or asked.get("branch_of"):
         return [{"check": "a plan of yours", "ok": False, "says": "an agent is invoked on a plan of your own"}]
     words = " ".join((words or "").split())
     if not words:
         return [{"check": "a question", "ok": False, "says": "an ask says what you want answered"}]
     agent, asked_at = s["principal"], W._now()
     run_id = f"AG-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
-    source = next((c["source"] for c in W.reads_of(asked)["consumption"].values() if c), None)
     lines: list[dict] = []
     kept: list[dict] = []                              # the same lines, as the question keeps them: the response, the step, the plan
 
@@ -71,11 +70,12 @@ def run(who: str, asked: dict, words: str) -> list[dict]:
         kept.append({"response": r["name"], "step": step, "ok": ok, "says": says, "plan": plan})
     try:
         for r in s["responses"]:
-            checks, made, p = plan_acts.start(agent, who, f"{asked['name']} — {r['name']}", source or "", list(asked["plants"]), asked["id"], run_id)
+            # each response a branch of the plan asked on, forked whole (#430 (a))
+            checks, made, p = plan_acts.branch(agent, who, asked, f"{asked['name']} — {r['name']}", run_id)
             if not made:
                 say(r, "", False, "not started: " + "; ".join(c["says"] for c in checks if not c["ok"]))
                 continue
-            say(r, "", True, f"started from {asked['name']}", p["id"])
+            say(r, "", True, f"a branch of {asked['name']}", p["id"])
             refused = []
             for st in r.get("steps") or []:
                 checks, done = _step(agent, p, st, run_id)
@@ -90,7 +90,6 @@ def run(who: str, asked: dict, words: str) -> list[dict]:
                 p = W.plan(p["id"])
                 p["refused"] = "; ".join(refused)
                 W._save_plan(p)
-            W.fill(W.plan(p["id"]))
     finally:                                           # a run cut short has still made what it made: its question is kept with it
         if any(x["plan"] for x in kept):
             questions.record(run_id, who, agent, s["name"], asked, words, asked_at, kept)

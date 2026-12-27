@@ -602,8 +602,13 @@ def _locations(who, chosen) -> list[dict]:
 
 def _purchasing_plans(who, chosen) -> list[dict]:
     """The acting planner's own purchasing plans, the newest first — never anyone else's."""
+    from flask import has_request_context, request
     from . import purchasing_plan
-    return [{"value": p["id"], "label": p["name"]} for p in purchasing_plan.plans(who)]
+    out = [{"value": p["id"], "label": p["name"]} for p in purchasing_plan.plans(who)]
+    b = purchasing_plan.plan(request.args.get("purchasing")) if has_request_context() else None
+    if b and b.get("branch_of") and b.get("owner") == who:         # a branch is offered only while it is the one opened (ambiguity #430 (b))
+        out.append({"value": b["id"], "label": f"{b['name']} — a branch"})
+    return out
 
 
 # a dimension's label is the business's name for it, read when the block is drawn (ambiguity #414 (e); chassis 0.24.0)
