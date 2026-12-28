@@ -8,10 +8,10 @@ recognise — no checks, no vocabulary, no models.
 The wheel sits beside this file and is declared in `pyproject.toml`:
 
 ```toml
-dependencies = ["chassis", ...]
+dependencies = ["chassis[agent]", "anthropic>=2.8", ...]     # the agent extra only where a model answers
 
 [tool.uv.sources]
-chassis = { path = "99_core_clones/chassis-0.25.0-py3-none-any.whl" }
+chassis = { path = "99_core_clones/chassis-0.26.0-py3-none-any.whl" }
 ```
 
 `uv sync` installs it. A new wheel version: replace the file, bump the path, `uv lock && uv sync`.
@@ -45,6 +45,8 @@ chassis.configure(root=ROOT, db="data/caldera.duckdb", receipts="data/receipts",
 | `chassis.receipts` | `judge(checks)`, `write(kind, who, subject, checks, placed)`, `act(kind, who, subject, ok, says)`, `recent(n)` — a check is `{"check", "ok", "says"[, "flag"]}`; a flagged check is told, not refused |
 | `chassis.run.Runner` | `Runner().run()` — the configured commands in order, stop at the first failure, the log returned; `health(q, surface)` reads a run-health surface if the build has one |
 | `chassis.app` | `create_app(shell, session, roles, blueprints)` — registers the acting-as endpoint when the shell selects (the choice also set as the `chassis_who` cookie and taken back when the face has nobody chosen, so a restart or reload keeps who you are acting as), and carries the shell's context on every address; `serve(app, port, watch)` with `--no-reload` honoured |
+| `chassis.agent` | a model answering through operations a build declares (`chassis[agent]` extra, the provider's SDK): `Operation(name, does, asks, run)` — `asks` the input's properties (all required, nothing else allowed; the tool is sent strict), `run(**input)` returns what was found or raises `Refused(reason)`, which goes back to the model as the reason; `Ceiling(minutes, cost, price_in, price_out)` — prices a million tokens; `Loop(client, model, effort, system, opening, operations, ceiling, fallback=None, max_tokens=16000, stop=Event, on_call=fn).run()` → `{"ended", "part", "says"}` — ended is `finished`, `ceiling` (part `minutes` or `cost`, checked after each call), `stopped`, `declined` (the provider's category and explanation said) or `failed` (the provider's error said). One hand-written loop over the Messages API: the model and effort are the caller's, `thinking` is not sent, `tool_choice` is left to the model, every tool result of a turn goes back in one message and each response's content is appended whole; `schema_enforcement_failed` is discarded and asked once more, `pause_turn` resumed. `fallback` names the provider's beta carrying the server-side fallback, run in its `"default"` form. Counts `calls`, `tokens_in`, `tokens_out`, `cost` (at the prices given — not the provider's bill) and `served` (every model that answered a call); `on_call({n, at, model, fell_back_to, stop_reason, tokens_in, tokens_out, cost})` after each. The client is the build's: `anthropic.Anthropic()` with no arguments reads the sign-in on the machine |
+| `chassis.behind.Behind` | a function run behind a page, one at a time per key: `.start(key, fn(stop_event), tag)` → False when one is running for the key; `.running(key)` → its tag or None; `.stop(key)` sets its stop; `.wait(key, seconds)`; `.error(key)`. A daemon thread in the face's process — it dies with the process (a reload included), so the build says what a run the face did not see end left |
 | `chassis.ingest` | `rows`, `columns`, `log_resource(master, placed, name, numeric, integer)`, `set_resource([(path, face)], ...)` — dlt resources over the two landing kinds (`chassis[ingest]` extra) |
 | `static/face.css` (the one stylesheet) | a page of an act: `.make` (the act's panel, then what stands), `.card.lead` (the act, heavier), `.stands.quiet` (what already stands, on the soft ground); `.ctx` / `.ctxrow` (filters directly above the table they narrow); `.inplace .edit` (a cell edited in place, shown editable only under the pointer or in focus); `.field`, `.fields`, `.applying` |
 

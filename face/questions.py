@@ -1,22 +1,29 @@
-"""The decision kept, for an agent asked on a plan of one's own (ambiguity #428): the question is the one thing recorded — once,
-when the agent's run ends, in the person's words — and what answered it is read. The responses are the plans made on the run;
-which was sent is read from the pushes of those plans; no plan, row or push is marked as belonging to a decision.
+"""The decision kept, for an agent asked on a plan of one's own (ambiguity #428; #434 (h)–(k)): the question is the one thing
+recorded — at the ask, in the person's words, as *being answered*, its lines added as the run makes them and closed when the
+run ends; never changed after that. What answered it is read. The responses are the plans made on the run; which was sent is
+read from the pushes of those plans; no plan, row or push is marked as belonging to a decision.
 
-A file a question, beside the person's plans and in their form, never changed after it is written:
+A file a question, beside the person's plans and in their form:
 
-  workspaces/purchasing/questions/<run>.json      the run, who asked, when, the agent, the plan asked on, the words, and the
-                                                  run's lines as they came back — each response started or not, each step done
-                                                  or refused with its reason
+  workspaces/purchasing/questions/<run>.json      the run, who asked, when, the agent, the plan asked on, the words; what
+                                                  answered — the script, or the model by name, and any other model that
+                                                  served a call; the ceiling as it stood; the run's lines as they came — each
+                                                  response started or not, each step done or refused with its reason; every
+                                                  reading in order with what it returned, whole; the calls made, the tokens
+                                                  and the cost as the build counts them (not the provider's bill); how it ended
 
-Private as the plans are (#254): only whoever asked reads it. The audit's receipt of the run is written apart and never read here."""
+A question being answered whose run the face does not have — the face started again under it — reads *cut short*, with what
+it made; reading it writes nothing. Private as the plans are (#254): only whoever asked reads it. The audit's receipt of the
+run is written apart and never read here."""
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 
 from . import purchasing_plan as W
 
-STANDS = {"open": "open", "sent": "a response sent", "own": "your own plan sent", "nothing": "nothing taken", "taken": "settled — steps taken",
+STANDS = {"answering": "being answered", "open": "open", "sent": "a response sent", "own": "your own plan sent", "nothing": "nothing taken", "taken": "settled — steps taken",
           "removed": "plan removed"}
 
 
@@ -24,21 +31,89 @@ def _dir() -> pathlib.Path:
     return W._plans_dir().parent / "questions"
 
 
-def record(run: str, who: str, agent: str, agent_name: str, asked: dict, words: str, asked_at: str, lines: list[dict]) -> dict:
-    """The question, written once. A second writing of the same run is refused: a question is never changed."""
-    r = {"id": run, "asked_by": who, "asked_at": asked_at, "ended_at": W._now(), "agent": agent, "agent_name": agent_name,
-         "plan": asked["id"], "plan_name": asked["name"], "words": words, "lines": lines}
+ENDED = {"finished": "finished", "ceiling": "the ceiling reached", "stopped": "stopped", "declined": "the model declined", "failed": "the call failed",
+         "cut short": "cut short"}
+
+
+def _file(run: str) -> pathlib.Path:
+    return _dir() / f"{run}.json"
+
+
+def _write(r: dict) -> None:
     _dir().mkdir(parents=True, exist_ok=True)
-    with (_dir() / f"{run}.json").open("x", encoding="utf-8") as f:
-        json.dump(r, f, indent=1)
+    tmp = _file(r["id"]).with_suffix(".tmp")
+    tmp.write_text(json.dumps(r, indent=1, default=str), encoding="utf-8")
+    os.replace(tmp, _file(r["id"]))                      # whole or not at all: a page reading it never reads half
+
+
+def one(run: str) -> dict | None:
+    f = _file(run)
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+
+
+def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: str, asked_at: str, answered_by: str, ceiling: dict | None) -> dict:
+    """The question, recorded at the ask as being answered (#434 (h)). A second beginning of the same run is refused."""
+    if _file(run).exists():
+        raise FileExistsError(run)
+    r = {"id": run, "asked_by": who, "asked_at": asked_at, "ended_at": None, "agent": agent, "agent_name": agent_name,
+         "plan": asked["id"], "plan_name": asked["name"], "words": words, "lines": [], "branched": True, "answering": True,
+         "answered_by": answered_by, "served_by": [], "ceiling": ceiling, "readings": [], "calls": [], "tokens_in": 0, "tokens_out": 0,
+         "cost": 0.0, "ended": None, "ended_says": "", "ended_part": None}
+    _write(r)
     return r
+
+
+def note(run: str, line: dict | None = None, reading: dict | None = None, call: dict | None = None, served: list | None = None) -> None:
+    """What the run made, added as it is made: a line, a reading, a call (with the counts), the models that served. Refused
+    once the question has ended — after that it is never changed."""
+    r = one(run)
+    if not r or not r.get("answering"):
+        raise ValueError(f"{run} is not being answered")
+    if line:
+        r["lines"].append(line)
+    if reading:
+        r["readings"].append(reading)
+    if call:
+        r["calls"].append(call)
+        r["tokens_in"] += int(call.get("tokens_in") or 0)
+        r["tokens_out"] += int(call.get("tokens_out") or 0)
+        r["cost"] += float(call.get("cost") or 0)
+        for m in [call.get("model"), *(call.get("fell_back_to") or [])]:
+            if m and m not in r["served_by"]:
+                r["served_by"].append(m)
+    if served:
+        r["served_by"] = list(dict.fromkeys([*r["served_by"], *served]))
+    r["touched_at"] = W._now()
+    _write(r)
+
+
+def end(run: str, ended: str, says: str, part: str | None = None) -> None:
+    """The question closed: how it ended, said. From here it is never changed."""
+    r = one(run)
+    if not r or not r.get("answering"):
+        return
+    r.update({"answering": False, "ended": ended, "ended_says": says, "ended_part": part, "ended_at": W._now()})
+    _write(r)
+
+
+def _state(r: dict) -> dict:
+    """Being answered, or how it ended — a question being answered with no run behind it in this face reads cut short."""
+    from . import agent
+    if r.get("answering"):
+        if agent.RUNS.running(r["asked_by"]) == r["id"]:
+            return {**r, "state": "answering", "running": True, "ended_said": "being answered"}
+        return {**r, "state": "ended", "running": False, "ended": "cut short", "ended_at": r.get("touched_at") or r["asked_at"],
+                "ended_said": "cut short — the face started again while it was being answered; what it made stands"}
+    if "answering" not in r:                              # a question recorded before a run went on behind the page
+        return {**r, "state": "ended", "running": False, "ended_said": ""}
+    return {**r, "state": "ended", "running": False, "ended_said": ENDED.get(r.get("ended") or "", r.get("ended") or "") + (f" — {r['ended_says']}" if r.get("ended_says") else "")}
 
 
 def asked_by(who: str) -> list[dict]:
     """The questions this person asked, the newest first; nobody else's are read."""
     d = _dir()
     out = [json.loads(x.read_text(encoding="utf-8")) for x in d.glob("*.json")] if d.is_dir() else []
-    return sorted([r for r in out if r["asked_by"] == who], key=lambda r: r["id"], reverse=True)
+    return sorted([_state(r) for r in out if r["asked_by"] == who], key=lambda r: r["id"], reverse=True)
 
 
 def worked_since(p: dict, agent: str, ended_at: str) -> int:
@@ -58,9 +133,10 @@ def read(who: str, plans: list[dict]) -> list[dict]:
     every = {**{p["id"]: p for p in W.plans(who, branches=True)}, **{p["id"]: p for p in plans}}
     gone = W.removed(who)                                 # plans removed, each by the name it had (#432 (c), (d))
     for r in qs:
+        r["ended_at"] = r.get("ended_at") or r.get("touched_at") or r["asked_at"]
         made = {pid: p for pid, p in every.items() if p.get("run") == r["id"]}
         gone_made = {x["plan"]: gone[x["plan"]] for x in r["lines"] if x.get("plan") in gone}
-        if any(p.get("branch_of") for p in made.values()) or any(g.get("kind") == W.BRANCH for g in gone_made.values()):
+        if r.get("branched") or any(p.get("branch_of") for p in made.values()) or any(g.get("kind") == W.BRANCH for g in gone_made.values()):
             out.append(_branched(r, qs, made, every, gone_made, gone.get(r["plan"])))
             continue
         named = {x["plan"]: x["response"] for x in r["lines"] if x.get("plan")}
@@ -109,7 +185,7 @@ def _branched(r: dict, qs: list[dict], made: dict, every: dict, gone: dict | Non
     settled = (plan_gone or {}).get("at") if plan_gone else first["at"] if first else later     # its plan removed: what was taken went with its History
     ids = set(made) | set(gone)
     taken = W.adopted_at(r["plan"], settled, ids) if settled and own else []
-    stands = "removed" if plan_gone else ("taken" if taken else "nothing") if settled else "open"
+    stands = "answering" if r.get("running") else "removed" if plan_gone else ("taken" if taken else "nothing") if settled else "open"
     refused = {x["response"] for x in r["lines"] if not x["ok"]}
     adopted = W.adopted_from(r["plan"]) if own else []
     n_adopted = sum(1 for x in adopted if x["adopted"]["branch"] in ids)
@@ -146,7 +222,8 @@ def review(r: dict) -> list[dict]:
         ok, why = W.in_step(b) if b else (False, None)
         steps = W.history(b["id"])["steps"] if b else []
         refused = [x for x in lines if not x["ok"]]
-        base = {"response": resp, "branch": b, "in_step": ok, "out_by": W.said(why) if why else ""}
+        base = {"response": resp, "branch": b, "in_step": ok, "out_by": W.said(why) if why else "",
+                "line": (b or {}).get("line") or next((x.get("line") for x in lines if x.get("line")), "")}      # the agent's own words, marked as its
         for st in steps:
             a = standing.get(st["id"])
             t = gone.get(st["id"])
@@ -160,3 +237,72 @@ def review(r: dict) -> list[dict]:
             out.append({**base, "step": None, "said": "no step — the response is the plan as it stood" if b else "not made", "done": bool(b),
                         "why": "" if b else "; ".join(x["says"] for x in lines), "how": "no step", "adopted_at": None, "out_at": None})
     return out
+
+
+MEASURES = (("short", "Tonnes short"), ("closing", "Closing stock"), ("spend", "Spent on material"))
+
+
+def profile(r: dict, material: str | None = None, plant: str | None = None) -> dict:
+    """The profile of a question's responses (#434 (k)), for the script's branches as for a model's: a column for the plan
+    asked on and one for each branch, and as rows, by period, tonnes short, closing stock and what is spent on material — for
+    one material at one plant, opening on the pair most steps touched — then what is spent on every material at every plant.
+    Tonnes are not summed across materials (their units differ): a response that moves the need to another material shows as
+    that material's shortfall, chosen in the filters.
+    Read from each plan's own balance (`purchasing_plan.balance`), nothing worked here: short is the closing below nothing,
+    spend the planned purchases at each source's price (the balance's `additional_value`). Profit is not in it."""
+    cols = []
+    own = W.plan(r["plan"]) if r.get("own_there") else None
+    if own:
+        cols.append({"key": own["id"], "name": own["name"], "kind": "asked on", "p": own})
+    seen = []
+    for x in r["lines"]:
+        pid = x.get("plan")
+        b = (r.get("made") or {}).get(pid) if pid else None
+        if b and pid not in seen:
+            seen.append(pid)
+            cols.append({"key": pid, "name": x["response"], "kind": "response", "p": b})
+    bal = {}
+    for c in cols:
+        try:
+            bal[c["key"]] = W.balance(c["p"])
+        except Exception:                                  # noqa: BLE001 — a branch being written as the page is drawn: its column waits
+            bal[c["key"]] = None
+    touched: dict = {}
+    for c in cols[1:] if own else cols:
+        for st in W.history(c["key"])["steps"]:
+            a = st.get("asked") or {}
+            pairs = [(cl[0], cl[1]) for cl in a.get("cells") or []] + [(m[0], m[1]) for m in a.get("moved") or []]
+            if (a.get("row") or {}).get("input_code"):
+                pairs.append((a["row"]["input_code"], a.get("plant")))
+            for k in pairs:
+                touched[k] = touched.get(k, 0) + 1
+    for rd in r.get("readings") or []:                    # what the agent read, where the steps name no material
+        a = rd.get("asked") or {}
+        if a.get("material") and a.get("plant") and rd.get("reading") == "the balance":
+            touched[(a["material"], a["plant"])] = touched.get((a["material"], a["plant"]), 0) + 0.5
+    pairs = sorted({(x["input_code"], x["plant_code"]) for rows in bal.values() if rows for x in rows})
+    mats = sorted({m for m, _ in pairs})
+    plants = sorted({pl for _, pl in pairs})
+    first = max(touched, key=lambda k: (touched[k], k)) if touched else (pairs[0] if pairs else ("", ""))
+    mat = material if material in mats else first[0]
+    pl = plant if plant in plants else first[1]
+    periods = W.periods(cols[0]["p"])["plan"] if cols else []
+    rows = []
+
+    def val(rows_, pick):
+        return rows_ and {x["period"]: pick(x) for x in rows_}
+    for key, said in MEASURES:
+        pick = {"short": lambda x: max(0.0, -float(x.get("closing_quantity") or 0)), "closing": lambda x: float(x.get("closing_quantity") or 0),
+                "spend": lambda x: float(x.get("additional_value") or 0)}[key]
+        by = {c["key"]: val([x for x in (bal[c["key"]] or []) if x["input_code"] == mat and x["plant_code"] == pl], pick) for c in cols}
+        for per in periods:
+            rows.append({"measure": said, "material": mat, "plant": pl, "period": per, "v": [None if by[c["key"]] is None else (by[c["key"]] or {}).get(per) for c in cols]})
+    for key, said, pick in (("spend", "Spent on material", lambda x: float(x.get("additional_value") or 0)),):
+        for per in periods:
+            v = []
+            for c in cols:
+                rows_ = bal[c["key"]]
+                v.append(None if rows_ is None else sum(pick(x) for x in rows_ if x["period"] == per))
+            rows.append({"measure": said, "material": "every material", "plant": "every plant", "period": per, "v": v})
+    return {"cols": cols, "rows": rows, "materials": mats, "plants": plants, "material": mat, "plant": pl}
+

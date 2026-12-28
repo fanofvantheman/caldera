@@ -180,6 +180,37 @@ def _cells(vals) -> str:
     return "".join(f'<td class="n">{q0(v) if v else "–"}</td>' for v in vals)
 
 
+def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False, takes_here: bool = False, adj: list | None = None) -> list[dict]:
+    """The rows of one material's balance at one plant as the Material balance shows them, in order: each its name, where it
+    comes from and its value a period — the page draws them, and an agent's reading of the balance returns them."""
+    g = lambda k, sign=1: [sign * _f(r.get(k)) for r in rows]
+    t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": None if fresh else "life"},
+         {"key": "transit_quantity", "name": "Receipts in transit", "src": "ERP", "v": g("transit_quantity")},
+         {"key": "scheduled_quantity", "name": "Scheduled receipts", "src": "ERP", "v": g("scheduled_quantity"), "pick": "orders"}]
+    if any(_f(r.get("intake_quantity")) for r in rows):
+        t.append({"key": "intake_quantity", "name": "Expected intake", "src": "estimated", "v": g("intake_quantity"), "pick": "intake", "soft": [True] * len(rows)})
+    t += [{"key": "planned_contract_quantity", "name": "Planned purchases, under contract", "src": "typed", "v": g("planned_contract_quantity"), "pick": "sources",
+           "soft": [bool(r.get("contract_soft")) for r in rows]},
+          {"key": "planned_market_quantity", "name": "Planned purchases, open market", "src": "typed", "v": g("planned_market_quantity"), "pick": "sources",
+           "soft": [bool(r.get("market_soft")) for r in rows]},
+          {"key": "transfer_quantity", "name": "Transfers in and out", "src": "typed", "v": g("transfer_quantity"), "pick": "transfers"}]
+    if made_here or any(_f(r.get("made_quantity")) for r in rows):       # an intermediate: what the allocation makes of another material (#308 (d))
+        t.insert(3, {"key": "made_quantity", "name": "Receipts from own production", "src": "calculated", "v": g("made_quantity"), "pick": "made", "soft": [True] * len(rows)})
+    t.append({"key": "consumption_quantity", "name": "Usage in production", "src": "planned", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1, "adj": adj})
+    t.append({"key": "policy_requirement", "name": "Usage at policy", "src": "production through the bill in use", "v": g("policy_requirement", -1), "sign": -1, "ref": True})
+    if made_here or any(_f(r.get("sold_quantity")) for r in rows):
+        t.append({"key": "sold_quantity", "name": "Sales", "src": "typed", "v": g("sold_quantity", -1), "pick": "sales", "sign": -1})
+    if takes_here or any(_f(r.get("taken_quantity")) for r in rows):     # what the allocation gives a making bill: leaves as a sale does (#367 (e))
+        t.append({"key": "taken_quantity", "name": "Taken into making", "src": "typed", "v": g("taken_quantity", -1), "pick": "excess", "sign": -1})
+    if life is not None:
+        t.append({"key": "excess_quantity", "name": "Excess perishable stock", "src": "calculated", "v": g("excess_quantity", -1), "pick": "excess", "sign": -1})
+    t.append({"key": "closing_quantity", "name": "Short of requirement" if fresh else "Projected closing", "src": "calculated", "v": g("closing_quantity"), "sum": True,
+              "mark": [bool(r.get("short") or r.get("below_cover")) for r in rows], "pick": "short" if any(r.get("short") for r in rows) else None})
+    t.append({"key": "policy_closing_quantity", "name": "Short of requirement at policy" if fresh else "Projected closing at policy", "src": "worked from usage at policy",
+              "v": g("policy_closing_quantity"), "ref": True})
+    return t
+
+
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     from . import reads
 
@@ -208,34 +239,6 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             name = reads.plan_codes().get(c["source"], (c["source"], c["source"]))[1]
             return {r["period"]: r for r in rows}, f"as it stands in {name}", "at the last run; rows the warehouse does not yet split are blank until its rebuild"
         return None, "", ""
-
-    def table_of(rows: list[dict], fresh: bool, life, made_here: bool = False, takes_here: bool = False, adj: list | None = None) -> list[dict]:
-        g = lambda k, sign=1: [sign * _f(r.get(k)) for r in rows]
-        t = [{"key": "opening_quantity", "name": "Opening stock", "src": "fresh: nothing carries over" if fresh else "ERP, then the closing before", "v": g("opening_quantity"), "pick": None if fresh else "life"},
-             {"key": "transit_quantity", "name": "Receipts in transit", "src": "ERP", "v": g("transit_quantity")},
-             {"key": "scheduled_quantity", "name": "Scheduled receipts", "src": "ERP", "v": g("scheduled_quantity"), "pick": "orders"}]
-        if any(_f(r.get("intake_quantity")) for r in rows):
-            t.append({"key": "intake_quantity", "name": "Expected intake", "src": "estimated", "v": g("intake_quantity"), "pick": "intake", "soft": [True] * len(rows)})
-        t += [{"key": "planned_contract_quantity", "name": "Planned purchases, under contract", "src": "typed", "v": g("planned_contract_quantity"), "pick": "sources",
-               "soft": [bool(r.get("contract_soft")) for r in rows]},
-              {"key": "planned_market_quantity", "name": "Planned purchases, open market", "src": "typed", "v": g("planned_market_quantity"), "pick": "sources",
-               "soft": [bool(r.get("market_soft")) for r in rows]},
-              {"key": "transfer_quantity", "name": "Transfers in and out", "src": "typed", "v": g("transfer_quantity"), "pick": "transfers"}]
-        if made_here or any(_f(r.get("made_quantity")) for r in rows):       # an intermediate: what the allocation makes of another material (#308 (d))
-            t.insert(3, {"key": "made_quantity", "name": "Receipts from own production", "src": "calculated", "v": g("made_quantity"), "pick": "made", "soft": [True] * len(rows)})
-        t.append({"key": "consumption_quantity", "name": "Usage in production", "src": "planned", "v": g("consumption_quantity", -1), "pick": "usage", "sign": -1, "adj": adj})
-        t.append({"key": "policy_requirement", "name": "Usage at policy", "src": "production through the bill in use", "v": g("policy_requirement", -1), "sign": -1, "ref": True})
-        if made_here or any(_f(r.get("sold_quantity")) for r in rows):
-            t.append({"key": "sold_quantity", "name": "Sales", "src": "typed", "v": g("sold_quantity", -1), "pick": "sales", "sign": -1})
-        if takes_here or any(_f(r.get("taken_quantity")) for r in rows):     # what the allocation gives a making bill: leaves as a sale does (#367 (e))
-            t.append({"key": "taken_quantity", "name": "Taken into making", "src": "typed", "v": g("taken_quantity", -1), "pick": "excess", "sign": -1})
-        if life is not None:
-            t.append({"key": "excess_quantity", "name": "Excess perishable stock", "src": "calculated", "v": g("excess_quantity", -1), "pick": "excess", "sign": -1})
-        t.append({"key": "closing_quantity", "name": "Short of requirement" if fresh else "Projected closing", "src": "calculated", "v": g("closing_quantity"), "sum": True,
-                  "mark": [bool(r.get("short") or r.get("below_cover")) for r in rows], "pick": "short" if any(r.get("short") for r in rows) else None})
-        t.append({"key": "policy_closing_quantity", "name": "Short of requirement at policy" if fresh else "Projected closing at policy", "src": "worked from usage at policy",
-                  "v": g("policy_closing_quantity"), "ref": True})
-        return t
 
     def behind(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, plants: dict, periods: list[str], life) -> str:
         may_of = {f_: reads.may_enter(who, f_, plant) for f_ in (CFACT, MFACT)}      # a cell opens to whoever prepares its source's fact here (#372 (g))

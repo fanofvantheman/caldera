@@ -333,14 +333,21 @@ PLANNING_ASSIGNMENTS = [
     # an agent, one more holder of the central materials planner's role (ambiguity #426 (a)): the story's
     ("agent.materials@caldera", "1018"),
 ]
-# The register of agents (ambiguity #426 (a)): a principal listed here is an agent; the world's row
-AGENTS = [("agent.materials@caldera", "Materials planning agent")]
+# The register of agents (ambiguity #426 (a)): a principal listed here is an agent; the world's row. What answers for it is
+# supplied here too (ambiguity #434 (a)): the model, empty meaning the script; the effort it is asked at; the ceiling of a
+# question — the most responses, the most acts in a response, the most minutes, the most its calls may be counted to cost,
+# in the currency named; the prices the cost is counted at, a million tokens in and out; and whether another model may
+# answer where the one named declines. Caldera's: the most cost is a placeholder (CH named no figure), the prices that
+# model's list prices. No key is held: the provider's client reads the sign-in on the machine.
+AGENT_COLUMNS = ["principal", "agent_name", "model", "effort", "most_responses", "most_acts", "most_minutes", "most_cost", "cost_currency",
+                 "price_in_per_million", "price_out_per_million", "may_fall_back"]
+AGENTS = [("agent.materials@caldera", "Materials planning agent", "claude-opus-5-6", "medium", 4, 6, 5, 5.0, "USD", 4.0, 20.0, "yes")]
 # Whether an agent may do each act of the workflow (ambiguity #426 (c)): as first set, supplied with the story
 AGENT_SETTINGS = [("push", "yes"), ("close", "no"), ("reopen", "no"), ("send", "no")]
 
 
 def agents() -> dict[str, list[dict]]:
-    return {"reg_agent": [{"principal": p, "agent_name": n, **SET} for p, n in AGENTS],
+    return {"reg_agent": [{**dict(zip(AGENT_COLUMNS, a)), **SET} for a in AGENTS],
             "reg_agent_setting": [{"act": a, "may": m, **SET} for a, m in AGENT_SETTINGS]}
 PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and it is the only level — a fact carries its owner and nothing else (#363); fact and type of one process; seeing a screen is the screen's right (#357)
     "demand_forecast": {"DEMAND_PLANNER": "prepare"},

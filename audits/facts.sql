@@ -298,8 +298,12 @@ AUDIT (name profit_steered_not_coarse);
 SELECT definition, amount, part FROM @this_model WHERE steered AND reading = 'too coarse';
 
 AUDIT (name agent_known);
-/* blocking: a principal listed as an agent twice, or with no name (ambiguity #426 (a)) */
-SELECT principal FROM @this_model WHERE n_listed > 1 OR agent_name IS NULL;
+/* blocking: a principal listed as an agent twice, or with no name (ambiguity #426 (a)); a model named with an effort the
+   provider does not have, a ceiling not above nothing, or no price to count its calls at (ambiguity #434 (a)) */
+SELECT principal FROM @this_model WHERE n_listed > 1 OR agent_name IS NULL
+   OR (model IS NOT NULL AND (COALESCE(effort, '') NOT IN ('low', 'medium', 'high', 'xhigh', 'max')
+       OR COALESCE(most_responses, 0) < 1 OR COALESCE(most_acts, 0) < 1 OR COALESCE(most_minutes, 0) <= 0 OR COALESCE(most_cost, 0) <= 0
+       OR cost_currency IS NULL OR price_in_per_million IS NULL OR price_out_per_million IS NULL));
 
 AUDIT (name agent_setting_known);
 /* blocking: a setting on an act the workflow does not have, one neither yes nor no, or an act of the workflow with none

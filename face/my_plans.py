@@ -29,17 +29,34 @@ REMOVE = """{% macro remove_button(r, back, may) %}{% if may and r and r.kind !=
 
 QUESTION_PAGE = REMOVE + """<h1>A question asked<small>{% if r %}{{ r.words }} · on {{ r.plan_name }} · {{ r.agent_name }}{% else %}not one of yours{% endif %}</small></h1>
 {% if r %}<p class="lede">Asked {{ when(r.asked_at) }}. <b>{{ r.stands_said }}</b>{% if r.settled_at %} — {{ when(r.settled_at) }}{% endif %}. {{ r.n_made }} branch{{ 'es' if r.n_made != 1 }} of {% if r.own_there %}<a href="{{ url_for('plan.purchasing_plans', purchasing=r.plan) }}">{{ r.plan_name }}</a>{% else %}{{ r.plan_name }}, since removed{% endif %}{% if r.n_left != r.n_made %} — {{ r.n_left }} left{% endif %}, {{ r.n_adopted }} step{{ 's' if r.n_adopted != 1 }} adopted and standing.</p>
+{% if r.running %}<script>setTimeout(function () { location.reload(); }, 3000);</script>{% endif %}
+<p class="lede small">{% if r.answered_by and r.answered_by != 'script' %}Answered by the model <b>{{ r.answered_by }}</b>{% if r.answered_by in tested %}, one the build is tested with{% else %}, not on the build's list of models tested with it{% endif %}{% set others = (r.served_by or [])|reject('equalto', r.answered_by)|list %}{% if others %} — another model served some of its calls: <b>{{ others|join(', ') }}</b>{% endif %}.{% if r.ceiling %} The ceiling as it stood: {{ r.ceiling.responses }} responses, {{ r.ceiling.acts }} acts in a response, {{ '%g'|format(r.ceiling.minutes) }} minutes, {{ '%.2f'|format(r.ceiling.cost) }} {{ r.ceiling.currency }}.{% endif %} {{ (r.calls or [])|length }} call{{ 's' if (r.calls or [])|length != 1 }} to the model, {{ '{:,}'.format(r.tokens_in or 0) }} tokens in and {{ '{:,}'.format(r.tokens_out or 0) }} out, {{ '%.2f'|format(r.cost or 0) }} {{ (r.ceiling or {}).currency }} — the build's count at the prices supplied, not the provider's bill.{% else %}Answered by the demonstration's script.{% endif %}
+{% if r.running %}<b>Being answered</b> — this page draws itself again every few seconds. <form class="inline" method="post" action="{{ url_for('plan.purchasing_agent_stop') }}"><input type="hidden" name="q" value="{{ r.id }}"><button class="act" title="ends the run after what is in flight; what it made stands">Stop</button></form>{% elif r.ended_said %}<b>Ended:</b> {{ r.ended_said }}{% if r.ended_at %} — {{ when(r.ended_at) }}{% endif %}.{% endif %}</p>
+{% if prof and prof.cols %}<h2 id="profile">Profile<span class="count">each response beside the plan asked on · every figure the plan's own</span></h2>
+<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}#profile">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for f in filters if f.on %}<input type="hidden" name="f_{{ f.key }}" value="{{ f.on }}">{% endfor %}<label>Material<select name="f_material" onchange="this.form.submit()">{% for m in prof.materials %}<option value="{{ m }}" {{ 'selected' if m == prof.material }}>{{ names.get(m, m) }}</option>{% endfor %}</select></label><label>Plant<select name="f_plant" onchange="this.form.submit()">{% for x in prof.plants %}<option value="{{ x }}" {{ 'selected' if x == prof.plant }}>{{ plants.get(x, x) }}</option>{% endfor %}</select></label><label>Measure<select name="f_measure" onchange="this.form.submit()"><option value="">all</option>{% for m in measures %}<option value="{{ m }}" {{ 'selected' if m == measure }}>{{ m }}</option>{% endfor %}</select></label><span class="small muted">{{ prof_rows|length }} rows</span></form>
+<div class="scroll"><table class="profile"><thead><tr><th>Measure</th><th>Material</th><th>Plant</th><th>Period</th>{% for c in prof.cols %}<th class="n" title="{{ 'the plan asked on' if c.kind == 'asked on' else 'a response, a branch of it' }}">{{ c.name }}{% if c.kind == 'asked on' %} (asked on){% endif %}</th>{% endfor %}</tr></thead><tbody>
+{% for x in prof_rows %}<tr><td>{{ x.measure }}</td><td class="small">{{ names.get(x.material, x.material) }}</td><td class="small">{{ plants.get(x.plant, x.plant) }}</td><td class="small">{{ per(x.period) }}</td>{% for v in x.v %}<td class="n">{{ '' if v is none else '{:,.0f}'.format(v) }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">Read for one material at one plant, opening on the pair the responses touched most; the last rows are what is spent on every material at every plant. A response that moves the need to another material shows as that material's shortfall — choose it in Material. Tonnes short is the closing below nothing; spent on material is the planned purchases at each source's price. Each figure is the plan's own balance, as the Material balance shows it. Profit is not in it.</p>{% endif %}
+<h2 id="steps">Steps<span class="count">each response's steps, done or refused</span></h2>
 <form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for f in filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ shown }} of {{ of_all }}</span></form>
 {% if last %}<table class="receipt"><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>{% for c in last.checks %}<tr><td>{{ c.check }}</td><td>{{ '✓' if c.ok else '✕' }}</td><td class="says">{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-<table class="review"><thead><tr><th>Response</th><th>Branch</th><th>In step</th><th>Step</th><th>Done</th><th>Why</th><th>How it stands</th><th>When</th><th></th></tr></thead><tbody>
-{% for x in rows %}<tr><td>{{ x.response }}</td><td class="small">{% if x.branch %}<a href="{{ url_for('plan.material_purchases', purchasing=x.branch.id) }}">{{ x.branch_name }}</a>{% else %}<span class="muted">none</span>{% endif %}</td>
+<table class="review"><thead><tr><th>Response</th><th>Its line — the agent's words</th><th>Branch</th><th>In step</th><th>Step</th><th>Done</th><th>Why</th><th>How it stands</th><th>When</th><th></th></tr></thead><tbody>
+{% for x in rows %}<tr><td>{{ x.response }}</td><td class="small says">{{ x.line or '' }}</td><td class="small">{% if x.branch %}<a href="{{ url_for('plan.material_purchases', purchasing=x.branch.id) }}">{{ x.branch_name }}</a>{% else %}<span class="muted">none</span>{% endif %}</td>
 <td class="small">{% if x.branch %}{{ x.step_says }}{% if not x.in_step and x.out_by %}<div class="muted">since: {{ x.out_by }}</div>{% endif %}{% endif %}</td>
 <td class="says">{{ x.said }}</td><td class="small">{{ 'done' if x.done else 'refused' }}</td><td class="small says">{{ x.why }}</td><td class="small">{{ x.how }}</td>
 <td class="small">{% if x.out_at %}taken out {{ when(x.out_at) }}{% elif x.adopted_at %}{{ when(x.adopted_at) }}{% endif %}</td>
 <td class="acts">{% if x.how == 'removed' %}<span class="small">removed {{ when(x.removed_at) }}</span>{% endif %}{% if x.step and r.stands == 'open' and x.how != 'adopted' %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt') }}"><input type="hidden" name="branch" value="{{ x.branch.id }}"><input type="hidden" name="step" value="{{ x.step.id }}"><button class="act" title="made again in your plan, as your act, marked as the agent's">Adopt</button></form>{% endif %}{% if x.branch and x.first %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_fork') }}"><input type="hidden" name="plan" value="{{ x.branch.id }}"><input name="name" required size="14" placeholder="a name" aria-label="name of the scenario"><button class="act" title="a scenario of your own: every row of the branch and the same copies — swap it in to take the whole response">Fork</button></form>{{ remove_button(x.row, r.id, True) }}{% endif %}</td></tr>
-{% else %}<tr><td colspan="9" class="muted">No step matches.</td></tr>{% endfor %}</tbody></table>
+{% else %}<tr><td colspan="10" class="muted">No step matches.</td></tr>{% endfor %}</tbody></table>
 <p class="hint">Each branch is a whole copy of your plan as it stood when you asked, worked by the agent; a row is one of its steps. <b>Adopt</b> makes the step again in your plan, as your own act — asked of your role, refused with its reason where your plan does not allow it — and its step in your plan's History says it was the agent's. The branch is not changed. After a step is adopted the other branches are <b>out of step</b>: they show your plan as it was, and you may still adopt from them. The question is open until your plan is pushed or asked on again. <b>Fork</b> makes a scenario of your own that is a whole copy of a branch; swapped in, it takes the whole response.</p>
-<style>table.review td.says{min-width:20rem} table.review th{white-space:normal;vertical-align:bottom} table.review td{vertical-align:top}</style>
+{% if readings %}<h2 id="read">What the agent read<span class="count">{{ readings|length }} reading{{ 's' if readings|length != 1 }}, in order · what left the machine</span></h2>
+<table class="read"><thead><tr><th class="n">#</th><th>When</th><th>Reading</th><th>Of</th><th>Material</th><th>Plant</th><th>Returned</th><th>Why refused</th><th></th></tr></thead><tbody>
+{% for x in readings %}<tr><td class="n">{{ x.n }}</td><td class="small">{{ when(x.at) }}</td><td>{{ x.reading }}</td><td class="small">{% if x.asked.response is defined and x.asked.response is not none %}response {{ x.asked.response }}{% else %}the plan asked on{% endif %}</td><td class="small">{{ x.asked.material or '' }}</td><td class="small">{{ x.asked.plant or '' }}</td><td class="small">{{ 'returned' if x.ok else 'refused' }}</td><td class="small says">{{ '' if x.ok else x.returned }}</td>
+<td class="acts">{% if x.ok %}<button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('rd-{{ x.n }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">What it returned</button>{% endif %}</td></tr>
+{% if x.ok %}<tr class="sub" id="rd-{{ x.n }}" hidden><td colspan="9"><pre class="small" style="white-space:pre-wrap;max-height:28rem;overflow:auto">{{ x.returned|tojson(indent=1) }}</pre></td></tr>{% endif %}{% endfor %}
+</tbody></table>
+<p class="hint">Every reading the agent made, in order: which, asked with what, when, and what it returned, whole — what was sent to the model. A reading is let through by the same test that lists the page showing the same thing to the agent's role, and reaches the plan asked on and the responses of this question only.</p>{% endif %}
+<style>table.review td.says,table.read td.says{min-width:20rem} table.review th,table.read th,table.profile th{white-space:normal;vertical-align:bottom} table.review td,table.read td{vertical-align:top}</style>
 {% else %}<p class="lede">No question of yours by that name. <a href="{{ url_for('plan.purchasing_plans') }}#questions">My plan</a> lists the questions you asked.</p>{% endif %}"""
 
 PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
@@ -76,20 +93,20 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 
 {% if questions %}<h2 id="questions">Questions asked<span class="count">of an agent, on your plans · read by you alone</span></h2>
 <form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}#questions">{{ context_fields() }}{% if q_of %}<input type="hidden" name="q_of" value="{{ q_of }}">{% endif %}{% for f in q_filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ q_rows|length }} of {{ questions|length }}</span></form>
-<table class="questions"><thead><tr><th>Asked</th><th>Question</th><th>Plan asked on</th><th>Agent</th><th class="n">Responses made</th><th class="n">Branches left</th><th class="n">Refused</th><th class="n">Steps adopted</th><th>How it stands</th><th>Response sent</th><th>Into</th><th>Sent</th><th></th></tr></thead><tbody>
-{% for r in q_rows %}<tr><td class="small">{{ when(r.asked_at) }}</td><td class="says">{{ r.words }}</td><td>{% if r.own_there %}<a href="{{ url_for('plan.purchasing_plans', purchasing=r.plan) }}">{{ r.plan_name }}</a>{% else %}{{ r.plan_name }}{% endif %}</td><td class="small">{{ r.agent_name }}</td><td class="n">{{ r.n_made }}</td><td class="n">{{ r.n_left if r.branched else '' }}</td><td class="n">{{ r.n_refused }}</td><td class="n">{{ r.n_adopted if r.branched else '' }}</td>
+<table class="questions"><thead><tr><th>Asked</th><th>Question</th><th>Plan asked on</th><th>Agent</th><th>Answered by</th><th class="n">Responses made</th><th class="n">Branches left</th><th class="n">Refused</th><th class="n">Steps adopted</th><th>How it stands</th><th>Response sent</th><th>Into</th><th>Sent</th><th></th></tr></thead><tbody>
+{% for r in q_rows %}<tr><td class="small">{{ when(r.asked_at) }}</td><td class="says">{{ r.words }}</td><td>{% if r.own_there %}<a href="{{ url_for('plan.purchasing_plans', purchasing=r.plan) }}">{{ r.plan_name }}</a>{% else %}{{ r.plan_name }}{% endif %}</td><td class="small">{{ r.agent_name }}</td><td class="small">{{ 'the script' if r.answered_by == 'script' else (r.answered_by or 'the script') }}</td><td class="n">{{ r.n_made }}</td><td class="n">{{ r.n_left if r.branched else '' }}</td><td class="n">{{ r.n_refused }}</td><td class="n">{{ r.n_adopted if r.branched else '' }}</td>
 <td>{% if r.stands == 'open' %}<b>{{ r.stands_said }}</b>{% else %}{{ r.stands_said }}{% endif %}</td><td>{{ r.last.response if r.last else '' }}</td><td class="small">{{ r.last.version|planfull if r.last else '' }}</td><td class="small">{{ when(r.last.at) if r.last else '' }}</td>
-<td class="acts">{% if r.branched %}<a class="button act" href="{{ url_for('plan.purchasing_question', q=r.id) }}">Review</a>{% else %}<button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('q-{{ r.id }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Responses</button>{% endif %}</td></tr>
-<tr class="sub" id="q-{{ r.id }}" hidden><td colspan="13"><table><thead><tr><th>Response</th><th>Plan</th><th>Step</th><th>Done</th><th>What came back</th><th class="n">Entries since by others</th></tr></thead><tbody>
+<td class="acts">{% if r.running %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_agent_stop') }}"><input type="hidden" name="q" value="{{ r.id }}"><button class="act" title="ends the run after what is in flight; what it made stands">Stop</button></form> {% endif %}{% if r.branched %}<a class="button act" href="{{ url_for('plan.purchasing_question', q=r.id) }}">Review</a>{% else %}<button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('q-{{ r.id }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Responses</button>{% endif %}</td></tr>
+<tr class="sub" id="q-{{ r.id }}" hidden><td colspan="14"><table><thead><tr><th>Response</th><th>Plan</th><th>Step</th><th>Done</th><th>What came back</th><th class="n">Entries since by others</th></tr></thead><tbody>
 {% for x in r.rows %}<tr><td>{% if x.first %}<b>{{ x.response }}</b>{% endif %}</td><td>{% if x.first and x.p %}<a href="{{ url_for('plan.purchasing_plans', purchasing=x.p.id) }}">{{ x.p.name }}</a>{% endif %}</td><td class="small">{{ x.step or 'started' }}</td><td class="small">{{ 'yes' if x.ok else 'no' }}</td><td class="small says">{{ x.says }}</td><td class="n">{{ x.worked if x.worked }}</td></tr>{% endfor %}
 </tbody></table>{% if r.earlier %}<table style="margin-top:.8rem"><thead><tr><th>Sent earlier</th><th>Plan</th><th>Into</th><th>Sent</th><th>Note</th></tr></thead><tbody>
 {% for s in r.earlier %}<tr><td>{{ s.response or 'your own plan' }}</td><td><a href="{{ url_for('plan.purchasing_plans', purchasing=s.plan) }}">{{ s.plan_name }}</a></td><td class="small">{{ s.version|planfull }}</td><td class="small">{{ when(s.at) }}</td><td class="small says">{{ s.note }}</td></tr>{% endfor %}
-</tbody></table>{% endif %}</td></tr>{% else %}<tr><td colspan="13" class="muted">No question matches.</td></tr>{% endfor %}
+</tbody></table>{% endif %}</td></tr>{% else %}<tr><td colspan="14" class="muted">No question matches.</td></tr>{% endfor %}
 </tbody></table>
-<p class="hint">A question is what you asked, in your words, kept as you asked it; what answered it is read from the plans the agent made and from what you pushed. It is <b>open</b> until one of its responses, or the plan you asked on, is pushed; asking again on the same plan closes it with <b>nothing taken</b>. A question answered in branches opens to its review, where a step is adopted into your plan; it is settled when your plan is pushed, with the steps adopted then standing as what was taken. Where more than one has been pushed the line says the latest, and the earlier are listed inside it. <b>Entries since by others</b> counts what was entered in a response after the agent stopped, by anyone but the agent: its lines say what the agent did, not what the plan now holds. The responses you did not send stay yours, and nobody else reads them.</p>{% endif %}
+<p class="hint">A question is what you asked, in your words, kept as you asked it. It is answered behind the page: <b>being answered</b> until its run ends, and <b>Stop</b> ends it after what is in flight, leaving what it made; what answered it is read from the plans the agent made and from what you pushed. It is <b>open</b> until one of its responses, or the plan you asked on, is pushed; asking again on the same plan closes it with <b>nothing taken</b>. A question answered in branches opens to its review, where a step is adopted into your plan; it is settled when your plan is pushed, with the steps adopted then standing as what was taken. Where more than one has been pushed the line says the latest, and the earlier are listed inside it. <b>Entries since by others</b> counts what was entered in a response after the agent stopped, by anyone but the agent: its lines say what the agent did, not what the plan now holds. The responses you did not send stay yours, and nobody else reads them.</p>{% endif %}
 
 {% if chosen %}<h2 id="chosen">{{ chosen.name }}<span class="count">{{ 'My plan' if chosen_kind == 'My plan' else 'a scenario of yours' }} · the plan chosen above · <a href="{{ url_for('plan.material_purchases', purchasing=chosen.id) }}">open its material balance</a></span></h2>
-{% if agent and not chosen.made_by %}<form class="toolbar" method="post" action="{{ url_for('plan.purchasing_agent') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><label>Your question <input name="question" required style="width:32rem;max-width:100%" value="{{ agent.question }}" placeholder="what you want answered"></label><button class="act">Ask {{ agent.name }}</button><span class="hint">{{ agent.name }} works the responses {{ agent.responses|length }} ways, each a branch of this plan, and stops; it pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, and the receipt says so.</span></form>{% endif %}
+{% if agent and not chosen.made_by %}<form class="toolbar" method="post" action="{{ url_for('plan.purchasing_agent') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><label>Your question <input name="question" required style="width:32rem;max-width:100%" value="{{ agent.question }}" placeholder="what you want answered"></label><button class="act">Ask {{ agent.name }}</button>{% if agent.model %}<span class="hint">{{ agent.name }} answers with the model <b>{{ agent.model }}</b>{% if agent.tested %}, one the build is tested with{% else %} — not on the build's list of models tested with it, so its answers are your business's own risk{% endif %}: at most {{ agent.ceiling.responses }} responses of {{ agent.ceiling.acts }} acts each, {{ '%g'|format(agent.ceiling.minutes) }} minutes and {{ '%.2f'|format(agent.ceiling.cost) }} {{ agent.ceiling.currency }} of model use as counted. Each response is a branch of this plan; it reads what its role's pages would show, pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, with the reason. The question goes on behind the page; its review shows the branches as they are made.</span>{% else %}<span class="hint">{{ agent.name }} works the responses {{ agent.responses|length }} ways from the demonstration's script, each a branch of this plan, and stops; it pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, and the receipt says so.</span>{% endif %}</form>{% endif %}
 <div class="card" id="history" style="margin-bottom:1.2rem"><h3>History <span class="small muted" style="font-weight:400">— every step taken in this plan, in order{% if hist.began %} · kept from {{ when(hist.began) }}; its rows before then are as they stood{% else %} · no step yet: its rows are as they stood{% endif %}</span></h3>
 {% if hist_rows %}<table class="hist"><thead><tr><th>When</th><th>Who</th><th>What it did</th><th>Adopted from</th><th>Question</th><th class="n">Rows changed</th><th></th></tr></thead><tbody>
 {% for h in hist_rows %}<tr><td class="small">{{ when(h.at) }}</td><td class="small">{{ h.who }}</td><td class="says">{{ h.said }}</td><td class="small">{% if h.adopted %}{{ h.adopted.branch_name }}{% if h.agent_name %} — {{ h.agent_name }} (an agent){% endif %}{% endif %}</td><td class="small says">{% if h.adopted %}<a href="{{ url_for('plan.purchasing_question', q=h.adopted.question) }}">{{ words_of.get(h.adopted.question, h.adopted.question) }}</a>{% endif %}</td><td class="n">{{ h.n_rows }}</td>
@@ -395,10 +412,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     "replaced_by": (there or {}).get("source") or "another", "closed": bool(s) and (state.get(s["version"]) or {}).get("status") != "open"}
         qs = questions.read(who, mine)                        # the person's own questions, and what answered each (ambiguity #428)
         q_of = request.args.get("q_of") if any(x["id"] == request.args.get("q_of") for x in qs) else ""
-        q_pick = one_table.pick(qs, [("plan_name", "Plan asked on"), ("agent_name", "Agent"), ("stands_said", "How it stands")], request.args)
+        q_pick = one_table.pick(qs, [("plan_name", "Plan asked on"), ("agent_name", "Agent"), ("answered_by", "Answered by"), ("stands_said", "How it stands")], request.args)
         # one table of the person's side (#431 (j)): My plan, the branches asked on it, then each scenario with its branches
         # beneath it — a branch only while its question is open
-        open_runs = {x["id"] for x in qs if x["stands"] == "open"}
+        open_runs = {x["id"] for x in qs if x["stands"] in ("open", "answering")}
         my_branches = [b for b in W.plans(who, branches=True) if b.get("branch_of")]
         ordered = []
         for p in mine:
@@ -479,7 +496,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     @bp.get("/purchasing")
     def purchasing_plans():
         try:
-            return _view()
+            with agent.LOCK:                                  # a run's act and this page's reading of the plans it writes take turns
+                return _view()
         except Busy as e:
             return busy("My plan", e)
 
@@ -496,7 +514,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     @bp.get("/purchasing/question")
     def purchasing_question():
-        """A question answered in branches, opened from its line (#430 (j)): one table, a row a step of each branch."""
+        """A question answered in branches, opened from its line (#430 (j)): what answered it, the profile of its responses,
+        one table a row a step of each branch, and what the agent read (#434 (j), (k)). Drawn while a run writes its branches,
+        it takes its turn with the run's acts (`agent.LOCK`)."""
+        with agent.LOCK:
+            return _question()
+
+    def _question():
         try:
             who = who_fn()
             plans = W.plans(who)
@@ -504,6 +528,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if not r:
                 return page(QUESTION_PAGE, title="A question asked", active="my_plans", r=None, rows=[], filters=[], when=when, shown=0, of_all=0, last=session.last)
             rows = questions.review(r)
+            prof = questions.profile(r, request.args.get("f_material"), request.args.get("f_plant"))
+            measure = request.args.get("f_measure") if request.args.get("f_measure") in [m for _, m in questions.MEASURES] else ""
             for x in rows:
                 x["branch_name"] = (x["branch"] or {}).get("name") or x["response"]
                 x["step_says"] = "in step" if x["in_step"] else "out of step"
@@ -513,8 +539,12 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 seen.add(x["response"])
                 x["row"] = {"p": x["branch"], "kind": W.BRANCH, "remove_says": _remove_says(x["branch"], W.BRANCH)} if x["branch"] and x["first"] else None
             picked = one_table.pick(rows, [("response", "Response"), ("how", "How the step stands")], request.args)
-            return page(QUESTION_PAGE, title="A question asked", active="my_plans", r=r, rows=picked["rows"], filters=picked["filters"], shown=picked["shown"],
-                        of_all=picked["of_all"], when=when, last=session.last if isinstance(session.last, dict) and session.last.get("act") in ("plan.adopt", "plan.remove", "plan.fork") else None)
+            names = {m["material_code"]: m["material_name"] for m in q("select material_code, material_name from dims.dim_input_material")}
+            plants = {x["node_code"]: x["node_name"] for x in q("select node_code, node_name from dims.dim_node")}
+            return page(QUESTION_PAGE, title="A question asked", active="my_plans", width="none", r=r, rows=picked["rows"], filters=picked["filters"], shown=picked["shown"],
+                        of_all=picked["of_all"], when=when, prof=prof, prof_rows=[x for x in prof["rows"] if not measure or x["measure"] == measure],
+                        measures=list(dict.fromkeys(m for _, m in questions.MEASURES)), measure=measure, names=names, plants=plants, per=per,
+                        readings=r.get("readings") or [], tested=agent.TESTED, last=session.last if isinstance(session.last, dict) and session.last.get("act") in ("plan.adopt", "plan.remove", "plan.fork") else None)
         except Busy as e:
             return busy("A question asked", e)
 
@@ -588,15 +618,27 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     @bp.post("/purchasing/agent")
     def purchasing_agent():
-        """An agent invoked on a plan of the person's own (#426 (f)): one act, one receipt — a line for each step of its script.
-        The question asked is the person's own and is not on the receipt; it is kept beside their plans (#428)."""
+        """An agent invoked on a plan of the person's own (#426 (f); #434 (h)): the ask checks, records the question as being
+        answered, starts the run behind the page and returns — to the question's review, which draws itself again while the
+        run goes. The receipt is the run's, written when it ends; an ask refused has its own. The question asked is the
+        person's own and is not on the receipt; it is kept beside their plans (#428)."""
         who = who_fn(); p = _mine(who)
-        lines = agent.run(who, p, request.form.get("question") or "")
-        made = any(x["ok"] for x in lines)
-        session.last = receipts.write("agent.run", who, f"{(agent.script() or {}).get('principal', 'an agent')} on {p['name'] if p else 'no plan'}", lines, made)
-        session.say(f"the agent worked {sum(1 for x in lines if x['ok'] and x['says'].startswith(('started', 'a branch of')))} branches of {p['name']} — {sum(1 for x in lines if not x['ok'])} refused; the receipt says each"
-                    if made else "refused: " + "; ".join(x["says"] for x in lines if not x["ok"]), made)
-        return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if p else None))
+        checks, run_id = agent.ask(who, p, request.form.get("question") or "")
+        if not run_id:
+            session.last = receipts.write("agent.run", who, f"{(agent.offered(who) or {}).get('principal', 'an agent')} on {p['name'] if p else 'no plan'}", checks, False)
+            session.say("refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), False)
+            return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if p else None))
+        session.say(next(c["says"] for c in checks if c["check"] == "started") + " — its branches appear here as they are made", True)
+        return redirect(url_for("plan.purchasing_question", q=run_id))
+
+    @bp.post("/purchasing/agent/stop")
+    def purchasing_agent_stop():
+        """Stop, on a question being answered (#434 (h)): the run ends after what is in flight; what it made stands. Its receipt
+        is the run's, written when it ends."""
+        who = who_fn(); run_id = request.form.get("q") or ""
+        ok = agent.stop(who, run_id)
+        session.say("stopping — it ends after what is in flight; what it made stands" if ok else "refused: nothing of yours is being answered under that question", ok)
+        return redirect(url_for("plan.purchasing_question", q=run_id) if ok else url_for("plan.purchasing_plans") + "#questions")
 
     @bp.post("/purchasing/new")
     def purchasing_new():

@@ -1,24 +1,39 @@
-"""An agent invoked on a plan of one's own (ambiguity #426 (f), (g), first slice): a principal the register of agents lists,
-holding a role the person holds, works through a script the demonstration declares. Each response in the script is a branch
-of the plan asked on, forked whole (#430 (a)), owned by the person who invoked it and made by the agent; each step is one of the checked
-acts a page uses (face/plan_acts.py), done or refused with its reason. One act, one receipt: the agent, the plan asked on, a
-line for each step. The agent stops when the script ends; it is handed no act that pushes, pulls from the main plan, or
-touches the plan asked on. The ask carries the person's question; it is kept when the run ends (face/questions.py; #428).
+"""An agent invoked on a plan of one's own (ambiguity #426 (f), (g); #434): a principal the register of agents lists, holding a
+role the person holds, answers the person's question — by a model where the agent's row names one (#434 (b)), else by the
+script the demonstration declares. Each response is a branch of the plan asked on, forked whole (#430 (a)), owned by the
+person who invoked it and made by the agent; each step is one of the checked acts a page uses (face/plan_acts.py), done or
+refused with its reason. The agent is handed no act that pushes, pulls from the main plan, or touches the plan asked on.
+
+A run goes on behind the page (#434 (h)): the ask checks, records the question at once as being answered, starts the run and
+returns. One run at a time for a person; Stop ends it after what is in flight; a run the face did not see end — the face
+started again under it — reads *cut short* at the next reading, with what it made. One receipt when it ends, a line a
+response and a step.
 
 The script is the story's (charter rule 10): read each time from the demonstration's file under `agent:` — the agent's
-principal and its responses in order, each a name and its steps with their figures. The build holds no response of its own;
-with no script declared, nothing is offered."""
+principal and its responses in order, each a name and its steps with their figures. `answer: script` there says the script
+answers even where a model is supplied, for a showing. A model's call that fails ends the run saying so; the script never
+answers in its place unasked. The build holds no response of its own."""
 from __future__ import annotations
 
 import datetime as dt
+import threading
 
+from chassis import receipts
+from chassis.behind import Behind
 from chassis.warehouse import q
 
 from . import plan_acts, questions
 from . import purchasing_plan as W
-from .reviews import is_agent
 
 STEP_SAID = {"buy": "buy elsewhere", "transfer": "a transfer", "bill": "another bill in use"}
+# The models the build has been tested with (#434 (l)): a model goes on this list when a pass has run the test — the story's
+# question on the short crop answered inside the ceiling, every act through the checked acts, its responses read beside the
+# script's on the profile — and not otherwise. A model off the list is the business's own risk (brief 4.4).
+TESTED: tuple[str, ...] = ("claude-opus-5-6",)
+RUNS = Behind()                 # the runs going on behind the page, one a person
+LOCK = threading.RLock()        # a run's act and a page reading the plans it writes take turns, so a page never reads half a write
+CLIENT = None                   # the provider's client is made with no arguments (the sign-in on the machine); a stand-in may be set here
+FALLBACK_BETA = "server-side-fallback-2026-07-01"   # the provider's beta carrying the server-side fallback, in its "default" form
 
 
 def script() -> dict | None:
@@ -32,68 +47,151 @@ def script() -> dict | None:
             d = (yaml.safe_load(f) or {}).get("agent")
     except (OSError, yaml.YAMLError, AttributeError):
         return None
-    if not isinstance(d, dict) or not d.get("principal") or not isinstance(d.get("responses"), list):
+    if not isinstance(d, dict) or not d.get("principal"):
         return None
     return {"principal": str(d["principal"]), "name": str(d.get("name") or d["principal"]),
-            "question": str(d.get("question") or "").strip(),      # the words the script answers, offered as the line's starting text (#428 (a))
-            "responses": [r for r in d["responses"] if isinstance(r, dict) and r.get("name")]}
+            "question": str(d.get("question") or "").strip(),      # the words offered as the line's starting text (#428 (a))
+            "answer": str(d.get("answer") or "").strip().lower(),  # "script": the script answers whatever the register supplies (#434 (b))
+            "responses": [r for r in (d.get("responses") or []) if isinstance(r, dict) and r.get("name")]}
+
+
+def agents() -> list[dict]:
+    """The register of agents with what answers for each (#434 (a)); a warehouse before the columns reads as no model."""
+    try:
+        return q("select * from dims.agent order by principal")
+    except Exception:                      # noqa: BLE001 — a warehouse before the register of agents
+        return []
+
+
+def ceiling_of(row: dict) -> dict:
+    return {"responses": int(row.get("most_responses") or 0), "acts": int(row.get("most_acts") or 0), "minutes": float(row.get("most_minutes") or 0),
+            "cost": float(row.get("most_cost") or 0), "currency": row.get("cost_currency") or "", "price_in": float(row.get("price_in_per_million") or 0),
+            "price_out": float(row.get("price_out_per_million") or 0), "effort": row.get("effort") or "", "may_fall_back": bool(row.get("may_fall_back"))}
 
 
 def offered(who: str) -> dict | None:
-    """The script, where its agent is in the register and holds a planning role the person holds (#426 (f))."""
+    """The agent a person may ask: one that shares a planning role with them and has a model or a script (#434 (b)) — the
+    model where its row names one and the story does not say the script answers."""
     s = script()
-    if not s or not is_agent(s["principal"]):
-        return None
-    shared = q("""select 1 as x from dims.planning_assignment a join dims.planning_assignment b using (role_no)
-                  where a.person = ? and b.person = ? and a.live and b.live limit 1""", s["principal"], who)
-    return s if shared else None
+    for row in agents():
+        a = row["principal"]
+        shared = q("""select 1 as x from dims.planning_assignment x join dims.planning_assignment y using (role_no)
+                      where x.person = ? and y.person = ? and x.live and y.live limit 1""", a, who)
+        if not shared:
+            continue
+        scripted = s if s and s["principal"] == a and s["responses"] else None
+        model = row.get("model") if not (scripted and scripted["answer"] == "script") else None
+        if not model and not scripted:
+            continue
+        return {"principal": a, "name": scripted["name"] if scripted else (row.get("agent_name") or a),
+                "question": s["question"] if s and s["principal"] == a else "", "model": model or None, "tested": bool(model) and model in TESTED,
+                "ceiling": ceiling_of(row) if model else None, "responses": scripted["responses"] if scripted and not model else []}
+    return None
 
 
-def run(who: str, asked: dict, words: str) -> list[dict]:
-    """The script run on the plan asked on, to answer the person's question: a check line for each response made and each step —
-    done or refused, and why. The question is recorded once, when the run ends; a run that made nothing records none (#428 (a))."""
-    s = offered(who)
-    if not s:
-        return [{"check": "an agent offered", "ok": False, "says": "no agent shares a role of yours, or the demonstration declares no script"}]
-    if not asked or asked.get("owner") != who or asked.get("branch_of"):
-        return [{"check": "a plan of yours", "ok": False, "says": "an agent is invoked on a plan of your own"}]
+def ask(who: str, asked: dict | None, words: str) -> tuple[list[dict], str | None]:
+    """The ask: checked, the question recorded at once as being answered, the run started behind the page. The checks, and
+    the question's id where it started."""
+    a = offered(who)
     words = " ".join((words or "").split())
-    if not words:
-        return [{"check": "a question", "ok": False, "says": "an ask says what you want answered"}]
-    agent, asked_at = s["principal"], W._now()
+    checks = [{"check": "an agent offered", "ok": bool(a), "says": a["name"] if a else "no agent shares a role of yours with a model or a script to answer"},
+              {"check": "a plan of yours", "ok": bool(asked) and asked.get("owner") == who and not asked.get("branch_of"),
+               "says": asked["name"] if asked and asked.get("owner") == who and not asked.get("branch_of") else "an agent is invoked on a plan of your own"},
+              {"check": "a question", "ok": bool(words), "says": words or "an ask says what you want answered"},
+              {"check": "one run at a time", "ok": not RUNS.running(who), "says": "nothing of yours is being answered" if not RUNS.running(who)
+               else "a question of yours is being answered — stop it, or wait for it to end"}]
+    if not all(c["ok"] for c in checks):
+        return checks, None
     run_id = f"AG-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
-    lines: list[dict] = []
-    kept: list[dict] = []                              # the same lines, as the question keeps them: the response, the step, the plan
+    questions.begin(run_id, who, a["principal"], a["name"], asked, words, W._now(), a["model"] or "script", a["ceiling"])
+    fn = (lambda stop: _model_run(stop, a, who, asked, words, run_id)) if a["model"] else (lambda stop: _script_run(stop, a, who, asked, run_id))
+    if not RUNS.start(who, fn, tag=run_id):                     # another ask got in first
+        questions.end(run_id, "failed", "another question of yours was being answered")
+        return checks + [{"check": "started", "ok": False, "says": "another question of yours was being answered"}], None
+    return checks + [{"check": "started", "ok": True, "says": f"{a['name']} is answering — {('with ' + a['model']) if a['model'] else 'from the script'}"}], run_id
 
-    def say(r: dict, step: str, ok: bool, says: str, plan: str | None = None) -> None:
-        lines.append({"check": f"{r['name']} — {step}" if step else r["name"], "ok": ok, "says": says})
-        kept.append({"response": r["name"], "step": step, "ok": ok, "says": says, "plan": plan})
+
+def stop(who: str, run_id: str) -> bool:
+    """Stop, on the question's line or its review: the run ends after what is in flight; what it made stands."""
+    return RUNS.running(who) == run_id and RUNS.stop(who)
+
+
+def _receipt(who: str, agent: str, asked: dict, run_id: str) -> None:
+    r = questions.one(run_id) or {}
+    lines = [{"check": f"{x['response']} — {x['step']}" if x.get("step") else x["response"], "ok": x["ok"], "says": x["says"]} for x in r.get("lines") or []]
+    lines.append({"check": "how it ended", "ok": r.get("ended") in ("finished", "ceiling", "stopped"), "says": r.get("ended_says") or ""})
+    receipts.write("agent.run", who, f"{agent} on {asked['name']}", lines, any(x.get("plan") for x in r.get("lines") or []))
+
+
+def _script_run(stop_set: threading.Event, a: dict, who: str, asked: dict, run_id: str) -> None:
+    """The script run on the plan asked on, each line kept with the question as it is made."""
+    agent = a["principal"]
+    ended, says = "finished", "the script ended"
     try:
-        for r in s["responses"]:
-            # each response a branch of the plan asked on, forked whole (#430 (a))
-            checks, made, p = plan_acts.branch(agent, who, asked, f"{asked['name']} — {r['name']}", run_id)
+        for r in a["responses"]:
+            if stop_set.is_set():
+                ended, says = "stopped", "you stopped it"
+                break
+            with LOCK:                                         # each response a branch of the plan asked on, forked whole (#430 (a))
+                checks, made, p = plan_acts.branch(agent, who, asked, f"{asked['name']} — {r['name']}", run_id)
             if not made:
-                say(r, "", False, "not started: " + "; ".join(c["says"] for c in checks if not c["ok"]))
+                questions.note(run_id, line={"response": r["name"], "step": "", "ok": False, "says": "not started: " + "; ".join(c["says"] for c in checks if not c["ok"]), "plan": None})
                 continue
-            say(r, "", True, f"a branch of {asked['name']}", p["id"])
+            questions.note(run_id, line={"response": r["name"], "step": "", "ok": True, "says": f"a branch of {asked['name']}", "plan": p["id"]})
             refused = []
             for st in r.get("steps") or []:
-                checks, done = _step(agent, p, st, run_id)
+                if stop_set.is_set():
+                    break
+                with LOCK:
+                    checks, done = _step(agent, p, st, run_id)
                 said = STEP_SAID.get(st.get("act"), str(st.get("act")))
-                if done:
-                    say(r, said, True, "done", p["id"])
-                else:
-                    why = "; ".join(c["says"] for c in checks if not c["ok"])
-                    say(r, said, False, "refused: " + why, p["id"])
+                why = "; ".join(c["says"] for c in checks if not c["ok"])
+                questions.note(run_id, line={"response": r["name"], "step": said, "ok": done, "says": "done" if done else "refused: " + why, "plan": p["id"]})
+                if not done:
                     refused.append(why)
-            if refused:                                    # its plan left as started, and said so wherever it is listed (#426 (i))
-                p = W.plan(p["id"])
-                p["refused"] = "; ".join(refused)
-                W._save_plan(p)
-    finally:                                           # a run cut short has still made what it made: its question is kept with it
-        if any(x["plan"] for x in kept):
-            questions.record(run_id, who, agent, s["name"], asked, words, asked_at, kept)
-    return lines
+            if refused:                                        # its plan left as started, and said so wherever it is listed (#426 (i))
+                with LOCK, W.quiet():
+                    p = W.plan(p["id"])
+                    p["refused"] = "; ".join(refused)
+                    W._save_plan(p)
+    except Exception as e:                                     # noqa: BLE001 — a fault ends the run, said; what it made stands
+        ended, says = "failed", f"{type(e).__name__}: {e}"
+    questions.end(run_id, ended, says)
+    _receipt(who, agent, asked, run_id)
+
+
+def _model_run(stop_set: threading.Event, a: dict, who: str, asked: dict, words: str, run_id: str) -> None:
+    """The model answering, over the readings and acts of face/agent_ops.py, driven by the chassis's loop."""
+    from chassis.agent import Ceiling, Loop
+    from . import agent_ops
+    c = a["ceiling"]
+    work = agent_ops.Answering(a["principal"], who, asked, run_id, c)
+    ended, says, part = "failed", "", None
+    try:
+        if CLIENT is not None:
+            client = CLIENT()
+        else:
+            import anthropic
+            client = anthropic.Anthropic()                     # the sign-in on the machine; no key is held by the build
+        loop = Loop(client, model=a["model"], effort=c["effort"], system=agent_ops.SYSTEM.format(**work.said()),
+                    opening=agent_ops.opening(words, asked), operations=work.operations(),
+                    ceiling=Ceiling(minutes=c["minutes"], cost=c["cost"], price_in=c["price_in"], price_out=c["price_out"]),
+                    fallback=FALLBACK_BETA if c["may_fall_back"] else None, stop=stop_set,
+                    on_call=lambda call: questions.note(run_id, call=call))
+        work.loop = loop
+        ending = loop.run()
+        ended, says, part = ending["ended"], ending["says"], ending.get("part")
+        if ended == "stopped":
+            says = "you stopped it"
+        elif part == "cost":
+            says = f"the ceiling of {c['cost']:,.2f} {c['currency']} of model use, as the build counts it, was reached"
+        elif part == "minutes":
+            says = f"the ceiling of {c['minutes']:g} minutes was reached"
+        questions.note(run_id, served=loop.served)
+    except Exception as e:                                     # noqa: BLE001 — no client, no SDK: the run ends saying so
+        says = f"the model could not be asked: {type(e).__name__}: {e}"
+    questions.end(run_id, ended, says, part)
+    _receipt(who, a["principal"], asked, run_id)
 
 
 def _step(agent: str, p: dict, st: dict, run_id: str) -> tuple[list[dict], bool]:

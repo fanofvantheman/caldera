@@ -409,6 +409,17 @@ def held_of(who: str | None) -> set[str]:
         v for own, _, fs, screen in _fact_screens() if not own and not shut.intersection(fs) for v in screen}
 
 
+def opens(endpoint: str, who: str | None) -> tuple[bool, str]:
+    """Whether the menu lists the page at `endpoint` to `who`, and the entry said — the menu's own test, the entry's verbs
+    against what the person holds (`held_of`), written once: a reading of what a page shows asks this of its principal and
+    reaches no further than the page would (ambiguity #434 (d))."""
+    held = held_of(who)
+    hit = [(label, e) for label, e in _entries() if e.endpoint == endpoint and not getattr(e, "args", None)]
+    if not hit:
+        return False, endpoint
+    return any(e.visible(held) for _, e in hit), hit[0][0]
+
+
 def controlled_refused(endpoint: str | None, who: str | None) -> tuple[str, list[str]] | None:
     """For a page whose entry shows a controlled fact: the screen and the facts that close it, where the person neither
     prepares one of its facts nor holds the screen's own right — refused at its address on the menu's own test (ambiguity
