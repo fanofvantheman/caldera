@@ -175,7 +175,8 @@ def note_for(p: dict, qs: list[dict]) -> str:
 
 def _branched(r: dict, qs: list[dict], made: dict, every: dict, gone: dict | None = None, plan_gone: dict | None = None) -> dict:
     """A question answered in branches (#430 (k)): a branch is never pushed, so it is read from the plan asked on alone — open
-    until that plan is pushed or asked on again, or removed (#432 (c)). What was taken is read: the steps adopted from its
+    until that plan is pushed or asked on again, or removed (#432 (c)), or left with no branch and nothing of it standing in
+    the plan (#441), whichever is first; with no branch left and an adopted step standing it stays open and says so. What was taken is read: the steps adopted from its
     branches that stood in the plan's History when it was settled; none is nothing taken. `gone` — its branches removed."""
     gone = gone or {}
     own = every.get(r["plan"])
@@ -184,16 +185,39 @@ def _branched(r: dict, qs: list[dict], made: dict, every: dict, gone: dict | Non
               for s in W.pushes(r["plan"], r["asked_by"]) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
     pushes.sort(key=lambda s: s["at"])
     first = pushes[0] if pushes else None
-    settled = (plan_gone or {}).get("at") if plan_gone else first["at"] if first else later     # its plan removed: what was taken went with its History
     ids = set(made) | set(gone)
+    adopted = W.adopted_from(r["plan"]) if own else []
+    n_adopted = sum(1 for x in adopted if x["adopted"]["branch"] in ids)
+    bare = _no_branch_left(r, made, gone, n_adopted, own)      # no branch left and nothing of it standing (#441)
+    settled = (plan_gone or {}).get("at") if plan_gone else min([x for x in (first["at"] if first else None, later, bare) if x], default=None)
     taken = W.adopted_at(r["plan"], settled, ids) if settled and own else []
     stands = "answering" if r.get("running") else "removed" if plan_gone else ("taken" if taken else "nothing") if settled else "open"
     refused = {x["response"] for x in r["lines"] if not x["ok"]}
-    adopted = W.adopted_from(r["plan"]) if own else []
-    n_adopted = sum(1 for x in adopted if x["adopted"]["branch"] in ids)
-    return {**r, "branched": True, "stands": stands, "stands_said": STANDS[stands] if stands != "taken" else f"settled — {len(taken)} step{'s' if len(taken) != 1 else ''} taken",
+    said = STANDS[stands] if stands != "taken" else f"settled — {len(taken)} step{'s' if len(taken) != 1 else ''} taken"
+    if stands == "open" and not made and n_adopted:
+        said = f"open — {n_adopted} step{'s' if n_adopted != 1 else ''} adopted, no branch left"
+    return {**r, "branched": True, "stands": stands, "stands_said": said,
             "last": pushes[-1] if pushes else None, "earlier": pushes[:-1][::-1], "n_made": len(made) + len(gone), "n_left": len(made), "n_refused": len(refused),
             "n_adopted": n_adopted, "taken": taken, "settled_at": settled, "rows": [], "own_there": bool(own), "made": made, "gone": gone}
+
+
+def _no_branch_left(r: dict, made: dict, gone: dict, n_adopted: int, own: dict | None) -> str | None:
+    """When a question answered in branches was left with nothing to decide (#441 (a), (b)): every branch removed — or none
+    made — and no step adopted from them standing in the plan asked on. The moment is the last of: the last branch removed,
+    the last such step taken out, or the run's end where no branch was made. None while a branch or an adopted step stands,
+    or while it is being answered. Read from the record of removals and the plan's History; nothing is written."""
+    if r.get("running") or made or n_adopted:
+        return None
+    ats = [g["at"] for g in gone.values() if g.get("at")]
+    if own:
+        ats += [st["at"] for st in W.history(r["plan"])["steps"] if ((st.get("took_out") or {}).get("adopted") or {}).get("branch") in set(gone)]
+    return max(ats) if ats else r.get("ended_at")
+
+
+def left_with_nothing(who: str, keep: str | None) -> int:
+    """How many open questions removing every branch would leave with nothing taken (#441 (d)): those asked on the plan that
+    stays, with no step adopted from their branches standing. A question on a plan removed reads plan removed, not counted."""
+    return sum(1 for x in read(who, W.plans(who, branches=True)) if x.get("branched") and x["stands"] == "open" and x["plan"] == keep and not x.get("n_adopted"))
 
 
 def review(r: dict) -> list[dict]:

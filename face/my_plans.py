@@ -228,8 +228,11 @@ def _remove_all_says(who: str, side: dict) -> str:
     my = W.plan(side["my_plan"])
     if not (sc or br) or not my:
         return ""
+    from . import questions
+    n = questions.left_with_nothing(who, side["my_plan"]) if br else 0     # #441 (d)
     return (f"Remove all {sc} scenario{'s' if sc != 1 else ''} and {br} branch{'es' if br != 1 else ''} of yours? "
-            f"My plan, {my['name']}, stays as it stands, with its History. Nothing brings them back.")
+            f"My plan, {my['name']}, stays as it stands, with its History. Nothing brings them back."
+            + (f" {n} open question{'s' if n != 1 else ''} on it will be left with nothing taken." if n else ""))
 
 
 def _pull_doubt(pid: str, plant: str) -> str:
