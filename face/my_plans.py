@@ -1,4 +1,4 @@
-"""My plans (DEC-20261121-01 points 1–3, 6–12): the material planner's purchasing plans — what are my plans, construct a
+"""My plan (DEC-20261121-01 points 1–3, 6–12; ambiguity #431): the material planner's purchasing plans — My plan, its scenarios and the branches an agent made, one table — what are my plans, construct a
 new one, push one into an IBP plan — on one screen. What a plan depends on (its copies, received and changed since —
 ambiguity #309, `purchasing_plan.changed_since`) and the sending of it are here; the plan itself,
 its material balance, opens from it (face/purchases.py). No IBP plan is chosen above the page: one appears only as where a
@@ -34,34 +34,42 @@ QUESTION_PAGE = """<h1>A question asked<small>{% if r %}{{ r.words }} · on {{ r
 <td class="small">{% if x.branch %}{{ x.step_says }}{% if not x.in_step and x.out_by %}<div class="muted">since: {{ x.out_by }}</div>{% endif %}{% endif %}</td>
 <td class="says">{{ x.said }}</td><td class="small">{{ 'done' if x.done else 'refused' }}</td><td class="small says">{{ x.why }}</td><td class="small">{{ x.how }}</td>
 <td class="small">{% if x.out_at %}taken out {{ when(x.out_at) }}{% elif x.adopted_at %}{{ when(x.adopted_at) }}{% endif %}</td>
-<td class="acts">{% if x.step and r.stands == 'open' and x.how != 'adopted' %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt') }}"><input type="hidden" name="branch" value="{{ x.branch.id }}"><input type="hidden" name="step" value="{{ x.step.id }}"><button class="act" title="made again in your plan, as your act, marked as the agent's">Adopt</button></form>{% endif %}{% if x.branch and x.first %} <a class="button act" href="{{ url_for('plan.purchasing_plans', start=x.branch.id) }}#new" title="a plan of your own, its typed rows copied from the branch">Start a plan from it</a>{% endif %}</td></tr>
+<td class="acts">{% if x.step and r.stands == 'open' and x.how != 'adopted' %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt') }}"><input type="hidden" name="branch" value="{{ x.branch.id }}"><input type="hidden" name="step" value="{{ x.step.id }}"><button class="act" title="made again in your plan, as your act, marked as the agent's">Adopt</button></form>{% endif %}{% if x.branch and x.first %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_fork') }}"><input type="hidden" name="plan" value="{{ x.branch.id }}"><input name="name" required size="14" placeholder="a name" aria-label="name of the scenario"><button class="act" title="a scenario of your own: every row of the branch and the same copies — swap it in to take the whole response">Fork</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="9" class="muted">No step matches.</td></tr>{% endfor %}</tbody></table>
-<p class="hint">Each branch is a whole copy of your plan as it stood when you asked, worked by the agent; a row is one of its steps. <b>Adopt</b> makes the step again in your plan, as your own act — asked of your role, refused with its reason where your plan does not allow it — and its step in your plan's History says it was the agent's. The branch is not changed. After a step is adopted the other branches are <b>out of step</b>: they show your plan as it was, and you may still adopt from them. The question is open until your plan is pushed or asked on again.</p>
+<p class="hint">Each branch is a whole copy of your plan as it stood when you asked, worked by the agent; a row is one of its steps. <b>Adopt</b> makes the step again in your plan, as your own act — asked of your role, refused with its reason where your plan does not allow it — and its step in your plan's History says it was the agent's. The branch is not changed. After a step is adopted the other branches are <b>out of step</b>: they show your plan as it was, and you may still adopt from them. The question is open until your plan is pushed or asked on again. <b>Fork</b> makes a scenario of your own that is a whole copy of a branch; swapped in, it takes the whole response.</p>
 <style>table.review td.says{min-width:20rem} table.review th{white-space:normal;vertical-align:bottom} table.review td{vertical-align:top}</style>
-{% else %}<p class="lede">No question of yours by that name. <a href="{{ url_for('plan.purchasing_plans') }}#questions">My plans</a> lists the questions you asked.</p>{% endif %}"""
+{% else %}<p class="lede">No question of yours by that name. <a href="{{ url_for('plan.purchasing_plans') }}#questions">My plan</a> lists the questions you asked.</p>{% endif %}"""
 
 PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
 
-PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each depends on · what you have pushed to the main plan</small></h1>
+PAGE = SR.TABLE + """<h1>My plan<small>your materials plan, its scenarios and the branches an agent made · what each depends on · what you have pushed to the main plan</small></h1>
 <div class="cards">
-<div class="card stat"><span>Plans</span><b>{{ rows|length }}</b><div class="small muted">yours</div></div>
-<div class="card stat"><span>Changed since pushed</span><b>{{ n_changed }}</b><div class="small muted">receipts, in {{ n_changed_plans }} plan{{ '' if n_changed_plans == 1 else 's' }}</div></div>
-<div class="card stat"><span>Standing</span><b>{{ n_standing }}</b><div class="small muted">IBP plan{{ '' if n_standing == 1 else 's' }} holding a copy of one of your plans</div></div>
+<div class="card stat"><span>Scenarios</span><b>{{ n_scenarios }}</b><div class="small muted">yours, beside My plan</div></div>
+<div class="card stat"><span>Branches</span><b>{{ n_branches }}</b><div class="small muted">of questions still open</div></div>
+<div class="card stat"><span>Changed since pushed</span><b>{{ n_changed }}</b><div class="small muted">receipts in My plan</div></div>
+<div class="card stat"><span>Standing</span><b>{{ n_standing }}</b><div class="small muted">IBP plan{{ '' if n_standing == 1 else 's' }} holding a copy of your plan</div></div>
 </div>
+{% if my and side.how != 'swapped in' %}<p class="lede small">My plan is read as <b>{{ my.name }}</b> — {{ side.how }}. <b>Swap in</b> on a scenario makes that one My plan.</p>{% endif %}
 
-<h2>Plans<span class="count">yours</span>{% if may %}<span class="right"><a class="button primary" href="#new">New plan</a></span>{% endif %}</h2>
-{% if rows and questions %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}">{{ context_fields() }}{% for f in q_filters if f.on %}<input type="hidden" name="f_{{ f.key }}" value="{{ f.on }}">{% endfor %}<label>Question<select name="q_of" onchange="this.form.submit()"><option value="">all plans</option>{% for x in questions %}<option value="{{ x.id }}" {{ 'selected' if q_of == x.id }}>{{ x.words }} · {{ when(x.asked_at) }}</option>{% endfor %}</select></label><span class="small muted">{{ plan_rows|length }} of {{ rows|length }}</span></form>{% endif %}
-{% if rows %}<table class="plans"><thead><tr><th>Plan</th>{% if questions %}<th>Question</th>{% endif %}<th>Made by</th><th>Refused</th><th>Actuals to</th><th>Consumption copied from</th><th>Dependencies</th><th class="n">Typed</th><th class="n">Changed</th><th>Pushed to</th><th></th></tr></thead><tbody>
-{% for r in plan_rows %}<tr class="{{ 'chosen' if chosen and r.p.id == chosen.id }}"><td><b><a href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}">{{ r.p.name }}</a></b><div class="small muted">made {{ when(r.p.made_at) }}{% if r.p.made_from %}, from “{{ r.p.made_from }}”{% else %}, nothing copied{% endif %}</div></td>
-{% if questions %}<td class="small says">{% if r.p.run in words_of %}<a href="#questions">{{ words_of[r.p.run] }}</a>{% endif %}</td>{% endif %}<td class="small">{% if r.p.made_by %}{{ r.p.made_by }} (an agent){% else %}you{% endif %}</td><td class="small says">{{ r.p.refused or '' }}</td>
+<h2>Plan, branches and scenarios<span class="count">yours</span>{% if may %}<span class="right"><a class="button primary" href="#new">New scenario</a></span>{% endif %}</h2>
+{% if rows %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}">{{ context_fields() }}{% for f in q_filters if f.on %}<input type="hidden" name="f_{{ f.key }}" value="{{ f.on }}">{% endfor %}{% for f in kind_filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}{% if questions %}<label>Question<select name="q_of" onchange="this.form.submit()"><option value="">all plans</option>{% for x in questions %}<option value="{{ x.id }}" {{ 'selected' if q_of == x.id }}>{{ x.words }} · {{ when(x.asked_at) }}</option>{% endfor %}</select></label>{% endif %}<span class="small muted">{{ plan_rows|length }} of {{ rows|length }}</span></form>
+{% set ncols = 15 if questions else 14 %}
+<table class="plans"><thead><tr><th>Kind</th><th>Plan</th><th>Of</th>{% if questions %}<th>Question</th>{% endif %}<th>Made by</th><th>Refused</th><th>Actuals to</th><th>Consumption copied from</th><th>Dependencies</th><th class="n">Typed</th><th class="n">Changed since pushed</th><th>My plan</th><th>Last pushed into</th><th>Last pushed</th><th></th></tr></thead><tbody>
+{% for r in plan_rows %}<tr class="{{ 'chosen' if chosen and r.p.id == chosen.id }} {{ 'branch' if r.kind == 'Branch' }}"><td class="small">{% if r.kind == 'My plan' %}<b>My plan</b>{% else %}{{ r.kind }}{% endif %}</td>
+<td><b><a href="{{ url_for('plan.material_purchases', purchasing=r.p.id) if r.kind == 'Branch' else url_for('plan.purchasing_plans', purchasing=r.p.id) }}">{{ r.p.name }}</a></b><div class="small muted">made {{ when(r.p.made_at) }}</div></td>
+<td class="small">{{ r.of }}</td>
+{% if questions %}<td class="small says">{% if r.p.run in words_of %}{% if r.kind == 'Branch' %}<a href="{{ url_for('plan.purchasing_question', q=r.p.run) }}">{{ words_of[r.p.run] }}</a>{% else %}<a href="#questions">{{ words_of[r.p.run] }}</a>{% endif %}{% endif %}</td>{% endif %}<td class="small">{% if r.p.made_by %}{{ r.p.made_by }} (an agent){% else %}you{% endif %}</td><td class="small says">{{ r.p.refused or '' }}</td>
 <td>{{ per(r.p.actuals_to) }}<div class="small muted">through {{ per(r.p.through) }}</div></td>
 <td>{% if r.sources|length == 1 %}{{ r.sources[0]|planfull }}<div class="small muted">copy of {{ when(r.taken[0]) }}</div>{% else %}{{ r.p.plants|length }} plants, {{ r.sources|length }} source{{ '' if r.sources|length == 1 else 's' }}<div class="small muted">{% for pl, c in r.reads.consumption.items() %}{{ plants.get(pl, pl) }}: {% if c %}{{ c.source|planfull }}, copy of {{ when(c.taken_at) }}{% else %}<b>not yet received</b>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
 <td>{{ r.received }} of {{ r.inputs }} received{% for pl in r.missing %}<div class="small"><b>○ {{ plants.get(pl, pl) }}</b></div>{% endfor %}{% if r.n_moved %}<div class="small"><span class="moved">↓ {{ r.n_moved }} changed since</span> <a class="drill" title="open the material balance" aria-label="open the material balance" href="{{ url_for('plan.material_purchases', purchasing=r.p.id) }}">↗</a></div>{% endif %}</td>
-<td class="n">{{ r.typed }}</td><td class="n">{% if r.changed %}<b>{{ r.changed }}</b>{% else %}0{% endif %}</td>
-<td>{% if r.sent %}{{ r.sent.version|planfull }}<div class="small muted">{{ when(r.sent.at) }} · {% if r.standing_here %}{{ r.sent.receipts|length }} receipt{{ '' if r.sent.receipts|length == 1 else 's' }}{% if r.closed %} · closed with it — no longer replaced{% endif %}{% else %}since replaced by {{ r.replaced_by }}{% endif %}</div>{% else %}<span class="muted">never pushed</span>{% endif %}</td>
-<td class="acts"><a class="button act" href="{{ url_for('plan.material_purchases', purchasing=r.p.id) }}">Open</a> {% if may %}<a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}#send">Push</a> <a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=chosen.id if chosen else None, start=r.p.id) }}#new">Copy</a>{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="lede">You keep no material plan yet. Make one below; it opens on its material balance.</p>{% endif %}
-<p class="hint">Dependencies is how many of what the plan depends on it holds a copy of, and how many of those have changed at their source since the copy was taken. Typed is the receipts typed in the plan; changed is how many are new or different since it was last pushed. A plan is always yours. Pushing puts a copy of it into the main plan — the receipts you typed, as they stand at that moment — and the plan stays here to go on working. The main plan works out the rest again. A receipt is a quantity and a price together; one without the other is not taken.</p>
+<td class="n">{{ r.typed }}</td><td class="n">{% if r.kind == 'Branch' %}{% elif r.changed %}<b>{{ r.changed }}</b>{% else %}0{% endif %}</td>
+<td class="small">{% if r.kind == 'My plan' %}{{ ('since ' ~ when(side.since)) if side.since else 'as read' }}{% elif r.until %}until {{ when(r.until) }}{% endif %}</td>
+<td class="small">{% if r.sent %}{{ r.sent.version|planfull }}{% elif r.kind != 'Branch' %}<span class="muted">never pushed</span>{% endif %}</td>
+<td class="small">{% if r.sent %}{{ when(r.sent.at) }}{% if r.kind == 'My plan' and r.standing_here and r.closed %} · closed with it{% endif %}{% endif %}</td>
+<td class="acts"><a class="button act" href="{{ url_for('plan.material_purchases', purchasing=r.p.id) }}">Open</a>{% if may %}{% if r.kind == 'My plan' %} <a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}#send">Push</a>{% endif %}{% if r.kind != 'Branch' %} <button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('fork-{{ r.p.id }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden)); if (!t.hidden) t.querySelector('input[name=name]').focus()">Fork</button>{% endif %}{% if r.kind == 'Scenario' %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_swap') }}"><input type="hidden" name="plan" value="{{ r.p.id }}"><button class="act" title="{{ r.p.name }} becomes My plan; {{ my.name if my else 'My plan' }} becomes a scenario of yours">Swap in</button></form>{% endif %}{% endif %}{% if r.kind == 'Branch' %} <a class="button act" href="{{ url_for('plan.purchasing_question', q=r.p.run) }}">Review</a>{% endif %}</td></tr>
+{% if may and r.kind != 'Branch' %}<tr class="sub" id="fork-{{ r.p.id }}" hidden><td colspan="{{ ncols }}"><form class="row" method="post" action="{{ url_for('plan.purchasing_fork') }}"><input type="hidden" name="plan" value="{{ r.p.id }}"><label>Fork {{ r.p.name }} as a scenario named <input name="name" required size="32"></label> <button class="act">Fork</button><span class="hint">every row it holds and the same copies of what it reads; none of its pushes and none of its steps</span></form></td></tr>{% endif %}{% endfor %}
+</tbody></table>{% else %}<p class="lede">You keep no material plan yet. Make one below — it is your My plan — and it opens on its material balance.</p>{% endif %}
+<p class="hint"><b>My plan</b> is the one plan of yours that is pushed to the main plan. A <b>scenario</b> is a course of your own beside it: worked as My plan is, it may read other copies and another close, and it is never pushed — <b>Swap in</b> makes it My plan, and the plan it replaces becomes a scenario, so the two can still be compared. <b>Fork</b> makes a scenario that is a whole copy of the plan, its rows and the same copies, free from then on. A <b>branch</b> is an agent's response to a question you asked on a plan, listed under that plan while the question is open; you adopt from it by the step on its review. Dependencies is how many of what the plan depends on it holds a copy of, and how many of those have changed at their source since the copy was taken. Typed is the receipts typed in the plan; changed since pushed is how many are new or different since your last push. Pushing puts a copy of My plan into the main plan, and the plan stays here to go on working.</p>
 
 {% if questions %}<h2 id="questions">Questions asked<span class="count">of an agent, on your plans · read by you alone</span></h2>
 <form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}#questions">{{ context_fields() }}{% if q_of %}<input type="hidden" name="q_of" value="{{ q_of }}">{% endif %}{% for f in q_filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ q_rows|length }} of {{ questions|length }}</span></form>
@@ -77,7 +85,7 @@ PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each
 </tbody></table>
 <p class="hint">A question is what you asked, in your words, kept as you asked it; what answered it is read from the plans the agent made and from what you pushed. It is <b>open</b> until one of its responses, or the plan you asked on, is pushed; asking again on the same plan closes it with <b>nothing taken</b>. A question answered in branches opens to its review, where a step is adopted into your plan; it is settled when your plan is pushed, with the steps adopted then standing as what was taken. Where more than one has been pushed the line says the latest, and the earlier are listed inside it. <b>Entries since by others</b> counts what was entered in a response after the agent stopped, by anyone but the agent: its lines say what the agent did, not what the plan now holds. The responses you did not send stay yours, and nobody else reads them.</p>{% endif %}
 
-{% if chosen %}<h2 id="chosen">{{ chosen.name }}<span class="count">the plan chosen above · <a href="{{ url_for('plan.material_purchases', purchasing=chosen.id) }}">open its material balance</a></span></h2>
+{% if chosen %}<h2 id="chosen">{{ chosen.name }}<span class="count">{{ 'My plan' if chosen_kind == 'My plan' else 'a scenario of yours' }} · the plan chosen above · <a href="{{ url_for('plan.material_purchases', purchasing=chosen.id) }}">open its material balance</a></span></h2>
 {% if agent and not chosen.made_by %}<form class="toolbar" method="post" action="{{ url_for('plan.purchasing_agent') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><label>Your question <input name="question" required style="width:32rem;max-width:100%" value="{{ agent.question }}" placeholder="what you want answered"></label><button class="act">Ask {{ agent.name }}</button><span class="hint">{{ agent.name }} works the responses {{ agent.responses|length }} ways, each a branch of this plan, and stops; it pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, and the receipt says so.</span></form>{% endif %}
 <div class="card" id="history" style="margin-bottom:1.2rem"><h3>History <span class="small muted" style="font-weight:400">— every step taken in this plan, in order{% if hist.began %} · kept from {{ when(hist.began) }}; its rows before then are as they stood{% else %} · no step yet: its rows are as they stood{% endif %}</span></h3>
 {% if hist_rows %}<table class="hist"><thead><tr><th>When</th><th>Who</th><th>What it did</th><th>Adopted from</th><th>Question</th><th class="n">Rows changed</th><th></th></tr></thead><tbody>
@@ -117,7 +125,9 @@ PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each
 <p class="hint">Planned, not yet sent: what is pushed on the open market in {{ working|planfull if working else 'the main plan' }}, less what is sent and has no order yet — push a change first, then send it. Sending writes the request for the ERP and moves no figure. Nothing is netted for you: where an order takes the place of a planned amount, lower the amount here and push; until then the balance counts both. What an order answers comes with its reference; say it yourself where it has none or is wrong, and it goes into the main plan with the orders. A refresh of the orders never changes what you said. Contract orders need nothing from you: they show one line for each contract, plant and period.</p></div>{% endif %}
 
 <div class="card" id="send" style="margin-top:1.4rem"><h3>Push to the main plan</h3>
-{% if not_pushed %}<p class="warn"><b>Not pushed</b> — {{ not_pushed }}</p>{% endif %}
+{% if chosen_kind != 'My plan' %}<p class="lede">{{ chosen.name }} is a scenario of yours, and a scenario is not pushed: only My plan is.{% if my %} Swap it in to push it — {{ my.name }} becomes a scenario of yours, and nothing in either plan or in the main plan moves.{% endif %}</p>
+{% if may %}<form class="row" method="post" action="{{ url_for('plan.purchasing_swap') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Swap in</button></form>{% endif %}
+{% else %}{% if not_pushed %}<p class="warn"><b>Not pushed</b> — {{ not_pushed }}</p>{% endif %}
 <form class="row" method="get" action="{{ url_for('plan.purchasing_plans') }}#send"><input type="hidden" name="purchasing" value="{{ chosen.id }}"><label>into the plan or its scenario <select name="into" onchange="this.form.submit()">{% for g in groups %}<optgroup label="{{ g.plan|planfull }}">{% for v in g.versions %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == into }} {{ 'disabled' if v.status != 'open' }}{{ v.label if not v.n else 'scenario ' ~ v.n ~ ' · ' ~ v.label }}{{ ' · locked' if v.status != 'open' else (' · supply signed off' if locks.get(v.version_id) else '') }}</option>{% endfor %}</optgroup>{% endfor %}</select></label></form>
 {% if preview %}<table><thead><tr><th>{{ dim('material', 'material') }}</th><th>{{ dim('site', 'plant') }}</th><th>{{ dim('period', 'period') }}</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th></tr></thead><tbody>
 {% for t in preview[:6] %}<tr><td>{% if t.since != 'as last sent' %}<b>{{ names.get(t.input_code, t.input_code) }}</b>{% else %}{{ names.get(t.input_code, t.input_code) }}{% endif %}</td><td>{{ plants.get(t.plant_code, t.plant_code) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ '{:,.0f}'.format(t.quantity) if t.quantity is not none }}</td><td class="n">{{ '{:,.2f}'.format(t.price) if t.price is not none }}</td><td class="small">{{ t.reason ~ " · " if t.reason }}{% if t.since != 'as last sent' %}<b>{{ t.since }}</b>{% else %}{{ t.since }}{% endif %}</td></tr>{% endfor %}
@@ -130,8 +140,8 @@ PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each
 <div style="flex-basis:100%"><span class="small muted">What you push — each fact you prepare, at each place you prepare it, goes whole and replaces whole what stood for it there; nothing else moves:</span>
 {% for f, pl in mine_pieces %}<label class="small"><input type="checkbox" id="pc-{{ loop.index }}" name="piece" value="{{ f }}|{{ pl }}" checked> {{ piece_said[f] }}{{ ' at ' ~ plants.get(pl, pl) if pl else '' }}</label>{{ (again_of.get((f, pl)) or {}).get('mark') or '' }}<label class="small" for="pc-{{ loop.index }}" style="margin-right:1rem">{% set w = there_pieces.get((f, pl)) %}<span class="muted">{% if w %} · stands from {{ when(w.at) }} by {{ w.by }}{% else %} · nothing pushed yet{% endif %}</span></label>{% else %}<span class="small">none — nothing of a purchasing plan is yours to push</span>{% endfor %}
 {% if not_mine %}<div class="small muted">Not yours, so not carried by your push: {{ not_mine|join('; ') }}.</div>{% endif %}</div>
-<label class="small" style="flex:1">note <input name="note" style="width:100%" value="{{ note_start }}" placeholder="what changed and why — optional, read with the copy"></label><button class="primary" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push</button>{% if not into_open %}<span class="hint">{{ into|planfull if into else 'no IBP plan' }} is locked: what stands in it is no longer replaced</span>{% elif into_lock %}<span class="hint">{{ into_lock }}</span>{% elif into_shut %}<span class="hint">{{ into_shut }}</span>{% endif %}</form>
-<form class="row" method="post" enctype="multipart/form-data" action="{{ url_for('plan.purchasing_sheet') }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small">or push receipts from a spreadsheet, saved as CSV — {{ sheet_columns|join(', ') }} <input type="file" name="sheet" accept=".csv"></label><label class="small">note <input name="note" placeholder="optional"></label><button class="act" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push the spreadsheet</button></form>{% endif %}
+<label class="small" style="flex:1">note <input name="note" style="width:100%" value="{{ note_start }}" placeholder="what changed and why — optional, read with the copy"></label><button class="primary" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push</button>{% if not into_open %}<span class="hint">{{ into|planfull if into else 'no IBP plan' }} is locked: what stands in it is no longer replaced</span>{% elif into_lock %}<span class="hint">{{ into_lock }}</span>{% elif into_shut %}<span class="hint">{{ into_shut }}</span>{% endif %}</form>{% endif %}{% endif %}
+{% if may %}<form class="row" method="post" enctype="multipart/form-data" action="{{ url_for('plan.purchasing_sheet') }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small">or push receipts from a spreadsheet, saved as CSV — {{ sheet_columns|join(', ') }} <input type="file" name="sheet" accept=".csv"></label><label class="small">note <input name="note" placeholder="optional"></label><button class="act" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push the spreadsheet</button></form>{% endif %}
 </div>{% endif %}
 
 {% if asked_of_me %}<h2 id="asked">Asked of you<span class="count">a copy asked for by a planner · share one, or decline</span></h2>
@@ -157,15 +167,15 @@ PAGE = SR.TABLE + """<h1>My plans<small>the material plans you keep · what each
 </tbody></table>{% if viewing.carried and viewing.carried.left_behind %}<p class="hint">Left behind when it was carried across: {% for t in viewing.carried.left_behind %}{{ names.get(t.input_code, t.input_code) }}, {{ plants.get(t.plant_code, t.plant_code) }}, {{ per(t.period) }} — {{ t.why }}{{ '; ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}{% endif %}
 <p class="hint">Pushing puts what you prepare of the plan into that IBP plan, fact by fact — what you own of each fact goes whole, at each place you own it, and replaces whole what stood there for it; another's figures in your plan are theirs to push. Earlier pushes are not kept. A new IBP plan begins with the copy that stood in the plan it was started from, carried across, less what was planned for periods that have since closed; your first push to it replaces that. Your plan here stays yours to go on working. What you push is seen at once by the other plans working in supply. The stages after supply — the costing, and Finance — go on using what was last published until supply is signed off twice: its owner’s sign-off locks it, and nothing more is taken from you; the IBP process’s publishes it.</p>
 
-{% if may %}<h2 id="new">New plan</h2>
+{% if may %}<h2 id="new">{{ 'New scenario' if rows else 'Your first plan' }}</h2>
 <div class="card"><form class="entry" method="post" action="{{ url_for('plan.purchasing_new') }}">
 <label>Name <input name="name" required value="{{ new_name }}"></label>
-<label>Start from <select name="start_from">{% for r in rows %}<option value="{{ r.p.id }}" {{ 'selected' if r.p.id == start }}>{{ r.p.name }} — copy its {{ r.typed }} typed receipt{{ '' if r.typed == 1 else 's' }}</option>{% endfor %}{% for b in my_branches %}<option value="{{ b.id }}" {{ 'selected' if b.id == start }}>{{ b.name }} — a branch the agent made; copy its typed receipts</option>{% endfor %}<option value="ibp">What stands in the IBP plan chosen below — purchasing’s receipts there, whoever pushed or typed them</option><option value="" {{ 'selected' if not start }}>Nothing typed</option></select></label>
+<label>Start from <select name="start_from">{% for r in rows if r.kind != 'Branch' %}<option value="{{ r.p.id }}" {{ 'selected' if r.p.id == start }}>{{ r.p.name }} — its purchases, transfers and bills in the plants and periods chosen</option>{% endfor %}<option value="ibp">What stands in the IBP plan chosen below — purchasing’s receipts there, whoever pushed or typed them</option><option value="" {{ 'selected' if not start }}>Nothing typed</option></select></label>
 <label>Consumption from <select name="source"><optgroup label="Endorsed — from an IBP plan">{% for v in all_sources %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == default_source }}>{{ pv[v.version_id].plan|planfull }} · Plan — as it stands now · actuals to {{ per(v.from_period) }}</option>{% endfor %}</optgroup></select><span class="hint">a copy is taken now; it does not follow the source</span></label>
 <label>Covers <select name="covers"><option value="ALL">{{ pn(key_plants, ' and ') }} — one plan for {{ 'both plants' if key_plants|length == 2 else 'every plant' }}</option>{% for pl in key_plants %}<option value="{{ pl }}">{{ plants.get(pl, pl) }}</option>{% endfor %}</select><span class="hint">each plant’s consumption can be taken from its own source once the plan is made</span></label>
 <label>Actuals to <input value="as the consumption chosen" disabled><span class="hint">opening stock and contracted receipts are read at this close</span></label>
 <label>Plans through <input value="as far as the consumption chosen runs" disabled></label>
-<div class="actions"><button class="primary">Make the plan</button><span class="hint">opens on its material balance</span></div>
+<div class="actions"><button class="primary">{{ 'Make the scenario' if rows else 'Make the plan' }}</button><span class="hint">opens on its material balance{% if rows %} · made from nothing: it reads fresh copies, and may read another close — to copy a plan whole, use Fork on its row{% endif %}</span></div>
 </form></div>{% endif %}
 <style>tr.chosen td{background:var(--soft)} tr.chosen td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
 .card h3{margin-top:0} h2 .right{float:right}
@@ -173,7 +183,7 @@ a.button{display:inline-block;font-size:.74rem;font-weight:500;padding:.18rem .6
 a.button:hover{background:var(--soft);border-color:var(--faint)} a.button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);text-transform:none;letter-spacing:0;font-size:.86rem;padding:.42rem 1rem}
 table.dep{width:100%} table.dep tr.sub td{border-left:3px solid var(--ink);padding:.7rem 1rem;background:rgba(0,0,0,.03)} table.dep tr.sub form{margin:0;align-items:center} table.dep td.acts button.act[aria-expanded=true]{background:var(--ink) !important;color:#fff !important;border-color:var(--ink)} table.dep td{vertical-align:top} table.dep .ok{white-space:nowrap} table.dep td:nth-child(4),table.dep td:nth-child(5){white-space:nowrap}
 a.drill{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--ink);border-radius:4px;padding:0 .3rem;font-size:.8rem;font-weight:700;line-height:1.35} a.drill:hover{background:var(--ink);color:#fff} .moved{display:inline-block;border:1px solid var(--ink);border-radius:999px;padding:0 .55rem;font-size:.8rem;font-weight:700;white-space:nowrap} .latest{color:var(--muted);font-size:.85rem}
-table.plans td:first-child{min-width:13rem} table.plans td:nth-last-child(2){min-width:10rem} table.plans td.says{min-width:12rem} table.questions td.says{min-width:20rem} table.plans td.acts{white-space:normal} table.plans .button.act{margin-bottom:.2rem} table.plans th,table.questions th{white-space:normal;vertical-align:bottom} table.questions td{vertical-align:top}</style>
+table.plans tr.branch td:nth-child(2){padding-left:1.4rem} table.plans tr.sub td{border-left:3px solid var(--ink);background:rgba(0,0,0,.03)} table.plans tr.sub form{margin:0;align-items:center} table.plans td:nth-child(2){min-width:13rem} table.plans td:nth-last-child(2){min-width:10rem} table.plans td.says{min-width:12rem} table.questions td.says{min-width:20rem} table.plans td.acts{white-space:normal} table.plans .button.act{margin-bottom:.2rem} table.plans th,table.questions th{white-space:normal;vertical-align:bottom} table.questions td{vertical-align:top}</style>
 {% if questions %}<style>html main,html.side-closed main{max-width:none}main>p.hint{max-width:62rem}</style>{% endif %}"""
 
 
@@ -319,7 +329,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     def _view():
         who = who_fn()
-        mine = W.plans(who)
+        side = W.side(who)
+        mine = W.plans(who)                                   # My plan first, then the scenarios the newest first (#431 (i))
         chosen = W.plan(ctx_fn().get("purchasing"))
         chosen = chosen if chosen and chosen["owner"] == who and not chosen.get("branch_of") else (mine[0] if mine else None)
         plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
@@ -349,21 +360,36 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             got = [c for c in cons.values() if c]
             s = W.sent(p["id"])
             there = standing.get(s["version"]) if s else None
-            return {"p": p, "reads": rd, "sources": sorted({c["source"] for c in got}), "taken": sorted({c["taken_at"] for c in got}),
+            kind = W.kind_of(p, side)
+            of = ((W.plan(p["branch_of"]) or {}).get("name") or "") if kind == W.BRANCH else (p.get("made_from") or "nothing copied")
+            return {"p": p, "kind": kind, "of": of, "until": W.until(side, p["id"]),
+                    "reads": rd, "sources": sorted({c["source"] for c in got}), "taken": sorted({c["taken_at"] for c in got}),
                     "received": len(got) + (3 if rd["structures"] else 0), "inputs": len(cons) + 3, "missing": [pl for pl, c in cons.items() if not c],
                     "typed": len(W.typed(p["id"])), "changed": len(W.changed(p["id"])), "sent": s, "moved": moved,
                     "n_moved": sum(1 for x in moved["consumption"].values() if x) + sum(1 for k in ("structures", "opening", "contracted") if moved[k]),
                     "standing_here": bool(there and there.get("plan") == p["id"]),
                     "replaced_by": (there or {}).get("source") or "another", "closed": bool(s) and (state.get(s["version"]) or {}).get("status") != "open"}
-        rows = [line(p) for p in mine]
         qs = questions.read(who, mine)                        # the person's own questions, and what answered each (ambiguity #428)
         q_of = request.args.get("q_of") if any(x["id"] == request.args.get("q_of") for x in qs) else ""
         q_pick = one_table.pick(qs, [("plan_name", "Plan asked on"), ("agent_name", "Agent"), ("stands_said", "How it stands")], request.args)
+        # one table of the person's side (#431 (j)): My plan, the branches asked on it, then each scenario with its branches
+        # beneath it — a branch only while its question is open
+        open_runs = {x["id"] for x in qs if x["stands"] == "open"}
+        my_branches = [b for b in W.plans(who, branches=True) if b.get("branch_of")]
+        ordered = []
+        for p in mine:
+            ordered += [p] + sorted([b for b in my_branches if b["branch_of"] == p["id"] and b.get("run") in open_runs], key=lambda b: b["made_at"])
+        rows = [line(p) for p in ordered]
+        kind_pick = one_table.pick(rows, [("kind", "Kind")], request.args)
+        top = rows[0] if rows and rows[0]["kind"] == W.MY_PLAN else None
+        plan_rows = [r for r in kind_pick["rows"] if not q_of or r["p"].get("run") == q_of]
+        if top and top not in plan_rows:                      # My plan is always the first row, whatever the table is filtered by
+            plan_rows = [top] + plan_rows
         cur = next((r for r in rows if chosen and r["p"]["id"] == chosen["id"]), None)
         ctx: dict = {}
         if chosen:
             open_ids = [v["version_id"] for v in targets if v["status"] == "open"]
-            last = (cur["sent"] or {}).get("version")
+            last = (cur["sent"] or {}).get("version") or ((side["pushes"] or [{}])[-1].get("version") if cur["kind"] == W.MY_PLAN else None)
             first = next((c["source"] for c in cur["reads"]["consumption"].values() if c), None)
             into = request.args.get("into") if request.args.get("into") in state else \
                 next((x for x in (last, first, reads.default_version()) if x in open_ids), open_ids[0] if open_ids else None)
@@ -405,31 +431,32 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         asked_of_me = [r for r in W.requests_all() if roles.may(who, r["verb"])]
         view = request.args.get("view")
         open_sources = [v for v in targets if v["status"] == "open"]
-        my_branches = [b for b in W.plans(who, branches=True) if b.get("branch_of")]
-        start = request.args.get("start") if any(x["id"] == request.args.get("start") for x in [r["p"] for r in rows] + my_branches) else None
-        start_name = next((x["name"] for x in [r["p"] for r in rows] + my_branches if x["id"] == start), None)
+        start = request.args.get("start") if any(x["id"] == request.args.get("start") for x in mine) else None
+        start_name = next((x["name"] for x in mine if x["id"] == start), None)
         ctx.setdefault("tie_rows", None)
         if ctx.get("tie_rows") is not None:
             ctx.update(tie_said=SR.TIE, reasons=SR.REASONS)
-        return page(PAGE, title="My plans", active="my_plans", width="1240px", rows=rows, chosen=chosen, plants=plants, names=names, targets=targets,
+        return page(PAGE, title="My plan", active="my_plans", width="1240px", rows=rows, chosen=chosen, plants=plants, names=names, targets=targets,
                     pv=pv, groups=groups, locks=locks, stage_of=stage_of, pubs=pubs, waits={k: W.unpublished(k) for k in pubs},
                     stage_said={"open": "open", "handed over": "signed off — locked", "published": "published"},
                     standing=standing, n_standing=sum(1 for s in standing.values() if s.get("owner") == who),
-                    n_changed=sum(r["changed"] for r in rows), n_changed_plans=sum(1 for r in rows if r["changed"]),
+                    n_changed=top["changed"] if top else 0, n_scenarios=sum(1 for r in rows if r["kind"] == W.SCENARIO),
+                    n_branches=sum(1 for r in rows if r["kind"] == W.BRANCH), side=side, my=top["p"] if top else None,
+                    chosen_kind=W.kind_of(chosen, side) if chosen else None, kind_filters=kind_pick["filters"],
                     view=view if view in standing else None, viewing=standing.get(view) if view else None,
-                    may=reads.entering(who, PLAN_FACTS)["ok"], start=start, my_branches=my_branches, new_name=f"{start_name} — copy" if start_name else "",
+                    may=reads.entering(who, PLAN_FACTS)["ok"], start=start, new_name=f"{start_name} — scenario" if start_name else "",
                     all_sources=[v for v in targets if pv[v["version_id"]]["n"] == 0], default_source=(open_sources[0]["version_id"] if open_sources else None),
                     asked=asked, asked_of_me=asked_of_me, answerable=lambda r: W.sources(r["actuals_to"]),
                     pn=lambda codes, sep: sep.join(plants.get(c, c) for c in codes), key_plants=W.key_plants(), sheet_columns=W.sheet_columns(), per=per, when=when,
                     agent=agent.offered(who), questions=qs, words_of={x["id"]: x["words"] for x in qs}, q_of=q_of, q_rows=q_pick["rows"], q_filters=q_pick["filters"],
-                    plan_rows=[r for r in rows if not q_of or r["p"].get("run") == q_of], **ctx)
+                    plan_rows=plan_rows, **ctx)
 
     @bp.get("/purchasing")
     def purchasing_plans():
         try:
             return _view()
         except Busy as e:
-            return busy("My plans", e)
+            return busy("My plan", e)
 
     def _mine(who: str) -> dict | None:
         p = W.plan(request.form.get("plan") or ctx_fn().get("purchasing"))
@@ -485,6 +512,26 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         session.last = receipts.write("plan.take_out", who, f"a step of {p['name'] if p else 'no plan'}", checks, done)
         session.say(next((c["says"] for c in checks if c["check"] == "put back"), "taken out") if done else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
         return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if p else None) + "#history")
+
+    @bp.post("/purchasing/fork")
+    def purchasing_fork():
+        """Fork, on My plan, a scenario or a branch (#431 (d)): one act, one receipt — a scenario of the person's, whole."""
+        who = who_fn(); src = W.plan(request.form.get("plan"))
+        checks, done, p = plan_acts.fork(who, src, (request.form.get("name") or "").strip())
+        session.last = receipts.write("plan.fork", who, f"a fork of {src['name'] if src else 'no plan'}", checks, done)
+        session.say(f"{p['name']} forked from {src['name']} — a scenario of yours" if done else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
+        if not done and src and src.get("branch_of"):
+            return redirect(url_for("plan.purchasing_question", q=src.get("run")))
+        return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if done else None))
+
+    @bp.post("/purchasing/swap")
+    def purchasing_swap():
+        """Swap in, on a scenario (#431 (e)): one act, one receipt — it is named My plan, and the plan it replaces a scenario."""
+        who = who_fn(); p = W.plan(request.form.get("plan"))
+        checks, done = plan_acts.swap(who, p)
+        session.last = receipts.write("plan.swap", who, f"{p['name'] if p else 'no plan'} swapped in", checks, done)
+        session.say(next(c["says"] for c in checks if c["check"] == "swapped") if done else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
+        return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if done else None))
 
     def _refused(who: str) -> str | None:
         """A purchasing plan is kept, refreshed and sent by whoever prepares one of the facts it holds (DEC-20261208-01; ambiguity #297)."""

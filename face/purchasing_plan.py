@@ -42,9 +42,16 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
   A branch (#430 (a)) is a plan like any other, marked `branch_of` the plan asked on, forked whole from it — every row and
   the same copies — with `forked_at`, the moment the fork was made; its own steps begin there. Only the agent that made it,
   on that run, writes it.
-  workspaces/purchasing/plans/<plan>/sent.json        its own last snapshot: where it went, when, by whom, its note, what it
-                                                      carried — and `pushes`, every push of the plan so far without what it
-                                                      carried (ambiguity #428 (c))
+  A scenario forked (#431 (d)) is made the same way and marked as nothing: every row and the same copies, none of the
+  pushes and none of the steps of the plan it was forked from.
+  workspaces/purchasing/people/<person>.json          a person's side (ambiguity #431 (b), (f), #432 (c)): which plan is
+                                                      their My plan and since when, every swap in order, every push in
+                                                      order — into which IBP plan, when, its note, which plan carried it —
+                                                      with what the last one carried, and each plan removed by the name it
+                                                      had. Written by an act (a swap, a push, a fork, a making, a removal),
+                                                      never by a page: until the first, My plan is read by rule (`side`)
+  workspaces/purchasing/plans/<plan>/sent.json        a plan's own last snapshot, as pushes were kept before the person's
+                                                      record (#428 (c)): read as the record's beginning, never written now
   shared/standing/purchasing/<IBP plan>/<fact>--<place>.json
                                                       what stands in an IBP plan, a piece a fact and place (ambiguity
                                                       #377 (c)): a push replaces whole the pieces of the facts its sender
@@ -311,7 +318,7 @@ def _may_write(pid: str) -> None:
         return
     p = plan(pid)
     if p and p.get("branch_of") and _OPEN.writer != (p.get("made_by"), p.get("run")):
-        raise BranchRefused(f"{p['name']} is a branch the agent made — it is read, not typed in: adopt a step from it, or start a plan of your own from it")
+        raise BranchRefused(f"{p['name']} is a branch the agent made — it is read, not typed in: adopt a step from it, or fork it as a scenario of your own")
 
 
 def _add(pid: str, changes: list[dict]) -> None:
@@ -485,17 +492,19 @@ def branches_of(pid: str) -> list[dict]:
     return sorted([b for b in all_plans() if b.get("branch_of") == pid], key=lambda b: b["made_at"])
 
 
-def fork(src: dict, owner: str, name: str, agent: str, run: str) -> dict:
-    """A branch of a plan, forked whole (#430 (a)): every row it holds and the same copies of what it reads — not fresh ones —
-    none of its pushes and none of its steps. Nothing is worked on forking. Owned by the person, made by the agent on the run."""
+def fork(src: dict, owner: str, name: str, agent: str | None = None, run: str | None = None) -> dict:
+    """A plan forked whole (#430 (a), #431 (d)): every row it holds and the same copies of what it reads — not fresh ones —
+    none of its pushes and none of its steps. Nothing is worked on forking. Made by an agent on a run, it is a branch of the
+    plan forked; made by the person (no agent), it is a scenario of theirs, free of what it came from. Owned by the person."""
     stamp = dt.datetime.now()
     pid = f"{stamp.strftime('%Y%m%d-%H%M%S-%f')}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:32] or 'branch'}"
     with quiet():
         shutil.copytree(_plans_dir() / src["id"], _plans_dir() / pid,
                         ignore=shutil.ignore_patterns("sent.json", "history.json", "freight_carried.json", "plan.json"))
-        b = {**{k: v for k, v in src.items() if k not in ("refused", "made_by", "run")}, "id": pid, "name": name, "owner": owner,
-             "made_at": stamp.isoformat(timespec="seconds"), "made_from": src["name"], "made_by": agent, "run": run,
-             "branch_of": src["id"], "forked_at": stamp.isoformat(timespec="microseconds")}
+        b = {**{k: v for k, v in src.items() if k not in ("refused", "made_by", "run", "branch_of", "forked_at")}, "id": pid, "name": name, "owner": owner,
+             "made_at": stamp.isoformat(timespec="seconds"), "made_from": src["name"]}
+        if agent:
+            b.update({"made_by": agent, "run": run, "branch_of": src["id"], "forked_at": stamp.isoformat(timespec="microseconds")})
         _save_plan(b)
     return b
 
@@ -532,11 +541,158 @@ def adopted_at(pid: str, at: str, branches: set[str]) -> list[dict]:
 
 # ── plans ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def plans(who: str | None, branches: bool = False) -> list[dict]:
-    """The plans this person keeps, the newest first — a branch is not among them unless asked for (#430 (b))."""
+def _own(who: str | None) -> list[dict]:
+    """Every plan this person keeps, branches among them, the newest first."""
     d = _plans_dir()
     out = [json.loads((x / "plan.json").read_text()) for x in d.iterdir() if (x / "plan.json").exists()] if d.is_dir() else []
-    return sorted([p for p in out if p["owner"] == who and (branches or not p.get("branch_of"))], key=lambda p: p["made_at"], reverse=True)
+    return sorted([p for p in out if p["owner"] == who], key=lambda p: p["made_at"], reverse=True)
+
+
+def plans(who: str | None, branches: bool = False) -> list[dict]:
+    """The plans this person keeps: My plan first, then their scenarios the newest first (#431 (i)) — a branch is not among
+    them unless asked for (#430 (b)), and then each comes after the rest, the newest first."""
+    own = _own(who)
+    mine = side(who)["my_plan"] if own else None
+    top = [p for p in own if p["id"] == mine]
+    rest = [p for p in own if p["id"] != mine and not p.get("branch_of")]
+    return top + rest + ([p for p in own if p.get("branch_of")] if branches else [])
+
+
+# ── a person's side: which plan is My plan, the swaps, the pushes (ambiguity #431 (b), (c), (f); #432 (c)) ─────────────────
+
+MY_PLAN, SCENARIO, BRANCH = "My plan", "Scenario", "Branch"
+CARRIED = ("receipts", "transfers", "bills", "allocations", "requirements", "pieces")     # what the last push carried, kept with the record
+
+
+def _side_file(who: str) -> pathlib.Path:
+    return _plans_dir().parent / "people" / f"{re.sub(r'[^A-Za-z0-9@._-]+', '-', who or 'nobody')}.json"
+
+
+def _sent_file(pid: str) -> dict | None:
+    f = _plans_dir() / pid / "sent.json"
+    return json.loads(f.read_text()) if f.exists() else None
+
+
+def _pushes_before(own: list[dict]) -> tuple[list[dict], dict | None]:
+    """The pushes each plan kept of its own before the person's record (#428 (c)) — the record's beginning — and what the
+    last of them carried."""
+    out, files = [], {}
+    for p in own:
+        s = _sent_file(p["id"])
+        if not s:
+            continue
+        files[p["id"]] = s
+        for x in s.get("pushes") or [{k: s.get(k) or "" for k in ("version", "at", "by", "note")}]:
+            out.append({**x, "plan": p["id"], "plan_name": p["name"]})
+    out.sort(key=lambda x: x.get("at") or "")
+    last = None
+    if out:
+        s = files[out[-1]["plan"]]
+        last = {"plan": out[-1]["plan"], "at": s.get("at") or out[-1]["at"], "version": s.get("version") or out[-1]["version"],
+                **{k: s.get(k) or [] for k in CARRIED}}
+    return out, last
+
+
+def side(who: str | None) -> dict:
+    """A person's side as it stands: `my_plan` (a plan id, or None where they keep no plan), `since` (when it was swapped in,
+    where it was), `how` (said on the page), `swaps`, `pushes` (the first first, each naming the plan that carried it),
+    `last` (what the last push carried), `removed` (each plan removed, by the name it had) and `written` (whether an act has
+    written the record yet). Where no plan is named, My plan is read by rule (#431 (c)): the plan last pushed, else the
+    newest the person made themself, not one an agent made — and nothing is written."""
+    own = [p for p in _own(who) if not p.get("branch_of")]
+    ids = {p["id"] for p in own}
+    f = _side_file(who)
+    if f.exists():
+        d = {**json.loads(f.read_text(encoding="utf-8")), "written": True}
+        if d.get("my_plan") in ids:
+            return d
+    else:
+        pushes, last = _pushes_before(own)
+        d = {"person": who, "my_plan": None, "since": None, "how": "", "swaps": [], "pushes": pushes, "last": last, "removed": [], "written": False}
+    pushed = next((x["plan"] for x in reversed(d["pushes"]) if x.get("plan") in ids), None)
+    made = [p for p in own if not p.get("made_by")]
+    if pushed:
+        d.update(my_plan=pushed, since=None, how="the plan you last pushed")
+    elif made:
+        d.update(my_plan=made[0]["id"], since=None, how="the newest plan you made yourself")
+    elif own:
+        d.update(my_plan=own[0]["id"], since=None, how="the newest plan you keep")
+    else:
+        d.update(my_plan=None, since=None, how="")
+    return d
+
+
+def _write_side(d: dict) -> None:
+    f = _side_file(d["person"])
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({k: d.get(k) for k in ("person", "my_plan", "since", "how", "swaps", "pushes", "last", "removed")}, indent=1), encoding="utf-8")
+
+
+def pin(who: str) -> None:
+    """Before an act that makes a plan of the person's: My plan as it is read, written, so that the plan made does not take
+    its place by the rule. A person who keeps no plan has none to pin — their first plan is their My plan as it is made."""
+    d = side(who)
+    if not d["written"] and d["my_plan"]:
+        _write_side(d)
+
+
+def my_plan(who: str | None) -> dict | None:
+    return plan(side(who)["my_plan"])
+
+
+def kind_of(p: dict, s: dict | None = None) -> str:
+    """What a plan is to the person who keeps it — read, never stored (#431 (b)): My plan, a branch, else a scenario."""
+    if p.get("branch_of"):
+        return BRANCH
+    return MY_PLAN if (s or side(p["owner"]))["my_plan"] == p["id"] else SCENARIO
+
+
+def swap_in(who: str, p: dict) -> dict:
+    """The scenario named My plan; the plan it replaces becomes a scenario (#431 (e)). One entry in the person's record, and
+    nothing else: no row, no copy and nothing in the main plan moves, so it is a step of neither plan's History."""
+    d = side(who)
+    was = plan(d["my_plan"])
+    now = _now()
+    x = {"at": now, "from": d["my_plan"], "from_name": (was or {}).get("name"), "to": p["id"], "to_name": p["name"]}
+    d.update(my_plan=p["id"], since=now, how="swapped in")
+    d["swaps"] = (d.get("swaps") or []) + [x]
+    _write_side(d)
+    return x
+
+
+def until(s: dict, pid: str) -> str | None:
+    """When a plan stopped being My plan, where it was and is no longer."""
+    return next((x["at"] for x in reversed(s.get("swaps") or []) if x.get("from") == pid), None) if s.get("my_plan") != pid else None
+
+
+def removed(who: str | None) -> dict[str, dict]:
+    """The plans this person removed, by id — each by the name it had, when, and what it was (#432 (c))."""
+    return {x["plan"]: x for x in side(who).get("removed") or []}
+
+
+def entries(pid: str) -> int:
+    """How many entries a plan holds: what was typed in it — purchases, transfers, bills, sources and expected supply of its
+    own, allocation lines, and the planned requirement where it was adjusted."""
+    return (len(typed(pid)) + len(transfers(pid)) + len(bills(pid)) + len(own_sources(pid)) + len(allocation(pid)) + len(own_estimates(pid))
+            + sum(1 for r in planned(pid) if str(r.get("adjusted") or "").lower() == "true"))
+
+
+def remove_plan(who: str, p: dict) -> list[dict]:
+    """A scenario or a branch removed outright (#432 (b), (c)): its folder — its rows, the copies it took, its History. A
+    scenario takes the branches asked on it with it. Nothing in the main plan moves; the person's record keeps each by the
+    name it had. Returns what went, the plan first."""
+    d = side(who)
+    gone = [p] + ([] if p.get("branch_of") else branches_of(p["id"]))
+    now = _now()
+    out = [{"plan": x["id"], "name": x["name"], "kind": BRANCH if x.get("branch_of") else SCENARIO, "at": now, "branch_of": x.get("branch_of"),
+            "run": x.get("run"), "entries": entries(x["id"]), "steps": len(history(x["id"])["steps"])} for x in gone]
+    for x in gone:
+        folder = _plans_dir() / x["id"]
+        if re.fullmatch(r"[A-Za-z0-9-]+", x["id"]) and folder.parent.resolve() == _plans_dir().resolve() and folder.is_dir():
+            shutil.rmtree(folder)
+    d["removed"] = (d.get("removed") or []) + out
+    _write_side(d)
+    return out
 
 
 def all_plans() -> list[dict]:
@@ -1868,15 +2024,47 @@ def held_by(who: str, version: str | None = None) -> list[tuple[str, str]]:
 
 
 def sent(pid: str) -> dict | None:
-    f = _plans_dir() / pid / "sent.json"
-    return json.loads(f.read_text()) if f.exists() else None
+    """The plan's last push, read from its keeper's record (#431 (f)): into which IBP plan, when, by whom, its note, and —
+    where it is the side's last push — what it carried; `pushes`, every push the plan carried. None where it carried none."""
+    p = plan(pid)
+    if not p:
+        return None
+    d = side(p["owner"])
+    mine = [x for x in d["pushes"] if x.get("plan") == pid]
+    if not mine:
+        return None
+    last = d.get("last") or {}
+    carried = {k: last.get(k) or [] for k in CARRIED} if last.get("plan") == pid and last.get("at") == mine[-1].get("at") else {k: [] for k in CARRIED}
+    return {**carried, **mine[-1], "pushes": mine}
 
 
-def pushes(pid: str) -> list[dict]:
-    """Every push of the plan, the first first: into which IBP plan, when, by whom, its note (#428 (c)). A plan last pushed
-    before they were kept says its last push alone."""
-    s = sent(pid)
-    return [] if not s else s.get("pushes") or [{k: s.get(k) or "" for k in ("version", "at", "by", "note")}]
+def pushes(pid: str, who: str | None = None) -> list[dict]:
+    """Every push the plan carried, the first first: into which IBP plan, when, by whom, its note (#428 (c)) — read from its
+    keeper's record, where the pushes of a side are one sequence whichever plan carried each (#431 (f)). Given who kept it,
+    a plan since removed is read too: the record outlives it (#432 (c))."""
+    owner = who or (plan(pid) or {}).get("owner")
+    return [x for x in side(owner)["pushes"] if x.get("plan") == pid] if owner else []
+
+
+def against(pid: str) -> dict | None:
+    """What *changed since pushed* is counted against: on My plan, the side's last push, whichever plan carried it (#431 (f));
+    on any other plan, its own last push."""
+    p = plan(pid)
+    if not p:
+        return None
+    d = side(p["owner"])
+    if d["my_plan"] == pid:
+        return d.get("last")
+    return sent(pid)
+
+
+def record_push(p: dict, this: dict, carried: dict) -> None:
+    """A push added to its keeper's record: into which IBP plan, when, its note, which plan was My plan — and what it carried,
+    kept as the side's last."""
+    d = side(p["owner"])
+    d["pushes"] = (d.get("pushes") or []) + [{**this, "plan": p["id"], "plan_name": p["name"]}]
+    d["last"] = {"plan": p["id"], "at": this["at"], "version": this["version"], **{k: carried.get(k) or [] for k in CARRIED}}
+    _write_side(d)
 
 
 def _cell(r: dict) -> tuple:
@@ -1884,8 +2072,8 @@ def _cell(r: dict) -> tuple:
 
 
 def changed(pid: str) -> list[dict]:
-    """The plan's receipts new or different since its last snapshot (every one, if it was never sent)."""
-    last = {_cell(r): (r["quantity"], r["price"]) for r in (sent(pid) or {}).get("receipts", [])}
+    """The plan's receipts new or different since the push they are counted against (`against`; every one, if none)."""
+    last = {_cell(r): (r["quantity"], r["price"]) for r in (against(pid) or {}).get("receipts", [])}
     return [r for r in typed(pid) if last.get(_cell(r)) != (r["quantity"], r["price"])]
 
 
@@ -1898,7 +2086,9 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     and the copy now standing (or what was refused)."""
     from . import reads
     if p and p.get("branch_of"):                       # a branch is never pushed (#430 (b))
-        return [{"check": "a plan of yours", "ok": False, "says": f"{p['name']} is a branch the agent made — never pushed: adopt a step from it, or start a plan of your own from it"}], False, {"receipts": []}
+        return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a branch the agent made — never pushed: adopt a step from it, or fork it as a scenario of your own"}], False, {"receipts": []}
+    if p and side(p["owner"])["my_plan"] != p["id"]:  # only My plan is pushed, whatever page reaches it (#431 (g))
+        return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a scenario of yours — swap it in to push it"}], False, {"receipts": []}
     v = reads.version(version) or {}
     plan_periods = set(reads.version_periods(version)["plan"]) if v else set()
     keys = {(k["input_code"], k["plant_code"]) for k in q("select input_code, plant_code from dims.ref_key_material")}
@@ -2059,9 +2249,8 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             carry_freight(p["id"])                      # freight the plan kept before it left there, onto what now stands (#377 (c))
         if p:
             this = {"version": version, "at": meta["at"], "by": who, "note": note}
-            (_plans_dir() / p["id"] / "sent.json").write_text(json.dumps({**this, "pushes": pushes(p["id"]) + [this], "receipts": taken, "transfers": moved, "bills": held,
-                                                                          "allocations": given, "requirements": [r for r in needs if (REQ_FACT, r["plant_code"]) in go],
-                                                                          "pieces": [list(k) for k in sorted(go)]}, indent=1))
+            record_push(p, this, {"receipts": taken, "transfers": moved, "bills": held, "allocations": given,
+                                  "requirements": [r for r in needs if (REQ_FACT, r["plant_code"]) in go], "pieces": [list(k) for k in sorted(go)]})
     copy = standing(version) if placed else {"version": version, "receipts": [r for k, x in go.items() for r in x["receipts"]], **meta}
     return checks, placed, copy
 

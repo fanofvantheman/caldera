@@ -15,12 +15,12 @@ is its orders, and *not coming*.
 or none and why it was bought. Where nobody has said, the reference the order came with gives it.
 
 **The tie-out** is one list (`tie_out`): a line for each open-market order, a line for each contract, plant and period its
-orders fall in, a line for each request with no order, and on My plans a line for what can be sent. How each ties out is a
+orders fall in, a line for each request with no order, and on My plan a line for what can be sent. How each ties out is a
 column and a filter. Nothing is netted: the planned amount is the planner's, and until it is lowered the balance counts the
 order and the plan both.
 
 Registered on the plan's blueprint by `register(...)`, called once from `face/__main__.py`: the reading from the main plan
-under Supply. The acts are on My plans (`face/my_plans.py`)."""
+under Supply. The acts are on My plan (`face/my_plans.py`)."""
 from __future__ import annotations
 
 import csv
@@ -517,7 +517,7 @@ def filtered(rows: list[dict], args) -> tuple[list[dict], dict]:
     return out, f
 
 
-# One table for both pages: actions first where the reader may act (My plans), none on the reading from the main plan.
+# One table for both pages: actions first where the reader may act (My plan), none on the reading from the main plan.
 TABLE = """{% macro tie_table(rows, all_rows, f, acts, anchor, keep) %}
 <form class="row filters" method="get" action="{{ request.path }}#{{ anchor }}">{% for k, v in keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
 <label class="small">How it ties out <select name="tie" onchange="this.form.submit()"><option value="">all</option>{% for k, w in tie_said.items() %}<option value="{{ k }}" {{ 'selected' if f.tie == k }}>{{ w }} ({{ all_rows|selectattr('tie', 'equalto', k)|list|length }})</option>{% endfor %}</select></label>
@@ -583,7 +583,7 @@ PAGE = TABLE + """<h1>Orders against plan<small>{{ version|planfull }} · each o
 <div class="cards">{% for k, w in tie_said.items() %}<div class="card stat"><span>{{ w|capitalize }}</span><b>{{ all_rows|selectattr('tie', 'equalto', k)|list|length }}</b></div>{% endfor %}</div>
 {% if not working %}<p class="hint">Requests go to the ERP from {{ working_id|planfull if working_id else 'the plan everyone works in' }} only; this plan shows what was sent from any plan, and nothing to send.</p>{% endif %}
 {{ tie_table(rows, all_rows, f, False, 'list', keep) }}
-<p class="hint" id="list">Open-market orders show a line each; orders on a contract show one line for each contract, plant and period, and need nothing from the planner. A request is kept as it was sent — the quantity, the period, when, by whom and from which plan — whichever plan is open now. What an order answers is said by whoever plans with the orders at its plant, and goes into the plan when they push the orders; until someone says, the reference the order came with says it. Nothing is netted: the planned amount stays as the planner left it, and until they lower it the balance counts the order and the plan both. Requests are sent and orders linked on My plans.</p>"""
+<p class="hint" id="list">Open-market orders show a line each; orders on a contract show one line for each contract, plant and period, and need nothing from the planner. A request is kept as it was sent — the quantity, the period, when, by whom and from which plan — whichever plan is open now. What an order answers is said by whoever plans with the orders at its plant, and goes into the plan when they push the orders; until someone says, the reference the order came with says it. Nothing is netted: the planned amount stays as the planner left it, and until they lower it the balance counts the order and the plan both. Requests are sent and orders linked on My plan.</p>"""
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
@@ -755,7 +755,7 @@ def send_contract(who: str, code: str) -> tuple[list[dict], bool, dict | None]:
               {"check": "a source procurement expects", "ok": bool(src) and src.get("state") == "anticipated",
                "says": f"{code}, anticipated" if src and src.get("state") == "anticipated"
                        else f"{code} is the ERP's already" if src and src.get("state") == "agreed"
-                       else f"{code} is the open market — a purchase there is asked for from My plans" if src and src.get("kind") == "market"
+                       else f"{code} is the open market — a purchase there is asked for from My plan" if src and src.get("kind") == "market"
                        else f"{code or 'no source'} is not a source procurement keeps — a planner's sketch is taken on first"}]
     if was:
         checks.append({"check": "asked for before", "ok": True, "flag": True,

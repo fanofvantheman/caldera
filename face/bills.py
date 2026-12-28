@@ -104,7 +104,7 @@ def _summary(rows: list[dict]) -> list[dict]:
 
 
 PANEL = """<h2 id="bills">Bills in use<span class="count">{{ held|length }} in this plan · a snapshot carries them</span></h2>
-{% if not ready %}<p class="hint">This plan's copies were taken before the bills could be read. Refresh it from My plans to choose another bill here.</p>
+{% if not ready %}<p class="hint">This plan's copies were taken before the bills could be read. Refresh it from My plan to choose another bill here.</p>
 {% else %}{% if may and choices %}<form class="card lead form-row" method="post" action="{{ url_for('plan.bill_hold') }}"><input type="hidden" name="back" value="{{ back }}#bills">
 <label class="grow">products<select name="product" multiple size="{{ [choices|length, 6]|min }}" required>{% for c in choices %}<option value="{{ c.value }}">{{ c.label }}</option>{% endfor %}</select></label>
 <label>from<select name="from">{% for x in periods %}<option value="{{ x }}">{{ per(x) }}</option>{% endfor %}</select></label>
@@ -227,7 +227,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         start, end = f.get("from") or "", f.get("to") or ""
         checks, placed = plan_acts.hold_bills(who, p, picked, start, end, (f.get("reason") or "").strip())      # one checked act (#426 (d))
         session.last = receipts.write("bill.hold", who, f"{len(picked)} products", checks, placed)
-        session.say(f"{len(picked)} product{'s' if len(picked) != 1 else ''} on the bill chosen, {per(start)} to {per(end)}, in {p['name']} — the balance has moved; push it from My plans to put it into the main plan"
+        session.say(f"{len(picked)} product{'s' if len(picked) != 1 else ''} on the bill chosen, {per(start)} to {per(end)}, in {p['name']} — the balance has moved; push it from My plan to put it into the main plan"
                     if placed else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
         return redirect(_back("#bills"))
 

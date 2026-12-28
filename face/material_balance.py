@@ -1,7 +1,7 @@
 """The Material balance under Materials (ambiguity #298, #300, #303; the movement schedule's ruled rows; CH's page layout of
 2026-12-08): one key material at one plant of one of the planner's own purchasing plans — the material and the plant two
 filters — its balance by period on top, and below it what is behind the row chosen, where the changes are typed and the
-balance moves. Nothing typed here reaches an IBP plan until a snapshot is sent from My plans.
+balance moves. Nothing typed here reaches an IBP plan until a snapshot is sent from My plan.
 
 The rows, receipts most certain first, then what leaves, then the closing: opening stock, receipts in transit, scheduled
 receipts (the ERP's open orders, read), expected intake (a crop), planned purchases under contract and on the open market
@@ -103,8 +103,8 @@ td.shut{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line
 .cbar{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:.3rem 0 .4rem;font-size:.72rem}.cbar .lab{color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-size:.62rem;margin-right:3px}.cbar a,.cbar b{font-weight:400;padding:1px 7px;border:1px solid var(--rule,#ccc);border-radius:999px;color:var(--muted);cursor:pointer;text-decoration:none}.cbar .on{color:var(--ink);border-color:var(--ink)}.cbar .seg{margin-left:6px;display:inline-flex}.cbar .seg a{border-radius:0}.cbar .seg a:first-child{border-radius:999px 0 0 999px}.cbar .seg a:last-child{border-radius:0 999px 999px 0;margin-left:-1px}
 </style>"""
 
-PAGE = """<h1 title="{% filter striptags %}The balance of one key material at one plant in {{ p.name }}, period by period. Each row has one source: the opening is the stock on hand at the close of {{ per(p.actuals_to) }}, then the period before's closing; receipts in transit, scheduled receipts (orders placed with the supplier) and the open orders' dates are the ERP's; expected intake is a crop's; planned purchases are yours — a quantity against the source it comes from, in the period it arrives, priced by the source; usage is the production plan through the bill in use. Click a row to see and change what is behind it.{% endfilter %}">Material balance<small>{{ p.name }} · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plans</a></small></h1>
-{% if p.branch_of %}<p class="warn small"><b>A branch</b> of {{ branch_of_name }}, made by the agent — read here, never typed in: adopt a step from it on its question's review, or start a plan of your own from it on My plans.</p>{% endif %}
+PAGE = """<h1 title="{% filter striptags %}The balance of one key material at one plant in {{ p.name }}, period by period. Each row has one source: the opening is the stock on hand at the close of {{ per(p.actuals_to) }}, then the period before's closing; receipts in transit, scheduled receipts (orders placed with the supplier) and the open orders' dates are the ERP's; expected intake is a crop's; planned purchases are yours — a quantity against the source it comes from, in the period it arrives, priced by the source; usage is the production plan through the bill in use. Click a row to see and change what is behind it.{% endfilter %}">Material balance<small>{{ p.name }} · {{ kind_said }} · actuals to {{ per(p.actuals_to) }} · through {{ per(p.through) }} · <a href="{{ url_for('plan.purchasing_plans', purchasing=p.id) }}">My plan</a></small></h1>
+{% if p.branch_of %}<p class="warn small"><b>A branch</b> of {{ branch_of_name }}, made by the agent — read here, never typed in: adopt a step from it on its question's review, or fork it as a scenario of your own there.</p>{% endif %}
 <form class="pickers" method="get" action="{{ url_for('plan.material_purchases') }}">
 <label class="field small">{{ dim('material', 'material') }} <select name="material" onchange="this.form.submit()">{% for code, name in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ name }}</option>{% endfor %}</select></label>
 <label class="field small">{{ dim('site', 'plant') }} <select name="plant" onchange="this.form.submit()">{% for code in p.plants %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
@@ -141,7 +141,7 @@ IBP_PAGE = """<h1 title="The balance of one key material at one plant as it stan
 <label class="field small">{{ dim('material', 'material') }} <select name="material" onchange="this.form.submit()">{% for code, nm in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ nm }}</option>{% endfor %}</select></label>
 <label class="field small">{{ dim('site', 'plant') }} <select name="plant" onchange="this.form.submit()">{% for code in plant_codes %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
 <noscript><button class="act">Show</button></noscript><span class="small muted">{{ head }}</span></form>
-<p class="small muted">{{ whose }} · <a href="{{ url_for('plan.purchasing_plans') }}">My plans</a></p>
+<p class="small muted">{{ whose }} · <a href="{{ url_for('plan.purchasing_plans') }}">My plan</a></p>
 {% if marked %}<p class="hint"><b>Part of usage in production here is drawn through a bill not yet in the ERP</b>: {% for m in marked %}{{ m.product }} on its bill {{ m.bill_name }} ({{ q0(m.quantity) }} over the plan){{ ', ' if not loop.last }}{% endfor %} It counts as any other until the ERP holds the bill — <a href="{{ url_for('plan.bills_of_materials', plant=plant) }}">Bills of materials</a>.</p>{% endif %}
 {% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan.</p>
 {% else %}
@@ -302,7 +302,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     + (f'; outside the season ({escape(season_says(rows))}) nothing can be bought from any source, the open market included.' if season else ".") + f" {escape(owners)}.</p>"
                     + form_open + f'<div class="scroll"><table class="bal">{_thead(["Source", "", unit_price(unit), "Lead time", "Position"], periods)}<tbody>{"".join(body)}'
                     f'<tr class="sum"><td colspan="5">Total — the two planned purchase rows</td>{_cells(tot)}</tr></tbody></table></div>'
-                    + (f'<div class="barrow"><button class="act">Save in this plan</button><span class="small muted">nothing in the main plan changes until you push from My plans</span></div></form>' if may_q else "")
+                    + (f'<div class="barrow"><button class="act">Save in this plan</button><span class="small muted">nothing in the main plan changes until you push from My plan</span></div></form>' if may_q else "")
                     + (f'<form class="barrow" method="post" action="{url_for("plan.balance_source")}">{hidden}<b class="small">Add a source I expect</b>'
                        f'<input name="name" placeholder="name" size="22" required><input name="supplier" placeholder="supplier" size="16"><input name="price" placeholder="price" size="7" inputmode="decimal" required>'
                        f'<input name="lead" placeholder="lead, periods" size="5" inputmode="numeric"><button class="act">Add</button>'
@@ -337,7 +337,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 vals = [_f(o["quantity"]) if r["period"] == o["period"] else 0 for r in rows]
                 body.append(f"<tr><td>{escape(o['order_no'])}</td><td>{escape(o.get('supplier') or '')}</td><td class='attr'>{escape(str(o['due_date'])[:10])}</td><td class='small'>{says}</td>{_cells(vals)}</tr>")
             return (f'<h2>Behind: scheduled receipts<span class="count">{len(seen)} order{"s" if len(seen) != 1 else ""} placed with suppliers</span></h2>'
-                    '<p class="hint">Placed with the supplier and not received when the plan opened. Read from the ERP; nothing is typed here. Whoever plans with them at the plant pulls them on My plans when they choose, and pushes them with the planned purchases they bear on; everyone else reads them from the main plan. The ERP holds only the date as it stands, so planning keeps each date it has seen — the grey date is the day it was seen.</p>'
+                    '<p class="hint">Placed with the supplier and not received when the plan opened. Read from the ERP; nothing is typed here. Whoever plans with them at the plant pulls them on My plan when they choose, and pushes them with the planned purchases they bear on; everyone else reads them from the main plan. The ERP holds only the date as it stands, so planning keeps each date it has seen — the grey date is the day it was seen.</p>'
                     + (f'<table class="bal">{_thead(["Order", "Supplier", "Due", "How the date has moved"], periods)}<tbody>{"".join(body)}'
                        f'<tr class="sum"><td colspan="4">Total — the row above</td>{_cells([_f(r.get("scheduled_quantity")) for r in rows])}</tr></tbody></table>' if body else '<p class="muted">No open order for this material here.</p>'))
         if row == "intake":
@@ -415,7 +415,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     + '<p class="hint">Usage at policy is worked from the production plan through the bill each product is on, nothing typed. Another bill of a product may be put in use for chosen periods, below: it moves usage at policy at once, and the planned amount only when it is refreshed.</p>'
                     + (f'<table class="bal">{_thead(["Product", "Bill in use"], periods)}<tbody>{body}<tr class="sum"><td colspan="2">Total — usage at policy</td>{_cells([_f(r.get("policy_requirement")) for r in rows])}</tr></tbody></table>'
                        + (f'<p class="hint"><b>Part of this usage is drawn through a bill not yet in the ERP</b> — {n_marked} product{"s" if n_marked != 1 else ""} above. It counts as any other until the ERP holds the bill.</p>' if n_marked else "")
-                       if body else "<p class='muted'>The split by product needs this plan's copies to hold production and the bills; take a new copy on My plans.</p>")
+                       if body else "<p class='muted'>The split by product needs this plan's copies to hold production and the bills; take a new copy on My plan.</p>")
                     + bills.panel(p, who, plant))
         if row == "life":                                # stock by days of life left (#336)
             bs = bands()
@@ -471,7 +471,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         owner = (reads.fact_preparer(RFACT).get("type_name") or "nobody yet").lower()
         if not keeps:
             return (f'<p class="hint">The planned amount here is the main plan\'s, as its consumption copy holds it: it is held by the {escape(owner)} at this plant, '
-                    'who adjusts and pushes it. Pull the consumption on My plans to take it again.</p>')
+                    'who adjusts and pushes it. Pull the consumption on My plan to take it again.</p>')
         may = reads.may_enter(who, RFACT, plant)
         mine = {(r["input_code"], r["period"]): r for r in W.planned(p["id"]) if r["plant_code"] == plant}
         cells = []
@@ -497,7 +497,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                    + '</form>') if may else ""
         return (f'<h3>Planned requirement</h3><p class="hint">Usage in production is the planned amount, held by the {escape(owner)} at this plant: it was filled from usage at policy '
                 'and stands still while production moves, until it is refreshed. Type a figure to adjust a period, with a reason; empty it to take usage at policy as last filled. '
-                'Nothing in the main plan changes until you push from My plans.' + (f' Adjusted here: {escape("; ".join(why))}.' if why else "") + '</p>'
+                'Nothing in the main plan changes until you push from My plan.' + (f' Adjusted here: {escape("; ".join(why))}.' if why else "") + '</p>'
                 + (f'<form method="post" action="{url_for("plan.balance_requirement")}">{hidden}' if may else "")
                 + f'<div class="scroll"><table class="bal">{_thead(["Planned amount"], periods)}<tbody><tr><td></td>{"".join(cells)}</tr>'
                 f'<tr class="ref"><td>Usage at policy</td>{_cells([_f(r.get("policy_requirement")) for r in rows])}</tr></tbody></table></div>'
@@ -704,7 +704,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         def here(**kw):
             a = {"material": mat, "plant": plant, "against": against or None, "row": row or None, **kw}
             return url_for("plan.material_purchases", **{x: v for x, v in a.items() if v}) + ("#behind" if kw.get("row") else "")
+        kind = W.kind_of(p)                                      # which it is, beside its name (#431 (j))
         return page(PAGE, title="Material balance", active="purchases", width="none", p=p, marked_again=marked_again,
+                    kind_said={W.MY_PLAN: "My plan", W.SCENARIO: "a scenario of yours", W.BRANCH: "a branch"}[kind],
                     branch_of_name=(W.plan(p["branch_of"]) or {}).get("name", "a plan") if p.get("branch_of") else "",
                     again_legend=again.mark("something this depends on was pushed after it was"),
                     again_in=reads.plan_codes().get(main, (main, main))[1] if main else None, materials=mats, mat=mat, plant=plant, plants=plants, names=names, held_mats=held,
@@ -793,7 +795,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 cells[(mat, plant, code, period)] = x
         checks, kept = plan_acts.keep_purchases(who, p, plant, tuple(sorted(asked)) or (CFACT, MFACT), cells, bad)     # one checked act (#426 (d))
         session.last = receipts.write("balance.plan", who, f"{len(cells)} cells", checks, kept)
-        session.say(f"{len(cells)} planned purchase{'s' if len(cells) != 1 else ''} kept in {p['name']} — push from My plans to put them into the main plan" if kept
+        session.say(f"{len(cells)} planned purchase{'s' if len(cells) != 1 else ''} kept in {p['name']} — push from My plan to put them into the main plan" if kept
                     else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
         return redirect(_back())
 
@@ -837,7 +839,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if kept:
             W.adjust(p["id"], cells, reason, who)
         session.last = receipts.write("balance.requirement", who, f"{len(cells)} periods", checks, kept)
-        session.say(f"the planned requirement kept in {p['name']} — push from My plans to put it into the main plan" if kept
+        session.say(f"the planned requirement kept in {p['name']} — push from My plan to put it into the main plan" if kept
                     else "refused: " + "; ".join(x["says"] for x in checks if not x["ok"]), kept)
         return redirect(_back())
 

@@ -16,7 +16,8 @@ import pathlib
 
 from . import purchasing_plan as W
 
-STANDS = {"open": "open", "sent": "a response sent", "own": "your own plan sent", "nothing": "nothing taken", "taken": "settled — steps taken"}
+STANDS = {"open": "open", "sent": "a response sent", "own": "your own plan sent", "nothing": "nothing taken", "taken": "settled — steps taken",
+          "removed": "plan removed"}
 
 
 def _dir() -> pathlib.Path:
@@ -55,22 +56,24 @@ def read(who: str, plans: list[dict]) -> list[dict]:
     qs = asked_by(who)
     out = []
     every = {**{p["id"]: p for p in W.plans(who, branches=True)}, **{p["id"]: p for p in plans}}
+    gone = W.removed(who)                                 # plans removed, each by the name it had (#432 (c), (d))
     for r in qs:
         made = {pid: p for pid, p in every.items() if p.get("run") == r["id"]}
-        if any(p.get("branch_of") for p in made.values()):
-            out.append(_branched(r, qs, made, every))
+        gone_made = {x["plan"]: gone[x["plan"]] for x in r["lines"] if x.get("plan") in gone}
+        if any(p.get("branch_of") for p in made.values()) or any(g.get("kind") == W.BRANCH for g in gone_made.values()):
+            out.append(_branched(r, qs, made, every, gone_made, gone.get(r["plan"])))
             continue
         named = {x["plan"]: x["response"] for x in r["lines"] if x.get("plan")}
         own = next((p for p in plans if p["id"] == r["plan"]), None)
         later = min((x["asked_at"] for x in qs if x["plan"] == r["plan"] and x["id"] > r["id"]), default=None)
         pushes = [{**s, "plan": pid, "plan_name": p["name"], "response": named.get(pid) or p["name"], "own": False}
-                  for pid, p in made.items() for s in W.pushes(pid)]
+                  for pid, p in made.items() for s in W.pushes(pid, who)]
         # the plan asked on answers this question until it is asked on again; from then its pushes answer the later one
-        pushes += [{**s, "plan": own["id"], "plan_name": own["name"], "response": "", "own": True}
-                   for s in (W.pushes(own["id"]) if own else []) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
+        pushes += [{**s, "plan": r["plan"], "plan_name": r["plan_name"], "response": "", "own": True}
+                   for s in W.pushes(r["plan"], who) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
         pushes.sort(key=lambda s: s["at"])
         last = pushes[-1] if pushes else None
-        stands = ("own" if last["own"] else "sent") if last else "nothing" if later else "open"
+        stands = ("own" if last["own"] else "sent") if last else "nothing" if later else "removed" if r["plan"] in gone else "open"
         lines, seen = [], set()
         for x in r["lines"]:
             p = made.get(x.get("plan") or "")
@@ -78,8 +81,9 @@ def read(who: str, plans: list[dict]) -> list[dict]:
             seen.add(x["response"])
             lines.append({**x, "first": first, "p": p, "worked": worked_since(p, r["agent"], r["ended_at"]) if p and first else 0})
         refused = {x["response"] for x in r["lines"] if not x["ok"]}
-        out.append({**r, "stands": stands, "stands_said": STANDS[stands], "last": last, "earlier": pushes[:-1][::-1], "n_made": len(made),
-                    "n_refused": len(refused), "rows": lines, "own_there": bool(own)})
+        out.append({**r, "stands": stands, "stands_said": STANDS[stands], "last": last, "earlier": pushes[:-1][::-1], "n_made": len(made) + len(gone_made),
+                    "n_left": len(made), "n_refused": len(refused), "rows": lines, "own_there": bool(own),
+                    "settled_at": gone[r["plan"]]["at"] if stands == "removed" else None})
     return out
 
 
@@ -91,26 +95,27 @@ def note_for(p: dict, qs: list[dict]) -> str:
     return f"{r['words']} — {next((x['response'] for x in r['lines'] if x.get('plan') == p['id']), p['name'])}"
 
 
-def _branched(r: dict, qs: list[dict], made: dict, every: dict) -> dict:
+def _branched(r: dict, qs: list[dict], made: dict, every: dict, gone: dict | None = None, plan_gone: dict | None = None) -> dict:
     """A question answered in branches (#430 (k)): a branch is never pushed, so it is read from the plan asked on alone — open
-    until that plan is pushed or asked on again. What was taken is read: the steps adopted from its branches that stood in the
-    plan's History when it was settled; none is nothing taken."""
+    until that plan is pushed or asked on again, or removed (#432 (c)). What was taken is read: the steps adopted from its
+    branches that stood in the plan's History when it was settled; none is nothing taken. `gone` — its branches removed."""
+    gone = gone or {}
     own = every.get(r["plan"])
     later = min((x["asked_at"] for x in qs if x["plan"] == r["plan"] and x["id"] > r["id"]), default=None)
-    pushes = [{**s, "plan": own["id"], "plan_name": own["name"], "response": "", "own": True}
-              for s in (W.pushes(own["id"]) if own else []) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
+    pushes = [{**s, "plan": r["plan"], "plan_name": r["plan_name"], "response": "", "own": True}
+              for s in W.pushes(r["plan"], r["asked_by"]) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
     pushes.sort(key=lambda s: s["at"])
     first = pushes[0] if pushes else None
-    settled = first["at"] if first else later
-    ids = set(made)
+    settled = first["at"] if first else later or (plan_gone or {}).get("at")
+    ids = set(made) | set(gone)
     taken = W.adopted_at(r["plan"], settled, ids) if settled and own else []
-    stands = ("taken" if taken else "nothing") if settled else "open"
+    stands = "removed" if plan_gone and not (first or later) else ("taken" if taken else "nothing") if settled else "open"
     refused = {x["response"] for x in r["lines"] if not x["ok"]}
     adopted = W.adopted_from(r["plan"]) if own else []
     n_adopted = sum(1 for x in adopted if x["adopted"]["branch"] in ids)
     return {**r, "branched": True, "stands": stands, "stands_said": STANDS[stands] if stands != "taken" else f"settled — {len(taken)} step{'s' if len(taken) != 1 else ''} taken",
-            "last": pushes[-1] if pushes else None, "earlier": pushes[:-1][::-1], "n_made": len(made), "n_refused": len(refused),
-            "n_adopted": n_adopted, "taken": taken, "settled_at": settled, "rows": [], "own_there": bool(own), "made": made}
+            "last": pushes[-1] if pushes else None, "earlier": pushes[:-1][::-1], "n_made": len(made) + len(gone), "n_left": len(made), "n_refused": len(refused),
+            "n_adopted": n_adopted, "taken": taken, "settled_at": settled, "rows": [], "own_there": bool(own), "made": made, "gone": gone}
 
 
 def review(r: dict) -> list[dict]:
@@ -131,6 +136,13 @@ def review(r: dict) -> list[dict]:
     for resp, lines in by_resp.items():
         pid = next((x["plan"] for x in lines if x.get("plan")), None)
         b = r["made"].get(pid) if pid else None
+        g = (r.get("gone") or {}).get(pid) if pid else None
+        if g and not b:                                    # its branch removed: the response stays, from the question's record (#432 (d))
+            n = sum(1 for x in standing.values() if x["adopted"]["branch"] == pid)
+            out.append({"response": resp, "branch": None, "in_step": False, "out_by": "", "step": None, "done": True, "why": "",
+                        "said": "the branch was removed" + (f" — {n} step{'s' if n != 1 else ''} adopted from it stand{'s' if n == 1 else ''} in your plan" if n else ""),
+                        "how": "removed", "adopted_at": None, "out_at": None, "removed_at": g["at"]})
+            continue
         ok, why = W.in_step(b) if b else (False, None)
         steps = W.history(b["id"])["steps"] if b else []
         refused = [x for x in lines if not x["ok"]]

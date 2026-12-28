@@ -109,7 +109,7 @@ PROCESSES = [
     Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you push into an IBP plan.", own=True, areas=[
         Area("purchasing", "Materials", [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
-            Section("my_plans", "My plans", "plan.purchasing_plans", verbs=facts("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply") + seen("my_plans")),
+            Section("my_plans", "My plan", "plan.purchasing_plans", verbs=facts("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply") + seen("my_plans")),
             Section("purchases", "Material balance", "plan.material_purchases", verbs=facts("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation") + seen("material_balance"), uses=("purchasing",)),
             Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=facts("supply_contracts", "purchase_prices") + seen("sources_of_supply"), uses=("purchasing",)),
             # read only: how suppliers' orders and growers' estimates have held up (ambiguity #301, #305)
@@ -601,10 +601,12 @@ def _locations(who, chosen) -> list[dict]:
 
 
 def _purchasing_plans(who, chosen) -> list[dict]:
-    """The acting planner's own purchasing plans, the newest first — never anyone else's."""
+    """The acting planner's own purchasing plans — My plan first, then their scenarios the newest first, each saying which it
+    is (ambiguity #431 (i)) — never anyone else's. With none chosen the block opens on My plan."""
     from flask import has_request_context, request
     from . import purchasing_plan
-    out = [{"value": p["id"], "label": p["name"]} for p in purchasing_plan.plans(who)]
+    s = purchasing_plan.side(who)
+    out = [{"value": p["id"], "label": f"{p['name']} — {'My plan' if p['id'] == s['my_plan'] else 'a scenario'}"} for p in purchasing_plan.plans(who)]
     b = purchasing_plan.plan(request.args.get("purchasing")) if has_request_context() else None
     if b and b.get("branch_of") and b.get("owner") == who:         # a branch is offered only while it is the one opened (ambiguity #430 (b))
         out.append({"value": b["id"], "label": f"{b['name']} — a branch"})
