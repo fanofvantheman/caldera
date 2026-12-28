@@ -284,7 +284,7 @@ def redo(actor: str, p: dict, act: str, asked: dict) -> tuple[list[dict], bool]:
     return [{"check": "an act that can be made again", "ok": False, "says": f"{act or 'this step'} is not an act that can be adopted"}], False
 
 
-def adopt(who: str, branch: dict | None, sid: str, question: dict | None) -> tuple[list[dict], bool]:
+def adopt(who: str, branch: dict | None, sid: str, question: dict | None, together: str | None = None) -> tuple[list[dict], bool]:
     """A step of a branch adopted (#430 (f), (g)): the act that made it made again, with what it was asked with, in the plan
     asked on, by the person — so the person's own role is what is asked, and whatever the act refuses is refused with its
     reason. The step it makes says it was adopted: the agent, the question, the branch and which of its steps. The branch is
@@ -301,7 +301,7 @@ def adopt(who: str, branch: dict | None, sid: str, question: dict | None) -> tup
     if not all(c["ok"] for c in checks):
         return checks, False
     with W.marked(adopted={"agent": branch.get("made_by"), "question": branch.get("run"), "branch": branch["id"], "branch_name": branch["name"],
-                           "step": sid, "step_said": W.said(st)}):
+                           "step": sid, "step_said": W.said(st), **({"together": together} if together else {})}):
         done_checks, done = redo(who, asked, st.get("act") or "", st.get("asked") or {})
     if not done:                                       # a row an earlier step of the branch wrote, and that does not stand in the plan (#430 (g))
         for c in done_checks:
@@ -313,6 +313,30 @@ def adopt(who: str, branch: dict | None, sid: str, question: dict | None) -> tup
             if need:
                 c["says"] += " — adopt first the branch's step that keeps it: " + "; ".join(W.said(x) for x in need)
     return checks + done_checks, done
+
+
+def adopt_all(who: str, branch: dict | None, question: dict | None) -> tuple[list[dict], bool]:
+    """A whole response adopted in one move (ambiguity #438 (i)): each step of the branch not yet adopted and standing, in its
+    order, through the checks of a single adoption — each a step of its own in the plan's History, marked as adopted together.
+    It stops at the first step refused, saying which and why; those before it stand. Taking out stays by the step."""
+    asked = W.plan(branch["branch_of"]) if branch else None
+    if not (branch and asked):
+        return [{"check": "a branch of a plan of yours", "ok": False, "says": "no branch of a plan of yours"}], False
+    standing = {x["adopted"]["step"] for x in W.adopted_from(asked["id"], branch["id"])}
+    todo = [st for st in W.history(branch["id"])["steps"] if st["id"] not in standing]
+    if not todo:
+        return [{"check": "a step not yet adopted", "ok": False, "says": f"every step of {branch['name']} is adopted and standing"}], False
+    together = f"T-{W._now()}"
+    out, n = [], 0
+    for st in todo:
+        checks, done = adopt(who, branch, st["id"], question, together)
+        if not done:
+            out.append({"check": f"step {n + 1} of {len(todo)} refused", "ok": False,
+                        "says": f"{W.said(st)}: " + "; ".join(c["says"] for c in checks if not c["ok"]) + (f" — the {n} before it stand" if n else "")})
+            return out, n > 0
+        n += 1
+        out.append({"check": f"step {n} of {len(todo)}", "ok": True, "says": W.said(st)})
+    return out, True
 
 
 def take_out(who: str, p: dict | None, sid: str) -> tuple[list[dict], bool, list[str]]:

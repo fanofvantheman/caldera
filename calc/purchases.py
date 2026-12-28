@@ -340,13 +340,15 @@ def sources_of(fetch, T, own: list[dict] | None = None) -> list[dict]:
 
 
 def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None, own: list[dict] | None = None,
-            own_estimates: dict[str, dict] | None = None, allocations: list[dict] | None = None):
+            own_estimates: dict[str, dict] | None = None, allocations: list[dict] | None = None, demand: float = 1.0):
     """The inputs of `compute_all` read once; what is returned makes the balance from them for the transfers given, each
     with its unit value, as often as `settle` asks. A transfer applies to the plan it names (`version_id`), or to every
     plan computed where it names none. `acts`: the planned purchases, each naming its source (`source_code`) — one naming
     none is a receipt from before sources, bought on the open market; `own`: the plan's own sources (`sources_of`);
     `own_estimates`: the plan's own estimates of expected supply, {element: {"quantity", "shift_periods"}}, read over the
-    standing ones (ambiguity #299, #304 (d))."""
+    standing ones (ambiguity #299, #304 (d)). `demand`: the requirement read at that many times itself in every period, the
+    calculated and the planned alike — a reading of the balance at another demand, nothing else moved and no production walked
+    again (ambiguity #438 (g))."""
     where = f" and version_id = '{version}'" if version else ""
     versions = fetch(f"select version_id, from_period, plan_through from {T('dims.ctl_version')} where version_kind <> 'actual' and from_period is not null{where}")
     keys = fetch(f"""select k.*, i.campaign_window from {T('dims.ref_key_material')} k
@@ -359,6 +361,9 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     for r in _maybe(fetch, f"select version_id, input_code, plant_code, period, quantity from {T('plan.planned_requirement')}{' where ' + where[5:] if version else ''}"):
         planned_req[(r["version_id"], r["input_code"], r["plant_code"], r["period"])] = r["quantity"]
         planned_at.add((r["version_id"], r["plant_code"]))
+    if demand != 1.0:
+        req = {k: float(v or 0.0) * demand for k, v in req.items()}
+        planned_req = {k: float(v or 0.0) * demand for k, v in planned_req.items()}
     price = {(r["version_id"], r["input_code"], r["period"]): r["price"] for r in fetch(f"select * from {T('plan.input_price_in_force')}{' where ' + where[5:] if version else ''}")}
     idx = {(r["version_id"], r["assumption_code"], r["period"]): r["value"] for r in fetch(f"select version_id, assumption_code, period, value from {T('plan.assumption_in_force')}")}
     cal = fetch(f"select period, fiscal_year, fiscal_period from {T('dims.dim_period')} order by period")

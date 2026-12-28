@@ -1606,11 +1606,11 @@ def structures(p: dict, table: str) -> list[dict]:
     return _read_csv(_plans_dir() / p["id"] / "copies" / (p["reads"]["structures"] or "-") / f"{table}.csv")
 
 
-def balance(p: dict) -> list[dict]:
+def balance(p: dict, demand: float = 1.0) -> list[dict]:
     """The plan's material balance, plant by plant: `calc.purchases` over the plant's consumption copy, the structures copy
     and the plan's own receipts, with its transfers between plants valued across them (`calc.purchases.settle`). A plant
     with no consumption copy has no rows (not received). Each plant's requirement is worked through the plan's own bills in
-    use where its copies allow (`_tables`)."""
+    use where its copies allow (`_tables`). `demand`: the requirement read at that many times itself (ambiguity #438 (g))."""
     fill(p)                                             # the planned requirement, filled where the plan first works a plant (#387 (d))
     acts = typed(p["id"])
     moves = [t for t in transfers(p["id"]) if applies(p, t)]
@@ -1629,7 +1629,7 @@ def balance(p: dict) -> list[dict]:
             src = meta["source"]
             T = _tables(p, pl, meta)
             ty = [{**a, "version_id": src, "act_id": f"plan:{a['input_code']}:{a['plant_code']}:{a.get('source_code') or ''}:{a['period']}"} for a in acts if a["plant_code"] == pl]
-            runs.append((pl, P.prepare(fetch, T, src, acts=ty, own=own_sources(p["id"]), own_estimates=own_estimates(p["id"]), allocations=allocation(p["id"]))))
+            runs.append((pl, P.prepare(fetch, T, src, acts=ty, own=own_sources(p["id"]), own_estimates=own_estimates(p["id"]), allocations=allocation(p["id"]), demand=demand)))
 
         def run(moves: list[dict]) -> list[dict]:
             return [r for pl, one in runs for r in one(moves) if r["plant_code"] == pl]

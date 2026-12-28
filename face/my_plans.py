@@ -11,7 +11,7 @@ from chassis import receipts
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
-from . import agent, one_table, overrides, plan_acts, purchasing_plan as W, questions, reviews
+from . import agent, levers, one_table, overrides, plan_acts, purchasing_plan as W, questions, reviews
 from . import supply_requests as SR
 from .purchases import VERB, per, when
 from .words import said
@@ -32,12 +32,33 @@ QUESTION_PAGE = REMOVE + """<h1>A question asked<small>{% if r %}{{ r.words }} �
 {% if r.running %}<script>setTimeout(function () { location.reload(); }, 3000);</script>{% endif %}
 <p class="lede small">{% if r.answered_by and r.answered_by != 'script' %}Answered by the model <b>{{ r.answered_by }}</b>{% if r.answered_by in tested %}, one the build is tested with{% else %}, not on the build's list of models tested with it{% endif %}{% set others = (r.served_by or [])|reject('equalto', r.answered_by)|list %}{% if others %} — another model served some of its calls: <b>{{ others|join(', ') }}</b>{% endif %}.{% if r.ceiling %} The ceiling as it stood: {{ r.ceiling.responses }} responses, {{ r.ceiling.acts }} acts in a response, {{ '%g'|format(r.ceiling.minutes) }} minutes, {{ '%.2f'|format(r.ceiling.cost) }} {{ r.ceiling.currency }}.{% endif %} {{ (r.calls or [])|length }} call{{ 's' if (r.calls or [])|length != 1 }} to the model, {{ '{:,}'.format(r.tokens_in or 0) }} tokens in and {{ '{:,}'.format(r.tokens_out or 0) }} out, {{ '%.2f'|format(r.cost or 0) }} {{ (r.ceiling or {}).currency }} — the build's count at the prices supplied, not the provider's bill.{% else %}Answered by the demonstration's script.{% endif %}
 {% if r.running %}<b>Being answered</b> — this page draws itself again every few seconds. <form class="inline" method="post" action="{{ url_for('plan.purchasing_agent_stop') }}"><input type="hidden" name="q" value="{{ r.id }}"><button class="act" title="ends the run after what is in flight; what it made stands">Stop</button></form>{% elif r.ended_said %}<b>Ended:</b> {{ r.ended_said }}{% if r.ended_at %} — {{ when(r.ended_at) }}{% endif %}.{% endif %}</p>
+{% if prof and prof.cols %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}#levers">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for f in filters if f.on %}<input type="hidden" name="f_{{ f.key }}" value="{{ f.on }}">{% endfor %}<label>Material<select name="f_material" onchange="this.form.submit()">{% for m in prof.materials %}<option value="{{ m }}" {{ 'selected' if m == prof.material }}>{{ names.get(m, m) }}</option>{% endfor %}</select></label><label>Plant<select name="f_plant" onchange="this.form.submit()">{% for x in prof.plants %}<option value="{{ x }}" {{ 'selected' if x == prof.plant }}>{{ plants.get(x, x) }}</option>{% endfor %}</select></label><label>Measure<select name="f_measure" onchange="this.form.submit()"><option value="">all</option>{% for m in measures %}<option value="{{ m }}" {{ 'selected' if m == measure }}>{{ m }}</option>{% endfor %}</select></label><label>Demand<select name="f_demand" onchange="this.form.submit()">{% for k, l in demands %}<option value="{{ k }}" {{ 'selected' if k == demand }}>{{ l }}{% if k != 'planned' and at %} ({{ '%g'|format(at * 100) }}%){% endif %}</option>{% endfor %}</select></label></form>{% endif %}
+{% if lev.rows %}<h2 id="levers">Responses against accept<span class="count">accept is the plan asked on as it stands · every figure the build's</span></h2>
+<div class="scroll"><table class="levers"><thead><tr><th>Response</th><th>Recommended</th><th>Levers it pulls</th><th>First short{% if about_name %} — {{ about_name }}{% endif %}</th><th>Must be pulled by</th><th class="n">Against accept — {{ money_name or 'money' }}, {{ names.get(prof.material, prof.material) }} at {{ plants.get(prof.plant, prof.plant) }}</th><th class="n">Left to be bought</th><th class="n">Other owners who must agree</th><th class="n">Rows changed</th><th class="n">Steps</th><th>In step</th><th></th></tr></thead><tbody>
+{% for x in lev.rows %}<tr><td>{{ x.response }}</td><td class="small">{{ 'recommended' if x.recommended else '' }}</td><td class="small">{{ x.levers or '' }}</td><td class="small">{{ per(x.first_short) if x.first_short else 'none' }}</td>
+<td class="small">{% if x.pulled %}{{ per(x.pulled) }}{% if x.too_late %} <b class="shortmark" title="at or before the plan's close, {{ per(lev.close) }}">too late</b>{% endif %}{% elif not x.accept %}no period{% endif %}</td>
+<td class="n">{% if x.against is none %}{{ '' if lev.money else 'when the run ends' }}{% elif x.accept %}0{% else %}{{ '{:+,.0f}'.format(x.against) }}{% endif %}</td><td class="n">{{ x.n_left }}</td><td class="n">{{ x.n_owners }}</td><td class="n">{{ x.n_rows }}</td><td class="n">{{ x.n_steps }}</td>
+<td class="small">{% if x.branch %}{{ 'in step' if x.in_step else 'out of step' }}{% endif %}</td>
+<td class="acts">{% if x.branch and r.stands == 'open' and x.not_adopted %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt_all') }}" onsubmit='return confirm({{ ("Adopt every step of " ~ x.response ~ " not yet adopted, in order? Each is adopted as a single step is, and it stops at the first refused.")|tojson }})'><input type="hidden" name="branch" value="{{ x.branch.id }}"><button class="act" title="each step not yet adopted, in order, each a step of its own in your plan's History, marked as adopted together">Adopt all its steps</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">Accept first, then the responses, least disturbing first: fewest other owners who must agree, then fewest rows changed against the plan asked on. <b>Against accept</b> is the response's gaps at the material and plant chosen less the plan's, in the measure chosen (the profit steered by unless another is chosen) — what a shortage, a write-off and stock above cover cost there, with the freight on transfers. <b>Must be pulled by</b> is the first period the response differs from the plan: a bill's first period, a transfer's period, a purchase's period less its source's lead time; at or before the plan's close, {{ per(lev.close) if lev.close else 'its close' }}, it reads too late. Figures are never added across materials: the gaps of two materials overlap and their units differ.{% if demand != 'planned' %} Tonnes are read with demand {{ '%g'|format(at * 100) }}% {{ 'above' if demand == 'above' else 'below' }} plan in every period, nothing else moved; money is read as planned.{% endif %}</p>
+{% if lev.left %}<h3>What a response leaves to be bought</h3>
+<div class="scroll"><table class="left"><thead><tr><th>Response</th><th>What</th><th>Material</th><th>Plant</th><th class="n">Tonnes short at the worst</th><th>From</th><th class="n">The plan asked on, at the worst</th><th class="n">At the plan's price</th><th class="n">Sources held there</th><th>Whose to buy</th><th>Held by</th></tr></thead><tbody>
+{% for x in lev.left %}<tr><td>{{ x.response }}</td><td class="small">{{ 'short' if x.kind == 'short' else 'refused to the agent: ' ~ (x.step or 'a step') }}</td><td class="small">{{ names.get(x.material, x.material) }}</td><td class="small">{{ plants.get(x.plant, x.plant) }}</td>
+<td class="n">{{ '{:,.0f}'.format(x.worst) if x.worst is not none else '' }}</td><td class="small">{{ per(x['from']) if x['from'] else '' }}</td><td class="n">{{ '{:,.0f}'.format(x.was) if x.was is not none else '' }}</td>
+<td class="n">{% if x.kind == 'short' %}{{ '{:,.0f}'.format(x.value) if x.value is not none else 'no price held' }}{% endif %}</td><td class="n">{{ x.sources if x.sources is not none else '' }}</td><td class="small">{{ x.role or '' }}</td><td class="small">{{ x.people or '' }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">Wherever a response's balance is short and the plan asked on is not, or is shorter — and every act refused to the agent as another role's. A response another role must finish reads here as needing that role, not as one that does not cover.</p>{% endif %}
+{% if lev.disturbs %}<h3>What a response disturbs</h3>
+<div class="scroll"><table class="disturbs"><thead><tr><th>Response</th><th class="n">Bills held in use</th><th class="n">Transfers</th><th class="n">Purchases planned</th><th class="n">Sources kept</th><th class="n">Products</th><th class="n">Plants</th><th class="n">Periods</th><th class="n">Suppliers</th><th>Other owners who must agree</th></tr></thead><tbody>
+{% for x in lev.disturbs %}<tr><td>{{ x.response }}</td><td class="n">{{ x['bills held in use'] }}</td><td class="n">{{ x['transfers'] }}</td><td class="n">{{ x['purchases planned'] }}</td><td class="n">{{ x['sources kept'] }}</td><td class="n">{{ x.products }}</td><td class="n">{{ x.plants }}</td><td class="n">{{ x.periods }}</td><td class="n">{{ x.suppliers }}</td><td class="says small">{{ x.owners|join('; ') or 'none' }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">Steps by kind from the response's History; products, plants, periods and suppliers from its rows that differ from the plan asked on; the other owners are the roles owning a fact it changes, where it changes it, and whoever must buy what it leaves short — less the roles you hold.</p>{% endif %}{% endif %}
 {% if prof and prof.cols %}<h2 id="profile">Profile<span class="count">each response beside the plan asked on · every figure the plan's own</span></h2>
-<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}#profile">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for f in filters if f.on %}<input type="hidden" name="f_{{ f.key }}" value="{{ f.on }}">{% endfor %}<label>Material<select name="f_material" onchange="this.form.submit()">{% for m in prof.materials %}<option value="{{ m }}" {{ 'selected' if m == prof.material }}>{{ names.get(m, m) }}</option>{% endfor %}</select></label><label>Plant<select name="f_plant" onchange="this.form.submit()">{% for x in prof.plants %}<option value="{{ x }}" {{ 'selected' if x == prof.plant }}>{{ plants.get(x, x) }}</option>{% endfor %}</select></label><label>Measure<select name="f_measure" onchange="this.form.submit()"><option value="">all</option>{% for m in measures %}<option value="{{ m }}" {{ 'selected' if m == measure }}>{{ m }}</option>{% endfor %}</select></label><span class="small muted">{{ prof_rows|length }} rows</span></form>
 <div class="scroll"><table class="profile"><thead><tr><th>Measure</th><th>Material</th><th>Plant</th><th>Period</th>{% for c in prof.cols %}<th class="n" title="{{ 'the plan asked on' if c.kind == 'asked on' else 'a response, a branch of it' }}">{{ c.name }}{% if c.kind == 'asked on' %} (asked on){% endif %}</th>{% endfor %}</tr></thead><tbody>
 {% for x in prof_rows %}<tr><td>{{ x.measure }}</td><td class="small">{{ names.get(x.material, x.material) }}</td><td class="small">{{ plants.get(x.plant, x.plant) }}</td><td class="small">{{ per(x.period) }}</td>{% for v in x.v %}<td class="n">{{ '' if v is none else '{:,.0f}'.format(v) }}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
-<p class="hint">Read for one material at one plant, opening on the pair the responses touched most; the last rows are what is spent on every material at every plant. A response that moves the need to another material shows as that material's shortfall — choose it in Material. Tonnes short is the closing below nothing; spent on material is the planned purchases at each source's price. Each figure is the plan's own balance, as the Material balance shows it. Profit is not in it.</p>{% endif %}
+<p class="hint">Read for one material at one plant, opening on the pair the responses touched most; the last rows are what is spent on every material at every plant. A response that moves the need to another material shows as that material's shortfall — choose it in Material. Tonnes short is the closing below nothing; spent on material is the planned purchases at each source's price. Each figure is the plan's own balance, as the Material balance shows it. Then, once the run has ended, the gaps at the material and plant in each measure they are read in, and the freight on the transfers of the material into and out of the plant, at the lane's rate in force — linear, with no step for another load.</p>{% endif %}
 <h2 id="steps">Steps<span class="count">each response's steps, done or refused</span></h2>
 <form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for f in filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ shown }} of {{ of_all }}</span></form>
 {% if last %}<table class="receipt"><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>{% for c in last.checks %}<tr><td>{{ c.check }}</td><td>{{ '✓' if c.ok else '✕' }}</td><td class="says">{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
@@ -60,7 +81,7 @@ QUESTION_PAGE = REMOVE + """<h1>A question asked<small>{% if r %}{{ r.words }} �
 <p><button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('told-text'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Show the instructions</button></p>
 <pre id="told-text" class="small" hidden style="white-space:pre-wrap;max-height:28rem;overflow:auto">{{ r.instructions }}</pre>
 <p class="hint">The instructions sent to the model with this question, word for word, ahead of your own words: how the work goes, the kinds of lever a planner has, and what a good answer has. They name no material, plant, source or bill; those it meets by reading.</p>{% endif %}
-<style>table.review td.says,table.read td.says{min-width:20rem} table.review th,table.read th,table.profile th{white-space:normal;vertical-align:bottom} table.review td,table.read td{vertical-align:top}</style>
+<style>table.review td.says,table.read td.says,table.disturbs td.says{min-width:20rem} table.review th,table.read th,table.profile th,table.levers th,table.left th,table.disturbs th{white-space:normal;vertical-align:bottom} table.review td,table.read td{vertical-align:top}</style>
 {% else %}<p class="lede">No question of yours by that name. <a href="{{ url_for('plan.purchasing_plans') }}#questions">My plan</a> lists the questions you asked.</p>{% endif %}"""
 
 PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
@@ -113,7 +134,7 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 {% if agent and not chosen.made_by %}<form class="toolbar" method="post" action="{{ url_for('plan.purchasing_agent') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><label>Your question <input name="question" required style="width:32rem;max-width:100%" value="{{ agent.question }}" placeholder="what you want answered"></label><button class="act">Ask {{ agent.name }}</button>{% if agent.model %}<span class="hint">{{ agent.name }} answers with the model <b>{{ agent.model }}</b>{% if agent.tested %}, one the build is tested with{% else %} — not on the build's list of models tested with it, so its answers are your business's own risk{% endif %}: at most {{ agent.ceiling.responses }} responses of {{ agent.ceiling.acts }} acts each, {{ '%g'|format(agent.ceiling.minutes) }} minutes and {{ '%.2f'|format(agent.ceiling.cost) }} {{ agent.ceiling.currency }} of model use as counted. Each response is a branch of this plan; it reads what its role's pages would show, pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, with the reason. The question goes on behind the page; its review shows the branches as they are made.</span>{% else %}<span class="hint">{{ agent.name }} works the responses {{ agent.responses|length }} ways from the demonstration's script, each a branch of this plan, and stops; it pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, and the receipt says so.</span>{% endif %}</form>{% endif %}
 <div class="card" id="history" style="margin-bottom:1.2rem"><h3>History <span class="small muted" style="font-weight:400">— every step taken in this plan, in order{% if hist.began %} · kept from {{ when(hist.began) }}; its rows before then are as they stood{% else %} · no step yet: its rows are as they stood{% endif %}</span></h3>
 {% if hist_rows %}<table class="hist"><thead><tr><th>When</th><th>Who</th><th>What it did</th><th>Adopted from</th><th>Question</th><th class="n">Rows changed</th><th></th></tr></thead><tbody>
-{% for h in hist_rows %}<tr><td class="small">{{ when(h.at) }}</td><td class="small">{{ h.who }}</td><td class="says">{{ h.said }}</td><td class="small">{% if h.adopted %}{{ h.adopted.branch_name }}{% if h.agent_name %} — {{ h.agent_name }} (an agent){% endif %}{% endif %}</td><td class="small says">{% if h.adopted %}<a href="{{ url_for('plan.purchasing_question', q=h.adopted.question) }}">{{ words_of.get(h.adopted.question, h.adopted.question) }}</a>{% endif %}</td><td class="n">{{ h.n_rows }}</td>
+{% for h in hist_rows %}<tr><td class="small">{{ when(h.at) }}</td><td class="small">{{ h.who }}</td><td class="says">{{ h.said }}</td><td class="small">{% if h.adopted %}{{ h.adopted.branch_name }}{% if h.agent_name %} — {{ h.agent_name }} (an agent){% endif %}{% if h.adopted.together %} · adopted together{% endif %}{% endif %}</td><td class="small says">{% if h.adopted %}<a href="{{ url_for('plan.purchasing_question', q=h.adopted.question) }}">{{ words_of.get(h.adopted.question, h.adopted.question) }}</a>{% endif %}</td><td class="n">{{ h.n_rows }}</td>
 <td class="acts">{% if may and h.may_out %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_take_out') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="step" value="{{ h.id }}"><button class="act" title="each row it changed goes back to what it held, where nothing has changed it since">Take out</button></form>{% elif h.not_out %}<span class="small muted">{{ h.not_out }}</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table>{% endif %}
 <p class="hint"><b>Take out</b> puts back what one step changed, wherever it sits: a row changed again since is left as it stands, and you are told which. Taking out is itself a step; there is no redo — a step comes back by adopting it again or typing it.</p></div>
@@ -535,8 +556,32 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if not r:
                 return page(QUESTION_PAGE, title="A question asked", active="my_plans", r=None, rows=[], filters=[], when=when, shown=0, of_all=0, last=session.last)
             rows = questions.review(r)
-            prof = questions.profile(r, request.args.get("f_material"), request.args.get("f_plant"))
-            measure = request.args.get("f_measure") if request.args.get("f_measure") in [m for _, m in questions.MEASURES] else ""
+            # the lever table (#438): each plan's balance at the demand chosen and, as planned, its gaps — held by the plan's state
+            demand = request.args.get("f_demand") if request.args.get("f_demand") in dict(levers.DEMANDS) else "planned"
+            at = levers.share(r.get("agent"))
+            money = not r.get("running")
+            plans_of = ([W.plan(r["plan"])] if r.get("own_there") else []) + list((r.get("made") or {}).values())
+            held = {p_["id"]: levers.worked(p_, demand, at, money) for p_ in plans_of if p_} if r.get("made") else {}
+            planned_ = {p_["id"]: levers.worked(p_, "planned", at, money) for p_ in plans_of if p_} if r.get("made") else {}
+            about = questions.profile(r, balances={k: v["rows"] for k, v in planned_.items()})
+            prof = questions.profile(r, request.args.get("f_material"), request.args.get("f_plant"), balances={k: v["rows"] for k, v in held.items()})
+            gz0 = next((v["gaps"] for v in planned_.values() if v.get("gaps")), None)
+            gap_ms = [(m["measure"], m["name"]) for m in (gz0 or {}).get("measures", [])]
+            mnames = list(dict.fromkeys([m for _, m in questions.MEASURES] + [n for _, n in gap_ms] + ["Freight in", "Freight out"]))
+            measure = request.args.get("f_measure") if request.args.get("f_measure") in mnames else ""
+            money_m = next((k for k, n in gap_ms if n == measure), gap_ms[0][0] if gap_ms else "")
+            money_name = dict(gap_ms).get(money_m, "")
+            lev = levers.table(r, prof["material"], prof["plant"], money_m, (about["material"], about["plant"]), demand, who) if r.get("made") else {"rows": [], "left": [], "disturbs": []}
+            if prof["cols"] and money:                     # the profile gains the gaps' measures and the freight on transfers (#438 (h))
+                pers = W.periods(prof["cols"][0]["p"])["plan"]
+                for k, n in gap_ms:
+                    byc = [levers.by_period((planned_.get(c["key"]) or {}).get("gaps"), prof["material"], prof["plant"], k) for c in prof["cols"]]
+                    prof["rows"] += [{"measure": n, "material": prof["material"], "plant": prof["plant"], "period": per,
+                                      "v": [None if b is None else b.get(per) for b in byc]} for per in pers]
+                fr = [levers.freight_by(c["p"], prof["material"], prof["plant"]) for c in prof["cols"]]
+                for way, n in (("in", "Freight in"), ("out", "Freight out")):
+                    prof["rows"] += [{"measure": n, "material": prof["material"], "plant": prof["plant"], "period": per,
+                                      "v": [f[way].get(per, 0.0) for f in fr]} for per in pers]
             for x in rows:
                 x["branch_name"] = (x["branch"] or {}).get("name") or x["response"]
                 x["step_says"] = "in step" if x["in_step"] else "out of step"
@@ -550,8 +595,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             plants = {x["node_code"]: x["node_name"] for x in q("select node_code, node_name from dims.dim_node")}
             return page(QUESTION_PAGE, title="A question asked", active="my_plans", width="none", r=r, rows=picked["rows"], filters=picked["filters"], shown=picked["shown"],
                         of_all=picked["of_all"], when=when, prof=prof, prof_rows=[x for x in prof["rows"] if not measure or x["measure"] == measure],
-                        measures=list(dict.fromkeys(m for _, m in questions.MEASURES)), measure=measure, names=names, plants=plants, per=per,
-                        readings=r.get("readings") or [], tested=agent.TESTED, last=session.last if isinstance(session.last, dict) and session.last.get("act") in ("plan.adopt", "plan.remove", "plan.fork") else None)
+                        measures=mnames, measure=measure, names=names, plants=plants, per=per, lev=lev, money_name=money_name, demands=levers.DEMANDS, demand=demand, at=at,
+                        about_name=f"{names.get(about['material'], about['material'])} at {plants.get(about['plant'], about['plant'])}" if about.get("material") else "",
+                        readings=r.get("readings") or [], tested=agent.TESTED, last=session.last if isinstance(session.last, dict) and session.last.get("act") in ("plan.adopt", "plan.adopt_all", "plan.remove", "plan.fork") else None)
         except Busy as e:
             return busy("A question asked", e)
 
@@ -564,6 +610,21 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         checks, done = plan_acts.adopt(who, b if b and b.get("owner") == who else None, f.get("step") or "", r)
         session.last = receipts.write("plan.adopt", who, f"a step of {b['name'] if b else 'no branch'}", checks, done)
         session.say(f"adopted into {(W.plan(b['branch_of']) or {}).get('name', 'your plan')} — the step is yours, marked as the agent's" if done
+                    else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
+        return redirect(url_for("plan.purchasing_question", q=(b or {}).get("run")))
+
+    @bp.post("/purchasing/adopt_all")
+    def purchasing_adopt_all():
+        """Adopt all its steps, beside a response (#438 (i)): one act, one receipt — each step adopted as a single adoption is,
+        in order, marked as adopted together; it stops at the first refused."""
+        who = who_fn(); f = request.form
+        b = W.plan(f.get("branch"))
+        r = next((x for x in questions.read(who, W.plans(who)) if b and x["id"] == b.get("run")), None)
+        checks, done = plan_acts.adopt_all(who, b if b and b.get("owner") == who else None, r)
+        session.last = receipts.write("plan.adopt_all", who, f"every step of {b['name'] if b else 'no branch'}", checks, done)
+        n = sum(1 for c in checks if c["ok"])
+        session.say(f"{n} step{'s' if n != 1 else ''} adopted together into {(W.plan(b['branch_of']) or {}).get('name', 'your plan')}"
+                    + ("; " + next(c["says"] for c in checks if not c["ok"]) if not all(c["ok"] for c in checks) else "") if done
                     else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
         return redirect(url_for("plan.purchasing_question", q=(b or {}).get("run")))
 

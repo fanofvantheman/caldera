@@ -338,10 +338,11 @@ PLANNING_ASSIGNMENTS = [
 # question — the most responses, the most acts in a response, the most minutes, the most its calls may be counted to cost,
 # in the currency named; the prices the cost is counted at, a million tokens in and out; and whether another model may
 # answer where the one named declines. Caldera's: the most cost is a placeholder (CH named no figure), the prices that
-# model's list prices. No key is held: the provider's client reads the sign-in on the machine.
+# model's list prices. No key is held: the provider's client reads the sign-in on the machine. The share demand is read above and
+# below plan at on a question's review (ambiguity #438 (g)), as a fraction: Caldera's five in a hundred is a placeholder.
 AGENT_COLUMNS = ["principal", "agent_name", "model", "effort", "most_responses", "most_acts", "most_minutes", "most_cost", "cost_currency",
-                 "price_in_per_million", "price_out_per_million", "may_fall_back"]
-AGENTS = [("agent.materials@caldera", "Materials planning agent", "claude-opus-5-6", "medium", 4, 6, 5, 5.0, "USD", 4.0, 20.0, "yes")]
+                 "price_in_per_million", "price_out_per_million", "may_fall_back", "demand_share"]
+AGENTS = [("agent.materials@caldera", "Materials planning agent", "claude-opus-5-6", "medium", 4, 6, 5, 5.0, "USD", 4.0, 20.0, "yes", 0.05)]
 # Whether an agent may do each act of the workflow (ambiguity #426 (c)): as first set, supplied with the story
 AGENT_SETTINGS = [("push", "yes"), ("close", "no"), ("reopen", "no"), ("send", "no")]
 

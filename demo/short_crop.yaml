@@ -23,7 +23,8 @@ arrivals:
 #   transfer  the net in at one plant from the other, a period (material, from, to, periods)
 #   bill      another bill in use for products at a plant, from one period to another (plant, bill, products, from, to, reason)
 # question: the words the script answers, offered as the starting text of the line the planner asks in (ambiguity #428 (a)).
-# A response with no steps is a plan started and left as it is (do nothing). The figures are placeholders, declared, as the
+# lever: the lever the response pulls, in the words of the kinds of lever, shown beside it on the question's review (ambiguity
+# #438 (c)); none where it pulls none. A response with no steps is a plan started and left as it is (do nothing). The figures are placeholders, declared, as the
 # crop's estimate is: the story holds them open, to be typed by the presenter in rehearsal (short_crop.md).
 agent:
   principal: agent.materials@caldera
@@ -31,12 +32,15 @@ agent:
   question: How do we cover the peach we are short of at Loxton?
   responses:
     - name: buy elsewhere
+      lever: step the tier
       steps:
         - {act: buy, material: PEACH, plant: LOX, source: Spot peach, supplier: on the open market, price: 900, periods: {2027P08: 200, 2027P09: 200}}
     - name: from Echuca
+      lever: change the recipe or route
       steps:
         - {act: transfer, material: PEACH, from: ECH, to: LOX, periods: {2027P08: 100, 2027P09: 100}}
     - name: frozen-fruit bill
+      lever: change the recipe or route
       steps:
         - {act: bill, plant: LOX, bill: FROZEN, products: [CUP_PEACH-CUP_4x120, CUP_PEACH-CUP_6x120, CUP_PEACH-CUP_12x120, CUP_PEACH-CUP_FS_120],
            from: 2027P08, to: 2027P10, reason: the fresh peach runs short}

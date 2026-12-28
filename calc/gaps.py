@@ -166,11 +166,13 @@ def world(read, version: str) -> dict:
 def demand_lines(w: dict, plant: str, material: str, periods: list[str], production: dict, bills_in_use: list[dict]) -> dict[str, list[dict]]:
     """The demand lines drawing on a material at a plant, period by period: a product for a customer each — the cases the plant
     makes of the product split by the customers' share of its demand, what a case draws of the material through the bill in
-    use, the standard gross profit a case, and the two classes."""
+    use, the standard gross profit a case, and the two classes. The products are those any bill of theirs draws on the
+    material, each drawn in a period through the bill in use there, the primary where none is held; a product whose bill in
+    use does not draw on the material draws none (ambiguity #438 (b)) — as the balance works the requirement."""
     bom = [r for r in w["bom"] if r["component_material"] == material and r["plant_code"] == plant]
     std = {r["parent_material"]: float(r["quantity_per_case"] or 0) for r in bom if r["is_primary"]}
     per_bill = {(r["parent_material"], r["bill_code"]): float(r["quantity_per_case"] or 0) for r in bom}
-    products = set(std)
+    products = {r["parent_material"] for r in bom}
     held = {}                                 # (product, period) → the bill in use, the latest held covering it
     for b in sorted(bills_in_use, key=lambda b: str(b.get("entered_at") or "")):
         if b["plant_code"] == plant and b["material_code"] in products:
@@ -184,7 +186,9 @@ def demand_lines(w: dict, plant: str, material: str, periods: list[str], product
             if made <= 1e-9:
                 continue
             bill = held.get((m, p))
-            per_case = per_bill.get((m, bill), 0.0) if bill else std[m]
+            per_case = per_bill.get((m, bill), 0.0) if bill else std.get(m, 0.0)
+            if per_case <= 1e-12:
+                continue
             xs = w["fin"].get((m, p)) or [(acc, c, ns, k) for acc, (c, ns, k) in (w["avg"].get(m) or {}).items()]
             tot = sum(x[1] for x in xs)
             for acc, c, ns, k in xs:
@@ -239,12 +243,12 @@ def figures(read, version: str, balance: list[dict], own: dict | None = None) ->
         costed = set()
         for (m, p) in sorted(shared):
             if p in idx:
-                lost = max(original.get((pl, m, p), 0.0) - production.get((pl, m, p), 0.0), 0.0)
-                ls = [l for l in lines.get(p, []) if l["product"] == m] or [l for l in demand_lines(w, pl, mat, [p], {(m, p): lost}, bills_in_use).get(p, [])]
+                gone = max(original.get((pl, m, p), 0.0) - production.get((pl, m, p), 0.0), 0.0)
+                ls = [l for l in lines.get(p, []) if l["product"] == m] or [l for l in demand_lines(w, pl, mat, [p], {(m, p): gone}, bills_in_use).get(p, [])]
                 tot = sum(l["cases"] for l in ls)
                 for l in ls:
-                    if tot and lost > 1e-9:
-                        c = l["cases"] / tot * lost
+                    if tot and gone > 1e-9:
+                        c = l["cases"] / tot * gone
                         lost(mat, pl, p, l, c); costed.add(p)
         for i, r in enumerate(rs):
             if sf[i] > 1e-9:

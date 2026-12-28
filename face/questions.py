@@ -268,14 +268,15 @@ def review(r: dict) -> list[dict]:
 MEASURES = (("short", "Tonnes short"), ("closing", "Closing stock"), ("spend", "Spent on material"))
 
 
-def profile(r: dict, material: str | None = None, plant: str | None = None) -> dict:
+def profile(r: dict, material: str | None = None, plant: str | None = None, balances: dict | None = None) -> dict:
     """The profile of a question's responses (#434 (k)), for the script's branches as for a model's: a column for the plan
     asked on and one for each branch, and as rows, by period, tonnes short, closing stock and what is spent on material — for
     one material at one plant, opening on the pair most steps touched — then what is spent on every material at every plant.
     Tonnes are not summed across materials (their units differ): a response that moves the need to another material shows as
     that material's shortfall, chosen in the filters.
     Read from each plan's own balance (`purchasing_plan.balance`), nothing worked here: short is the closing below nothing,
-    spend the planned purchases at each source's price (the balance's `additional_value`). Profit is not in it."""
+    spend the planned purchases at each source's price (the balance's `additional_value`). `balances`: each plan's balance as
+    already read — at another demand, or held (face/levers.py) — by plan id; a plan not in it is read here."""
     cols = []
     own = W.plan(r["plan"]) if r.get("own_there") else None
     if own:
@@ -289,6 +290,9 @@ def profile(r: dict, material: str | None = None, plant: str | None = None) -> d
             cols.append({"key": pid, "name": x["response"], "kind": "response", "p": b})
     bal = {}
     for c in cols:
+        if balances is not None and c["key"] in balances:
+            bal[c["key"]] = balances[c["key"]]
+            continue
         try:
             bal[c["key"]] = W.balance(c["p"])
         except Exception:                                  # noqa: BLE001 — a branch being written as the page is drawn: its column waits
