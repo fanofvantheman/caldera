@@ -109,7 +109,7 @@ PAGE = """<h1 title="{% filter striptags %}The balance of one key material at on
 <label class="field small">{{ dim('material', 'material') }} <select name="material" onchange="this.form.submit()">{% for code, name in materials %}<option value="{{ code }}"{{ ' selected' if code == mat }}>{{ name }}</option>{% endfor %}</select></label>
 <label class="field small">{{ dim('site', 'plant') }} <select name="plant" onchange="this.form.submit()">{% for code in p.plants %}<option value="{{ code }}"{{ ' selected' if code == plant }}>{{ plants.get(code, code) }}</option>{% endfor %}</select></label>
 <label class="field small">Compared with <select name="against" onchange="this.form.submit()"><option value="">nothing</option>{% for v, l in againsts %}<option value="{{ v }}"{{ ' selected' if v == against }}>{{ l }}</option>{% endfor %}</select></label>
-{% if row %}<input type="hidden" name="row" value="{{ row }}">{% endif %}<noscript><button class="act">Show</button></noscript>
+<input type="hidden" name="purchasing" value="{{ p.id }}">{% if row %}<input type="hidden" name="row" value="{{ row }}">{% endif %}<noscript><button class="act">Show</button></noscript>
 <span class="small muted">{{ head }}</span></form>
 {% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan{{ ', or its consumption there has not been received' if mat in held_mats }}.</p>
 {% else %}
