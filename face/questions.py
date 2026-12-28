@@ -106,10 +106,10 @@ def _branched(r: dict, qs: list[dict], made: dict, every: dict, gone: dict | Non
               for s in W.pushes(r["plan"], r["asked_by"]) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
     pushes.sort(key=lambda s: s["at"])
     first = pushes[0] if pushes else None
-    settled = first["at"] if first else later or (plan_gone or {}).get("at")
+    settled = (plan_gone or {}).get("at") if plan_gone else first["at"] if first else later     # its plan removed: what was taken went with its History
     ids = set(made) | set(gone)
     taken = W.adopted_at(r["plan"], settled, ids) if settled and own else []
-    stands = "removed" if plan_gone and not (first or later) else ("taken" if taken else "nothing") if settled else "open"
+    stands = "removed" if plan_gone else ("taken" if taken else "nothing") if settled else "open"
     refused = {x["response"] for x in r["lines"] if not x["ok"]}
     adopted = W.adopted_from(r["plan"]) if own else []
     n_adopted = sum(1 for x in adopted if x["adopted"]["branch"] in ids)

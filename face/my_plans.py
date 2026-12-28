@@ -25,8 +25,10 @@ def _has_agents() -> bool:
         return False
 
 
-QUESTION_PAGE = """<h1>A question asked<small>{% if r %}{{ r.words }} · on {{ r.plan_name }} · {{ r.agent_name }}{% else %}not one of yours{% endif %}</small></h1>
-{% if r %}<p class="lede">Asked {{ when(r.asked_at) }}. <b>{{ r.stands_said }}</b>{% if r.settled_at %} — {{ when(r.settled_at) }}{% endif %}. {{ r.n_made }} branch{{ 'es' if r.n_made != 1 }} of <a href="{{ url_for('plan.purchasing_plans', purchasing=r.plan) }}">{{ r.plan_name }}</a>, {{ r.n_adopted }} step{{ 's' if r.n_adopted != 1 }} adopted and standing.</p>
+REMOVE = """{% macro remove_button(r, back, may) %}{% if may and r and r.kind != 'My plan' %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_remove') }}" onsubmit='return confirm({{ r.remove_says|tojson }})'><input type="hidden" name="plan" value="{{ r.p.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="act" title="{{ r.remove_says }}">Remove</button></form>{% endif %}{% endmacro %}"""
+
+QUESTION_PAGE = REMOVE + """<h1>A question asked<small>{% if r %}{{ r.words }} · on {{ r.plan_name }} · {{ r.agent_name }}{% else %}not one of yours{% endif %}</small></h1>
+{% if r %}<p class="lede">Asked {{ when(r.asked_at) }}. <b>{{ r.stands_said }}</b>{% if r.settled_at %} — {{ when(r.settled_at) }}{% endif %}. {{ r.n_made }} branch{{ 'es' if r.n_made != 1 }} of {% if r.own_there %}<a href="{{ url_for('plan.purchasing_plans', purchasing=r.plan) }}">{{ r.plan_name }}</a>{% else %}{{ r.plan_name }}, since removed{% endif %}{% if r.n_left != r.n_made %} — {{ r.n_left }} left{% endif %}, {{ r.n_adopted }} step{{ 's' if r.n_adopted != 1 }} adopted and standing.</p>
 <form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for f in filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ shown }} of {{ of_all }}</span></form>
 {% if last %}<table class="receipt"><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>{% for c in last.checks %}<tr><td>{{ c.check }}</td><td>{{ '✓' if c.ok else '✕' }}</td><td class="says">{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <table class="review"><thead><tr><th>Response</th><th>Branch</th><th>In step</th><th>Step</th><th>Done</th><th>Why</th><th>How it stands</th><th>When</th><th></th></tr></thead><tbody>
@@ -34,7 +36,7 @@ QUESTION_PAGE = """<h1>A question asked<small>{% if r %}{{ r.words }} · on {{ r
 <td class="small">{% if x.branch %}{{ x.step_says }}{% if not x.in_step and x.out_by %}<div class="muted">since: {{ x.out_by }}</div>{% endif %}{% endif %}</td>
 <td class="says">{{ x.said }}</td><td class="small">{{ 'done' if x.done else 'refused' }}</td><td class="small says">{{ x.why }}</td><td class="small">{{ x.how }}</td>
 <td class="small">{% if x.out_at %}taken out {{ when(x.out_at) }}{% elif x.adopted_at %}{{ when(x.adopted_at) }}{% endif %}</td>
-<td class="acts">{% if x.step and r.stands == 'open' and x.how != 'adopted' %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt') }}"><input type="hidden" name="branch" value="{{ x.branch.id }}"><input type="hidden" name="step" value="{{ x.step.id }}"><button class="act" title="made again in your plan, as your act, marked as the agent's">Adopt</button></form>{% endif %}{% if x.branch and x.first %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_fork') }}"><input type="hidden" name="plan" value="{{ x.branch.id }}"><input name="name" required size="14" placeholder="a name" aria-label="name of the scenario"><button class="act" title="a scenario of your own: every row of the branch and the same copies — swap it in to take the whole response">Fork</button></form>{% endif %}</td></tr>
+<td class="acts">{% if x.how == 'removed' %}<span class="small">removed {{ when(x.removed_at) }}</span>{% endif %}{% if x.step and r.stands == 'open' and x.how != 'adopted' %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt') }}"><input type="hidden" name="branch" value="{{ x.branch.id }}"><input type="hidden" name="step" value="{{ x.step.id }}"><button class="act" title="made again in your plan, as your act, marked as the agent's">Adopt</button></form>{% endif %}{% if x.branch and x.first %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_fork') }}"><input type="hidden" name="plan" value="{{ x.branch.id }}"><input name="name" required size="14" placeholder="a name" aria-label="name of the scenario"><button class="act" title="a scenario of your own: every row of the branch and the same copies — swap it in to take the whole response">Fork</button></form>{{ remove_button(x.row, r.id, True) }}{% endif %}</td></tr>
 {% else %}<tr><td colspan="9" class="muted">No step matches.</td></tr>{% endfor %}</tbody></table>
 <p class="hint">Each branch is a whole copy of your plan as it stood when you asked, worked by the agent; a row is one of its steps. <b>Adopt</b> makes the step again in your plan, as your own act — asked of your role, refused with its reason where your plan does not allow it — and its step in your plan's History says it was the agent's. The branch is not changed. After a step is adopted the other branches are <b>out of step</b>: they show your plan as it was, and you may still adopt from them. The question is open until your plan is pushed or asked on again. <b>Fork</b> makes a scenario of your own that is a whole copy of a branch; swapped in, it takes the whole response.</p>
 <style>table.review td.says{min-width:20rem} table.review th{white-space:normal;vertical-align:bottom} table.review td{vertical-align:top}</style>
@@ -42,7 +44,8 @@ QUESTION_PAGE = """<h1>A question asked<small>{% if r %}{{ r.words }} · on {{ r
 
 PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
 
-PAGE = SR.TABLE + """<h1>My plan<small>your materials plan, its scenarios and the branches an agent made · what each depends on · what you have pushed to the main plan</small></h1>
+
+PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_says %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_remove_all') }}" onsubmit='return confirm({{ remove_all_says|tojson }})' style="margin-right:.6rem"><button class="act" title="{{ remove_all_says }}">Remove all scenarios and branches</button></form>{% endif %}{% endmacro %}<h1>My plan<small>your materials plan, its scenarios and the branches an agent made · what each depends on · what you have pushed to the main plan</small></h1>
 <div class="cards">
 <div class="card stat"><span>Scenarios</span><b>{{ n_scenarios }}</b><div class="small muted">yours, beside My plan</div></div>
 <div class="card stat"><span>Branches</span><b>{{ n_branches }}</b><div class="small muted">of questions still open</div></div>
@@ -51,7 +54,7 @@ PAGE = SR.TABLE + """<h1>My plan<small>your materials plan, its scenarios and th
 </div>
 {% if my and side.how != 'swapped in' %}<p class="lede small">My plan is read as <b>{{ my.name }}</b> — {{ side.how }}. <b>Swap in</b> on a scenario makes that one My plan.</p>{% endif %}
 
-<h2>Plan, branches and scenarios<span class="count">yours</span>{% if may %}<span class="right"><a class="button primary" href="#new">New scenario</a></span>{% endif %}</h2>
+<h2>Plan, branches and scenarios<span class="count">yours</span>{% if may %}<span class="right">{{ remove_all_button() }}<a class="button primary" href="#new">New scenario</a></span>{% endif %}</h2>
 {% if rows %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}">{{ context_fields() }}{% for f in q_filters if f.on %}<input type="hidden" name="f_{{ f.key }}" value="{{ f.on }}">{% endfor %}{% for f in kind_filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}{% if questions %}<label>Question<select name="q_of" onchange="this.form.submit()"><option value="">all plans</option>{% for x in questions %}<option value="{{ x.id }}" {{ 'selected' if q_of == x.id }}>{{ x.words }} · {{ when(x.asked_at) }}</option>{% endfor %}</select></label>{% endif %}<span class="small muted">{{ plan_rows|length }} of {{ rows|length }}</span></form>
 {% set ncols = 15 if questions else 14 %}
 <table class="plans"><thead><tr><th>Kind</th><th>Plan</th><th>Of</th>{% if questions %}<th>Question</th>{% endif %}<th>Made by</th><th>Refused</th><th>Actuals to</th><th>Consumption copied from</th><th>Dependencies</th><th class="n">Typed</th><th class="n">Changed since pushed</th><th>My plan</th><th>Last pushed into</th><th>Last pushed</th><th></th></tr></thead><tbody>
@@ -66,22 +69,22 @@ PAGE = SR.TABLE + """<h1>My plan<small>your materials plan, its scenarios and th
 <td class="small">{% if r.kind == 'My plan' %}{{ ('since ' ~ when(side.since)) if side.since else 'as read' }}{% elif r.until %}until {{ when(r.until) }}{% endif %}</td>
 <td class="small">{% if r.sent %}{{ r.sent.version|planfull }}{% elif r.kind != 'Branch' %}<span class="muted">never pushed</span>{% endif %}</td>
 <td class="small">{% if r.sent %}{{ when(r.sent.at) }}{% if r.kind == 'My plan' and r.standing_here and r.closed %} · closed with it{% endif %}{% endif %}</td>
-<td class="acts"><a class="button act" href="{{ url_for('plan.material_purchases', purchasing=r.p.id) }}">Open</a>{% if may %}{% if r.kind == 'My plan' %} <a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}#send">Push</a>{% endif %}{% if r.kind != 'Branch' %} <button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('fork-{{ r.p.id }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden)); if (!t.hidden) t.querySelector('input[name=name]').focus()">Fork</button>{% endif %}{% if r.kind == 'Scenario' %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_swap') }}"><input type="hidden" name="plan" value="{{ r.p.id }}"><button class="act" title="{{ r.p.name }} becomes My plan; {{ my.name if my else 'My plan' }} becomes a scenario of yours">Swap in</button></form>{% endif %}{% endif %}{% if r.kind == 'Branch' %} <a class="button act" href="{{ url_for('plan.purchasing_question', q=r.p.run) }}">Review</a>{% endif %}</td></tr>
+<td class="acts"><a class="button act" href="{{ url_for('plan.material_purchases', purchasing=r.p.id) }}">Open</a>{% if may %}{% if r.kind == 'My plan' %} <a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=r.p.id) }}#send">Push</a>{% endif %}{% if r.kind != 'Branch' %} <button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('fork-{{ r.p.id }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden)); if (!t.hidden) t.querySelector('input[name=name]').focus()">Fork</button>{% endif %}{% if r.kind == 'Scenario' %} <form class="inline" method="post" action="{{ url_for('plan.purchasing_swap') }}"><input type="hidden" name="plan" value="{{ r.p.id }}"><button class="act" title="{{ r.p.name }} becomes My plan; {{ my.name if my else 'My plan' }} becomes a scenario of yours">Swap in</button></form>{% endif %}{% endif %}{% if r.kind == 'Branch' %} <a class="button act" href="{{ url_for('plan.purchasing_question', q=r.p.run) }}">Review</a>{% endif %}{{ remove_button(r, '', may) }}</td></tr>
 {% if may and r.kind != 'Branch' %}<tr class="sub" id="fork-{{ r.p.id }}" hidden><td colspan="{{ ncols }}"><form class="row" method="post" action="{{ url_for('plan.purchasing_fork') }}"><input type="hidden" name="plan" value="{{ r.p.id }}"><label>Fork {{ r.p.name }} as a scenario named <input name="name" required size="32"></label> <button class="act">Fork</button><span class="hint">every row it holds and the same copies of what it reads; none of its pushes and none of its steps</span></form></td></tr>{% endif %}{% endfor %}
 </tbody></table>{% else %}<p class="lede">You keep no material plan yet. Make one below — it is your My plan — and it opens on its material balance.</p>{% endif %}
-<p class="hint"><b>My plan</b> is the one plan of yours that is pushed to the main plan. A <b>scenario</b> is a course of your own beside it: worked as My plan is, it may read other copies and another close, and it is never pushed — <b>Swap in</b> makes it My plan, and the plan it replaces becomes a scenario, so the two can still be compared. <b>Fork</b> makes a scenario that is a whole copy of the plan, its rows and the same copies, free from then on. A <b>branch</b> is an agent's response to a question you asked on a plan, listed under that plan while the question is open; you adopt from it by the step on its review. Dependencies is how many of what the plan depends on it holds a copy of, and how many of those have changed at their source since the copy was taken. Typed is the receipts typed in the plan; changed since pushed is how many are new or different since your last push. Pushing puts a copy of My plan into the main plan, and the plan stays here to go on working.</p>
+<p class="hint"><b>My plan</b> is the one plan of yours that is pushed to the main plan. A <b>scenario</b> is a course of your own beside it: worked as My plan is, it may read other copies and another close, and it is never pushed — <b>Swap in</b> makes it My plan, and the plan it replaces becomes a scenario, so the two can still be compared. <b>Fork</b> makes a scenario that is a whole copy of the plan, its rows and the same copies, free from then on. A <b>branch</b> is an agent's response to a question you asked on a plan, listed under that plan while the question is open; you adopt from it by the step on its review. <b>Remove</b> takes a scenario or a branch away whole — its entries, its copies, its History, and a scenario's branches with it — and nothing brings it back; what you adopted from a branch stays in your plan, and your questions and pushes stay on record. My plan is not removed: swap another in first. Dependencies is how many of what the plan depends on it holds a copy of, and how many of those have changed at their source since the copy was taken. Typed is the receipts typed in the plan; changed since pushed is how many are new or different since your last push. Pushing puts a copy of My plan into the main plan, and the plan stays here to go on working.</p>
 
 {% if questions %}<h2 id="questions">Questions asked<span class="count">of an agent, on your plans · read by you alone</span></h2>
 <form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}#questions">{{ context_fields() }}{% if q_of %}<input type="hidden" name="q_of" value="{{ q_of }}">{% endif %}{% for f in q_filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ q_rows|length }} of {{ questions|length }}</span></form>
-<table class="questions"><thead><tr><th>Asked</th><th>Question</th><th>Plan asked on</th><th>Agent</th><th class="n">Responses made</th><th class="n">Refused</th><th class="n">Steps adopted</th><th>How it stands</th><th>Response sent</th><th>Into</th><th>Sent</th><th></th></tr></thead><tbody>
-{% for r in q_rows %}<tr><td class="small">{{ when(r.asked_at) }}</td><td class="says">{{ r.words }}</td><td>{% if r.own_there %}<a href="{{ url_for('plan.purchasing_plans', purchasing=r.plan) }}">{{ r.plan_name }}</a>{% else %}{{ r.plan_name }}{% endif %}</td><td class="small">{{ r.agent_name }}</td><td class="n">{{ r.n_made }}</td><td class="n">{{ r.n_refused }}</td><td class="n">{{ r.n_adopted if r.branched else '' }}</td>
+<table class="questions"><thead><tr><th>Asked</th><th>Question</th><th>Plan asked on</th><th>Agent</th><th class="n">Responses made</th><th class="n">Branches left</th><th class="n">Refused</th><th class="n">Steps adopted</th><th>How it stands</th><th>Response sent</th><th>Into</th><th>Sent</th><th></th></tr></thead><tbody>
+{% for r in q_rows %}<tr><td class="small">{{ when(r.asked_at) }}</td><td class="says">{{ r.words }}</td><td>{% if r.own_there %}<a href="{{ url_for('plan.purchasing_plans', purchasing=r.plan) }}">{{ r.plan_name }}</a>{% else %}{{ r.plan_name }}{% endif %}</td><td class="small">{{ r.agent_name }}</td><td class="n">{{ r.n_made }}</td><td class="n">{{ r.n_left if r.branched else '' }}</td><td class="n">{{ r.n_refused }}</td><td class="n">{{ r.n_adopted if r.branched else '' }}</td>
 <td>{% if r.stands == 'open' %}<b>{{ r.stands_said }}</b>{% else %}{{ r.stands_said }}{% endif %}</td><td>{{ r.last.response if r.last else '' }}</td><td class="small">{{ r.last.version|planfull if r.last else '' }}</td><td class="small">{{ when(r.last.at) if r.last else '' }}</td>
 <td class="acts">{% if r.branched %}<a class="button act" href="{{ url_for('plan.purchasing_question', q=r.id) }}">Review</a>{% else %}<button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('q-{{ r.id }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Responses</button>{% endif %}</td></tr>
-<tr class="sub" id="q-{{ r.id }}" hidden><td colspan="12"><table><thead><tr><th>Response</th><th>Plan</th><th>Step</th><th>Done</th><th>What came back</th><th class="n">Entries since by others</th></tr></thead><tbody>
+<tr class="sub" id="q-{{ r.id }}" hidden><td colspan="13"><table><thead><tr><th>Response</th><th>Plan</th><th>Step</th><th>Done</th><th>What came back</th><th class="n">Entries since by others</th></tr></thead><tbody>
 {% for x in r.rows %}<tr><td>{% if x.first %}<b>{{ x.response }}</b>{% endif %}</td><td>{% if x.first and x.p %}<a href="{{ url_for('plan.purchasing_plans', purchasing=x.p.id) }}">{{ x.p.name }}</a>{% endif %}</td><td class="small">{{ x.step or 'started' }}</td><td class="small">{{ 'yes' if x.ok else 'no' }}</td><td class="small says">{{ x.says }}</td><td class="n">{{ x.worked if x.worked }}</td></tr>{% endfor %}
 </tbody></table>{% if r.earlier %}<table style="margin-top:.8rem"><thead><tr><th>Sent earlier</th><th>Plan</th><th>Into</th><th>Sent</th><th>Note</th></tr></thead><tbody>
 {% for s in r.earlier %}<tr><td>{{ s.response or 'your own plan' }}</td><td><a href="{{ url_for('plan.purchasing_plans', purchasing=s.plan) }}">{{ s.plan_name }}</a></td><td class="small">{{ s.version|planfull }}</td><td class="small">{{ when(s.at) }}</td><td class="small says">{{ s.note }}</td></tr>{% endfor %}
-</tbody></table>{% endif %}</td></tr>{% else %}<tr><td colspan="12" class="muted">No question matches.</td></tr>{% endfor %}
+</tbody></table>{% endif %}</td></tr>{% else %}<tr><td colspan="13" class="muted">No question matches.</td></tr>{% endfor %}
 </tbody></table>
 <p class="hint">A question is what you asked, in your words, kept as you asked it; what answered it is read from the plans the agent made and from what you pushed. It is <b>open</b> until one of its responses, or the plan you asked on, is pushed; asking again on the same plan closes it with <b>nothing taken</b>. A question answered in branches opens to its review, where a step is adopted into your plan; it is settled when your plan is pushed, with the steps adopted then standing as what was taken. Where more than one has been pushed the line says the latest, and the earlier are listed inside it. <b>Entries since by others</b> counts what was entered in a response after the agent stopped, by anyone but the agent: its lines say what the agent did, not what the plan now holds. The responses you did not send stay yours, and nobody else reads them.</p>{% endif %}
 
@@ -185,6 +188,27 @@ table.dep{width:100%} table.dep tr.sub td{border-left:3px solid var(--ink);paddi
 a.drill{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--ink);border-radius:4px;padding:0 .3rem;font-size:.8rem;font-weight:700;line-height:1.35} a.drill:hover{background:var(--ink);color:#fff} .moved{display:inline-block;border:1px solid var(--ink);border-radius:999px;padding:0 .55rem;font-size:.8rem;font-weight:700;white-space:nowrap} .latest{color:var(--muted);font-size:.85rem}
 table.plans tr.branch td:nth-child(2){padding-left:1.4rem} table.plans tr.sub td{border-left:3px solid var(--ink);background:rgba(0,0,0,.03)} table.plans tr.sub form{margin:0;align-items:center} table.plans td:nth-child(2){min-width:13rem} table.plans td:nth-last-child(2){min-width:10rem} table.plans td.says{min-width:12rem} table.questions td.says{min-width:20rem} table.plans td.acts{white-space:normal} table.plans .button.act{margin-bottom:.2rem} table.plans th,table.questions th{white-space:normal;vertical-align:bottom} table.questions td{vertical-align:top}</style>
 {% if questions %}<style>html main,html.side-closed main{max-width:none}main>p.hint{max-width:62rem}</style>{% endif %}"""
+
+
+def _remove_says(p: dict, kind: str) -> str:
+    """What Remove says before it is done (#432 (f)): the plan's name, how many entries and steps it holds, how many branches
+    go with it, and that nothing brings it back."""
+    e, n = W.entries(p["id"]), len(W.history(p["id"])["steps"])
+    b = len(W.branches_of(p["id"])) if kind == W.SCENARIO else 0
+    return (f"Remove {p['name']}? It holds {e} entr{'ies' if e != 1 else 'y'} and {n} step{'s' if n != 1 else ''}"
+            + (f", and its {b} branch{'es go' if b != 1 else ' goes'} with it" if b else "") + ". Nothing brings it back.")
+
+
+def _remove_all_says(who: str, side: dict) -> str:
+    """What Remove all says before it is done (#432 (f)): the counts, what stays, and that nothing brings them back."""
+    every = W.plans(who, branches=True)
+    sc = sum(1 for p in every if not p.get("branch_of") and p["id"] != side["my_plan"])
+    br = sum(1 for p in every if p.get("branch_of"))
+    my = W.plan(side["my_plan"])
+    if not (sc or br) or not my:
+        return ""
+    return (f"Remove all {sc} scenario{'s' if sc != 1 else ''} and {br} branch{'es' if br != 1 else ''} of yours? "
+            f"My plan, {my['name']}, stays as it stands, with its History. Nothing brings them back.")
 
 
 def _pull_doubt(pid: str, plant: str) -> str:
@@ -362,7 +386,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             there = standing.get(s["version"]) if s else None
             kind = W.kind_of(p, side)
             of = ((W.plan(p["branch_of"]) or {}).get("name") or "") if kind == W.BRANCH else (p.get("made_from") or "nothing copied")
-            return {"p": p, "kind": kind, "of": of, "until": W.until(side, p["id"]),
+            return {"p": p, "kind": kind, "of": of, "until": W.until(side, p["id"]), "remove_says": _remove_says(p, kind) if kind != W.MY_PLAN else "",
                     "reads": rd, "sources": sorted({c["source"] for c in got}), "taken": sorted({c["taken_at"] for c in got}),
                     "received": len(got) + (3 if rd["structures"] else 0), "inputs": len(cons) + 3, "missing": [pl for pl, c in cons.items() if not c],
                     "typed": len(W.typed(p["id"])), "changed": len(W.changed(p["id"])), "sent": s, "moved": moved,
@@ -442,6 +466,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     standing=standing, n_standing=sum(1 for s in standing.values() if s.get("owner") == who),
                     n_changed=top["changed"] if top else 0, n_scenarios=sum(1 for r in rows if r["kind"] == W.SCENARIO),
                     n_branches=sum(1 for r in rows if r["kind"] == W.BRANCH), side=side, my=top["p"] if top else None,
+                    remove_all_says=_remove_all_says(who, side),
                     chosen_kind=W.kind_of(chosen, side) if chosen else None, kind_filters=kind_pick["filters"],
                     view=view if view in standing else None, viewing=standing.get(view) if view else None,
                     may=reads.entering(who, PLAN_FACTS)["ok"], start=start, new_name=f"{start_name} — scenario" if start_name else "",
@@ -483,12 +508,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 x["branch_name"] = (x["branch"] or {}).get("name") or x["response"]
                 x["step_says"] = "in step" if x["in_step"] else "out of step"
             seen = set()
-            for x in rows:                                 # the branch's own act offered once, on its first row
+            for x in rows:                                 # the branch's own acts offered once, on its first row
                 x["first"] = x["response"] not in seen
                 seen.add(x["response"])
+                x["row"] = {"p": x["branch"], "kind": W.BRANCH, "remove_says": _remove_says(x["branch"], W.BRANCH)} if x["branch"] and x["first"] else None
             picked = one_table.pick(rows, [("response", "Response"), ("how", "How the step stands")], request.args)
             return page(QUESTION_PAGE, title="A question asked", active="my_plans", r=r, rows=picked["rows"], filters=picked["filters"], shown=picked["shown"],
-                        of_all=picked["of_all"], when=when, last=session.last if isinstance(session.last, dict) and session.last.get("act") in ("plan.adopt",) else None)
+                        of_all=picked["of_all"], when=when, last=session.last if isinstance(session.last, dict) and session.last.get("act") in ("plan.adopt", "plan.remove", "plan.fork") else None)
         except Busy as e:
             return busy("A question asked", e)
 
@@ -523,6 +549,28 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if not done and src and src.get("branch_of"):
             return redirect(url_for("plan.purchasing_question", q=src.get("run")))
         return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if done else None))
+
+    @bp.post("/purchasing/remove")
+    def purchasing_remove():
+        """Remove, on a scenario or a branch (#432 (a), (b), (h)): one act, one receipt — a line for each plan that went."""
+        who = who_fn(); p = W.plan(request.form.get("plan")); back = request.form.get("back") or ""
+        checks, done = plan_acts.remove(who, p)
+        session.last = receipts.write("plan.remove", who, f"{p['name'] if p else 'no plan'} removed", checks, done)
+        gone = [c["says"].split(":")[0] for c in checks if c["check"].startswith("removed")]
+        session.say(("removed: " + "; ".join(gone) + " — nothing brings it back") if done else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
+        if back and any(x["id"] == back for x in questions.asked_by(who)):
+            return redirect(url_for("plan.purchasing_question", q=back))
+        return redirect(url_for("plan.purchasing_plans"))
+
+    @bp.post("/purchasing/remove_all")
+    def purchasing_remove_all():
+        """Remove all scenarios and branches (#432 (e)): one act, one receipt — My plan left as it stands."""
+        who = who_fn()
+        checks, done = plan_acts.remove_all(who)
+        session.last = receipts.write("plan.remove_all", who, "every scenario and branch", checks, done)
+        n = sum(1 for c in checks if c["check"].startswith("removed"))
+        session.say(f"removed {n} plan{'s' if n != 1 else ''} — My plan stands as it was" if done else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
+        return redirect(url_for("plan.purchasing_plans"))
 
     @bp.post("/purchasing/swap")
     def purchasing_swap():
