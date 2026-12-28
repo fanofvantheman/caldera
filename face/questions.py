@@ -168,10 +168,10 @@ def read(who: str, plans: list[dict]) -> list[dict]:
         own = next((p for p in plans if p["id"] == r["plan"]), None)
         later = min((x["asked_at"] for x in qs if x["plan"] == r["plan"] and x["id"] > r["id"]), default=None)
         pushes = [{**s, "plan": pid, "plan_name": p["name"], "response": named.get(pid) or p["name"], "own": False}
-                  for pid, p in made.items() for s in W.pushes(pid, who)]
+                  for pid, p in made.items() for s in W.pushes(pid, who) if not s.get("cut")]
         # the plan asked on answers this question until it is asked on again; from then its pushes answer the later one
         pushes += [{**s, "plan": r["plan"], "plan_name": r["plan_name"], "response": "", "own": True}
-                   for s in W.pushes(r["plan"], who) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
+                   for s in W.pushes(r["plan"], who) if not s.get("cut") and s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
         pushes.sort(key=lambda s: s["at"])
         last = pushes[-1] if pushes else None
         stands = ("own" if last["own"] else "sent") if last else "nothing" if later else "removed" if r["plan"] in gone else "open"
@@ -205,7 +205,7 @@ def _branched(r: dict, qs: list[dict], made: dict, every: dict, gone: dict | Non
     own = every.get(r["plan"])
     later = min((x["asked_at"] for x in qs if x["plan"] == r["plan"] and x["id"] > r["id"]), default=None)
     pushes = [{**s, "plan": r["plan"], "plan_name": r["plan_name"], "response": "", "own": True}
-              for s in W.pushes(r["plan"], r["asked_by"]) if s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
+              for s in W.pushes(r["plan"], r["asked_by"]) if not s.get("cut") and s["at"] >= r["ended_at"] and (later is None or s["at"] < later)]
     pushes.sort(key=lambda s: s["at"])
     first = pushes[0] if pushes else None
     ids = set(made) | set(gone)

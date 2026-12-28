@@ -33,6 +33,8 @@ from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
+from markupsafe import Markup
+
 from .one_table import BAR, pick
 
 FACT_ACT_COLUMNS = ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent", "process"]
@@ -206,6 +208,7 @@ def saved(who: str, version: str, fact: str, member: str | None = None, reason: 
 
 PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what each owner has pushed, and each review closed</small></h1>
 <p class="hint">Each fact stands in the plan as its owner last pushed it, at the grain of ownership — all of what a role owns of it goes together. <b>Published</b>: pushed, read and worked against by everyone. <b>Approved</b>: its review is closed, which approves everything in it as it stands, pushed or not. A closed review is final — nothing in it is pushed or saved again — until it is reopened, whole. A fact worked from others has no acts of its own and shows the lowest state of what it is worked from. A register that is one across every plan is pushed into none: it reads published in each plan named before its last push, and approved where that plan's review is closed — and while it is closed in any open plan, it is not saved.</p>
+{{ cut_card }}
 {% if chosen %}<div class="card" id="act"><b>{{ chosen.review_name }}</b> — {% if chosen.state == 'closed' %}<span class="state">closed</span> {{ when(chosen.closed_at) }} by {{ chosen.closed_by }}{% else %}open{% if chosen.reopened_at %} · reopened {{ when(chosen.reopened_at) }} by {{ chosen.reopened_by }} — “{{ chosen.reopened_why }}”{% endif %}{% endif %} · {{ chosen.n_pushed }} of {{ chosen.n_acted }} pushed in this plan{% if chosen.rests_name %} · rests on the {{ chosen.rests_name|lower }}, {{ chosen.rests_state }}{% endif %}
 {% if is_open and chosen.state == 'open' and may_close %} <a class="button act" href="{{ url_for('plan.reviews', review=chosen.review, confirm='close', via=via) }}#act">Close…</a>{% endif %}
 {% if is_open and chosen.state == 'closed' and may_reopen %} <a class="button act" href="{{ url_for('plan.reviews', review=chosen.review, confirm='reopen', via=via) }}#act">Reopen…</a>{% endif %}
@@ -227,11 +230,12 @@ PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what eac
 <p class="hint">{{ again_legend }} <b>Upstream change</b>: something this depends on was pushed after it was last pushed here — hover or focus the mark to see what, and when. The figure stands and nothing is worked again; its owner pushing it again, changed or not, takes the mark away.</p>
 {% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{{ moved_html }}
 <style>.state.approved{font-weight:600}.state.not-yet-pushed{color:var(--muted)}</style>"""
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
-    from . import overrides, reads
+    from . import cuts, overrides, reads
 
     def version_of() -> str:
         return ctx_fn().get("version") or reads.default_version()
@@ -276,7 +280,19 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                      if chosen and r["review"] == chosen["review"] and r["worked"] == "pushed" and not r["pushed_at"]]
             falls = [y["review_name"] for y in _resting(revs, chosen["review"]) if y["state"] == "closed"] if chosen else []
             kept = pick(rows, [("review_name", "review"), ("fact_name", "fact"), ("place_name", "place"), ("state", "state"), ("upstream", "upstream change")], request.args)
-            return page(PAGE, title="Reviews", active="reviews" if process == "ibp" else "fp_reviews", width="none", version=version, via=via,
+            cut, moved, moved_rows, moved_filters = None, None, [], []          # the cut, on the IBP plan's Reviews (#442 (b), (h))
+            if process == "ibp":
+                cut = cuts.banner(version)
+                moved = cuts.moved_since(version)
+                moved_filters = [{"key": k, "label": lab, "on": request.args.get(k) or "", "options": sorted({r[col] for r in moved["rows"]})}
+                                 for k, lab, col in (("m_fact", "Fact", "fact_name"), ("m_place", "Place", "place_name"), ("m_moved", "What moved", "moved"))]
+                moved_rows = [r for r in moved["rows"] if all(not f["on"] or r[c] == f["on"] for f, c in zip(moved_filters, ("fact_name", "place_name", "moved")))]
+            from flask import render_template_string
+            cut_card = Markup(render_template_string(cuts.CARD, cut=cut, may_cut=bool(reads.prepares(who, cuts.FACT)) and v.get("status") == "open",
+                                              cut_back=url_for("plan.reviews", via=via or None) + "#cut", cwhen=cuts.when, mine_lines=[])) if cut else ""
+            moved_html = Markup(render_template_string(cuts.MOVED, moved=moved, moved_rows=moved_rows, moved_filters=moved_filters, cwhen=cuts.when,
+                                                keep_args=[(k, v_) for k, v_ in request.args.items() if not k.startswith("m_")])) if moved else ""
+            return page(PAGE, title="Reviews", cut_card=cut_card, moved_html=moved_html, active="reviews" if process == "ibp" else "fp_reviews", width="none", version=version, via=via,
                         process_name=proc.get("process_name", ""), reviews=revs, chosen=chosen, confirm=confirm, never=never, falls=falls,
                         is_open=v.get("status") == "open", may_close=bool(reads.prepares(who, proc.get("close_fact") or "")),
                         may_reopen=bool(reads.prepares(who, proc.get("reopen_fact") or "")),

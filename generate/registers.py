@@ -403,6 +403,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "financial_review_close": {"FINANCIAL_PLANNER": "prepare"}, "financial_review_reopen": {"FINANCIAL_PLANNER": "prepare"},
     # who sets the business's guide for a response (ambiguity #440 (b)): the IBP manager, who sets up the process's roles — a placeholder
     "ibp_response_guide": {"IBP_MANAGER": "prepare"},
+    "ibp_cut": {"IBP_MANAGER": "prepare"},          # who calls a cut of the IBP plan (ambiguity #442 (a)): the IBP manager, with the closing of reviews — a placeholder
     "profit_steered_by": {"FINANCIAL_PLANNER": "prepare"},      # who prepares the definitions of profit (ambiguity #425 (h)): the story's
 
     # what a gap costs, as facts of the object it is on: who prepares one answers for it (ambiguity #345)

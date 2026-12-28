@@ -99,6 +99,7 @@ PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open
 
 
 PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_says %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_remove_all') }}" onsubmit='return confirm({{ remove_all_says|tojson }})' style="margin-right:.6rem"><button class="act" title="{{ remove_all_says }}">Remove all scenarios and branches</button></form>{% endif %}{% endmacro %}<h1>My plan<small>your materials plan, its scenarios and the branches an agent made · what each depends on · what you have pushed to the main plan</small></h1>
+{{ cut_card }}
 <div class="cards">
 <div class="card stat"><span>Scenarios</span><b>{{ n_scenarios }}</b><div class="small muted">yours, beside My plan</div></div>
 <div class="card stat"><span>Branches</span><b>{{ n_branches }}</b><div class="small muted">of questions still open</div></div>
@@ -250,6 +251,21 @@ def _remove_says(p: dict, kind: str) -> str:
     b = len(W.branches_of(p["id"])) if kind == W.SCENARIO else 0
     return (f"Remove {p['name']}? It holds {e} entr{'ies' if e != 1 else 'y'} and {n} step{'s' if n != 1 else ''}"
             + (f", and its {b} branch{'es go' if b != 1 else ' goes'} with it" if b else "") + ". Nothing brings it back.")
+
+
+def _cut_card(who: str, my: dict | None):
+    """The cut on the IBP plan My plan reads, as every holder sees it (#442 (b)): the one announced or due, the last taken and
+    what it did with this person's plan. Its acts are on Reviews."""
+    from flask import render_template_string
+    from markupsafe import Markup
+    from . import cuts
+    if not my:
+        return ""
+    cut = cuts.banner(levers.source(my))
+    if not cut:
+        return ""
+    mine = [x for x in (cut.get("last") or {}).get("lines") or [] if x["holder"] == who]
+    return Markup(render_template_string(cuts.CARD, cut=cut, may_cut=False, cut_back="", cwhen=cuts.when, mine_lines=mine))
 
 
 def _lever_rows(r: dict, lev: dict, about: dict) -> list[dict]:
@@ -562,7 +578,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     asked=asked, asked_of_me=asked_of_me, answerable=lambda r: W.sources(r["actuals_to"]),
                     pn=lambda codes, sep: sep.join(plants.get(c, c) for c in codes), key_plants=W.key_plants(), sheet_columns=W.sheet_columns(), per=per, when=when,
                     agent=agent.offered(who), questions=qs, words_of={x["id"]: x["words"] for x in qs}, q_of=q_of, q_rows=q_pick["rows"], q_filters=q_pick["filters"],
-                    plan_rows=plan_rows, **ctx)
+                    plan_rows=plan_rows, cut_card=_cut_card(who, top["p"] if top else None), **ctx)
 
     @bp.get("/purchasing")
     def purchasing_plans():

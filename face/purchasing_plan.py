@@ -2058,11 +2058,22 @@ def against(pid: str) -> dict | None:
     return sent(pid)
 
 
+def digest(pid: str) -> str:
+    """The plan's own files as they stand, as one digest — what *unchanged since its last push* is read against at a cut
+    (ambiguity #442 (e))."""
+    import hashlib
+    h = hashlib.sha256()
+    root = _plans_dir() / pid
+    for f in sorted(x for x in root.rglob("*") if x.is_file()) if root.is_dir() else []:
+        h.update(str(f.relative_to(root)).encode()); h.update(f.read_bytes())
+    return h.hexdigest()
+
+
 def record_push(p: dict, this: dict, carried: dict) -> None:
-    """A push added to its keeper's record: into which IBP plan, when, its note, which plan was My plan — and what it carried,
-    kept as the side's last."""
+    """A push added to its keeper's record: into which IBP plan, when, its note, which plan was My plan, the plan's files as
+    one digest — and what it carried, kept as the side's last."""
     d = side(p["owner"])
-    d["pushes"] = (d.get("pushes") or []) + [{**this, "plan": p["id"], "plan_name": p["name"]}]
+    d["pushes"] = (d.get("pushes") or []) + [{**this, "plan": p["id"], "plan_name": p["name"], "digest": digest(p["id"])}]
     d["last"] = {"plan": p["id"], "at": this["at"], "version": this["version"], **{k: carried.get(k) or [] for k in CARRIED}}
     _write_side(d)
 
@@ -2078,12 +2089,14 @@ def changed(pid: str) -> list[dict]:
 
 
 def send(version: str, rows: list[dict], source: str, who: str, p: dict | None = None, note: str = "",
-         pick: list[tuple[str, str]] | None = None) -> tuple[list[dict], bool, dict]:
+         pick: list[tuple[str, str]] | None = None, by: str | None = None, at_cut: int | None = None) -> tuple[list[dict], bool, dict]:
     """A push into an IBP plan, at the grain of ownership (ambiguity #377 (c)): checked, and if it holds, each fact the sender
     prepares — at each place they prepare it, or those picked — replaces whole what stood there for that fact at that place;
     a receipt standing in that piece and absent from the push is gone, and nothing else moves. Each piece pushed is an act
     of its own (`reviews.pushed`). `source` is a plan's name or "a spreadsheet". Returns the checks, whether it was placed,
-    and the copy now standing (or what was refused)."""
+    and the copy now standing (or what was refused). At a cut (ambiguity #442 (d), (f)) the push is the holder's own, checked
+    as theirs (`who`), and entered by whoever took the cut (`by`), naming the cut (`at_cut`); it joins the holder's pushes."""
+    by = by or who
     from . import reads
     if p and p.get("branch_of"):                       # a branch is never pushed (#430 (b))
         return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a branch the agent made — never pushed: adopt a step from it, or fork it as a scenario of your own"}], False, {"receipts": []}
@@ -2229,26 +2242,26 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         if done or left:
             checks.append({"check": "expected supply", "ok": True, "flag": bool(left), "says": "; ".join(done + [("left out: " + x) for x in left])})
     now = dt.datetime.now()
-    meta = {"plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None, "by": who, "at": now.isoformat(timespec="seconds"),
+    meta = {"plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None, "by": by, "at": now.isoformat(timespec="seconds"),
             "made_against": ({"actuals_to": p["actuals_to"], "copies": [c for c in reads_of(p)["consumption"].values() if c]} if p else None)}
     if placed:
         if not published(version):          # the stages after supply keep what stood until supply is published (point 13)
-            publish(version, who, "as it stood before the first push")
-        _cut_old(version, who)
+            publish(version, by, "as it stood before the first push")
+        _cut_old(version, by)
         for f in {f for f, pl in go if pl}:
-            _cut_whole(version, f, who)                  # a fact now held a plant at a time, standing for the whole from before (#388 (b))
+            _cut_whole(version, f, by)                   # a fact now held a plant at a time, standing for the whole from before (#388 (b))
         stamp = now.strftime("%Y%m%d-%H%M%S-%f")
         from . import supply_requests as SR
         market_before = SR.planned_in(version) if any(f == "purchases_open_market" for f, _ in go) else None
         for (fact, place), rows in sorted(go.items(), key=lambda kv: (PIECE_FACTS.index(kv[0][0]), kv[0][1])):
-            _place_piece(version, fact, place, {**meta, **rows, "dropped": dropped}, who, stamp)
-            reviews.pushed(version, fact, place, who, f"from {source}" + (f" — {note}" if note else ""), stamp)
+            _place_piece(version, fact, place, {**meta, **rows, "dropped": dropped}, by, stamp)
+            reviews.pushed(version, fact, place, by, f"from {source}" + (f" — {note}" if note else ""), stamp)
         if market_before is not None:                    # each open-market amount the push changed, kept with what it was (#391, corrected (i))
-            SR.record_changes(version, market_before, who)
+            SR.record_changes(version, market_before, by)
         if p and any(f == "material_transfers" for f, _ in go):
             carry_freight(p["id"])                      # freight the plan kept before it left there, onto what now stands (#377 (c))
         if p:
-            this = {"version": version, "at": meta["at"], "by": who, "note": note}
+            this = {"version": version, "at": meta["at"], "by": by, "note": note, **({"cut": at_cut} if at_cut else {})}
             record_push(p, this, {"receipts": taken, "transfers": moved, "bills": held, "allocations": given,
                                   "requirements": [r for r in needs if (REQ_FACT, r["plant_code"]) in go], "pieces": [list(k) for k in sorted(go)]})
     copy = standing(version) if placed else {"version": version, "receipts": [r for k, x in go.items() for r in x["receipts"]], **meta}

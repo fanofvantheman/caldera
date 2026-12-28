@@ -124,7 +124,9 @@ WITH t AS (SELECT * FROM (VALUES
   -- administrative (ambiguity #425 (b)): the business's definitions of profit, and the one it steers by
   ('profit_steered_by',        'Profit steered by',                     'administrative', NULL, 97, 'financial', NULL),
   -- administrative (ambiguity #440 (b)): the business's guide for a response, read by an agent and held loosely
-  ('ibp_response_guide',       'Guide for a response',                  'administrative', NULL, 98, 'ibp', NULL)
+  ('ibp_response_guide',       'Guide for a response',                  'administrative', NULL, 98, 'ibp', NULL),
+  -- administrative (ambiguity #442 (a)): who calls a cut of the IBP plan, announces it and takes it
+  ('ibp_cut',                  'Calling a cut',                         'administrative', NULL, 99, 'ibp', NULL)
 ) AS t (fact, fact_name, kind, right_verb, ord, process, function)),
 s AS (SELECT * FROM (VALUES
   ('baseline_volume',          'atomic', NULL, NULL, NULL, NULL, 'The cases each customer would buy of each product in each period with nothing planned on top: the forecasting system''s run for the accounts it sends, our own calculation from history for the rest.'),
@@ -183,7 +185,8 @@ s AS (SELECT * FROM (VALUES
   ('financial_review_close',   'set_up', 'none', 'none', NULL, NULL, 'Who closes the finance review, which approves everything in it.'),
   ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.'),
   ('profit_steered_by',        'set_up', 'none', 'none', NULL, NULL, 'The definitions of profit the business declares — each the statement lines it takes in — and the one it steers by.'),
-  ('ibp_response_guide',       'set_up', 'none', 'none', NULL, NULL, 'The business''s standing preference among responses to a gap: short statements in its own words, in an order — a guide an agent reads and follows or departs from, never a rule.')
+  ('ibp_response_guide',       'set_up', 'none', 'none', NULL, NULL, 'The business''s standing preference among responses to a gap: short statements in its own words, in an order — a guide an agent reads and follows or departs from, never a rule.'),
+  ('ibp_cut',                  'set_up', 'none', 'none', NULL, NULL, 'Who calls a cut of an IBP plan: announces its moment, moves or withdraws it, and takes it — every holder''s plan pushed as it stands then.')
 ) AS s (fact, category, physical, financial, valued_in, gap_kind, says)),
 -- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers

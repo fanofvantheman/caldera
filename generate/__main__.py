@@ -220,6 +220,8 @@ def main() -> None:
     # what is written on a review page at each copy (ambiguity #409 (f)): none until a planner writes some
     header_only(Path(args.out) / "plan" / "reg_page_commentary.csv", ["act_id", "version_id", "page", "member", "words", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_review_act.csv", ["act_id", "version_id", "review", "act", "reason", "entered_by", "entered_at", "by_agent"])
+    # a cut of an IBP plan announced, moved, withdrawn or taken (ambiguity #442 (b)): nothing announced as set up
+    header_only(Path(args.out) / "plan" / "reg_cut.csv", ["act_id", "act", "version_id", "moment", "note", "reason", "cut_no", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_transfer_freight.csv", ["act_id", "version_id", "input_code", "from_plant", "to_plant", "period", "amount",
                                                                        "entered_by", "entered_at"])
     # the allocation of supply standing in an IBP plan, pushed from a purchasing plan (ambiguity #302 (e)): none until one is

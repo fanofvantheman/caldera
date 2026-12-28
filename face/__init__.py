@@ -193,7 +193,7 @@ PROCESSES = [
                 Tab("version_history", "Change history", "plan.change_history", verbs=VERSION_VERBS + ["read.plan"], uses=("version",))]),
             Section("workflow", "Workflow", "plan.workflow", uses=("version",), verbs=["demand.plan.submit", "review.demand.close", "read.plan"]),
             # what each owner has pushed, each review closed and reopened (ambiguity #377 (h)): read by everyone in the plan
-            Section("reviews", "Reviews", "plan.reviews", uses=("version",), verbs=facts("ibp_review_close", "ibp_review_reopen") + READ),
+            Section("reviews", "Reviews", "plan.reviews", uses=("version",), verbs=facts("ibp_review_close", "ibp_review_reopen", "ibp_cut") + READ),
             Section("review", "Management review", RUNG, {"slug": "review"}, verbs=["review.mbr.close", "decision.accept", "decision.record", "read.proof"]),
         ]),
     ]),

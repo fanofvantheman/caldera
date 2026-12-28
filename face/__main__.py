@@ -33,6 +33,7 @@ from . import fact_library
 from . import dimensions
 from . import profit
 from . import agent_told
+from . import cuts
 from . import whose
 from . import why_moved
 from . import exposure
@@ -3039,6 +3040,7 @@ dimensions.register(plan, _page, _who, _busy, session)
 whose.register(plan, _page, _busy)      # what is the model's and what is the business's (ambiguity #427)
 profit.register(plan, _page, _who, _busy, session, _run_plan, SCOPED)      # the definitions of profit (ambiguity #425)
 agent_told.register(plan, _page, _who, _busy, session, _run_plan, SCOPED)      # what an agent is told (ambiguity #440 (e))
+cuts.register(plan, _page, _who, _busy, session, _run_plan, SCOPED)      # the cut (ambiguity #442)
 why_moved.register(plan, _page, _who, _ctx, _busy, session, roles)
 graph.register(plan, _page, _who, _ctx, _busy, session, roles)
 exposure.register(plan, _page, _who, _ctx, _busy, session, roles)
