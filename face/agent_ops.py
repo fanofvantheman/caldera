@@ -1,8 +1,9 @@
 """What a model answering for an agent is handed (ambiguity #434 (d)–(g)): four readings and five acts, declared by the build,
 and the words that open the conversation. The loop that drives the model over them is the chassis's (`chassis.agent`).
 
-**Readings** — each returns the build's own rows, and each is let through by the test that lists, to the agent's principal,
-the page showing the same thing (`face.opens`, the menu's own test, written once):
+**Readings** — each returns the build's own rows, and each is let through by the test that lists, to the person who asked,
+the page showing the same thing (`face.opens`, the menu's own test, written once): an agent sees what the person it answers
+would, and acts as its own role allows (ambiguity #435):
 
   read_plan       the plants the plan buys for, its periods, the key materials at each plant, what the agent's role
                   prepares and where, the acts it is handed, the responses made and what is left of the ceiling
@@ -47,7 +48,8 @@ their plan and adopt from it step by step. You never change the person's plan it
 How the work goes:
 - Read before you act. The plan reading gives the plants, the periods, the key materials at each plant, what your role \
 prepares and where, the acts you are handed and what is left of the ceiling. The other readings give one material's balance \
-at one plant, the sources of a material at a plant, and the bills available at a plant.
+at one plant, the sources of a material at a plant, and the bills available at a plant. You read what the person who asked \
+could open; you act as your own role allows, which may be less.
 - start_response makes a response. Give it a short name (at most {name_most} characters) and one line on what it trades \
 (at most {line_most} characters). Then act on it by its number.
 - Every act is checked as the person's own would be. An act your role does not reach, or that the plan does not allow, is \
@@ -100,8 +102,8 @@ class Answering:
         return W.plan(r["plan"]) or Refused(f"response {n} is no longer there")
 
     def _opens(self, endpoint: str) -> Refused | None:
-        ok, label = opens(endpoint, self.agent)
-        return None if ok else Refused(f"{label} is not listed to {self.agent} — a reading reaches what that page would show its role, and its role does not reach that page")
+        ok, label = opens(endpoint, self.who)                 # the person's sight, not the agent's own (ambiguity #435)
+        return None if ok else Refused(f"{label} is not listed to the person who asked — a reading reaches what that page would show them, and no further")
 
     def _read(self, name: str, asked: dict, endpoint: str, fn) -> object:
         """A reading: checked as its page is, done, and kept with the question whole."""

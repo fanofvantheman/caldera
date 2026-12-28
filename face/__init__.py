@@ -411,8 +411,8 @@ def held_of(who: str | None) -> set[str]:
 
 def opens(endpoint: str, who: str | None) -> tuple[bool, str]:
     """Whether the menu lists the page at `endpoint` to `who`, and the entry said — the menu's own test, the entry's verbs
-    against what the person holds (`held_of`), written once: a reading of what a page shows asks this of its principal and
-    reaches no further than the page would (ambiguity #434 (d))."""
+    against what the person holds (`held_of`), written once: a reading of what a page shows asks this of the person
+    it is made for and reaches no further than the page would (ambiguity #434 (d), #435)."""
     held = held_of(who)
     hit = [(label, e) for label, e in _entries() if e.endpoint == endpoint and not getattr(e, "args", None)]
     if not hit:
