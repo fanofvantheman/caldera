@@ -54,6 +54,16 @@ QUESTION_PAGE = REMOVE + """<h1>A question asked<small>{% if r %}{{ r.words }} �
 {% for x in lev.disturbs %}<tr><td>{{ x.response }}</td><td class="n">{{ x['bills held in use'] }}</td><td class="n">{{ x['transfers'] }}</td><td class="n">{{ x['purchases planned'] }}</td><td class="n">{{ x['sources kept'] }}</td><td class="n">{{ x.products }}</td><td class="n">{{ x.plants }}</td><td class="n">{{ x.periods }}</td><td class="n">{{ x.suppliers }}</td><td class="says small">{{ x.owners|join('; ') or 'none' }}</td></tr>{% endfor %}
 </tbody></table></div>
 <p class="hint">Steps by kind from the response's History; products, plants, periods and suppliers from its rows that differ from the plan asked on; the other owners are the roles owning a fact it changes, where it changes it, and whoever must buy what it leaves short — less the roles you hold.</p>{% endif %}{% endif %}
+{% if rec %}<p class="lede small"><b>The agent recommends {{ rec.name }}</b> — in its own words: {{ rec.why }} <span class="muted">It gives up: {{ rec.gives_up }}</span></p>{% endif %}
+{% if lever_rows %}<h2 id="kinds">The levers<span class="count">each kind of lever · which responses pull it · the agent's line on it</span></h2>
+<div class="scroll"><table class="kinds"><thead><tr><th>Lever</th><th>Pulled by</th><th>The agent said</th><th>Why, in its words</th><th>Whose, in its words</th><th>What the build has for it here{% if about_name %} — {{ about_name }}{% endif %}</th></tr></thead><tbody>
+{% for x in lever_rows %}<tr><td>{{ x.lever }}{% if x.own %} <span class="muted small">(named by the agent)</span>{% endif %}</td><td class="small">{{ x.pulled_by|join('; ') }}</td><td class="small">{{ x.said }}</td><td class="says small">{{ x.why }}</td><td class="small">{{ x.whose }}</td><td class="says small">{{ x.here }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">A kind of lever is pulled by the responses that say they pull it; a kind no response pulls carries the agent's line — ruled out, another role's, or could not be read — or reads <i>not said</i>. What the build has is the acts this business holds under each kind for a shortage.</p>{% endif %}
+{% if unseen %}<h2 id="unseen">What the agent could not see<span class="count">{{ unseen|length }} limit{{ 's' if unseen|length != 1 }} · in its own words</span></h2>
+<div class="scroll"><table class="unseen"><thead><tr><th>Limit</th><th>What it saw</th><th>The low end</th><th>The high end</th><th>Whose fact it is</th></tr></thead><tbody>
+{% for x in unseen %}<tr><td class="says small">{{ x.limit }}</td><td class="says small">{{ x.saw }}</td><td class="small">{{ x.low_end }}</td><td class="small">{{ x.high_end }}</td><td class="small">{{ x.whose }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
 {% if prof and prof.cols %}<h2 id="profile">Profile<span class="count">each response beside the plan asked on · every figure the plan's own</span></h2>
 <div class="scroll"><table class="profile"><thead><tr><th>Measure</th><th>Material</th><th>Plant</th><th>Period</th>{% for c in prof.cols %}<th class="n" title="{{ 'the plan asked on' if c.kind == 'asked on' else 'a response, a branch of it' }}">{{ c.name }}{% if c.kind == 'asked on' %} (asked on){% endif %}</th>{% endfor %}</tr></thead><tbody>
 {% for x in prof_rows %}<tr><td>{{ x.measure }}</td><td class="small">{{ names.get(x.material, x.material) }}</td><td class="small">{{ plants.get(x.plant, x.plant) }}</td><td class="small">{{ per(x.period) }}</td>{% for v in x.v %}<td class="n">{{ '' if v is none else '{:,.0f}'.format(v) }}</td>{% endfor %}</tr>{% endfor %}
@@ -81,7 +91,7 @@ QUESTION_PAGE = REMOVE + """<h1>A question asked<small>{% if r %}{{ r.words }} �
 <p><button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('told-text'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Show the instructions</button></p>
 <pre id="told-text" class="small" hidden style="white-space:pre-wrap;max-height:28rem;overflow:auto">{{ r.instructions }}</pre>
 <p class="hint">The instructions sent to the model with this question, word for word, ahead of your own words: how the work goes, the kinds of lever a planner has, and what a good answer has. They name no material, plant, source or bill; those it meets by reading.</p>{% endif %}
-<style>table.review td.says,table.read td.says,table.disturbs td.says{min-width:20rem} table.review th,table.read th,table.profile th,table.levers th,table.left th,table.disturbs th{white-space:normal;vertical-align:bottom} table.review td,table.read td{vertical-align:top}</style>
+<style>table.review td.says,table.read td.says,table.disturbs td.says,table.kinds td.says,table.unseen td.says{min-width:20rem} table.review th,table.read th,table.profile th,table.levers th,table.left th,table.disturbs th,table.kinds th,table.unseen th{white-space:normal;vertical-align:bottom} table.review td,table.read td{vertical-align:top}</style>
 {% else %}<p class="lede">No question of yours by that name. <a href="{{ url_for('plan.purchasing_plans') }}#questions">My plan</a> lists the questions you asked.</p>{% endif %}"""
 
 PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")     # the facts a purchasing plan holds (ambiguity #297)
@@ -239,6 +249,36 @@ def _remove_says(p: dict, kind: str) -> str:
     b = len(W.branches_of(p["id"])) if kind == W.SCENARIO else 0
     return (f"Remove {p['name']}? It holds {e} entr{'ies' if e != 1 else 'y'} and {n} step{'s' if n != 1 else ''}"
             + (f", and its {b} branch{'es go' if b != 1 else ' goes'} with it" if b else "") + ". Nothing brings it back.")
+
+
+def _lever_rows(r: dict, lev: dict, about: dict) -> list[dict]:
+    """The levers of a question (ambiguity #439 (h)): a row a kind of lever in the register, and any the agent named beside
+    them — which responses pull it (read from what each said it pulls, or the story's file for a script), the agent's line on
+    it, and what the build has for it at the material and plant the question is most about. Neither used nor spoken of: not said."""
+    from . import agent as A
+    try:
+        fams = q("select family, family_name from dims.ref_lever_family order by ord")
+        acts = q("select response_name, family, answers from dims.ref_response order by ord")
+    except Exception:                                  # noqa: BLE001 — a warehouse before the register
+        return []
+    said = r.get("lever_lines") or {}
+    pulls: dict = {}
+    for x in lev.get("rows") or []:
+        for name in [y.strip() for y in str(x.get("levers") or "").split(";") if y.strip()]:
+            if not x.get("accept"):
+                pulls.setdefault(name.lower(), []).append(x["response"])
+    names = [f["family_name"] for f in fams]
+    extra = [n for n in list(said) + [k for k in pulls] if n.lower() not in {m.lower() for m in names}]
+    out = []
+    for f in fams + [{"family": None, "family_name": n} for n in dict.fromkeys(extra)]:
+        n = f["family_name"]
+        line = said.get(n) or next((v for k, v in said.items() if k.lower() == n.lower()), None)
+        by = pulls.get(n.lower(), [])
+        has = [a["response_name"] for a in acts if f["family"] and a["family"] == f["family"] and "short" in str(a["answers"] or "").split(",")]
+        out.append({"lever": n, "own": f["family"] is None, "pulled_by": by, "said": (line or {}).get("said") or ("" if by or f["family"] == "accept" else "not said"),
+                    "why": (line or {}).get("why") or "", "whose": (line or {}).get("whose") or "",
+                    "here": ("the plan asked on, as it stands" if f["family"] == "accept" else "; ".join(has) or ("nothing here pulls it for a shortage" if f["family"] else "not one of the build's"))})
+    return out
 
 
 def _remove_all_says(who: str, side: dict) -> str:
@@ -572,6 +612,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             money_m = next((k for k, n in gap_ms if n == measure), gap_ms[0][0] if gap_ms else "")
             money_name = dict(gap_ms).get(money_m, "")
             lev = levers.table(r, prof["material"], prof["plant"], money_m, (about["material"], about["plant"]), demand, who) if r.get("made") else {"rows": [], "left": [], "disturbs": []}
+            lever_rows = _lever_rows(r, lev, about) if r.get("made") or r.get("lever_lines") else []
             if prof["cols"] and money:                     # the profile gains the gaps' measures and the freight on transfers (#438 (h))
                 pers = W.periods(prof["cols"][0]["p"])["plan"]
                 for k, n in gap_ms:
@@ -587,15 +628,16 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 x["step_says"] = "in step" if x["in_step"] else "out of step"
             seen = set()
             for x in rows:                                 # the branch's own acts offered once, on its first row
-                x["first"] = x["response"] not in seen
-                seen.add(x["response"])
+                k_ = (x["branch"] or {}).get("id") or x["response"]
+                x["first"] = k_ not in seen
+                seen.add(k_)
                 x["row"] = {"p": x["branch"], "kind": W.BRANCH, "remove_says": _remove_says(x["branch"], W.BRANCH)} if x["branch"] and x["first"] else None
             picked = one_table.pick(rows, [("response", "Response"), ("how", "How the step stands")], request.args)
             names = {m["material_code"]: m["material_name"] for m in q("select material_code, material_name from dims.dim_input_material")}
             plants = {x["node_code"]: x["node_name"] for x in q("select node_code, node_name from dims.dim_node")}
             return page(QUESTION_PAGE, title="A question asked", active="my_plans", width="none", r=r, rows=picked["rows"], filters=picked["filters"], shown=picked["shown"],
                         of_all=picked["of_all"], when=when, prof=prof, prof_rows=[x for x in prof["rows"] if not measure or x["measure"] == measure],
-                        measures=mnames, measure=measure, names=names, plants=plants, per=per, lev=lev, money_name=money_name, demands=levers.DEMANDS, demand=demand, at=at,
+                        measures=mnames, measure=measure, lever_rows=lever_rows, unseen=r.get("unseen") or [], rec=r.get("recommended"), names=names, plants=plants, per=per, lev=lev, money_name=money_name, demands=levers.DEMANDS, demand=demand, at=at,
                         about_name=f"{names.get(about['material'], about['material'])} at {plants.get(about['plant'], about['plant'])}" if about.get("material") else "",
                         readings=r.get("readings") or [], tested=agent.TESTED, last=session.last if isinstance(session.last, dict) and session.last.get("act") in ("plan.adopt", "plan.adopt_all", "plan.remove", "plan.fork") else None)
         except Busy as e:

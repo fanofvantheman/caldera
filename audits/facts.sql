@@ -143,7 +143,8 @@ AUDIT (name planning_type_domain_known);
 SELECT type_code, process, domain FROM @this_model WHERE NOT domain_known;
 
 AUDIT (name response_fact_known);
-/* blocking: a response to a gap entering a fact the register does not declare (ambiguity #343 (m)) */
+/* blocking: a response to a gap entering a fact the register does not declare (ambiguity #343 (m)), or naming no kind of lever
+   the planning model has (ambiguity #439 (a)) */
 SELECT response, fact FROM @this_model WHERE NOT fact_known;
 
 AUDIT (name fact_figure_there);

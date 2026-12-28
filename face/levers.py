@@ -227,12 +227,14 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
         rows.append({"key": own["id"], "response": "accept — the plan asked on", "accept": True, "recommended": rec.get("response") == "accept",
                      "levers": "accept", "first_short": first_short(base_sf, about), "pulled": None, "too_late": False, "against": 0.0 if base_money is not None else None,
                      "n_left": 0, "n_owners": 0, "n_rows": 0, "n_steps": 0, "in_step": None, "branch": None})
-    lines_by: dict = {}
+    lines_by: dict = {}                                 # a response is known by its branch, not its name (#439 (g))
     for x in r["lines"]:
-        lines_by.setdefault(x["response"], []).append(x)
-    for resp, lines in lines_by.items():
+        lines_by.setdefault(x.get("plan") or x["response"], []).append(x)
+    restated = r.get("restated") or {}
+    for key_, lines in lines_by.items():
         pid = next((x["plan"] for x in lines if x.get("plan")), None)
         b = made.get(pid) if pid else None
+        resp = (restated.get(pid) or {}).get("name") or lines[0]["response"]
         refused = [x for x in lines if not x["ok"] and _REFUSED.search(x.get("says") or "")]
         if not b:
             continue
@@ -252,7 +254,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
                 row = next((x for x in w["rows"] if (x["input_code"], x["plant_code"]) == pair and x["period"] == at_worst), {})
                 price = row.get("purchase_price")
                 owner = (_owners("purchases_open_market", pair[1]) or [{}])[0]
-                mine_left.append({"response": resp, "kind": "short", "material": pair[0], "plant": pair[1], "worst": worst, "from": first_short(sf, pair),
+                mine_left.append({"key": b["id"], "response": resp, "kind": "short", "material": pair[0], "plant": pair[1], "worst": worst, "from": first_short(sf, pair),
                                   "was": was, "price": float(price) if price not in (None, "") else None,
                                   "value": worst * float(price) if price not in (None, "") else None,
                                   "sources": sum(1 for s in srcs.values() if s["input_code"] == pair[0] and pair[1] in re.split(r"[;,]", str(s.get("plants") or ""))),
@@ -260,7 +262,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
         for x in refused:                               # an act refused to the agent as another role's: that role needs to finish it
             m = _REFUSED.search(x["says"])
             o = _role_at(m.group("role"), m.group("plant") or "")
-            mine_left.append({"response": resp, "kind": "refused", "material": "", "plant": m.group("plant") or "", "worst": None, "from": None, "was": None,
+            mine_left.append({"key": b["id"], "response": resp, "kind": "refused", "material": "", "plant": m.group("plant") or "", "worst": None, "from": None, "was": None,
                               "price": None, "value": None, "sources": None, "role": o.get("role_name") or m.group("role"), "role_no": o.get("role_no"),
                               "people": o.get("people"), "step": x.get("step") or ""})
         left += mine_left
@@ -297,14 +299,14 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
             if sup:
                 touched["suppliers"].add(sup)
         ok, _ = W.in_step(b)
-        disturbs.append({"response": resp, **{KIND_SAID[f]: kinds.get(f, 0) for f in ("bills.csv", "transfers.csv", "receipts.csv", "sources.csv")},
+        disturbs.append({"key": b["id"], "response": resp, **{KIND_SAID[f]: kinds.get(f, 0) for f in ("bills.csv", "transfers.csv", "receipts.csv", "sources.csv")},
                          "products": len(touched["products"]), "plants": len(touched["plants"]), "periods": len(touched["periods"]), "suppliers": len(touched["suppliers"]),
                          "owners": sorted((o["role_name"] + (f" ({o['people']})" if o.get("people") else "")) for o in owners.values())})
-        script_lever = (script.get(resp) or {}).get("lever")
-        said = r.get("restated", {}).get(b["id"]) or {}
+        script_lever = (script.get(lines[0]["response"]) or {}).get("lever")
+        said = restated.get(b["id"]) or {}
         m = against(w["gaps"], material, plant, measure) if money else None
-        rows.append({"key": b["id"], "response": said.get("name") or resp, "accept": False, "recommended": rec.get("response") == b["id"] or rec.get("response") == resp,
-                     "levers": said.get("levers") or (str(script_lever) if script_lever else ""), "first_short": first_short(sf, about),
+        rows.append({"key": b["id"], "response": said.get("name") or resp, "accept": False, "recommended": rec.get("response") in (b["id"], resp, lines[0]["response"]),
+                     "levers": "; ".join(said.get("levers") or []) or (str(script_lever) if script_lever else ""), "first_short": first_short(sf, about),
                      "pulled": pulled, "too_late": bool(pulled and close and pulled <= close),
                      "against": (m - base_money) if m is not None and base_money is not None else None,
                      "n_left": len({(x["material"], x["plant"]) for x in mine_left if x["kind"] == "short"}) + sum(1 for x in mine_left if x["kind"] == "refused"),

@@ -53,7 +53,8 @@ SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   -- Rules: what is worked out, and what is refused
   ('profit_definition', 'A definition of profit', 'Rules', 'business', 'page', 'fact:profit_steered_by', 'dims.profit_definition', 'A name of the business''s own and the statement lines it takes in.'),
   ('whose_list', 'What is the model''s and what is the business''s', 'Rules', 'model', NULL, NULL, 'dims.ref_whose;dims.ref_must_respect', 'This list, and what each choice must respect.'),
-  ('gap_response', 'A response to a gap', 'Rules', 'model', NULL, NULL, 'dims.ref_response', 'The acts that can close a gap, each entering a fact the plan has.'),
+  ('gap_response', 'A response to a gap', 'Rules', 'model', NULL, NULL, 'dims.ref_response', 'The acts that can close a gap, each entering a fact the plan has, and the kind of lever each pulls.'),
+  ('lever_family', 'The kinds of lever', 'Rules', 'model', NULL, NULL, 'dims.ref_lever_family', 'The few kinds of lever a planner has when a plan runs short of or over anything, and accept, the baseline the others are measured against.'),
   ('override_point', 'Where a figure can be typed over', 'Rules', 'model', NULL, NULL, 'dims.ref_override_point', 'The places a person''s figure may stand in for the calculated one.'),
   ('cost_pool', 'A cost pool', 'Rules', 'model', NULL, NULL, 'dims.ref_cost_pool', 'A kind of factory cost, in one of the four components of the cost of a case.'),
   ('cost_driver', 'What a cost line can be driven by', 'Rules', 'model', NULL, NULL, 'dims.ref_cost_driver', 'The quantities a line of the cost schedule may follow.'),

@@ -89,6 +89,28 @@ def note(run: str, line: dict | None = None, reading: dict | None = None, call: 
     _write(r)
 
 
+SAID = ("restated", "lever_lines", "recommended", "unseen")
+
+
+def say(run: str, kind: str, value: dict, key: str | None = None) -> None:
+    """The model's own words kept with the question while it is answered (ambiguity #439 (f)): a response said again
+    (`restated`, by its branch), a line on a lever family (`lever_lines`, by family), the recommendation (`recommended`, one,
+    the last standing) or a limit it could not see (`unseen`, a list). Refused once the question has ended."""
+    if kind not in SAID:
+        raise ValueError(kind)
+    r = one(run)
+    if not r or not r.get("answering"):
+        raise ValueError(f"{run} is not being answered")
+    if kind == "recommended":
+        r["recommended"] = value
+    elif kind == "unseen":
+        r["unseen"] = (r.get("unseen") or []) + [value]
+    else:
+        r.setdefault(kind, {})[key] = value
+    r["touched_at"] = W._now()
+    _write(r)
+
+
 def end(run: str, ended: str, says: str, part: str | None = None) -> None:
     """The question closed: how it ended, said. From here it is never changed."""
     r = one(run)
@@ -224,9 +246,10 @@ def review(r: dict) -> list[dict]:
     """The review of a question answered in branches (#430 (j)): a row a step of each branch — the response, whether its branch
     is in step, the step, what it does in words, done or refused and why, adopted and when or taken out since. A response
     with no step, or not made, has one row that says so."""
-    by_resp: dict = {}
+    by_resp: dict = {}                                  # a response is known by its branch; its name the last said (#439 (g))
     for x in r["lines"]:
-        by_resp.setdefault(x["response"], []).append(x)
+        by_resp.setdefault(x.get("plan") or x["response"], []).append(x)
+    restated = r.get("restated") or {}
     standing = {x["adopted"]["step"]: x for x in W.adopted_from(r["plan"])} if r.get("own_there") else {}
     gone = {}
     if r.get("own_there"):
@@ -235,8 +258,9 @@ def review(r: dict) -> list[dict]:
             if t and t.get("adopted"):
                 gone[t["adopted"]["step"]] = st
     out = []
-    for resp, lines in by_resp.items():
+    for _, lines in by_resp.items():
         pid = next((x["plan"] for x in lines if x.get("plan")), None)
+        resp = (restated.get(pid) or {}).get("name") or lines[0]["response"]
         b = r["made"].get(pid) if pid else None
         g = (r.get("gone") or {}).get(pid) if pid else None
         if g and not b:                                    # its branch removed: the response stays, from the question's record (#432 (d))
@@ -287,7 +311,7 @@ def profile(r: dict, material: str | None = None, plant: str | None = None, bala
         b = (r.get("made") or {}).get(pid) if pid else None
         if b and pid not in seen:
             seen.append(pid)
-            cols.append({"key": pid, "name": x["response"], "kind": "response", "p": b})
+            cols.append({"key": pid, "name": ((r.get("restated") or {}).get(pid) or {}).get("name") or x["response"], "kind": "response", "p": b})
     bal = {}
     for c in cols:
         if balances is not None and c["key"] in balances:
