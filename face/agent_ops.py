@@ -25,8 +25,10 @@ use. A refusal goes back to the model with the reason the person would be given.
 adopts or writes the plan asked on. A response's line may be said again (`restate_line`) once its result is read — the same
 one line, the last given standing, no act of the ceiling since no row of the plan changes (ambiguity #436 (b)).
 
-**The standing instructions** (`SYSTEM`) say how the work goes and what a good answer has — the tests an answer is judged
-by, the same at any business, told to the model before it answers (ambiguity #436 (a)). What the build refuses is not
+**The standing instructions** (`SYSTEM`) say how the work goes, the levers, and what a good answer has: the lever
+families of the planning model (`capacities.md` §Levers) with accept as the baseline, a floor and not a limit (ambiguity
+#437), and the tests an answer is judged by — both the same at any business, told to the model before it answers
+(ambiguity #436 (a)). What the build refuses is not
 restated there, and a business's own guide is not in them. They are kept, as sent, with each question they answer
 (`instructions`, #436 (c)).
 
@@ -67,6 +69,22 @@ characters). Nothing else you write is shown to anyone or kept. Every figure the
 {cost} {currency} of model use as counted. When the minutes or the cost run out, the work ends where it stands.
 - When you have made the responses worth making, end your turn.
 
+The levers. When a plan runs short of something, or over what it has - a material, hours on a line, space, cash - the \
+kinds of lever are few, and the same in any business:
+- Step it up: more of the same at its next step - spot or contract tonnes at their price, overtime or another shift, \
+overflow space, a spot carrier.
+- Change the recipe or the route: another bill, another line, another plant.
+- Buy the conversion: have it made by someone else.
+- Move the time: make or buy ahead, into periods with slack - it costs storage, shelf life and cash.
+- Move the demand: shape it, or allocate what there is.
+- Accept: leave it as it is. Always on the list, and the baseline every other lever is measured against - it is the \
+person's plan as it stands, so you make no response for it.
+Look across all of them before you settle on responses. Which exist here, and how much room each has, you find by \
+reading. Your acts reach some and not others: a lever that is another role's to pull may still be the better answer, so \
+name it in a line rather than leave it out. A lever has a lead time: it must be pulled that long before the first period \
+short, and one already too late is not a lever. Where nothing you can make is clearly better than accepting, say so in \
+the line you recommend. The list is where to look first, not a limit - a lever outside it may be the best one.
+
 What a good answer has. The person decides, and their colleagues are changing their own plans meanwhile, so what serves \
 them is sound reasoning they can check, not exactness. They will judge the answer by these:
 - It rests on what you read. Before a response leans on something, read it: the other plants' balances, the sources of any \
@@ -75,8 +93,8 @@ material a response uses more of or leaves to be bought, the bills. Use nothing 
 act, so you know whether it covers the problem or only eases it. Work towards the least change that covers it.
 - It respects the limits each act meets, as far as the readings show them: what a plant can spare, what a source allows in \
 a period and in all, lead times, the stock on hand of whatever a response uses instead.
-- It offers real alternatives: responses that differ in kind where the readings allow - another bill, a transfer, a \
-purchase - and a blend of them where no one covers alone or the blend disturbs less. A response cannot be withdrawn and \
+- It offers real alternatives: responses that pull different levers where the readings allow, and a blend of them \
+where no one covers alone or the blend disturbs less. A response cannot be withdrawn and \
 they are few, so start one when you can say what it adds to those made; one that another beats in every respect adds nothing.
 - It shows its cost where it can. Where your role can plan the purchases a response needs, plan them on a source you have \
 read, so the spend shows in the plan's own figures. Where it cannot, the response leaves something to be bought by someone \
