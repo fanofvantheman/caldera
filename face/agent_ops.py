@@ -22,7 +22,13 @@ question in order — which, asked with what, when, and what it returned, whole 
 acts of the ceiling: start a response (a branch of the plan asked on, with a name and one line on what it trades); keep a
 source of the plan's own with its price; plan purchases on a source; set transfers between two plants; hold another bill in
 use. A refusal goes back to the model with the reason the person would be given. Nothing pushes, pulls, swaps, removes,
-adopts or writes the plan asked on.
+adopts or writes the plan asked on. A response's line may be said again (`restate_line`) once its result is read — the same
+one line, the last given standing, no act of the ceiling since no row of the plan changes (ambiguity #436 (b)).
+
+**The standing instructions** (`SYSTEM`) say how the work goes and what a good answer has — the tests an answer is judged
+by, the same at any business, told to the model before it answers (ambiguity #436 (a)). What the build refuses is not
+restated there, and a business's own guide is not in them. They are kept, as sent, with each question they answer
+(`instructions`, #436 (c)).
 
 **The model's own words** are three things and no more: a response's name, its one line, and the reason an act takes —
 each held to a length and marked as the agent's wherever it is shown. A source the agent keeps is named by the build. Every
@@ -38,7 +44,7 @@ from chassis.warehouse import q
 from . import opens, plan_acts, questions, reads
 from . import purchasing_plan as W
 
-NAME_MOST, LINE_MOST, REASON_MOST = 40, 160, 160
+NAME_MOST, LINE_MOST, REASON_MOST = 40, 240, 160
 
 SYSTEM = """You are an agent holding a role in a business's planning system. A person who holds the same role has asked you a \
 question about one of their plans. You answer it by making responses: each response is a whole copy of the person's plan \
@@ -50,15 +56,51 @@ How the work goes:
 prepares and where, the acts you are handed and what is left of the ceiling. The other readings give one material's balance \
 at one plant, the sources of a material at a plant, and the bills available at a plant. You read what the person who asked \
 could open; you act as your own role allows, which may be less.
-- start_response makes a response. Give it a short name (at most {name_most} characters) and one line on what it trades \
-(at most {line_most} characters). Then act on it by its number.
+- start_response makes a response. Give it a short name (at most {name_most} characters) and one line (at most \
+{line_most} characters). Then act on it by its number. A line is given before you know what the response does, so say it \
+again with restate_line once you have read the result; the last one given stands.
 - Every act is checked as the person's own would be. An act your role does not reach, or that the plan does not allow, is \
 refused, changes nothing, and the reason comes back to you; you may try another way.
 - Your own words are kept only as a response's name, its one line, and the reason an act asks for (at most {reason_most} \
 characters). Nothing else you write is shown to anyone or kept. Every figure the person sees is the plan's own.
 - The ceiling of this question: at most {responses} responses, at most {acts} acts in a response, {minutes} minutes, and \
 {cost} {currency} of model use as counted. When the minutes or the cost run out, the work ends where it stands.
-- When you have made the responses worth making, end your turn."""
+- When you have made the responses worth making, end your turn.
+
+What a good answer has. The person decides, and their colleagues are changing their own plans meanwhile, so what serves \
+them is sound reasoning they can check, not exactness. They will judge the answer by these:
+- It rests on what you read. Before a response leans on something, read it: the other plants' balances, the sources of any \
+material a response uses more of or leaves to be bought, the bills. Use nothing you have not read.
+- It answers the question. Know from the readings how large the problem is and when; read a response's balances after you \
+act, so you know whether it covers the problem or only eases it. Work towards the least change that covers it.
+- It respects the limits each act meets, as far as the readings show them: what a plant can spare, what a source allows in \
+a period and in all, lead times, the stock on hand of whatever a response uses instead.
+- It offers real alternatives: responses that differ in kind where the readings allow - another bill, a transfer, a \
+purchase - and a blend of them where no one covers alone or the blend disturbs less. A response cannot be withdrawn and \
+they are few, so start one when you can say what it adds to those made; one that another beats in every respect adds nothing.
+- It shows its cost where it can. Where your role can plan the purchases a response needs, plan them on a source you have \
+read, so the spend shows in the plan's own figures. Where it cannot, the response leaves something to be bought by someone \
+else, and its line says so.
+- It has room. A response that only just covers fails if demand runs a little above plan; prefer one with some room, and \
+say in the line where there is little.
+- It disturbs the least it can: fewer products, plants, periods and suppliers touched. Make the responses least disturbing \
+first, as far as you can tell before you start.
+- Each line is true and plain: whether the response covers the problem or only eases it, from when to when it applies, what \
+it leaves for someone else to do, and anything that matters which you could not read. Words and periods only - no \
+quantities or money of your own; the person sees the plan's own figures beside your line.
+- It recommends one. When the responses are made, restate the line of the one you would take so that it begins \
+"Recommended:" and says why, with what it gives up. Recommend exactly one."""
+
+
+def _said(ceiling: dict) -> dict:
+    c = ceiling
+    return {"name_most": NAME_MOST, "line_most": LINE_MOST, "reason_most": REASON_MOST, "responses": c["responses"], "acts": c["acts"],
+            "minutes": f"{c['minutes']:g}", "cost": f"{c['cost']:,.2f}", "currency": c["currency"]}
+
+
+def instructions(ceiling: dict) -> str:
+    """The standing instructions as sent under a ceiling - kept with each question they answer (ambiguity #436 (c))."""
+    return SYSTEM.format(**_said(ceiling))
 
 
 def opening(words: str, asked: dict) -> str:
@@ -87,9 +129,7 @@ class Answering:
         self.n_read = 0
 
     def said(self) -> dict:
-        c = self.ceiling
-        return {"name_most": NAME_MOST, "line_most": LINE_MOST, "reason_most": REASON_MOST, "responses": c["responses"], "acts": c["acts"],
-                "minutes": f"{c['minutes']:g}", "cost": f"{c['cost']:,.2f}", "currency": c["currency"]}
+        return _said(self.ceiling)
 
     # ---- where a reading or an act reaches ----
     def _plan(self, n) -> dict | Refused:
@@ -254,6 +294,28 @@ class Answering:
         return {"response": r["n"], "name": name, "a_copy_of": self.asked["name"], "acts_left_in_response": self.ceiling["acts"],
                 "responses_left": self.ceiling["responses"] - len(self.responses)}
 
+    def restate_line(self, asked: dict) -> object:
+        """A response's one line said again once its result is read (ambiguity #436 (b)): the same one line, held to the same
+        length and marked as the agent's; the last given stands. No act of the ceiling - no row of the plan changes."""
+        from .agent import LOCK
+        n, line = asked.get("response"), " ".join(str(asked.get("line") or "").split())
+        r = next((x for x in self.responses if x["n"] == n), None)
+        if not r:
+            made = ", ".join(str(x["n"]) for x in self.responses) or "none yet"
+            return Refused(f"there is no response {n} on this run (responses made: {made})")
+        if not line or len(line) > LINE_MOST:
+            return Refused(f"a line is needed, at most {LINE_MOST} characters")
+        with LOCK:
+            p = W.plan(r["plan"])
+            if not p:
+                return Refused(f"response {n} is no longer there")
+            with W.quiet():
+                p["line"], p["line_by"] = line, self.agent
+                W._save_plan(p)
+        r["line"] = line
+        self._line(r, "its line said again", True, "done")
+        return {"response": n, "line": line}
+
     def keep_source(self, asked: dict) -> object:
         from .material_balance import MFACT, own_source
         mat, plant, price = str(asked.get("material") or ""), str(asked.get("plant") or ""), asked.get("price")
@@ -320,6 +382,9 @@ class Answering:
             Operation("start_response", "Start a response: a whole copy of the person's plan as they asked on it, which you then work with the acts. Give a short name and one line on what it trades.",
                       {"name": {**s, "description": f"A short name for the response, at most {NAME_MOST} characters."},
                        "line": {**s, "description": f"One line on what the response trades, at most {LINE_MOST} characters."}}, self.start_response),
+            Operation("restate_line", "Say a response's one line again, once you have read what the response does; the last line given stands. Not counted among the acts of a response.",
+                      {"response": {"type": "integer", "description": "The number of a response made on this run."},
+                       "line": {**s, "description": f"The response's one line, at most {LINE_MOST} characters."}}, self.restate_line),
             Operation("keep_source", "Keep a source of the response's own for a material at a plant, bought on the open market at the price given; the build names it and returns its code for plan_purchases.",
                       {"response": {"type": "integer", "description": "The number of a response made on this run."}, "material": mat, "plant": plant,
                        "price": {"type": "number", "description": "The price a unit of the material."}}, self.keep_source),

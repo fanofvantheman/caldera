@@ -56,6 +56,10 @@ QUESTION_PAGE = REMOVE + """<h1>A question asked<small>{% if r %}{{ r.words }} �
 {% if x.ok %}<tr class="sub" id="rd-{{ x.n }}" hidden><td colspan="9"><pre class="small" style="white-space:pre-wrap;max-height:28rem;overflow:auto">{{ x.returned|tojson(indent=1) }}</pre></td></tr>{% endif %}{% endfor %}
 </tbody></table>
 <p class="hint">Every reading the agent made, in order: which, asked with what, when, and what it returned, whole — what was sent to the model. A reading is let through by the same test that lists the page showing the same thing to the agent's role, and reaches the plan asked on and the responses of this question only.</p>{% endif %}
+{% if r.instructions %}<h2 id="told">What the agent was told<span class="count">its standing instructions, as sent · what left the machine</span></h2>
+<p><button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('told-text'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Show the instructions</button></p>
+<pre id="told-text" class="small" hidden style="white-space:pre-wrap;max-height:28rem;overflow:auto">{{ r.instructions }}</pre>
+<p class="hint">The instructions sent to the model with this question, word for word, ahead of your own words: how the work goes, and what a good answer has. They name no material, plant, source or bill; those it meets by reading.</p>{% endif %}
 <style>table.review td.says,table.read td.says{min-width:20rem} table.review th,table.read th,table.profile th{white-space:normal;vertical-align:bottom} table.review td,table.read td{vertical-align:top}</style>
 {% else %}<p class="lede">No question of yours by that name. <a href="{{ url_for('plan.purchasing_plans') }}#questions">My plan</a> lists the questions you asked.</p>{% endif %}"""
 

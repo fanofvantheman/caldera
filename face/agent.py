@@ -103,7 +103,11 @@ def ask(who: str, asked: dict | None, words: str) -> tuple[list[dict], str | Non
     if not all(c["ok"] for c in checks):
         return checks, None
     run_id = f"AG-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
-    questions.begin(run_id, who, a["principal"], a["name"], asked, words, W._now(), a["model"] or "script", a["ceiling"])
+    told = None
+    if a["model"]:
+        from . import agent_ops
+        told = agent_ops.instructions(a["ceiling"])             # what the model is sent before the person's words, kept as sent (#436 (c))
+    questions.begin(run_id, who, a["principal"], a["name"], asked, words, W._now(), a["model"] or "script", a["ceiling"], instructions=told)
     fn = (lambda stop: _model_run(stop, a, who, asked, words, run_id)) if a["model"] else (lambda stop: _script_run(stop, a, who, asked, run_id))
     if not RUNS.start(who, fn, tag=run_id):                     # another ask got in first
         questions.end(run_id, "failed", "another question of yours was being answered")
@@ -173,7 +177,7 @@ def _model_run(stop_set: threading.Event, a: dict, who: str, asked: dict, words:
         else:
             import anthropic
             client = anthropic.Anthropic()                     # the sign-in on the machine; no key is held by the build
-        loop = Loop(client, model=a["model"], effort=c["effort"], system=agent_ops.SYSTEM.format(**work.said()),
+        loop = Loop(client, model=a["model"], effort=c["effort"], system=agent_ops.instructions(c),
                     opening=agent_ops.opening(words, asked), operations=work.operations(),
                     ceiling=Ceiling(minutes=c["minutes"], cost=c["cost"], price_in=c["price_in"], price_out=c["price_out"]),
                     fallback=FALLBACK_BETA if c["may_fall_back"] else None, stop=stop_set,

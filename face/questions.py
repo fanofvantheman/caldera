@@ -51,14 +51,16 @@ def one(run: str) -> dict | None:
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
 
-def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: str, asked_at: str, answered_by: str, ceiling: dict | None) -> dict:
-    """The question, recorded at the ask as being answered (#434 (h)). A second beginning of the same run is refused."""
+def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: str, asked_at: str, answered_by: str, ceiling: dict | None,
+          instructions: str | None = None) -> dict:
+    """The question, recorded at the ask as being answered (#434 (h)), with the standing instructions a model is sent, word
+    for word (#436 (c)); a script is sent none. A second beginning of the same run is refused."""
     if _file(run).exists():
         raise FileExistsError(run)
     r = {"id": run, "asked_by": who, "asked_at": asked_at, "ended_at": None, "agent": agent, "agent_name": agent_name,
          "plan": asked["id"], "plan_name": asked["name"], "words": words, "lines": [], "branched": True, "answering": True,
          "answered_by": answered_by, "served_by": [], "ceiling": ceiling, "readings": [], "calls": [], "tokens_in": 0, "tokens_out": 0,
-         "cost": 0.0, "ended": None, "ended_says": "", "ended_part": None}
+         "cost": 0.0, "ended": None, "ended_says": "", "ended_part": None, "instructions": instructions}
     _write(r)
     return r
 
@@ -223,7 +225,7 @@ def review(r: dict) -> list[dict]:
         steps = W.history(b["id"])["steps"] if b else []
         refused = [x for x in lines if not x["ok"]]
         base = {"response": resp, "branch": b, "in_step": ok, "out_by": W.said(why) if why else "",
-                "line": (b or {}).get("line") or next((x.get("line") for x in lines if x.get("line")), "")}      # the agent's own words, marked as its
+                "line": (b or {}).get("line") or next((x.get("line") for x in reversed(lines) if x.get("line")), "")}      # the agent's own words, marked as its
         for st in steps:
             a = standing.get(st["id"])
             t = gone.get(st["id"])
