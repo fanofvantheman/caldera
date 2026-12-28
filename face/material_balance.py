@@ -114,7 +114,7 @@ PAGE = """<h1 title="{% filter striptags %}The balance of one key material at on
 {% if not rows %}<h2>No balance</h2><p class="hint">{{ names.get(mat, mat) }} is not a key material at {{ plants.get(plant, plant) }} in this plan{{ ', or its consumption there has not been received' if mat in held_mats }}.</p>
 {% else %}
 {% if grades %}<p class="small muted">The closing at {{ per(last) }} rests on: {% for g, x in grades %}<b>{{ q0(x) }}</b> {{ g }}{{ ' · ' if not loop.last }}{% endfor %}.</p>{% endif %}
-{% if cmp %}<p class="cbar"><span class="lab">Compared with</span><b class="on fx">{{ cmp_name }}</b><span class="seg"><a data-cpct="0">Amount</a><a data-cpct="1">%</a></span>{% if cmp_says %}<span class="small muted">&nbsp;{{ cmp_says }}</span>{% endif %}</p>{% endif %}
+{% if cmp %}<p class="cbar"><span class="lab">Compared with</span><b class="on fx">{{ cmp_name }}</b>{% if turn %}<span class="lab" style="margin-left:6px">Shown as the balance</span><span class="seg" title="the plan shown as the balance is the one a typed figure changes; the other shows as the difference"><a class="on" aria-current="true">{{ p.name }}</a><a href="{{ turn }}" title="open {{ cmp_name }} with {{ p.name }} compared">{{ cmp_name }}</a></span>{% endif %}<span class="seg"><a data-cpct="0">Amount</a><a data-cpct="1">%</a></span>{% if cmp_says %}<span class="small muted">&nbsp;{{ cmp_says }}</span>{% endif %}</p>{% endif %}
 <div class="scroll"><table class="bal"><thead><tr><th></th>{% for x in periods %}<th class="n">{{ per(x) }}</th>{% endfor %}</tr></thead><tbody>
 {% for r in table %}<tr class="{{ 'pick' if r.pick }}{{ ' chosen' if r.pick and r.pick == row }}{{ ' sum' if r.sum }}{{ ' ref' if r.ref }}">
 <td>{% if r.pick %}<a class="rowpick" href="{{ here(row=None if r.pick == row else r.pick) }}"><span class="caret">{{ '▾' if r.pick == row else '▸' }}</span>{{ r.name }}</a>{% else %}<span class="caret"></span>{{ r.name }}{% endif %}{{ r.again or '' }}<span class="from">{{ r.src }}</span></td>
@@ -694,7 +694,14 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         table = table_of(rows, fresh, life, made_here, takes_here, adj) if rows else []
         main = again.main_of(p)                                 # its marks, as the main plan it would be pushed into stands (#394 (e))
         marked_again = look_again(table, main, plant, who)
+        if against.startswith("plan:") and against not in dict(againsts):   # reached by turning a comparison round from a plan this one does not list
+            o = W.plan(against[5:])
+            if o and o["owner"] == p["owner"]:
+                againsts.append((against, o["name"]))
         cmp, cmp_name, cmp_says = (compared(p, mat, plant, against, len(rows), periods) if against and rows else (None, "", ""))
+        # the comparison turned round in one move: the other plan opened as the balance, this one compared with it
+        turn = url_for("plan.material_purchases", purchasing=against[5:], material=mat, plant=plant, against=f"plan:{p['id']}") \
+            if cmp is not None and against.startswith("plan:") else ""
         if cmp is not None:
             for t in table:
                 sign = t.get("sign", 1)
@@ -715,7 +722,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     again_in=reads.plan_codes().get(main, (main, main))[1] if main else None, materials=mats, mat=mat, plant=plant, plants=plants, names=names, held_mats=held,
                     rows=rows, periods=periods, table=table, row=row, behind=behind(row, p, rows, mat, plant, who, unit, names, plants, periods, life) if rows else "",
                     head=head, fresh=fresh, grades=grades, last=rows[-1]["period"] if rows else None, cmp=cmp is not None, cmp_name=cmp_name, cmp_says=cmp_says,
-                    cmp_short=("vs " + cmp_name) if cmp_name else "", against=against, againsts=againsts, per=per, q0=q0, here=here,
+                    cmp_short=("vs " + cmp_name) if cmp_name else "", turn=turn, against=against, againsts=againsts, per=per, q0=q0, here=here,
                     last_receipt=session.last if isinstance(session.last, dict) and session.last.get("act") in ("balance.plan", "balance.source", "balance.transfer", "balance.estimate", "balance.allocate", "balance.requirement") else None)
 
     @bp.get("/purchasing/balance")
