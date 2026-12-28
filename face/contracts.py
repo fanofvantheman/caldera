@@ -83,7 +83,7 @@ FINANCE_PAGE = """<h1>{{ title }}<small>{{ (version|plan) if finance else p.name
 <p class="hint">Nothing is prevented here and no price changes: the balance is on <a href="{{ url_for('plan.material_stock') }}">Material stock</a>. Sources are added, kept and matched to the ERP's contracts on <a href="{{ url_for('plan.purchasing_contracts') }}">Sources of supply</a>.</p>
 {{ grid_style() }}"""
 
-SOURCES_PAGE = """<h1>Sources of supply<small>where each material at each plant can be bought from · positions read from {{ basis }}</small></h1>
+SOURCES_PAGE = """<h1>Sources of supply<small>where each material at each plant can be bought from · positions read from {% if mine %}your plan <a href="{{ url_for('plan.purchasing_plans', purchasing=mine.id) }}" title="back to My plan, where a plan is opened from">{{ mine.name }}</a> · {{ mine_kind }}{% else %}{{ basis }}{% endif %}</small></h1>
 <form class="pickers" method="get" action="{{ url_for('plan.purchasing_contracts') }}">
 {% for key, label, opts in filters %}<label class="field small">{{ label }} <select name="{{ key }}" onchange="this.form.submit()"><option value="">All</option>{% for v, l in opts %}<option value="{{ v }}"{{ ' selected' if v == chosen[key] }}>{{ l }}</option>{% endfor %}</select></label>{% endfor %}
 <noscript><button class="act">Show</button></noscript>
@@ -478,7 +478,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             args.update(kw)
             return url_for("plan.purchasing_contracts", **{k: v for k, v in args.items() if v})
         return page(SOURCES_PAGE + LIST_STYLE, title="Sources of supply", active="contracts", width="none", list=shown, pick=pick, sel=sel, filters=filters, chosen=chosen,
-                    basis=basis, kinds=KINDS, states=STATES, state_says=STATE_SAYS, may=may, num=num, q0=lambda x: _q0(x) if x else "", here=here, plants=plants,
+                    basis=basis, mine=mine, mine_kind={"My plan": "My plan", "Scenario": "a scenario of yours", "Branch": "a branch"}[purchasing_plan.kind_of(mine)] if mine else "",
+                    kinds=KINDS, states=STATES, state_says=STATE_SAYS, may=may, num=num, q0=lambda x: _q0(x) if x else "", here=here, plants=plants,
                     candidates=cands, others=others, todo=todo, ties_said=SR.SOURCE_TIE, waiting=len(CONTRACTS.pending()) + len(LINES.pending()) + len(PROVISIONAL.pending()), last=session.last,
                     label_field=labels.get("element", "element"), label_fields=labels.get("elements", "elements"),
                     indices=q("select distinct assumption_code, assumption_name from dims.reg_assumption where kind = 'index' order by 2"),

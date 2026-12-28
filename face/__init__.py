@@ -105,13 +105,19 @@ SETUP = facts("ibp_roles_setup", "financial_roles_setup") + ["register.roles.mai
 DIMENSIONS_VERB = "register.dimensions.maintain"      # the right to set up the business: its dimensions' names and its facts' grain (ambiguity #414 (b))      # #324: the set-up entries, and the one fixed right beside them
 PROCESSES = [
     # the planner's own plans, apart from the IBP plan: what each reads, and the copy sent into an IBP plan (DEC-20261121-01)
-    # Materials, with four screens (ambiguity #298 (g), #303 (j)): comparing is done on the balance, not a screen of its own
+    # Materials, with four screens (ambiguity #298 (g), #303 (j)): comparing is done on the balance, not a screen of its own.
+    # Three areas (#433 (a)): the home, where a plan is opened from; the pages of the plan opened, which the context block
+    # above them names and changes; and the page of no plan
     Process("purchasing", "Materials", says="Your materials plans: the balance of each material at each plant, what you plan to buy and from where, and the copy you push into an IBP plan.", own=True, areas=[
         Area("purchasing", "Materials", [
             # the holders of the stage a plan's figures are asked of answer here too (by request, DEC-20261123-01)
             Section("my_plans", "My plan", "plan.purchasing_plans", verbs=facts("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use", "supply_allocation", "expected_supply") + seen("my_plans")),
+        ]),
+        Area("plan_opened", "Plan opened", [
             Section("purchases", "Material balance", "plan.material_purchases", verbs=facts("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "expected_supply", "supply_allocation") + seen("material_balance"), uses=("purchasing",)),
             Section("contracts", "Sources of supply", "plan.purchasing_contracts", verbs=facts("supply_contracts", "purchase_prices") + seen("sources_of_supply"), uses=("purchasing",)),
+        ]),
+        Area("suppliers", "Suppliers", [
             # read only: how suppliers' orders and growers' estimates have held up (ambiguity #301, #305)
             Section("suppliers", "Supplier performance", "plan.supplier_performance", verbs=facts("supply_contracts", "expected_supply") + seen("supplier_performance")),
         ]),
@@ -631,7 +637,7 @@ CONTEXT = [
 # while a run holds the warehouse, the block offers what it offered last, rather than nothing (DEC-20261124-10 point 3)
 CONTEXT = [replace(c, **{f: _steady(f"{c.key}.{f}", getattr(c, f)) for f in ("options", "default", "note", "known")}) for c in CONTEXT]
 
-SHELL = Shell(brand="Caldera", strapline="integrated business planning", home="plan.home", who="select", processes=PROCESSES, links=[("Map", "plan.map"), ("Graph", "plan.graph"), ("Reports", "plan.reports")],
+SHELL = Shell(brand="Caldera", strapline="integrated business planning", home="plan.home", who="select", processes=PROCESSES, own_label="My plan", links=[("Map", "plan.map"), ("Graph", "plan.graph"), ("Reports", "plan.reports")],
               context=CONTEXT, skin=SPECIMEN_SKIN if "--skin" in sys.argv[1:] else None)
 
 # the entry file's contract — every column the landing writes; the generator writes the same
