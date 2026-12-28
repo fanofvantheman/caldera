@@ -43,78 +43,19 @@ import datetime as dt
 from chassis.agent import Operation, Refused
 from chassis.warehouse import q
 
-from . import levers, opens, plan_acts, questions, reads, reviews
+from . import levers, opens, plan_acts, questions, reads, reviews, wordings
 from . import purchasing_plan as W
 
 NAME_MOST, LINE_MOST, REASON_MOST = 40, 240, 160
 LEVER_MOST, WHOSE_MOST, UNSEEN_MOST = 40, 60, 6
 SAY_LEVER = ("ruled out", "another role's", "could not be read")
+GUIDE_SAID = ("follows the guide", "departs from it")
 # which reading shows the room of each act the build has (ambiguity #439 (b))
 ROOM = {"alternate_bill": "read_bills", "call_off": "read_sources", "buy": "read_sources", "transfer_in": "read_lanes, and read_balance at the other plant",
         "transfer_out": "read_lanes, and read_balance at the other plant", "shares": "read_balance", "make": "read_storage", "pack": "read_storage", "sell": "read_balance"}
 
-SYSTEM = """You are an agent holding a role in a business's planning system. A person who holds the same role has asked you a \
-question about one of their plans. You answer it by making responses: each response is a whole copy of the person's plan \
-as it stood when they asked, which you work with the acts you are handed, so that the person can compare each response with \
-their plan and adopt from it step by step. You never change the person's plan itself.
-
-How the work goes:
-- Read before you act. The plan reading gives the plants, the periods, the key materials at each plant, what your role \
-prepares and where, the acts you are handed and what is left of the ceiling. The lever reading gives, for a material at a \
-plant, each kind of lever, the acts this business has under it, whose each is and which reading shows its room. The other \
-readings give one material's balance at one plant (as planned, or with demand a set share above or below plan), the sources \
-of a material at a plant, the bills available at a plant, the lanes to and from a plant, storage at a plant, and the build's \
-own figures for a response you have made. You read what the person who asked could open; you act as your own role allows, \
-which may be less.
-- start_response makes a response. Give it a short name (at most {name_most} characters) and one line (at most \
-{line_most} characters). Then act on it by its number. A name and a line are given before you know what the response does, \
-so say them again with restate once you have read the result, with the levers it pulls; the last said stands.
-- Every act is checked as the person's own would be. An act your role does not reach, or that the plan does not allow, is \
-refused, changes nothing, and the reason comes back to you; you may try another way.
-- Your own words are kept only as a response's name, its line and the levers it pulls, the reason an act asks for (at most \
-{reason_most} characters), a line on each kind of lever, your recommendation, and the limits you could not see. Nothing else \
-you write is shown to anyone or kept. Every figure the person sees is the build's own: your words carry no quantity or money.
-- The ceiling of this question: at most {responses} responses, at most {acts} acts in a response, {minutes} minutes, and \
-{cost} {currency} of model use as counted. When the minutes or the cost run out, the work ends where it stands. Saying a \
-response again, a line on a lever, the recommendation and a limit unseen are not acts.
-- When you have made the responses worth making and said what is asked below, end your turn.
-
-The levers. When a plan runs short of something, or over what it has - a material, hours on a line, space, cash - the \
-kinds of lever are few, and the same in any business:
-{levers}
-Look across all of them before you settle on responses. Which exist here, and how much room each has, you find by \
-reading: the lever reading first. Your acts reach some and not others: a lever that is another role's to pull may still be \
-the better answer. A lever has a lead time: it must be pulled that long before the first period short, and one already too \
-late is not a lever. The list is where to look first, not a limit - a lever outside it may be the best one; name it in a few \
-words. Speak of every kind on the list with say_lever, except those a response of yours pulls: ruled out and why, another \
-role's and whose, or could not be read and what was missing.
-
-What a good answer has. The person decides, and their colleagues are changing their own plans meanwhile, so what serves \
-them is sound reasoning they can check, not exactness. They will judge the answer by these:
-- It rests on what you read. Before a response leans on something, read it: the other plants' balances, the sources of any \
-material a response uses more of or leaves to be bought, the bills, the lanes, storage. Use nothing you have not read.
-- It answers the question. Know from the readings how large the problem is and when; read a response's balances after you \
-act, so you know whether it covers the problem or only eases it. Work towards the least change that covers it.
-- It respects the limits each act meets: what a plant can spare, what a source allows in a period and in all, lead times, \
-what a lane can carry in a period beside what the main plan already moves on it, the space a store has, the stock on hand of \
-whatever a response uses instead.
-- It offers real alternatives: responses that pull different levers where the readings allow, and a blend of them \
-where no one covers alone or the blend disturbs less. A response cannot be withdrawn and \
-they are few, so start one when you can say what it adds to those made; one that another beats in every respect adds nothing.
-- It shows its cost. The response reading gives the build's figures for a response you made: against accepting, in each \
-measure the business reads money in; what it leaves to be bought and whose that is; what it disturbs and who must agree; \
-when it must be pulled. Read it for each response before you recommend. Where your role can plan the purchases a response \
-needs, plan them on a source you have read, so the spend shows in the plan's own figures.
-- It has room. Read the balance with demand above plan for a response before you recommend it; one that only just covers \
-fails if demand runs a little above plan. Say in its line where there is little room.
-- It disturbs the least it can: fewer products, plants, periods, suppliers and other owners who must agree. The build orders \
-the responses for the person; you need not.
-- Each line is true and plain: whether the response covers the problem or only eases it, from when to when it applies, what \
-it leaves for someone else to do. Words and periods only - no quantities or money of your own; the person sees the build's \
-figures beside your words.
-- It says what it could not see. Where a limit matters that no reading showed, say it with say_unseen: the limit, what you \
-saw, the two ends the truth lies between, in words, and whose fact it is.
-- It recommends one, with recommend: one response, or accept, why, and what it gives up. Recommend exactly one."""
+# the model's part of what an agent is told, as the wording in force names it (face/wordings.py; ambiguity #440 (a))
+SYSTEM = wordings.in_force()["text"]
 
 
 def _levers_said() -> str:
@@ -133,8 +74,14 @@ def _said(ceiling: dict) -> dict:
 
 
 def instructions(ceiling: dict) -> str:
-    """The standing instructions as sent under a ceiling - kept with each question they answer (ambiguity #436 (c))."""
-    return SYSTEM.format(**_said(ceiling), levers=_levers_said())
+    """The standing instructions as sent under a ceiling - kept with each question they answer (ambiguity #436 (c)), in the
+    wording in force (#440 (a))."""
+    return wordings.in_force()["text"].format(**_said(ceiling), levers=_levers_said())
+
+
+def wording() -> str:
+    """The name of the wording in force, named on each question (#440 (d))."""
+    return wordings.in_force()["name"]
 
 
 def opening(words: str, asked: dict) -> str:
@@ -411,7 +358,28 @@ class Answering:
         return {"recommended": rec["name"]}
 
     def _recommend_extra(self, asked: dict) -> dict | Refused:
-        return {}
+        """Whether the recommendation follows the business's guide or departs from it, and why in a few words (#440 (c)).
+        The build refuses nothing by the guide; it asks only that the field be said."""
+        g = " ".join(str(asked.get("guide") or "").split())
+        why = " ".join(str(asked.get("guide_why") or "").split())
+        if g not in GUIDE_SAID:
+            return Refused(f"guide is one of: {', '.join(GUIDE_SAID)}")
+        if not why or len(why) > REASON_MOST:
+            return Refused(f"why it follows or departs from the guide is needed, at most {REASON_MOST} characters")
+        return {"guide": g, "guide_why": why}
+
+    def read_guide(self, asked: dict) -> object:
+        """The business's guide for a response (#440 (c)): read, not sent — kept with the question as every reading is, and the
+        guide as it stood named on the question."""
+        def go():
+            from . import agent_told
+            rows = agent_told.standing()
+            v = agent_told.version()
+            questions.say(self.run, "guide", {"version": v, "statements": [r["statement"] for r in rows], "at": _when()})
+            return {"guide": [{"order": r["ord"], "statement": r["statement"]} for r in rows], "as_it_stands_since": v or None,
+                    "note": "the business's standing preference among responses, held loosely: follow it, or depart from it and say why"
+                            if rows else "the business has set no guide"}
+        return self._read("the guide", asked, "plan.purchasing_plans", go)
 
     def say_unseen(self, asked: dict) -> object:
         """A limit it could not see (ambiguity #439 (f) (iv)), six at most: the limit, what it saw, the two ends the truth lies
@@ -574,7 +542,8 @@ class Answering:
                          lambda p: plan_acts.hold_bills(self.agent, p, picked, str(asked.get("from_period") or ""), str(asked.get("to_period") or ""), reason, self.run))
 
     def _recommend_asks(self) -> dict:
-        return {}
+        return {"guide": {"type": "string", "enum": list(GUIDE_SAID), "description": "Whether the recommendation follows the business's guide or departs from it."},
+                "guide_why": {"type": "string", "description": f"Why, in a few words, at most {REASON_MOST} characters."}}
 
     def operations(self) -> list[Operation]:
         s = {"type": "string"}
@@ -604,6 +573,8 @@ class Answering:
                       {"response": RESPONSE, "plant": plant}, self.read_lanes),
             Operation("read_storage", "Read storage at a plant: by class its own space, the working limit, the overflow and its rate, what the main plan takes at the peak each period, and how much of each key material goes to a position.",
                       {"response": RESPONSE, "plant": plant}, self.read_storage),
+            Operation("read_guide", "Read the business's guide for a response: short statements of which responses it prefers, in an order. Held loosely - follow it, or depart from it and say why with your recommendation.",
+                      {}, self.read_guide),
             Operation("read_response", "Read the build's own figures for a response of this run at a material and plant: against accepting in each measure money is read in, what it leaves to be bought and whose, the other owners who must agree, when it must be pulled.",
                       {"response": n_, "material": mat, "plant": plant}, self.read_response),
             Operation("say_lever", "Say a line on a kind of lever no response of yours pulls: ruled out and why, another role's and whose, or could not be read and what was missing. Not an act.",

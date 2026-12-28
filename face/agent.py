@@ -103,11 +103,12 @@ def ask(who: str, asked: dict | None, words: str) -> tuple[list[dict], str | Non
     if not all(c["ok"] for c in checks):
         return checks, None
     run_id = f"AG-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
-    told = None
+    told = wording = None
     if a["model"]:
         from . import agent_ops
         told = agent_ops.instructions(a["ceiling"])             # what the model is sent before the person's words, kept as sent (#436 (c))
-    questions.begin(run_id, who, a["principal"], a["name"], asked, words, W._now(), a["model"] or "script", a["ceiling"], instructions=told)
+        wording = agent_ops.wording()                           # and the wording it was sent in, named (#440 (d))
+    questions.begin(run_id, who, a["principal"], a["name"], asked, words, W._now(), a["model"] or "script", a["ceiling"], instructions=told, wording=wording)
     fn = (lambda stop: _model_run(stop, a, who, asked, words, run_id)) if a["model"] else (lambda stop: _script_run(stop, a, who, asked, run_id))
     if not RUNS.start(who, fn, tag=run_id):                     # another ask got in first
         questions.end(run_id, "failed", "another question of yours was being answered")

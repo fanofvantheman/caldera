@@ -401,6 +401,8 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     # for integrated business planning, the financial planner for financial planning
     "ibp_review_close": {"IBP_MANAGER": "prepare"}, "ibp_review_reopen": {"IBP_MANAGER": "prepare"},
     "financial_review_close": {"FINANCIAL_PLANNER": "prepare"}, "financial_review_reopen": {"FINANCIAL_PLANNER": "prepare"},
+    # who sets the business's guide for a response (ambiguity #440 (b)): the IBP manager, who sets up the process's roles — a placeholder
+    "ibp_response_guide": {"IBP_MANAGER": "prepare"},
     "profit_steered_by": {"FINANCIAL_PLANNER": "prepare"},      # who prepares the definitions of profit (ambiguity #425 (h)): the story's
 
     # what a gap costs, as facts of the object it is on: who prepares one answers for it (ambiguity #345)
@@ -447,6 +449,17 @@ def profit_definitions() -> list[dict]:
              "reason": "as set up", "set_by": by, "set_at": at} for i, (d, n, ls) in enumerate(PROFIT_DEFINITIONS, 1)]
     return rows + [{"act_id": "PD-SETUP-STEER", "act": "steer", "definition": PROFIT_STEERED_BY, "definition_name": "", "statement_lines": "",
                     "reason": "as set up", "set_by": by, "set_at": at}]
+
+
+# the business's guide for a response, as supplied with the story (ambiguity #440 (b)): CH's own example, CH's to change — short
+# statements in plain words, in an order, no weights
+RESPONSE_GUIDE = [("G1", "Bill changes before transfers, transfers before new contracts.")]
+
+
+def response_guides() -> list[dict]:
+    """The register of acts on the entry *Guide for a response*, as set up: each statement added, in order."""
+    return [{"act_id": f"RG-SETUP-{i:02d}", "act": "add", "process": "ibp", "statement_id": k, "statement": t, "position": i, "reason": "as set up",
+             "set_by": "ibp.manager@caldera", "set_at": "2026-06-29T09:00:00"} for i, (k, t) in enumerate(RESPONSE_GUIDE, 1)]
 
 
 def planning_roles() -> dict[str, list[dict]]:

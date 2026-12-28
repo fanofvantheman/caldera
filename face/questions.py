@@ -52,7 +52,7 @@ def one(run: str) -> dict | None:
 
 
 def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: str, asked_at: str, answered_by: str, ceiling: dict | None,
-          instructions: str | None = None) -> dict:
+          instructions: str | None = None, wording: str | None = None) -> dict:
     """The question, recorded at the ask as being answered (#434 (h)), with the standing instructions a model is sent, word
     for word (#436 (c)); a script is sent none. A second beginning of the same run is refused."""
     if _file(run).exists():
@@ -60,7 +60,8 @@ def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: s
     r = {"id": run, "asked_by": who, "asked_at": asked_at, "ended_at": None, "agent": agent, "agent_name": agent_name,
          "plan": asked["id"], "plan_name": asked["name"], "words": words, "lines": [], "branched": True, "answering": True,
          "answered_by": answered_by, "served_by": [], "ceiling": ceiling, "readings": [], "calls": [], "tokens_in": 0, "tokens_out": 0,
-         "cost": 0.0, "ended": None, "ended_says": "", "ended_part": None, "instructions": instructions}
+         "cost": 0.0, "ended": None, "ended_says": "", "ended_part": None, "instructions": instructions,
+         "wording": wording}                               # the wording of the model's part it is answered under (#440 (d))
     _write(r)
     return r
 
@@ -89,7 +90,7 @@ def note(run: str, line: dict | None = None, reading: dict | None = None, call: 
     _write(r)
 
 
-SAID = ("restated", "lever_lines", "recommended", "unseen")
+SAID = ("restated", "lever_lines", "recommended", "unseen", "guide")
 
 
 def say(run: str, kind: str, value: dict, key: str | None = None) -> None:
@@ -101,8 +102,8 @@ def say(run: str, kind: str, value: dict, key: str | None = None) -> None:
     r = one(run)
     if not r or not r.get("answering"):
         raise ValueError(f"{run} is not being answered")
-    if kind == "recommended":
-        r["recommended"] = value
+    if kind in ("recommended", "guide"):                 # the guide as it stood when read (#440 (d)): the last reading stands
+        r[kind] = value
     elif kind == "unseen":
         r["unseen"] = (r.get("unseen") or []) + [value]
     else:

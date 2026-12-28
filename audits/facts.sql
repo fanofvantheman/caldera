@@ -338,3 +338,7 @@ AUDIT (name must_respect_known);
 SELECT ord, thing FROM @this_model
 WHERE NOT of_the_business OR own_sentence = (behaviour IS NOT NULL) OR (behaviour IS NOT NULL AND behaviours <> 1)
    OR says IS NULL OR trim(says) = '' OR (kept IS NULL) <> (kept_by IS NULL) OR kept <> 'refused';
+
+AUDIT (name response_guide_known);
+/* blocking: a statement of the guide for a response with no words, or acted on and never added (ambiguity #440 (b)) */
+SELECT process, statement_id FROM @this_model WHERE NOT statement_known;

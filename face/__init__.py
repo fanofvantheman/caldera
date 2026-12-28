@@ -333,6 +333,8 @@ PROCESSES = [
                 Tab("roles_compose", "Compose a role", "plan.role_compose", verbs=SETUP)]),
             # the four steps are the screens' own cards, so the section lists no tabs (ambiguity #143)
             Section("planning_roles", "Planning roles", "plan.planning_types", verbs=SETUP, uses=("process",)),
+            # what an agent is told: the business's guide for a response and the model's part, by its wordings (ambiguity #440 (e))
+            Section("agent_told", "What an agent is told", "plan.agent_told", verbs=SETUP + facts("ibp_response_guide")),
         ]),
         Area("structures", "Structures", [
             Section("structures", "Structures as loaded", "plan.structures", verbs=["read.plan", "read.health", "structure.material.maintain",
