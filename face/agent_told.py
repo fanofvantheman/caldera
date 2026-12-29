@@ -30,10 +30,10 @@ MOST = 200
 
 STYLE = """<style>table.guide td.says,table.gacts td.says,table.wordings td.says{min-width:20rem}table.guide th,table.gacts th,table.wordings th{white-space:normal;vertical-align:bottom}</style>"""
 
-PAGE = STYLE + """<h1>What an agent is told<small>the business's guide for a response · the model's part, by its wordings</small></h1>
-<p class="hint">An agent answering a question is told two things, each with its own owner. <b>The guide for a response</b> is the business's: short statements of which responses it prefers, in an order, with no weights. The agent reads it like any other figure and is told to hold it loosely — to follow it, or to depart from it and say why; nothing is refused by it. {% if may %}You set it.{% else %}It is set by {{ preparer or 'nobody yet' }}.{% endif %} <b>How to answer</b> is the planning model's: how the work goes, the kinds of lever and what a good answer has, the same at any business. It changes only with the build, each change a new wording; a wording is never edited. Every question names the wording it was answered under and the guide as the agent read it.</p>
+PAGE = STYLE + """<h1>What an agent is told<small>the business's guide for an option · the model's part, by its wordings</small></h1>
+<p class="hint">An agent answering a question is told two things, each with its own owner. <b>The guide for an option</b> is the business's: short statements of which options it prefers, in an order, with no weights. The agent reads it like any other figure and is told to hold it loosely — to follow it, or to depart from it and say why; nothing is refused by it. {% if may %}You set it.{% else %}It is set by {{ preparer or 'nobody yet' }}.{% endif %} <b>How to answer</b> is the planning model's: how the work goes, the kinds of lever and what a good answer has, the same at any business. It changes only with the build, each change a new wording; a wording is never edited. Every question names the wording it was answered under and the guide as the agent read it.</p>
 
-<h2 id="guide">The guide for a response<span class="count">{{ guide|length }} statement{{ 's' if guide|length != 1 }}{% if version %} · as it stands since {{ version }}{% endif %}</span></h2>
+<h2 id="guide">The guide for an option<span class="count">{{ guide|length }} statement{{ 's' if guide|length != 1 }}{% if version %} · as it stands since {{ version }}{% endif %}</span></h2>
 <table class="guide"><thead><tr><th class="n">Order</th><th>Statement</th><th>Last worded by</th><th>When</th>{% if may %}<th></th>{% endif %}</tr></thead><tbody>
 {% for g in guide %}<tr><td class="n">{{ g.ord }}</td><td class="says">{{ g.statement }}</td><td class="small">{{ g.worded_by }}</td><td class="small">{{ g.when }}</td>
 {% if may %}<td class="acts"><button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('g-{{ g.statement_id }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Change</button></td>{% endif %}</tr>
@@ -85,7 +85,7 @@ def version() -> str:
 
 def register(bp, page, who_fn, busy, session, run_plan, scoped: dict) -> None:
     from . import reads
-    scoped["guide"] = {"what": "the guide for a response", "says": "run completed — an agent reads the guide as it now stands"}
+    scoped["guide"] = {"what": "the guide for an option", "says": "run completed — an agent reads the guide as it now stands"}
 
     def show(endpoint: str):
         try:
@@ -129,7 +129,7 @@ def register(bp, page, who_fn, busy, session, run_plan, scoped: dict) -> None:
         except ValueError:
             pos = 0
         may = bool(reads.prepares(who, FACT))
-        checks = [{"check": "who sets it", "ok": may, "says": f"{who} prepares the guide for a response" if may
+        checks = [{"check": "who sets it", "ok": may, "says": f"{who} prepares the guide for an option" if may
                    else f"it is prepared by {(reads.fact_preparer(FACT) or {}).get('type_name') or 'nobody yet'} — set under Admin → Planning roles"}]
         if act in ("add", "reword"):
             checks.append({"check": "words", "ok": bool(words) and len(words) <= MOST, "says": words if words and len(words) <= MOST else f"a statement in plain words, at most {MOST} characters"})

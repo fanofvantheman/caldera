@@ -92,7 +92,7 @@ def _when() -> str:
     return dt.datetime.now().isoformat(timespec="seconds")
 
 
-RESPONSE = {"type": ["integer", "null"], "description": "The number of a response made on this run; null for the person's plan as it stands."}
+RESPONSE = {"type": ["integer", "null"], "description": "The number of an option made on this run; null for the person's plan as it stands."}
 PERIODS = {"type": "array", "description": "A quantity for each period it applies to.",
            "items": {"type": "object", "properties": {"period": {"type": "string", "description": "A period of the plan, as the plan reading names it."},
                                                       "tonnes": {"type": "number", "description": "The quantity, in the material's unit."}},
@@ -101,7 +101,7 @@ PERIODS = {"type": "array", "description": "A quantity for each period it applie
 
 class Answering:
     """One question being answered by a model: the agent, the person, the plan asked on, the run, the ceiling as it stood —
-    and the responses made, each its number, name, line, branch and acts done."""
+    and the options made, each its number, name, line, branch and acts done."""
 
     def __init__(self, agent: str, who: str, asked: dict, run: str, ceiling: dict) -> None:
         self.agent, self.who, self.asked, self.run, self.ceiling = agent, who, asked, run, ceiling
@@ -120,7 +120,7 @@ class Answering:
         r = next((x for x in self.responses if x["n"] == n), None)
         if not r:
             made = ", ".join(str(x["n"]) for x in self.responses) or "none yet"
-            return Refused(f"there is no response {n} on this run (responses made: {made}) — a reading reaches the plan asked on and the responses of this run")
+            return Refused(f"there is no option {n} on this run (options made: {made}) — a reading reaches the plan asked on and the options of this run")
         return W.plan(r["plan"]) or Refused(f"response {n} is no longer there")
 
     def _opens(self, endpoint: str) -> Refused | None:
@@ -229,14 +229,14 @@ class Answering:
                                        "line": r.get("line") if r else None})
 
     def _act(self, n, step: str, fn) -> object:
-        """An act on a response of this run: within the ceiling, through the checked act, kept as a line of the question."""
+        """An act on an option of this run: within the ceiling, through the checked act, kept as a line of the question."""
         from .agent import LOCK
         r = next((x for x in self.responses if x["n"] == n), None)
         if not r:
             made = ", ".join(str(x["n"]) for x in self.responses) or "none yet"
-            return Refused(f"there is no response {n} on this run (responses made: {made}) — an act is made in a response of this run")
+            return Refused(f"there is no option {n} on this run (options made: {made}) — an act is made in an option of this run")
         if r["acts"] >= self.ceiling["acts"]:
-            why = f"the ceiling is {self.ceiling['acts']} acts in a response — this would be act {r['acts'] + 1} in response {n}"
+            why = f"the ceiling is {self.ceiling['acts']} acts in an option — this would be act {r['acts'] + 1} in option {n}"
             self._line(r, step, False, "refused: " + why)
             return Refused(why)
         with LOCK:
@@ -256,14 +256,14 @@ class Answering:
         from .agent import LOCK
         name, line = " ".join(str(asked.get("name") or "").split()), " ".join(str(asked.get("line") or "").split())
         if len(self.responses) >= self.ceiling["responses"]:
-            why = f"the ceiling is {self.ceiling['responses']} responses to a question — this would be response {len(self.responses) + 1}; you may go on in the responses made"
+            why = f"the ceiling is {self.ceiling['responses']} options to a question — this would be option {len(self.responses) + 1}; you may go on in the options made"
             self._line({"name": name or "a response", "plan": None}, "", False, "not started: " + why)
             return Refused(why)
         bad = [x for x in [("a name", name, NAME_MOST), ("a line", line, LINE_MOST)] if not x[1] or len(x[1]) > x[2]]
         if bad:
             return Refused("; ".join(f"{w} is needed, at most {m} characters" for w, _, m in bad))
         if any(r["name"].lower() == name.lower() for r in self.responses):
-            return Refused(f"a response named {name!r} is made already on this run")
+            return Refused(f"an option named {name!r} is made already on this run")
         with LOCK:
             checks, made, p = plan_acts.branch(self.agent, self.who, W.plan(self.asked["id"]), f"{self.asked['name']} — {name}", self.run)
             if made:
@@ -284,7 +284,7 @@ class Answering:
         r = next((x for x in self.responses if x["n"] == n), None)
         if not r:
             made = ", ".join(str(x["n"]) for x in self.responses) or "none yet"
-            return Refused(f"there is no response {n} on this run (responses made: {made})")
+            return Refused(f"there is no option {n} on this run (options made: {made})")
         return r
 
     def restate(self, asked: dict) -> object:
@@ -319,14 +319,17 @@ class Answering:
 
     def say_lever(self, asked: dict) -> object:
         """A line on a kind of lever (ambiguity #439 (f) (ii)): ruled out and why, another role's and whose, or could not be
-        read and what was missing. Used is never said: it is read from the responses that name the kind."""
+        read and what was missing. Used is never said: it is read from the options that name the kind."""
         fam = " ".join(str(asked.get("lever") or "").split())
         said = str(asked.get("said") or "")
         why, whose = " ".join(str(asked.get("why") or "").split()), " ".join(str(asked.get("whose") or "").split())
         known = {f["family"]: f["family_name"] for f in q("select family, family_name from dims.ref_lever_family")}
-        name = known.get(fam) or next((v for v in known.values() if v.lower() == fam.lower()), None) or fam
+        acts = q("select response, response_name, family from dims.ref_response")
+        act = next((a for a in acts if fam.lower() in (a["response"].lower(), a["response_name"].lower())), None)   # one act inside a kind (#446 (e))
+        name = act["response_name"] if act else known.get(fam) or next((v for v in known.values() if v.lower() == fam.lower()), None) or fam
+        kind = next((k for k, v in known.items() if v == name), None)
         if said not in SAY_LEVER:
-            return Refused(f"said is one of: {', '.join(SAY_LEVER)} - used is read from the responses that pull it, never said")
+            return Refused(f"said is one of: {', '.join(SAY_LEVER)} - used is read from the options that pull it, never said")
         if not fam or len(fam) > LEVER_MOST:
             return Refused(f"a lever is needed: a kind from the list, or one of your own in at most {LEVER_MOST} characters")
         if not why or len(why) > REASON_MOST:
@@ -335,11 +338,19 @@ class Answering:
             return Refused(f"whose it is is needed for another role's, at most {WHOSE_MOST} characters")
         if name == known.get("accept"):
             return Refused("accept is the plan asked on: it is weighed by the recommendation, not said here")
+        if said == "ruled out" and kind and not any(a["family"] == kind for a in acts):      # the build's limit, not the agent's (#446 (f))
+            return Refused(f"no act is held for {name} here - that is the build's limit, not a lever you ruled out: say could not be read, "
+                           "or say it as a limit no reading showed")
+        if said == "ruled out" and act:
+            from . import levers
+            pulled = {x for r in self.responses if W.plan(r["plan"]) for x in levers.acts_of(W.plan(r["plan"]), W.history(r["plan"])["steps"])}
+            if act["response"] in pulled:
+                return Refused(f"{name} is pulled by an option of yours - it cannot be ruled out; another act of the same kind can")
         questions.say(self.run, "lever_lines", {"lever": name, "said": said, "why": why, "whose": whose if said == "another role's" else "", "at": _when()}, key=name)
         return {"lever": name, "said": said}
 
     def recommend(self, asked: dict) -> object:
-        """The recommendation (ambiguity #439 (f) (iii)): one response of this run, or accept (null), with why and what it gives
+        """The recommendation (ambiguity #439 (f) (iii)): one option of this run, or accept (null), with why and what it gives
         up - a field of the question the build holds to one; the last standing."""
         n = asked.get("response")
         why, gives = " ".join(str(asked.get("why") or "").split()), " ".join(str(asked.get("gives_up") or "").split())
@@ -370,7 +381,7 @@ class Answering:
         return {"guide": g, "guide_why": why}
 
     def read_guide(self, asked: dict) -> object:
-        """The business's guide for a response (#440 (c)): read, not sent — kept with the question as every reading is, and the
+        """The business's guide for an option (#440 (c)): read, not sent — kept with the question as every reading is, and the
         guide as it stood named on the question."""
         def go():
             from . import agent_told
@@ -378,7 +389,7 @@ class Answering:
             v = agent_told.version()
             questions.say(self.run, "guide", {"version": v, "statements": [r["statement"] for r in rows], "at": _when()})
             return {"guide": [{"order": r["ord"], "statement": r["statement"]} for r in rows], "as_it_stands_since": v or None,
-                    "note": "the business's standing preference among responses, held loosely: follow it, or depart from it and say why"
+                    "note": "the business's standing preference among options, held loosely: follow it, or depart from it and say why"
                             if rows else "the business has set no guide"}
         return self._read("the guide", asked, "plan.purchasing_plans", go)
 
@@ -407,7 +418,7 @@ class Answering:
             out = []
             for f in fams:
                 if f["family"] == "accept":
-                    out.append({"lever": f["family_name"], "says": f["says"], "here": "the plan asked on, as it stands - no response is made for it"})
+                    out.append({"lever": f["family_name"], "says": f["says"], "here": "the plan asked on, as it stands - no option is made for it"})
                     continue
                 mine = []
                 for x in resp:
@@ -466,6 +477,9 @@ class Answering:
                 c = by.setdefault(r["storage_class"], {"own_positions": r["own_pallets"], "working_limit": r["working_limit"], "overflow_positions": r["overflow_pallets"],
                                                        "overflow_rate_a_position_week": r["overflow_rate"], "main_plan_at_peak": {}})
                 c["main_plan_at_peak"][r["period"]] = round(float(r["peak_pallets"] or 0))
+            for r in levers.storage(p):                    # its own balance's positions beside the main plan's (#446 (d))
+                if r["plant"] == plant and r["class"] in by:
+                    by[r["class"]].setdefault("this_plan_at_peak", {})[r["period"]] = round(r["peak"])
             return {"plan": p["name"], "main_plan": main, "plant": plant, "classes": by, "key_materials_a_position": pos}
         return self._read("storage", asked, "plan.storage", go)
 
@@ -489,8 +503,11 @@ class Answering:
                     "rows_changed": row.get("n_rows"), "other_owners_who_must_agree": next((x["owners"] for x in t["disturbs"] if x["key"] == b["id"]), []),
                     "left_to_be_bought": [{k: x[k] for k in ("material", "plant", "worst", "from", "value", "role", "people") if x.get(k) is not None}
                                           for x in t["left"] if x.get("key") == b["id"]],
-                    "note": "against accept is this response's gaps at the material and plant less the plan asked on's, in each measure money is read in; figures are not added across materials"}
-        return self._read("a response's figures", asked, "plan.purchasing_plans", go)
+                    "health_by_fact": [{"fact": h["fact"], "state": h["state"], "how_many": h["n"], "the_worst": h["worst"], "against_the_plan_asked_on": h["against"],
+                                        **({"another_roles": h["others"]} if h.get("others") else {})} for h in row.get("health") or []],
+                    "note": "against accept is this option's gaps at the material and plant less the plan asked on's, in each measure money is read in; figures are not added across materials. "
+                            "Health is told fact by fact, each by its own test, the worst first: would be refused, over a limit, carries a gap, holds, nothing of it here"}
+        return self._read("an option's figures", asked, "plan.purchasing_plans", go)
 
     def keep_source(self, asked: dict) -> object:
         from .material_balance import MFACT, own_source
@@ -550,56 +567,56 @@ class Answering:
         s = {"type": "string"}
         mat = {**s, "description": "A material's code, as the plan reading names it."}
         plant = {**s, "description": "A plant's code, as the plan reading names it."}
-        n_ = {"type": "integer", "description": "The number of a response made on this run."}
+        n_ = {"type": "integer", "description": "The number of an option made on this run."}
         return [
-            Operation("read_plan", "Read the plan asked on: its plants, periods, key materials at each plant, what your role prepares and where, the acts you are handed, the responses made so far and what is left of the ceiling. Read it first.",
+            Operation("read_plan", "Read the plan asked on: its plants, periods, key materials at each plant, what your role prepares and where, the acts you are handed, the options made so far and what is left of the ceiling. Read it first.",
                       {}, self.read_plan),
-            Operation("read_balance", "Read the balance of one material at one plant, period by period, as the planner's material balance shows it: opening stock, receipts, planned purchases, transfers, usage, and the closing or shortfall — in the person's plan or in a response of this run; as planned, or with demand a set share above or below plan in every period.",
+            Operation("read_balance", "Read the balance of one material at one plant, period by period, as the planner's material balance shows it: opening stock, receipts, planned purchases, transfers, usage, and the closing or shortfall — in the person's plan or in an option of this run; as planned, or with demand a set share above or below plan in every period.",
                       {"response": RESPONSE, "material": mat, "plant": plant,
                        "demand": {"type": "string", "enum": ["as planned", "above plan", "below plan"], "description": "The demand the balance is read at."}}, self.read_balance),
             Operation("read_sources", "Read the sources a material can be bought from at a plant: the business's register (supplier, kind, price, limits, lead time) and the plan's own sources.",
                       {"response": RESPONSE, "material": mat, "plant": plant}, self.read_sources),
             Operation("read_bills", "Read the bills of materials available at a plant other than those in use for its products, and the other bills already held in use, with their periods.",
                       {"response": RESPONSE, "plant": plant}, self.read_bills),
-            Operation("start_response", "Start a response: a whole copy of the person's plan as they asked on it, which you then work with the acts. Give a short name and one line on what it trades.",
-                      {"name": {**s, "description": f"A short name for the response, at most {NAME_MOST} characters."},
-                       "line": {**s, "description": f"One line on what the response trades, at most {LINE_MOST} characters."}}, self.start_response),
-            Operation("restate", "Say a response's name, its one line and the levers it pulls again, once you have read what it does; the last said stands. Not an act.",
+            Operation("start_response", "Start an option: a whole copy of the person's plan as they asked on it, which you then work with the acts. Give a short name and one line on what it trades.",
+                      {"name": {**s, "description": f"A short name for the option, at most {NAME_MOST} characters."},
+                       "line": {**s, "description": f"One line on what the option trades, at most {LINE_MOST} characters."}}, self.start_response),
+            Operation("restate", "Say an option's name, its one line and the levers it pulls again, once you have read what it does; the last said stands. Not an act.",
                       {"response": n_, "name": {**s, "description": f"Its name, at most {NAME_MOST} characters."},
                        "line": {**s, "description": f"Its one line, at most {LINE_MOST} characters: whether it covers or eases, from when to when, what it leaves to others."},
                        "levers": {"type": "array", "items": s, "description": f"The kinds of lever it pulls, by their names in the list, or one of your own in at most {LEVER_MOST} characters."}}, self.restate),
             Operation("read_levers", "Read the levers for a material at a plant: each kind of lever, the acts this business has under it for a shortage, whether your role prepares each there or whose it is, and which reading shows its room.",
                       {"material": mat, "plant": plant}, self.read_levers),
-            Operation("read_lanes", "Read the lanes to and from a plant: what each can carry in a period, its freight rate in force, what the main plan already moves on it and what the plan or response read moves, period by period.",
+            Operation("read_lanes", "Read the lanes to and from a plant: what each can carry in a period, its freight rate in force, what the main plan already moves on it and what the plan or option read moves, period by period.",
                       {"response": RESPONSE, "plant": plant}, self.read_lanes),
-            Operation("read_storage", "Read storage at a plant: by class its own space, the working limit, the overflow and its rate, what the main plan takes at the peak each period, and how much of each key material goes to a position.",
+            Operation("read_storage", "Read storage at a plant: by class its own space, the working limit, the overflow and its rate, what the main plan takes at the peak each period and what this plan or option takes with its own balance, and how much of each key material goes to a position.",
                       {"response": RESPONSE, "plant": plant}, self.read_storage),
-            Operation("read_guide", "Read the business's guide for a response: short statements of which responses it prefers, in an order. Held loosely - follow it, or depart from it and say why with your recommendation.",
+            Operation("read_guide", "Read the business's guide for an option: short statements of which options it prefers, in an order. Held loosely - follow it, or depart from it and say why with your recommendation.",
                       {}, self.read_guide),
-            Operation("read_response", "Read the build's own figures for a response of this run at a material and plant: against accepting in each measure money is read in, what it leaves to be bought and whose, the other owners who must agree, when it must be pulled.",
+            Operation("read_response", "Read the build's own figures for an option of this run at a material and plant: against accepting in each measure money is read in, what it leaves to be bought and whose, the other owners who must agree, when it must be pulled.",
                       {"response": n_, "material": mat, "plant": plant}, self.read_response),
-            Operation("say_lever", "Say a line on a kind of lever no response of yours pulls: ruled out and why, another role's and whose, or could not be read and what was missing. Not an act.",
-                      {"lever": {**s, "description": "A kind of lever by its name in the list, or one of your own in a few words."},
+            Operation("say_lever", "Say a line on a kind of lever, or on one act inside a kind, that no option of yours pulls: ruled out and why, another role's and whose, or could not be read and what was missing. A kind for which the business holds no act is the build's limit: say could not be read, never ruled out. Not an act.",
+                      {"lever": {**s, "description": "A kind of lever or an act by its name in the list, or one of your own in a few words."},
                        "said": {"type": "string", "enum": list(SAY_LEVER), "description": "Which of the three."},
                        "why": {**s, "description": f"Why, or what was missing, at most {REASON_MOST} characters."},
                        "whose": {**s, "description": f"For another role's: whose it is, at most {WHOSE_MOST} characters; empty otherwise."}}, self.say_lever),
-            Operation("recommend", "Recommend one: a response of this run, or accept (null) - why, and what it gives up. The last recommendation stands. Not an act.",
+            Operation("recommend", "Recommend one: an option of this run, or accept (null) - why, and what it gives up. The last recommendation stands. Not an act.",
                       {"response": RESPONSE, "why": {**s, "description": f"Why, at most {LINE_MOST} characters."},
                        "gives_up": {**s, "description": f"What it gives up, at most {REASON_MOST} characters."}, **self._recommend_asks()}, self.recommend),
             Operation("say_unseen", f"Say a limit that matters which no reading showed: the limit, what you saw, the two ends the truth lies between, and whose fact it is - in words. At most {UNSEEN_MOST}. Not an act.",
                       {k: {**s, "description": d} for k, d in (("limit", "The limit."), ("saw", "What you saw of it."), ("low_end", "The low end, in words."),
                                                                ("high_end", "The high end, in words."), ("whose", "Whose fact it is."))}, self.say_unseen),
-            Operation("keep_source", "Keep a source of the response's own for a material at a plant, bought on the open market at the price given; the build names it and returns its code for plan_purchases.",
-                      {"response": {"type": "integer", "description": "The number of a response made on this run."}, "material": mat, "plant": plant,
+            Operation("keep_source", "Keep a source of the option's own for a material at a plant, bought on the open market at the price given; the build names it and returns its code for plan_purchases.",
+                      {"response": {"type": "integer", "description": "The number of an option made on this run."}, "material": mat, "plant": plant,
                        "price": {"type": "number", "description": "The price a unit of the material."}}, self.keep_source),
-            Operation("plan_purchases", "Plan purchases of a material at a plant on a source, a quantity for each period it arrives in, in a response.",
-                      {"response": {"type": "integer", "description": "The number of a response made on this run."}, "material": mat, "plant": plant,
+            Operation("plan_purchases", "Plan purchases of a material at a plant on a source, a quantity for each period it arrives in, in an option.",
+                      {"response": {"type": "integer", "description": "The number of an option made on this run."}, "material": mat, "plant": plant,
                        "source": {**s, "description": "A source's code, from read_sources or keep_source."}, "periods": PERIODS}, self.plan_purchases),
-            Operation("set_transfers", "Set the transfers of a material between two plants in a response: the net quantity into the receiving plant from the other, for each period.",
-                      {"response": {"type": "integer", "description": "The number of a response made on this run."}, "material": mat,
+            Operation("set_transfers", "Set the transfers of a material between two plants in an option: the net quantity into the receiving plant from the other, for each period.",
+                      {"response": {"type": "integer", "description": "The number of an option made on this run."}, "material": mat,
                        "to_plant": {**s, "description": "The plant receiving."}, "from_plant": {**s, "description": "The plant sending."}, "periods": PERIODS}, self.set_transfers),
-            Operation("hold_bill", "Hold another bill in use for products at a plant, from one period to another, in a response, with the reason.",
-                      {"response": {"type": "integer", "description": "The number of a response made on this run."}, "plant": plant,
+            Operation("hold_bill", "Hold another bill in use for products at a plant, from one period to another, in an option, with the reason.",
+                      {"response": {"type": "integer", "description": "The number of an option made on this run."}, "plant": plant,
                        "bill": {**s, "description": "A bill's code, from read_bills."},
                        "products": {"type": "array", "items": s, "description": "The products' codes, from read_bills."},
                        "from_period": {**s, "description": "The first period, a period of the plan."}, "to_period": {**s, "description": "The last period, a period of the plan."},

@@ -307,7 +307,8 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
             "measures": [{"measure": m["measure"], "name": m["measure_name"], "stock": bool(m["stock"]), "steered": bool(m.get("steered")),
                           "coarse": sorted(coarse_all.get(m["measure"], ()))} for m in ms],
             "judged": {f: {"name": j["name"], "measure": j["measure"], "limits": lim[f]} for f, j in judge.items() if f in lim},
-            "levels": list(G.LEVELS), "gaps": gaps, "facts": facts(version), "reference": reference}
+            "levels": list(G.LEVELS), "gaps": gaps, "facts": facts(version), "reference": reference,
+            "detail": detail, "version": version}          # the figures by product, customer and period: a case counted once across materials (#446 (a))
 
 
 def _planned(world: dict, mat: str, pl: str, rs: list[dict], bills_in_use: list[dict], alloc: list[dict]) -> set[str]:

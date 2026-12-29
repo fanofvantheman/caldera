@@ -2775,24 +2775,15 @@ def changed(pid: str) -> list[dict]:
     return [r for r in typed(pid) if last.get(_cell(r)) != (r["quantity"], r["price"])]
 
 
-def send(version: str, rows: list[dict], source: str, who: str, p: dict | None = None, note: str = "",
-         pick: list[tuple[str, str]] | None = None, by: str | None = None, at_cut: int | None = None) -> tuple[list[dict], bool, dict]:
-    """A push into an IBP plan, at the grain of ownership (ambiguity #377 (c)): checked, and if it holds, each fact the sender
-    prepares — at each place they prepare it, or those picked — replaces whole what stood there for that fact at that place;
-    a receipt standing in that piece and absent from the push is gone, and nothing else moves. Each piece pushed is an act
-    of its own (`reviews.pushed`). `source` is a plan's name or "a spreadsheet". Returns the checks, whether it was placed,
-    and the copy now standing (or what was refused). At a cut (ambiguity #442 (d), (f)) the push is the holder's own, checked
-    as theirs (`who`), and entered by whoever took the cut (`by`), naming the cut (`at_cut`); it joins the holder's pushes."""
-    by = by or who
+def checked(p: dict | None, rows: list[dict], version: str, fill_: bool = False) -> dict:
+    """The push's checks of what a plan holds, row by row, placing nothing (#447 (b)): what a push into `version` would carry of
+    each fact, and what it would refuse or leave out, with why — for any plan, a branch among them. `fill_`: the planned
+    requirement filled first, as a push does; a reading leaves it as it stands."""
     from . import reads
-    if p and p.get("branch_of"):                       # a branch is never pushed (#430 (b))
-        return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a branch the agent made — never pushed: adopt a step from it, or fork it as a scenario of your own"}], False, {"receipts": []}
-    if p and not is_my_plan(p):                         # only a role's My plan is pushed, whatever page reaches it (#431 (g), #445)
-        return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a scenario of yours — swap it in to push it"}], False, {"receipts": []}
     v = reads.version(version) or {}
     plan_periods = set(reads.version_periods(version)["plan"]) if v else set()
     keys = {(k["input_code"], k["plant_code"]) for k in q("select input_code, plant_code from dims.ref_key_material")}
-    taken, dropped, refused, quotes = [], [], [], []
+    taken, dropped, refused, quotes, refused_k, dropped_k = [], [], [], [], [], []
     reg = register_sources()
     try:
         lines = {(r["contract_code"], r["plant_code"]) for r in q("select contract_code, plant_code from dims.supply_contract_line")}
@@ -2802,27 +2793,29 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         cell = (str(r.get("input_code") or "").strip(), str(r.get("plant_code") or "").strip(), str(r.get("period") or "").strip())
         src = str(r.get("source_code") or "").strip()
         where = f"{cell[0] or '—'} at {cell[1] or '—'}{' from ' + src if src else ''} in {cell[2] or '—'}"
+        fact_ = _receipt_fact({"source_code": src}, reg)
+        _ref = lambda x: (refused.append(x), refused_k.append((fact_, cell[1], x)))
         try:
             qty, pr = _num(r.get("quantity")), _num(r.get("price"))
         except (TypeError, ValueError):
-            refused.append(f"{where}: not a number"); continue
+            _ref(f"{where}: not a number"); continue
         if cell[:2] not in keys:
-            refused.append(f"{where}: not a key material at that plant"); continue
+            _ref(f"{where}: not a key material at that plant"); continue
         if p and qty is None and pr is not None and (reg.get(src) or {}).get("state") != "agreed":
             quotes.append(where); continue                  # a price alone is a quote (`_save_receipts`): it buys nothing, so it is left out and stops nothing
         if src:                                             # a planned purchase: a quantity on a source the register holds (#298 (b), (e))
             if src not in reg or (reg[src].get("input_code") != cell[0]) or (src, cell[1]) not in lines:
-                refused.append(f"{where}: not a source the register holds for that material at that plant"); continue
+                _ref(f"{where}: not a source the register holds for that material at that plant"); continue
             if qty is None or qty < 0:
-                refused.append(f"{where}: a quantity not below zero"); continue
+                _ref(f"{where}: a quantity not below zero"); continue
             pr = None
         else:                                               # a receipt from before sources: the open market at its price
             if qty is None or pr is None:
-                refused.append(f"{where}: a quantity and a price together"); continue
+                _ref(f"{where}: a quantity and a price together"); continue
             if qty < 0 or pr <= 0:
-                refused.append(f"{where}: a quantity not below zero and a price above it"); continue
+                _ref(f"{where}: a quantity not below zero and a price above it"); continue
         if cell[2] not in plan_periods:
-            dropped.append(where); continue
+            dropped.append(where); dropped_k.append((fact_, cell[1], f"{where}: not a period planned there")); continue
         taken.append({"input_code": cell[0], "plant_code": cell[1], "source_code": src, "period": cell[2], "quantity": qty, "price": pr, "reason": str(r.get("reason") or "").strip()})
     taken, late = _inside_lead(version, taken, reg)
     rests = resting(p["id"]) if p else []
@@ -2846,12 +2839,15 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             unheld.append(f"{where}: no period planned there")
         else:
             held.append({k: b.get(k) for k in BILL_COLUMNS})
-    needs = []                                              # the planned requirement, whole: every material and period at each plant kept (#387 (f))
-    if p:
+    needs, unneeded, ungiven = [], [], []                   # the planned requirement, whole: every material and period at each plant kept (#387 (f))
+    if p and fill_:
         fill(p)
+    if p:
         for r in planned(p["id"]):
             if r["period"] in plan_periods and (r["input_code"], r["plant_code"]) in keys:
                 needs.append({k: r.get(k) for k in REQUIREMENT_COLUMNS if k not in ("entered_by", "entered_at")})
+            elif r["period"] in plan_periods:
+                unneeded.append(f"{r['input_code']} at {r['plant_code']} in {r['period']}: not a key material at that plant")
     seen_o = []                                             # the orders the plan pulled, every sighting of each line, at each plant it pulls them at (#388 (e))
     if p:                                                   # each line with what its owner said it answers, where one has said (#391 (d))
         said = links_said(p)
@@ -2864,6 +2860,55 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     for a in (allocation(p["id"]) if p else []):
         if a["period"] in plan_periods and (a["input_code"], a["plant_code"]) in keys:
             given.append({k: a.get(k) for k in ALLOCATION_COLUMNS if k not in ("entered_by", "entered_at")})
+        else:
+            ungiven.append(f"{a['input_code']} at {a['plant_code']} in {a['period']}: " + ("not a period planned there" if a["period"] not in plan_periods else "not a key material at that plant"))
+    over_lane = lanes_over(p, version, moved) if p else []
+    return {"v": v, "plan_periods": plan_periods, "keys": keys, "reg": reg, "taken": taken, "dropped": dropped, "refused": refused, "quotes": quotes,
+            "late": late, "rests": rests, "moved": moved, "unmoved": unmoved, "held": held, "unheld": unheld, "needs": needs, "seen_o": seen_o,
+            "given": given, "unneeded": unneeded, "ungiven": ungiven, "over_lane": over_lane, "refused_k": refused_k, "dropped_k": dropped_k}
+
+
+def lanes_over(p: dict, version: str, moved: list[dict]) -> list[str]:
+    """Each lane and period where the plan's transfers, with what the main plan already moves on it, are over what the lane
+    can carry in a period (#447 (b)) — read in tonnes, for materials kept by weight, as the Transfers page reads it."""
+    tonnes = {"t": 1.0, "kg": 0.001}
+    try:
+        lanes = {(l["from_plant"], l["to_plant"]): float(l["capacity_tonnes"] or 0) for l in q("select from_plant, to_plant, capacity_tonnes from dims.ref_plant_lane")}
+        uom = {r["material_code"]: r["base_uom"] for r in q("select material_code, base_uom from dims.dim_input_material")}
+        main = q("select input_code, from_plant, to_plant, period, quantity from plan.transfer_act where version_id = ?", version)
+    except Exception:                                  # noqa: BLE001 — a warehouse before the lanes
+        return []
+    by: dict = {}
+    for t in list(main) + list(moved):
+        u = tonnes.get(uom.get(t["input_code"]) or "")
+        k = (t["from_plant"], t["to_plant"], t["period"])
+        if u and k[:2] in lanes:
+            by[k] = by.get(k, 0.0) + float(t.get("quantity") or 0.0) * u
+    return [f"{fr} to {to} in {per}: {x:,.0f} t with the main plan's moves, over the lane's {lanes[(fr, to)]:,.0f} t by {x - lanes[(fr, to)]:,.0f} t"
+            for (fr, to, per), x in sorted(by.items()) if x > lanes[(fr, to)] + 0.5 and any((t["from_plant"], t["to_plant"], t["period"]) == (fr, to, per) for t in moved)]
+
+
+TFACT_ = "material_transfers"
+
+
+def send(version: str, rows: list[dict], source: str, who: str, p: dict | None = None, note: str = "",
+         pick: list[tuple[str, str]] | None = None, by: str | None = None, at_cut: int | None = None) -> tuple[list[dict], bool, dict]:
+    """A push into an IBP plan, at the grain of ownership (ambiguity #377 (c)): checked, and if it holds, each fact the sender
+    prepares — at each place they prepare it, or those picked — replaces whole what stood there for that fact at that place;
+    a receipt standing in that piece and absent from the push is gone, and nothing else moves. Each piece pushed is an act
+    of its own (`reviews.pushed`). `source` is a plan's name or "a spreadsheet". Returns the checks, whether it was placed,
+    and the copy now standing (or what was refused). At a cut (ambiguity #442 (d), (f)) the push is the holder's own, checked
+    as theirs (`who`), and entered by whoever took the cut (`by`), naming the cut (`at_cut`); it joins the holder's pushes."""
+    by = by or who
+    from . import reads
+    if p and p.get("branch_of"):                       # a branch is never pushed (#430 (b))
+        return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a branch the agent made — never pushed: adopt a step from it, or fork it as a scenario of your own"}], False, {"receipts": []}
+    if p and not is_my_plan(p):                         # only a role's My plan is pushed, whatever page reaches it (#431 (g), #445)
+        return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a scenario of yours — swap it in to push it"}], False, {"receipts": []}
+    c_ = checked(p, rows, version, fill_=True)               # the one function a push and a reading call (#447 (b))
+    v, plan_periods, keys, reg = c_["v"], c_["plan_periods"], c_["keys"], c_["reg"]
+    taken, dropped, refused, quotes, late, rests = c_["taken"], c_["dropped"], c_["refused"], c_["quotes"], c_["late"], c_["rests"]
+    moved, unmoved, held, unheld, needs, seen_o, given = c_["moved"], c_["unmoved"], c_["held"], c_["unheld"], c_["needs"], c_["seen_o"], c_["given"]
     # pushed at the grain of ownership (ambiguity #377 (c)): each fact at each place the sender prepares it goes whole and
     # replaces whole what stood for it there; a figure that is another role's is not carried by this push
     role = role_of(p)[0] if p else None
@@ -2919,6 +2964,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         *([{"check": "another's figures", "ok": True, "flag": True, "says": "not carried, pushed by whoever prepares them: " + "; ".join(not_mine)}] if not_mine else []),
         *([{"check": "transfers between plants", "ok": True, "flag": True, "says": "left out: " + "; ".join(unmoved)}] if unmoved else []),
         *([{"check": "bills in use", "ok": True, "flag": True, "says": "left out: " + "; ".join(unheld)}] if unheld else []),
+        *([{"check": "what a lane can carry", "ok": True, "flag": True, "says": "over a lane, carried all the same: " + "; ".join(c_["over_lane"])}] if c_["over_lane"] and (TFACT_, "") in go else []),
         *([{"check": "quotes", "ok": True, "flag": True, "says": "a price with no quantity buys nothing and stays in your plan: " + "; ".join(quotes)}] if quotes else []),
         {"check": "changes typed in the IBP plan", "ok": True, "flag": bool(since),
          "says": (f"replaces {len(since)} change{'s' if len(since) != 1 else ''} typed in {name} since the last push: "

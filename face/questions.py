@@ -23,7 +23,7 @@ import pathlib
 
 from . import purchasing_plan as W
 
-STANDS = {"answering": "being answered", "open": "open", "sent": "a response sent", "own": "your own plan sent", "nothing": "nothing taken", "taken": "settled — steps taken",
+STANDS = {"answering": "being answered", "open": "open", "sent": "an option sent", "own": "your own plan sent", "nothing": "nothing taken", "taken": "settled — steps taken",
           "removed": "plan removed"}
 
 
@@ -81,6 +81,8 @@ def note(run: str, line: dict | None = None, reading: dict | None = None, call: 
         r["calls"].append(call)
         r["tokens_in"] += int(call.get("tokens_in") or 0)
         r["tokens_out"] += int(call.get("tokens_out") or 0)
+        r["tokens_cache_read"] = int(r.get("tokens_cache_read") or 0) + int(call.get("tokens_cache_read") or 0)
+        r["tokens_cache_written"] = int(r.get("tokens_cache_written") or 0) + int(call.get("tokens_cache_written") or 0)
         r["cost"] += float(call.get("cost") or 0)
         for m in [call.get("model"), *(call.get("fell_back_to") or [])]:
             if m and m not in r["served_by"]:
@@ -286,7 +288,7 @@ def review(r: dict) -> list[dict]:
             out.append({**base, "step": None, "said": x["step"] or "started", "done": False, "why": x["says"], "how": "refused",
                         "adopted_at": None, "out_at": None})
         if not steps and not refused:
-            out.append({**base, "step": None, "said": "no step — the response is the plan as it stood" if b else "not made", "done": bool(b),
+            out.append({**base, "step": None, "said": "no step — the option is the plan as it stood" if b else "not made", "done": bool(b),
                         "why": "" if b else "; ".join(x["says"] for x in lines), "how": "no step", "adopted_at": None, "out_at": None})
     return out
 

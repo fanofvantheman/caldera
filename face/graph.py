@@ -2885,6 +2885,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             from . import gaps as GA
             # impact against the Reference of the plan presenting — a plan of one's own takes its IBP plan's (ambiguity #382 (c))
             gz = GA.of_plan(version, [r for rs in bal.values() for r in rs] if bal else None, mplan if bal else None, reference=(v or {}).get("reference_plan"))
+            gz.pop("detail", None)                              # the figures by product and customer stay off the page
             gz["reference_name"] = (reads.version(gz["reference"]) or {}).get("plan_code") if gz.get("reference") else None
             sites = {f: reads.prepares(who_fn(), f) for f in GA.object_facts()}
             for g in gz["gaps"]:
