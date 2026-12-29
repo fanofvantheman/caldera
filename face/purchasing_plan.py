@@ -506,6 +506,8 @@ def _meta(rec: dict) -> dict:
     m = {"id": rec.get("id"), "act": rec.get("act") or "", "says": said(rec), "asked": rec.get("asked")}
     if rec.get("adopted"):
         m["adopted"] = rec["adopted"]
+    if rec.get("others"):
+        m["others"] = rec["others"]
     if t:
         m["took_out"] = {"id": t.get("id"), "at": t.get("at"), "says": t.get("says") or said(t), **({"adopted": t["adopted"]} if t.get("adopted") else {})}
     return m
@@ -607,17 +609,19 @@ def _rec(st, sid: str) -> dict:
     m = s.get("meta") or {}
     r = {"id": sid, "was": m.get("id"), "at": s.get("at"), "who": s.get("who"), "act": m.get("act") or "", "says": m.get("says") or "",
          "asked": m.get("asked"), "changes": changes_of(s.get("parent"), sid)}
-    for k in ("adopted", "took_out"):
+    for k in ("adopted", "took_out", "others"):
         if m.get(k):
             r[k] = m[k]
     return r
 
 
 @contextmanager
-def step(pid: str, who: str, act: str, says: str, asked: dict | None = None, writer: tuple | None = None, took_out: dict | None = None):
+def step(pid: str, who: str, act: str, says: str, asked: dict | None = None, writer: tuple | None = None, took_out: dict | None = None,
+         others: list[dict] | None = None):
     """One step: whatever the plan's rows change by inside it, however many saves, is one step of its History (#430 (c)). A
     step that changes nothing is not one. `writer` — (agent, run) where an agent works in a branch it made on that run; any
-    mark open (`marked`) goes on the step."""
+    mark open (`marked`) goes on the step. `others` — in an option, the facts and places it enters that are another role's to
+    push, with whose (#449 (b))."""
     steps = _steps_on()
     if pid in steps:                                   # already inside a step of this plan: one step
         yield steps[pid]
@@ -627,6 +631,8 @@ def step(pid: str, who: str, act: str, says: str, asked: dict | None = None, wri
         rec.update(_OPEN.mark)
     if took_out:
         rec["took_out"] = took_out
+    if others:
+        rec["others"] = others
     steps[pid] = rec
     was = _OPEN.writer
     if writer:

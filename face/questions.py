@@ -246,6 +246,32 @@ def left_with_nothing(who: str, keep: str | None) -> int:
     return sum(1 for x in read(who, W.plans(who, branches=True)) if x.get("branched") and x["stands"] == "open" and x["plan"] == keep and not x.get("n_adopted"))
 
 
+def to_push(b: dict | None, st: dict) -> str:
+    """Whose a step of an option is to push (#449 (b)): marked as it was made — or, for a step made before the mark, read from
+    the rows it changed — *this plan's role*, or another role's with whose."""
+    from . import plan_acts as PA
+    o = st.get("others")
+    if o is None and b:
+        reg = W.register_sources()
+        touched = []
+        for c in st.get("changes") or []:
+            f = c.get("file")
+            r = dict(zip(W.KEYS.get(f, []), c.get("key") or [])) | (c.get("after") or c.get("before") or {})
+            if f == "receipts.csv":
+                touched.append((W._receipt_fact(r, reg), r.get("plant_code") or ""))
+            elif f == "transfers.csv":
+                touched += [(PA.TFACT, r.get("to_plant") or ""), (PA.TFACT, r.get("from_plant") or "")]
+            elif f == "bills.csv":
+                touched.append((PA.BFACT, r.get("plant_code") or ""))
+            elif f == "sources.csv":
+                fact = "purchases_open_market" if (r.get("kind") or "") == "market" else "purchases_under_contract"
+                touched += [(fact, pl) for pl in str(r.get("plants") or "").replace(",", ";").split(";") if pl]
+        o = PA._others(b, touched)
+    if not o:
+        return "this plan's role"
+    return "another role's to push: " + "; ".join(dict.fromkeys(x["role"] + (f" ({x['people']})" if x.get("people") else "") for x in o))
+
+
 def review(r: dict) -> list[dict]:
     """The review of a question answered in branches (#430 (j)): a row a step of each branch — the response, whether its branch
     is in step, the step, what it does in words, done or refused and why, adopted and when or taken out since. A response
@@ -282,7 +308,7 @@ def review(r: dict) -> list[dict]:
             a = standing.get(st["id"])
             t = gone.get(st["id"])
             how = "adopted" if a else ("taken out" if t else "not adopted")
-            out.append({**base, "step": st, "said": W.said(st), "done": True, "why": "", "how": how,
+            out.append({**base, "step": st, "said": W.said(st), "to_push": to_push(b, st), "done": True, "why": "", "how": how,
                         "adopted_at": a["at"] if a else (t.get("took_out") or {}).get("at") if t else None, "out_at": t["at"] if t and not a else None})
         for x in refused:
             out.append({**base, "step": None, "said": x["step"] or "started", "done": False, "why": x["says"], "how": "refused",

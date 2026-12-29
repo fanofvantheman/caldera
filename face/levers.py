@@ -25,8 +25,10 @@ from collections import OrderedDict
 from chassis.warehouse import q
 
 from . import gaps as GA
+from . import plan_acts as PA
 from . import purchasing_plan as W
 
+PLANNED, NOT_PLANNED = "planned in the option", "not planned"     # how what an option leaves to another role stands (#449 (e))
 DEMANDS = (("planned", "as planned"), ("above", "above plan"), ("below", "below plan"))
 FILES = ("receipts.csv", "transfers.csv", "bills.csv", "allocation.csv", "sources.csv", "estimates.csv", "planned.csv")
 KIND_SAID = {"bills.csv": "bills held in use", "transfers.csv": "transfers", "receipts.csv": "purchases planned", "sources.csv": "sources kept",
@@ -478,7 +480,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
         hz = against_health(health(p_), base_health) if money else []
         return {"health": hz, "quick": quick(hz) if p_ is base_p else option_quick(hz), "base": p_ is base_p, "key": key, "response": words, "accept": True, "recommended": key == "asked" and rec.get("response") == "accept",
                 "levers": "", "first_short": first_short(shortfall(w_["rows"]), about), "pulled": None, "too_late": False,
-                "against": a_, "bought": a_, "to_buy": None, "no_price": 0, "acts": [],
+                "against": a_, "bought": a_, "to_buy": None, "to_buy_planned": None, "to_buy_unplanned": None, "no_price": 0, "acts": [],
                 "n_left": 0, "n_owners": 0, "n_rows": len(diff(p_, base_p)) if p_ is not base_p else 0, "n_steps": 0, "in_step": None, "branch": None}
     if own:                                             # Before you asked, then My plan as it stands, a row of its own (#444 (j))
         rows.append(plain(asked_p, "Before you asked" if r.get("point") else "My plan as it stands", "asked"))      # a question asked before points were kept reads as it did (#444 (m))
@@ -511,7 +513,9 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
                 row = next((x for x in w["rows"] if (x["input_code"], x["plant_code"]) == pair and x["period"] == at_worst), {})
                 price = row.get("purchase_price")
                 owner = (_owners("purchases_open_market", pair[1]) or [{}])[0]
-                mine_left.append({"key": b["id"], "response": resp, "kind": "short", "material": pair[0], "plant": pair[1], "worst": worst, "from": first_short(sf, pair),
+                mine_left.append({"key": b["id"], "response": resp, "kind": "short", "how": NOT_PLANNED, "fact": W.PIECE_SAID["purchases_open_market"], "qty": worst,
+                                  "mine": PA.whose(b, "purchases_open_market", pair[1])["mine"],
+                                  "material": pair[0], "plant": pair[1], "worst": worst, "from": first_short(sf, pair),
                                   "was": was, "price": float(price) if price not in (None, "") else None,
                                   "value": worst * float(price) if price not in (None, "") else None,
                                   "sources": sum(1 for s in srcs.values() if s["input_code"] == pair[0] and pair[1] in re.split(r"[;,]", str(s.get("plants") or ""))),
@@ -519,9 +523,43 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
         for x in refused:                               # an act refused to the agent as another role's: that role needs to finish it
             m = _REFUSED.search(x["says"])
             o = _role_at(m.group("role"), m.group("plant") or "")
-            mine_left.append({"key": b["id"], "response": resp, "kind": "refused", "material": "", "plant": m.group("plant") or "", "worst": None, "from": None, "was": None,
+            mine_left.append({"key": b["id"], "response": resp, "kind": "refused", "how": "refused to the agent", "fact": "", "qty": None, "mine": False,
+                              "material": "", "plant": m.group("plant") or "", "worst": None, "from": None, "was": None,
                               "price": None, "value": None, "sources": None, "role": o.get("role_name") or m.group("role"), "role_no": o.get("role_no"),
                               "people": o.get("people"), "step": x.get("step") or ""})
+        # what it planned on another role's fact (#449 (e)): a row a fact, a material and a plant, with whose it is to push
+        prices = {k: v.get("price") for k, v in srcs.items()}
+        prices.update({o["contract_code"]: o.get("price") for o in W.own_sources(b["id"])})
+        plan_price = {(r["input_code"], r["plant_code"], r["period"]): r.get("purchase_price") for r in w["rows"] or []}
+        planned_: dict = {}
+        for d in ds:
+            if d["gone"] or d["file"] not in ("receipts.csv", "transfers.csv", "bills.csv", "allocation.csv", "planned.csv"):
+                continue
+            rw = d["row"]
+            for f in _facts(d, reg):
+                pl = rw.get("to_plant") if d["file"] == "transfers.csv" else rw.get("plant_code") or ""
+                o = PA.whose(b, f, pl)
+                if o["mine"]:
+                    continue
+                mat = rw.get("input_code") or rw.get("material_code") or ""
+                e = planned_.setdefault((f, mat, pl), {"key": b["id"], "response": resp, "kind": "planned", "how": PLANNED, "fact": W.PIECE_SAID.get(f, f.replace("_", " ")),
+                                                       "material": mat, "plant": pl, "qty": None, "value": None, "from": None, "worst": None, "was": None, "price": None,
+                                                       "sources": None, "role": o["role"], "role_no": o.get("role_no"), "people": o["people"], "mine": False})
+                per = rw.get("period") or rw.get("from_period")
+                if per and (e["from"] is None or per < e["from"]):
+                    e["from"] = per
+                if d["file"] in ("receipts.csv", "transfers.csv"):
+                    try:
+                        x = float(rw.get("quantity") or 0.0)
+                    except (TypeError, ValueError):
+                        x = 0.0
+                    e["qty"] = (e["qty"] or 0.0) + x
+                    pr = rw.get("price") if d["file"] == "receipts.csv" and rw.get("price") not in (None, "") else prices.get(rw.get("source_code") or "") if d["file"] == "receipts.csv" else None
+                    if pr in (None, "") and d["file"] == "receipts.csv":       # a source with no price of its own: the plan's price there
+                        pr = plan_price.get((mat, pl, rw.get("period")))
+                    if pr not in (None, ""):
+                        e["value"] = (e["value"] or 0.0) + x * float(pr)
+        mine_left = sorted(planned_.values(), key=lambda x: (x["fact"], x["material"], x["plant"])) + mine_left
         left += mine_left
         # (e) what it disturbs: its steps by kind, what its rows touch, and the other owners who must agree
         steps = W.history(b["id"])["steps"]
@@ -529,15 +567,9 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
         for st in steps:
             for f in {c["file"] for c in st.get("changes") or [] if c["file"] in KIND_SAID}:
                 kinds[f] = kinds.get(f, 0) + 1
-        owners: dict = {}
-        for d in ds:
-            for f in _facts(d, reg):
-                for pl in _places(d):
-                    for o in _owners(f, pl):
-                        if o["role_no"] not in held:
-                            owners[o["role_no"]] = o
+        owners: dict = {}                               # every step another role's, with the roles of the shortages it leaves (#449 (e))
         for x in mine_left:
-            if x.get("role_no") and x["role_no"] not in held:
+            if x.get("role_no") and not x.get("mine"):
                 owners[x["role_no"]] = {"role_no": x["role_no"], "role_name": x["role"], "people": x["people"]}
             elif x["kind"] == "refused" and x["role"]:
                 owners.setdefault(f"refused:{x['role']}:{x['plant']}", {"role_no": None, "role_name": x["role"] + (f", {x['plant']}" if x["plant"] else ""), "people": None})
@@ -565,6 +597,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
         said = restated.get(b["id"]) or {}
         m = whole(w["gaps"], measure, material, plant) if money else None
         short_left = [x for x in mine_left if x["kind"] == "short"]
+        planned_left = [x for x in mine_left if x["kind"] == "planned"]
         mb = None                                      # once what it leaves is bought (#446 (b)): as it stands where it leaves nothing
         if money and m is not None:
             gb = bought(b, w["rows"], base["rows"], {(x["material"], x["plant"]) for x in short_left}) if short_left and base else None
@@ -580,12 +613,15 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
                     _OPTION.popitem(last=False)
         rows.append({"health": hz, "quick": oq, "base": False, "key": b["id"], "response": said.get("name") or resp, "accept": False, "recommended": rec.get("response") in (b["id"], resp, lines[0]["response"]),
                      "bought": (mb - base_money) if mb is not None and base_money is not None else None,
-                     "to_buy": sum(x["value"] for x in short_left if x["value"] is not None), "no_price": len({x["material"] for x in short_left if x["value"] is None}),
+                     "to_buy": sum(x["value"] for x in short_left + planned_left if x["value"] is not None),
+                     "to_buy_planned": sum(x["value"] for x in planned_left if x["value"] is not None),
+                     "to_buy_unplanned": sum(x["value"] for x in short_left if x["value"] is not None),
+                     "no_price": len({x["material"] for x in short_left if x["value"] is None}),
                      "acts": acts_of(b, steps),
                      "levers": "; ".join(said.get("levers") or []) or (str(script_lever) if script_lever else ""), "first_short": first_short(sf, about),
                      "pulled": pulled, "too_late": bool(pulled and close and pulled <= close),
                      "against": (m - base_money) if m is not None and base_money is not None else None,
-                     "n_left": len({(x["material"], x["plant"]) for x in mine_left if x["kind"] == "short"}) + sum(1 for x in mine_left if x["kind"] == "refused"),
+                     "n_left": len(mine_left),
                      "n_owners": len(owners), "n_rows": len(ds), "n_steps": len(steps), "in_step": ok, "branch": b,
                      "not_adopted": sum(1 for st in steps if st["id"] not in {a["adopted"]["step"] for a in W.adopted_from(own["id"], b["id"])}) if own else 0})
     head = [x for x in rows if x["accept"]]

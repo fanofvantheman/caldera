@@ -10,6 +10,10 @@ branch (#430 (b)) is worked by its agent alone: its owner reads it, adopts a ste
 
 The acts on the person's side of the plan (#431, #432) are here too: fork, swap, remove and remove all.
 
+Who may enter a fact (#449 (a)) is asked in one place, `entering`: in an option — a branch — whether its holder reads the
+plan asked on, whoever prepares the fact, and the step is marked another role's where the plan's role does not own the fact
+there (`whose`); in every other plan, who prepares the fact at the plant, as before. Only the push is held to the owner.
+
 Each act that does is one step of the plan's History (#430 (c)), kept with the act and what it was asked with, so that a step
 of a branch can be adopted — made again, by the person, in the plan asked on, through the same act (`adopt`) — and a step
 taken out of a person's own plan (`take_out`)."""
@@ -23,6 +27,60 @@ from .reviews import is_agent
 
 PLAN_FACTS = ("planned_requirement", "purchases_under_contract", "purchases_open_market", "purchase_prices", "material_transfers", "bills_in_use")
 TFACT, BFACT = "material_transfers", "bills_in_use"
+
+
+WHOSE_CHECKS = ("who prepares it", "who prepares it at the plant", "who prepares transfers at both plants", "who chooses the bill in use")
+
+
+def entering(actor: str, p: dict | None, facts: str | tuple[str, ...], sites: tuple = (None,), check: str = "who prepares it") -> dict:
+    """Which check an act that enters a fact meets, written once (#449 (a)). In an option — a branch — the fact may be entered
+    whoever prepares it: what is asked is whether the plan is read, the plan asked on being its holder's, and what that plan
+    carries its holder reads; an agent is held to what its holder may read and to no less (#449 (c)). Everywhere else — My
+    plan, a scenario — who prepares the fact at each site, as before (DEC-20261208-01 point 4; #297). The check is marked
+    `whose` so an adoption can tell a refusal for that alone (#449 (f))."""
+    facts = (facts,) if isinstance(facts, str) else tuple(dict.fromkeys(facts))
+    if p and p.get("branch_of"):
+        asked = W.plan(p["branch_of"])
+        ok = bool(asked) and W.may_open(p.get("owner"), asked)
+        if ok:
+            from . import conform
+            g = conform.check_entry(facts)              # nothing enters a no member by entry (#417 (c)), in an option as anywhere
+            if not g["ok"]:
+                return g
+        return {"check": "entered in an option", "ok": ok, "whose": True,
+                "says": f"an option of {asked['name']}: entered whoever prepares it — only the push is held to the owner" if ok
+                else "an option is worked in freely only by the holder of the plan it is a branch of, and their agent"}
+    for site in sites:
+        c = reads.entering(actor, facts, site)
+        if not c["ok"]:
+            return {**c, "check": check, "whose": c["check"] == "who prepares it"}
+    return {**c, "check": check}
+
+
+def whose(p: dict | None, fact: str, place: str | None) -> dict:
+    """Whose a fact at a place is to push, read from the role of the plan asked on (#449 (b), #445 (b)): {mine, role, people,
+    said} — *this plan's role*, or the role that prepares it there and who holds it. The same person's other role is another
+    role's; the agent's own assignment decides nothing."""
+    from . import levers
+    base = (W.plan(p["branch_of"]) or p) if p and p.get("branch_of") else p
+    role = W.role_of(base)[0] if base else None
+    pieces = set(levers._read(("role_pieces", role), lambda: W.role_pieces(role))) if role else set()
+    if (fact, place or "") in pieces or (fact, "") in pieces:
+        return {"mine": True, "role": W.role_name(role), "people": "", "said": "this plan's role"}
+    o = (levers._owners(fact, place or "") or [{}])[0]
+    name = o.get("role_name") or "nobody yet"
+    return {"mine": False, "role": name, "role_no": o.get("role_no"), "people": o.get("people") or "",
+            "said": name + (f" ({o['people']})" if o.get("people") else "")}
+
+
+def _others(p: dict | None, touched: list[tuple[str, str]]) -> list[dict]:
+    """The facts and places a step enters that are another role's to push, with whose (#449 (b))."""
+    out = []
+    for fact, place in dict.fromkeys(touched):
+        w = whose(p, fact, place)
+        if not w["mine"]:
+            out.append({"fact": fact, "place": place or "", "role": w["role"], "people": w["people"]})
+    return out
 
 
 def may_work(actor: str, p: dict | None, run: str | None = None) -> dict:
@@ -187,14 +245,11 @@ def _gone(g: dict) -> dict:
 
 def keep_source(actor: str, p: dict | None, plant: str, fact: str, row: dict, run: str | None = None) -> tuple[list[dict], bool]:
     """A source of the plan's own held in it, with its price (#298 (e)): typed by whoever prepares `fact` at the plant."""
-    may = reads.may_enter(actor, fact, plant)
-    checks = [may_work(actor, p, run),
-              {"check": "who prepares it at the plant", "ok": may, "says": f"{actor} prepares {fact.replace('_', ' ')} at {plant}" if may
-               else f"typed by whoever prepares {fact.replace('_', ' ')} at {plant} — {actor} does not"}]
+    checks = [may_work(actor, p, run), entering(actor, p, fact, (plant,), "who prepares it at the plant")]
     if not all(x["ok"] for x in checks):
         return checks, False
     with _step(actor, p, run, "keep_source", f"source kept: {row.get('contract_name') or row.get('contract_code')} for {row.get('input_code')} at {plant}"
-               + (f", at {float(row['price']):,.2f}" if str(row.get("price") or "").strip() else ""), {"plant": plant, "fact": fact, "row": row}):
+               + (f", at {float(row['price']):,.2f}" if str(row.get("price") or "").strip() else ""), {"plant": plant, "fact": fact, "row": row}, [(fact, plant)]):
         W.keep_source(p["id"], row, actor)
     return checks, True
 
@@ -204,14 +259,15 @@ def keep_purchases(actor: str, p: dict | None, plant: str, facts: tuple[str, ...
     """Planned purchases typed in the plan (#298 (b)): {(material, plant, source, period): quantity or None}. `bad` — what the
     caller found wrong with the cells as typed."""
     bad = bad or []
-    checks = [reads.entering(actor, facts, plant), may_work(actor, p, run), buyable(p, cells),
+    checks = [entering(actor, p, facts, (plant,)), may_work(actor, p, run), buyable(p, cells),
               {"check": "a quantity on an open source", "ok": bool(cells) and not bad,
                "says": "; ".join(bad) if bad else (f"{len(cells)} cell{'s' if len(cells) != 1 else ''}" if cells else "nothing typed differs from what was shown")}]
     if not all(x["ok"] for x in checks):
         return checks, False
     tonnes = sum(v for v in cells.values() if v)
     with _step(actor, p, run, "keep_purchases", f"planned purchases: {len(cells)} cell{'s' if len(cells) != 1 else ''} at {plant}"
-               + (f", {tonnes:,.0f} in all" if tonnes else ""), {"plant": plant, "facts": list(facts), "cells": [[*k, v] for k, v in cells.items()]}):
+               + (f", {tonnes:,.0f} in all" if tonnes else ""), {"plant": plant, "facts": list(facts), "cells": [[*k, v] for k, v in cells.items()]},
+               [(_purchase_fact(p, k[2], facts), k[1]) for k in cells]):
         W.set_purchases(p["id"], cells, {}, actor)
     return checks, True
 
@@ -249,17 +305,15 @@ def set_transfers(actor: str, p: dict | None, material: str, plant: str, other: 
     """Transfers typed as a plant's net with the one other plant (#281): {(material, plant, other, period): net}. Typed by
     whoever prepares transfers at both plants, and only where both hold the material in the plan."""
     bad = bad or []
-    scope = reads.prepares(actor, TFACT)
-    both = bool(scope) and ("ALL" in scope or {plant, other} <= scope)
     there = bool(p) and W.applies(p, {"input_code": material, "from_plant": other, "to_plant": plant})
-    checks = [{"check": "who prepares transfers at both plants", "ok": both, "says": "yours to type" if both else "typed by someone whose roles prepare transfers at both plants"},
+    checks = [entering(actor, p, TFACT, (plant, other), "who prepares transfers at both plants"),
               may_work(actor, p, run),
               {"check": "both plants hold it in the plan", "ok": there or not p, "says": f"{material} at {plant} and {other}" if there else f"{material} is not held at both {plant} and {other} in this plan"},
               {"check": "a transfer typed", "ok": bool(moved) and not bad, "says": "; ".join(bad) if bad else f"{len(moved)} period{'s' if len(moved) != 1 else ''}" if moved else "nothing differs"}]
     if not all(x["ok"] for x in checks):
         return checks, False
     with _step(actor, p, run, "set_transfers", f"transfers of {material} between {other} and {plant}: {len(moved)} period{'s' if len(moved) != 1 else ''}",
-               {"material": material, "plant": plant, "other": other, "moved": [[*k, v] for k, v in moved.items()]}):
+               {"material": material, "plant": plant, "other": other, "moved": [[*k, v] for k, v in moved.items()]}, [(TFACT, plant), (TFACT, other)]):
         W.set_net(p["id"], moved, actor)
     return checks, True
 
@@ -267,16 +321,11 @@ def set_transfers(actor: str, p: dict | None, material: str, plant: str, other: 
 def hold_bills(actor: str, p: dict | None, picked: list[tuple[str, str, str]], start: str, end: str, reason: str,
                run: str | None = None) -> tuple[list[dict], bool]:
     """Other bills held in use for products at a plant from one period to another (#289, #293): picked — (product, plant, bill)."""
-    scope = reads.prepares(actor, BFACT)
-    owner = reads.fact_preparer(BFACT) or {}
     alts = {(a["parent_material"], a["plant_code"], a["bill_code"]) for a in W.alternates(p)} if p else set()
     ps = W.periods(p)["plan"] if p else []
     bad = [f"{m} at {pl} on {bc}: not another bill of the product at the plant in this plan's bills" for m, pl, bc in picked if (m, pl, bc) not in alts]
-    away = sorted({pl for _, pl, _ in picked if not (scope and ("ALL" in scope or pl in scope))})
     one = len({(m, pl) for m, pl, _ in picked}) == len(picked)
-    checks = [{"check": "who chooses the bill in use", "ok": bool(scope) and not away,
-               "says": (f"{actor} prepares bills in use" if scope else f"chosen by {owner.get('type_name') or 'nobody yet'} — set under Admin → Planning roles")
-                       + (f"; not at {', '.join(away)}" if away else "")},
+    checks = [entering(actor, p, BFACT, tuple(sorted({pl for _, pl, _ in picked})) or (None,), "who chooses the bill in use"),
               may_work(actor, p, run),
               {"check": "products on another bill", "ok": bool(picked) and not bad, "says": "; ".join(bad) if bad else f"{len(picked)} product{'s' if len(picked) != 1 else ''}" if picked else "no product chosen"},
               {"check": "periods of the plan", "ok": start in ps and end in ps and start <= end, "says": f"{start} to {end}" if start in ps and end in ps and start <= end else "a from and a to among the plan's periods, in order"},
@@ -288,15 +337,25 @@ def hold_bills(actor: str, p: dict | None, picked: list[tuple[str, str, str]], s
         groups.setdefault((pl, bc), []).append(m)
     with _step(actor, p, run, "hold_bills", f"{len(picked)} product{'s' if len(picked) != 1 else ''} on {', '.join(sorted({bc for _, _, bc in picked}))} "
                f"at {', '.join(sorted({pl for _, pl, _ in picked}))}, {start} to {end}",
-               {"picked": [list(x) for x in picked], "start": start, "end": end, "reason": reason}):
+               {"picked": [list(x) for x in picked], "start": start, "end": end, "reason": reason}, [(BFACT, pl) for _, pl, _ in picked]):
         for (pl, bc), group in groups.items():
             W.hold_bill(p["id"], group, pl, start, end, bc, reason, actor)
     return checks, True
 
 
-def _step(actor: str, p: dict, run: str | None, act: str, says: str, asked: dict):
-    """The act's one step in the plan's History, with what it was asked with (#430 (c)); an agent's in its own branch on its run."""
-    return W.step(p["id"], actor, act, says, asked, writer=(actor, run) if is_agent(actor) else None)
+def _step(actor: str, p: dict, run: str | None, act: str, says: str, asked: dict, touched: list[tuple[str, str]] = ()):
+    """The act's one step in the plan's History, with what it was asked with (#430 (c)); an agent's in its own branch on its run.
+    In an option, a step on a fact the plan's role does not own there is marked another role's as it is made, with whose
+    (#449 (b))."""
+    others = _others(p, list(touched)) if p and p.get("branch_of") else []
+    return W.step(p["id"], actor, act, says, asked, writer=(actor, run) if is_agent(actor) else None, others=others or None)
+
+
+def _purchase_fact(p: dict | None, src: str, facts: tuple[str, ...]) -> str:
+    """The fact a purchase on a source is: under contract or on the open market, by the source (`W._receipt_fact`)."""
+    if len(facts) == 1:
+        return facts[0]
+    return W._receipt_fact({"source_code": src}, W.register_sources())
 
 
 def redo(actor: str, p: dict, act: str, asked: dict) -> tuple[list[dict], bool]:
@@ -350,7 +409,9 @@ def adopt(who: str, branch: dict | None, sid: str, question: dict | None, togeth
 def adopt_all(who: str, branch: dict | None, question: dict | None) -> tuple[list[dict], bool]:
     """A whole response adopted in one move (ambiguity #438 (i)): each step of the branch not yet adopted and standing, in its
     order, through the checks of a single adoption — each a step of its own in the plan's History, marked as adopted together.
-    It stops at the first step refused, saying which and why; those before it stand. Taking out stays by the step."""
+    A step refused only for being another role's to enter in the plan adopted into is left in the option, named with whose,
+    and the next is taken (#449 (f)); any other refusal stops it, saying which and why; those before it stand. Taking out
+    stays by the step."""
     asked = W.plan(branch["branch_of"]) if branch else None
     if not (branch and asked):
         return [{"check": "a branch of a plan of yours", "ok": False, "says": "no branch of a plan of yours"}], False
@@ -359,15 +420,26 @@ def adopt_all(who: str, branch: dict | None, question: dict | None) -> tuple[lis
     if not todo:
         return [{"check": "a step not yet adopted", "ok": False, "says": f"every step of {branch['name']} is adopted and standing"}], False
     together = f"T-{W._now()}"
-    out, n = [], 0
+    out, n, k, left_src = [], 0, 0, set()
     for st in todo:
+        k += 1
         checks, done = adopt(who, branch, st["id"], question, together)
         if not done:
-            out.append({"check": f"step {n + 1} of {len(todo)} refused", "ok": False,
-                        "says": f"{W.said(st)}: " + "; ".join(c["says"] for c in checks if not c["ok"]) + (f" — the {n} before it stand" if n else "")})
+            bad = [c for c in checks if not c["ok"]]
+            # refused for whose it is alone — or for a source a step left before it kept — left in the option, not a failure (#449 (f))
+            follows = lambda c: c["check"] == "a source the plan buys from" and c.get("wants") and {w[0] for w in c["wants"]} <= left_src
+            if bad and any(c.get("whose") for c in bad) and all(c.get("whose") or follows(c) for c in bad):
+                left_src |= {ch["key"][0] for ch in st.get("changes") or [] if ch.get("file") == "sources.csv" and ch.get("key")}
+                said = "; ".join(f"{o['fact'].replace('_', ' ')}{' at ' + o['place'] if o.get('place') else ''} — {o['role']}" + (f" ({o['people']})" if o.get("people") else "")
+                                 for o in st.get("others") or []) or "; ".join(c["says"] for c in bad)
+                out.append({"check": f"step {k} of {len(todo)} left in the option", "ok": True, "left": True,
+                            "says": f"{W.said(st)}: another role's to push — {said}"})
+                continue
+            out.append({"check": f"step {k} of {len(todo)} refused", "ok": False,
+                        "says": f"{W.said(st)}: " + "; ".join(c["says"] for c in bad) + (f" — the {n} before it stand" if n else "")})
             return out, n > 0
         n += 1
-        out.append({"check": f"step {n} of {len(todo)}", "ok": True, "says": W.said(st)})
+        out.append({"check": f"step {k} of {len(todo)}", "ok": True, "says": W.said(st)})
     return out, True
 
 

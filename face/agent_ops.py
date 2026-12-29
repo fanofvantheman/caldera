@@ -5,8 +5,9 @@ and the words that open the conversation. The loop that drives the model over th
 the page showing the same thing (`face.opens`, the menu's own test, written once): an agent sees what the person it answers
 would, and acts as its own role allows (ambiguity #435):
 
-  read_plan       the plants the plan buys for, its periods, the key materials at each plant, what the agent's role
-                  prepares and where, the acts it is handed, the responses made and what is left of the ceiling
+  read_plan       the plants the plan buys for, its periods, the key materials at each plant, the role it is of, the acts
+                  the agent is handed with whose each is to push at each plant (#449 (d)), the responses made and what is
+                  left of the ceiling
                   — as My plan lists it
   read_balance    one material at one plant, by period, as the Material balance shows it, in the plan asked on or a
                   response of this run — as the Material balance
@@ -92,6 +93,12 @@ def _when() -> str:
     return dt.datetime.now().isoformat(timespec="seconds")
 
 
+# the acts an agent is handed that enter a fact: the act, the facts it enters, what it does (#449 (d))
+ACTS_HANDED = (("keep_source", ("purchases_open_market",), "keeps a source of the option's own, bought on the open market, at a plant"),
+               ("plan_purchases", ("purchases_under_contract", "purchases_open_market"), "plans purchases on a source at a plant"),
+               ("set_transfers", ("material_transfers",), "sets transfers of a material between two plants"),
+               ("hold_bill", ("bills_in_use",), "holds another bill in use for products at a plant"))
+
 RESPONSE = {"type": ["integer", "null"], "description": "The number of an option made on this run; null for the person's plan as it stands."}
 PERIODS = {"type": "array", "description": "A quantity for each period it applies to.",
            "items": {"type": "object", "properties": {"period": {"type": "string", "description": "A period of the plan, as the plan reading names it."},
@@ -146,17 +153,18 @@ class Answering:
             names = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(p, "dims.dim_input_material")}
             plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             keys = sorted({(k["input_code"], k["plant_code"]) for k in W.structures(p, "dims.ref_key_material") if k["plant_code"] in p["plants"]})
-            prepares = {}
-            for f in plan_acts.PLAN_FACTS:
-                sc = reads.prepares(self.agent, f)
-                prepares[f.replace("_", " ")] = "nowhere" if not sc else ("every plant" if "ALL" in sc else sorted(sc))
+            acts = []                                   # each act handed, the fact it enters and whose it is to push at each plant (#449 (d))
+            for act, facts, said in ACTS_HANDED:
+                acts.append({"act": act, "does": said, "fact": " or ".join(f.replace("_", " ") for f in facts), "in_an_option": "may be entered, whoever prepares it",
+                             "whose_to_push": {pl: "; ".join(dict.fromkeys(plan_acts.whose(p, f, pl)["said"] for f in facts)) for pl in p["plants"]}})
             left = self.loop.left() if self.loop else {"minutes": self.ceiling["minutes"], "cost": self.ceiling["cost"]}
             return {"plan": p["name"], "actuals_to": p.get("actuals_to"), "plants": [{"plant": pl, "name": plants.get(pl, pl)} for pl in p["plants"]],
                     "periods": W.periods(p)["plan"],
                     "key_materials": [{"material": m, "name": names.get(m, m), "plant": pl} for m, pl in keys],
-                    "your_role_prepares": prepares,
-                    "acts_handed": ["start_response", "keep_source (purchases at the plant)", "plan_purchases (purchases at the plant)",
-                                    "set_transfers (material transfers at both plants)", "hold_bill (bills in use at the plant)"],
+                    "this_plan_is_of": W.role_name(W.role_of(p)[0]),
+                    "acts_handed": [{"act": "start_response", "does": "makes an option: a whole copy of the plan as it stood when asked"}] + acts,
+                    "note": "in an option any fact may be entered, whoever prepares it; only the push is held to the fact's owner, so a step on another role's fact "
+                            "is that role's to push, and the option's line says whose",
                     "responses_made": [{"response": r["n"], "name": r["name"], "acts_done": r["acts"]} for r in self.responses],
                     "ceiling_left": {"responses": self.ceiling["responses"] - len(self.responses), "acts_in_a_response": self.ceiling["acts"],
                                      "minutes": round(left["minutes"], 1), "cost": round(left["cost"], 2), "currency": self.ceiling["currency"]}}
@@ -424,9 +432,9 @@ class Answering:
                 for x in resp:
                     if x["family"] != f["family"] or "short" not in str(x["answers"] or "").split(","):
                         continue
-                    yours = reads.may_enter(self.agent, x["fact"], plant)
+                    w = plan_acts.whose(p, x["fact"], plant)       # whose to push, from the plan's role (#449 (d))
                     mine.append({"act": x["response_name"], "fact": x["fact"].replace("_", " "),
-                                 "whose": "your role prepares it here" if yours else f"another role's: {reviews.owner_named(x['fact'], 'ibp', plant)}",
+                                 "whose": "this plan's role" if w["mine"] else f"another role's to push: {w['said']} - it may still be entered in an option",
                                  "its_room_is_read_in": ROOM.get(x["response"], "the balance")})
                 out.append({"lever": f["family_name"], "says": f["says"], "here": mine or "nothing here pulls it for a shortage"})
             return {"material": mat, "plant": plant, "levers": out}
@@ -505,8 +513,8 @@ class Answering:
                                        for m in ms},
                     "first_short_here": row.get("first_short"), "must_be_pulled_by": row.get("pulled"), "too_late": row.get("too_late"), "the_plan_closes": t.get("close"),
                     "rows_changed": row.get("n_rows"), "other_owners_who_must_agree": next((x["owners"] for x in t["disturbs"] if x["key"] == b["id"]), []),
-                    "left_to_be_bought": [{k: x[k] for k in ("material", "plant", "worst", "from", "value", "role", "people") if x.get(k) is not None}
-                                          for x in t["left"] if x.get("key") == b["id"]],
+                    "left_to_be_bought": [{k: x[k] for k in ("fact", "how", "material", "plant", "qty", "worst", "from", "value", "role", "people") if x.get(k) not in (None, "")}
+                                          for x in t["left"] if x.get("key") == b["id"]],      # planned in the option on another role's fact, and not planned (#449 (e))
                     "health": {"state": (row.get("quick") or {}).get("state"), "reached_on": (row.get("quick") or {}).get("fact")},
                     "health_by_fact": [{"fact": h["fact"], "state_as_it_stands": h["state"], "against_the_plan_asked_on": h["against"],
                                         "new_or_worse": [{"issue": i["says"], "is": i["against"], "state": i["state"], **({"whose": i["whose"]} if i.get("whose") else {})}
@@ -581,7 +589,7 @@ class Answering:
         plant = {**s, "description": "A plant's code, as the plan reading names it."}
         n_ = {"type": "integer", "description": "The number of an option made on this run."}
         return [
-            Operation("read_plan", "Read the plan asked on: its plants, periods, key materials at each plant, what your role prepares and where, the acts you are handed, the options made so far and what is left of the ceiling. Read it first.",
+            Operation("read_plan", "Read the plan asked on: its plants, periods, key materials at each plant, the role it is of, the acts you are handed with whose each is to push at each plant, the options made so far and what is left of the ceiling. Read it first.",
                       {}, self.read_plan),
             Operation("read_balance", "Read the balance of one material at one plant, period by period, as the planner's material balance shows it: opening stock, receipts, planned purchases, transfers, usage, and the closing or shortfall — in the person's plan or in an option of this run; as planned, or with demand a set share above or below plan in every period.",
                       {"response": RESPONSE, "material": mat, "plant": plant,
@@ -597,7 +605,7 @@ class Answering:
                       {"response": n_, "name": {**s, "description": f"Its name, at most {NAME_MOST} characters."},
                        "line": {**s, "description": f"Its one line, at most {LINE_MOST} characters: whether it covers or eases, from when to when, what it leaves to others."},
                        "levers": {"type": "array", "items": s, "description": f"The kinds of lever it pulls, by their names in the list, or one of your own in at most {LEVER_MOST} characters."}}, self.restate),
-            Operation("read_levers", "Read the levers for a material at a plant: each kind of lever, the acts this business has under it for a shortage, whether your role prepares each there or whose it is, and which reading shows its room.",
+            Operation("read_levers", "Read the levers for a material at a plant: each kind of lever, the acts this business has under it for a shortage, whether each is this plan's role's to push there or whose it is, and which reading shows its room.",
                       {"material": mat, "plant": plant}, self.read_levers),
             Operation("read_lanes", "Read the lanes to and from a plant: what each can carry in a period, its freight rate in force, what the main plan already moves on it and what the plan or option read moves, period by period.",
                       {"response": RESPONSE, "plant": plant}, self.read_lanes),
@@ -605,7 +613,7 @@ class Answering:
                       {"response": RESPONSE, "plant": plant}, self.read_storage),
             Operation("read_guide", "Read the business's guide for an option: short statements of which options it prefers, in an order. Held loosely - follow it, or depart from it and say why with your recommendation.",
                       {}, self.read_guide),
-            Operation("read_response", "Read the build's own figures for an option of this run at a material and plant: against accepting in each measure money is read in, what it leaves to be bought and whose, the other owners who must agree, when it must be pulled.",
+            Operation("read_response", "Read the build's own figures for an option of this run at a material and plant: against accepting in each measure money is read in, what it leaves to another role - planned in the option, or not planned - and whose, its health by what it makes new or worse, the other owners who must agree, when it must be pulled.",
                       {"response": n_, "material": mat, "plant": plant}, self.read_response),
             Operation("say_lever", "Say a line on a kind of lever, or on one act inside a kind, that no option of yours pulls: ruled out and why, another role's and whose, or could not be read and what was missing. A kind for which the business holds no act is the build's limit: say could not be read, never ruled out. Not an act.",
                       {"lever": {**s, "description": "A kind of lever or an act by its name in the list, or one of your own in a few words."},
