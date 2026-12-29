@@ -211,12 +211,39 @@ def acts_of(p: dict, steps: list[dict]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def made_good(rows: list[dict]) -> dict[tuple, dict]:
+    """A plan's balance with every shortage made good as it falls (#448 (c)), for storage: (material, plant, period) → {peak,
+    short} in the material's unit. Stock below nothing at the start is no stock; in each period the amount by which the balance
+    falls further below nothing is a receipt of that period, counted at the peak as a purchase is; nothing made good is taken
+    back when a later purchase arrives. `short` is the part of the peak that is what the plan is short of: the peak made good
+    less the peak with stock below nothing counted as none."""
+    by: dict = {}
+    for r in rows or []:
+        by.setdefault((r["input_code"], r["plant_code"]), []).append(r)
+    out: dict = {}
+    f = lambda r, k: float(r.get(k) or 0.0)
+    for (m, pl), rs in by.items():
+        lift, last = 0.0, None                      # what is made good so far, carried with the balance
+        for r in sorted(rs, key=lambda r: r["period"]):
+            o, c = f(r, "opening_quantity"), f(r, "closing_quantity")
+            if last is None or abs(o - last) > 0.5:     # not carried from the period before: below nothing is no stock
+                lift = max(0.0, -o)
+            arrives = f(r, "transit_quantity") + f(r, "purchase_quantity") + f(r, "transfer_in_quantity")
+            got = max(0.0, -(c + lift))                 # this period's fall below nothing, received in it
+            peak = o + lift + arrives + got
+            out[(m, pl, r["period"])] = {"peak": peak, "short": peak - (max(0.0, o) + arrives)}
+            lift += got
+            last = c
+    return out
+
+
 def storage(p: dict) -> list[dict]:
     """The positions a plan's own balance takes (#446 (d)): a row a plant it carries, storage class and period — the key
     materials it carries from its own balance at the period's peak as the storage model reads it (opening, in transit,
-    purchases and transfers in), through the positions a unit takes; finished goods and every material it does not carry as
-    they stand in the main plan its copies came from. Read against the own tier, the working limit, the overflow tier and its
-    rate, as the Storage page reads the main plan."""
+    purchases and transfers in), with every shortage made good as it falls (#448 (c)), through the positions a unit takes;
+    finished goods and every material it does not carry as they stand in the main plan its copies came from, where stock
+    below nothing is no stock (#448 (d)). Read against the own tier, the working limit, the overflow tier and its rate, as the
+    Storage page reads the main plan. `short`: the positions that are what the plan is short of."""
     v = source(p)
     if not v:
         return []
@@ -227,19 +254,21 @@ def storage(p: dict) -> list[dict]:
     except Exception:                                   # noqa: BLE001 — a warehouse before the storage model
         return []
     carried = {(k["input_code"], k["plant_code"]) for k in W.structures(p, "dims.ref_key_material") if k["plant_code"] in p["plants"]}
-    peak = lambda r: sum(float(r.get(f) or 0.0) for f in ("opening_quantity", "transit_quantity", "purchase_quantity", "transfer_in_quantity"))
-    main_rm: dict = {}                                  # the main plan's key materials, the part this plan replaces
+    peak = lambda r: max(0.0, float(r.get("opening_quantity") or 0.0)) + sum(float(r.get(f) or 0.0) for f in ("transit_quantity", "purchase_quantity", "transfer_in_quantity"))
+    main_rm: dict = {}                                  # the main plan's key materials, the part this plan replaces — as the model reads them
     for r in stock:
         a = attr.get(r["input_code"])
         if a and (r["input_code"], r["plant_code"]) in carried and a["units_per_pallet"]:
             k = (r["plant_code"], a["storage_class"], r["period"])
             main_rm[k] = main_rm.get(k, 0.0) + peak(r) / float(a["units_per_pallet"])
     own_rm: dict = {}
-    for r in worked(p, money=False)["rows"]:
-        a = attr.get(r["input_code"])
-        if a and (r["input_code"], r["plant_code"]) in carried and a["units_per_pallet"]:
-            k = (r["plant_code"], a["storage_class"], r["period"])
-            own_rm[k] = own_rm.get(k, 0.0) + peak(r) / float(a["units_per_pallet"])
+    short_rm: dict = {}
+    for (m, pl, per), x in made_good(worked(p, money=False)["rows"]).items():
+        a = attr.get(m)
+        if a and (m, pl) in carried and a["units_per_pallet"]:
+            k = (pl, a["storage_class"], per)
+            own_rm[k] = own_rm.get(k, 0.0) + x["peak"] / float(a["units_per_pallet"])
+            short_rm[k] = short_rm.get(k, 0.0) + x["short"] / float(a["units_per_pallet"])
     out = []
     for r in main:
         if r["node_code"] not in p["plants"]:
@@ -249,6 +278,7 @@ def storage(p: dict) -> list[dict]:
         own, over = r["own_pallets"], r["overflow_pallets"]
         over_own = max(0.0, pk - float(own or 0.0))
         out.append({"plant": r["node_code"], "class": r["storage_class"], "period": r["period"], "peak": pk, "main_peak": float(r["peak_pallets"] or 0.0),
+                    "short": short_rm.get(k, 0.0),
                     "own": own, "working": r["working_pallets"], "overflow": over, "rate": r["overflow_rate"],
                     "over_own": over_own if own is not None else None,
                     "beyond": max(0.0, pk - float(own or 0.0) - float(over or 0.0)) if own is not None else None,
@@ -270,7 +300,7 @@ def storage_rows(p: dict, words: str, key: str, base: list[dict] | None = None) 
     for (pl, cl), rs in sorted(by.items()):
         top = max(rs, key=lambda r: r["peak"])
         cost = sum(float(r["cost"] or 0.0) for r in rs)
-        out.append({"key": key, "response": words, "plant": pl, "class": cl, "peak": top["peak"], "peak_period": top["period"], "own": top["own"],
+        out.append({"key": key, "response": words, "plant": pl, "class": cl, "peak": top["peak"], "peak_period": top["period"], "own": top["own"], "short": top.get("short") or 0.0,
                     "over_own": top["over_own"], "first_over": next((r["period"] for r in sorted(rs, key=lambda r: r["period"]) if (r["over_own"] or 0) > 0.5), None),
                     "beyond": max((r["beyond"] or 0.0) for r in rs) if top["own"] is not None else None,
                     "cost": cost, "cost_over": cost - was.get((pl, cl), 0.0) if base is not None else None})
@@ -446,7 +476,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
             store.extend(storage_rows(p_, words, key, base_store))
         a_ = (m_ - base_money) if m_ is not None and base_money is not None else None
         hz = against_health(health(p_), base_health) if money else []
-        return {"health": hz, "quick": quick(hz), "key": key, "response": words, "accept": True, "recommended": key == "asked" and rec.get("response") == "accept",
+        return {"health": hz, "quick": quick(hz) if p_ is base_p else option_quick(hz), "base": p_ is base_p, "key": key, "response": words, "accept": True, "recommended": key == "asked" and rec.get("response") == "accept",
                 "levers": "", "first_short": first_short(shortfall(w_["rows"]), about), "pulled": None, "too_late": False,
                 "against": a_, "bought": a_, "to_buy": None, "no_price": 0, "acts": [],
                 "n_left": 0, "n_owners": 0, "n_rows": len(diff(p_, base_p)) if p_ is not base_p else 0, "n_steps": 0, "in_step": None, "branch": None}
@@ -542,7 +572,13 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
         if money:
             store.extend(storage_rows(b, said.get("name") or resp, b["id"], base_store))
         hz = against_health(health(b), base_health) if money else []
-        rows.append({"health": hz, "quick": quick(hz), "key": b["id"], "response": said.get("name") or resp, "accept": False, "recommended": rec.get("response") in (b["id"], resp, lines[0]["response"]),
+        oq = option_quick(hz)
+        if money and frm == "asked":                    # an option's Health, kept for My plans while the option stands as read (#448 (b))
+            with _LOCK:
+                _OPTION[(b["id"], _state(b))] = oq
+                while len(_OPTION) > _HELD:
+                    _OPTION.popitem(last=False)
+        rows.append({"health": hz, "quick": oq, "base": False, "key": b["id"], "response": said.get("name") or resp, "accept": False, "recommended": rec.get("response") in (b["id"], resp, lines[0]["response"]),
                      "bought": (mb - base_money) if mb is not None and base_money is not None else None,
                      "to_buy": sum(x["value"] for x in short_left if x["value"] is not None), "no_price": len({x["material"] for x in short_left if x["value"] is None}),
                      "acts": acts_of(b, steps),
@@ -555,7 +591,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
     head = [x for x in rows if x["accept"]]
     rest = sorted([x for x in rows if not x["accept"]], key=lambda x: (x["n_owners"], x["n_rows"]))   # least disturbing first (#438 (c))
     facts = list(dict.fromkeys(h["fact"] for x in rows for h in x.get("health") or []))
-    return {"facts": facts, "rows": head + rest, "left": left, "disturbs": disturbs, "storage": store, "share": at, "close": close, "money": money,
+    return {"facts": facts, "standing": standing(base_health), "rows": head + rest, "left": left, "disturbs": disturbs, "storage": store, "share": at, "close": close, "money": money,
             "every": not (material and plant),
             "measured": frm, "measured_from": [(k, v[1]) for k, v in pts.items()]}
 
@@ -575,16 +611,32 @@ def freight_by(p: dict, material: str, plant: str) -> dict[str, dict[str, float]
 
 
 # ── health by fact (ambiguity #447) ─────────────────────────────────────────────────────────────────────────────────────
-# Told fact by fact, each by its own test, and the quick reading the worst of them: never a score, a share or a count.
+# Told fact by fact, each by its own test, and the quick reading the worst of them: never a score, a share or a count. Each
+# fact's health is kept as its issues, each with a place and a depth, and an option is compared with the row measured from
+# issue by issue: what it answers for is what is new or worse (#448 (a), (b)).
 
 STATES = ("would be refused", "over a limit", "carries a gap", "holds", "nothing of it here")      # the worst first (#447 (c))
+NOTHING_NEW = "nothing new or worse"                    # an option's Health where it changes nothing for the worse — not a state of a fact
+AGAINST = ("new", "worse", "as before", "better")
 BALANCE = "the Material balance"
 STORAGE = "storage"
+NO_OWNER = "no owner is held for storage"
+_LANE = re.compile(r"^(?P<fr>\S+) to (?P<to>\S+) in (?P<per>\S+): .* by (?P<by>[\d,.]+) t$")
+
+
+def _whose(fact: str, place: str) -> str:
+    """The role that prepares a fact at a place and who holds it (#448 (f), #438 (e)), in words."""
+    o = (_owners(fact, place) or [{}])[0]
+    return (o.get("role_name") or "") + (f" ({o['people']})" if o.get("people") else "") if o else ""
 
 
 def health(p: dict) -> list[dict]:
     """Each fact a materials plan carries, read by what the build already holds for it (#447 (a)), with storage as a limit:
-    {fact, state, n, worst, others, whose}. Worked at reading, kept nowhere, held by the plan's state (#447 (f))."""
+    {fact, state, n, of, worst, others, whose, issues}. An issue is {key, state, depth, says, whose}: for the Material balance
+    a balance — the level its gap reaches and the most it is short or over; for storage a class at a plant — the positions
+    beyond the overflow tier and over the own tier at the worst period; for transfers a lane and a period — by how much over;
+    for a row a push would refuse or leave out, the row (#448 (a)). Worked at reading, kept nowhere, held by the plan's state
+    (#447 (f))."""
     key = (p["id"], _state(p), "health")
     with _LOCK:
         got = _CACHE.get(key)
@@ -599,8 +651,29 @@ def health(p: dict) -> list[dict]:
     if gz:
         live = [g for g in gz["gaps"] if not g.get("gone")]
         hit = {(g["material"], g["plant"]) for g in live}
-        top = max(live, key=lambda g: (g["level"], G_KIND.index(g["kind"]) if g["kind"] in G_KIND else 9), default=None)
-        out.append({"fact": BALANCE, "state": STATES[2] if live else STATES[3] if pairs else STATES[4], "n": len(hit), "of": len(pairs),
+        rank = lambda g: (g["level"], G_KIND.index(g["kind"]) if g["kind"] in G_KIND else 9)
+        top = max(live, key=rank, default=None)
+        above: dict = {}
+        for d in gz.get("detail") or []:
+            if d.get("kind") == "above_cover":
+                k = (d["input_code"], d["plant_code"], d["period"])
+                above[k] = above.get(k, 0.0) + float(d.get("quantity") or 0.0)
+        issues = []
+        for pair in sorted(hit):
+            gs = [g for g in live if (g["material"], g["plant"]) == pair]
+            t_ = max(gs, key=rank)
+            rs = [r for r in w["rows"] if (r["input_code"], r["plant_code"]) == pair]
+            kinds = {g["kind"] for g in gs}
+            most = 0.0
+            if "short" in kinds:
+                most = max([most] + [-float(r.get("closing_quantity") or 0.0) for r in rs])
+            if "excess" in kinds:
+                most = max([most] + [float(r.get("excess_quantity") or 0.0) for r in rs])
+            if "above_cover" in kinds:
+                most = max([most] + [x for (m, pl, _), x in above.items() if (m, pl) == pair])
+            issues.append({"key": ("balance", *pair), "state": STATES[2], "depth": (t_["level"], most), "whose": _whose("purchases_open_market", pair[1]),
+                           "says": f"{t_['label']} at {t_['plant_name']}: {t_['says']} — {t_['level_name']}, {most:,.0f} at the most"})
+        out.append({"fact": BALANCE, "state": STATES[2] if live else STATES[3] if pairs else STATES[4], "n": len(hit), "of": len(pairs), "issues": issues,
                     "worst": f"{top['label']} at {top['plant_name']}: {top['says']} — {top['level_name']}" if top else
                     (f"every balance of {len(pairs)} holds" if pairs else ""), "others": "", "whose": ""})
     c = W.checked(p, W.typed(p["id"]), v) if v else None
@@ -612,29 +685,48 @@ def health(p: dict) -> list[dict]:
         theirs = sorted(pl for pl in places if (fact, pl) not in mine and (fact, "") not in mine)
         return ", ".join(f"{pl or 'every plant'}: {_preparer(fact) or 'nobody yet'}'s" for pl in theirs) if role else ""
 
-    def fact_row(fact: str, held: list, bad: list[str], over: list[str] = (), places: set = frozenset()) -> dict:
+    def row_issue(fact: str, says: str, place: str = "") -> dict:
+        return {"key": ("row", fact, says), "state": STATES[0], "depth": (), "says": says, "whose": _whose(fact, place)}
+
+    def fact_row(fact: str, held: list, bad: list[dict], over: list[dict] = (), places: set = frozenset()) -> dict:
         state = STATES[0] if bad else STATES[1] if over else STATES[3] if held else STATES[4]
-        return {"fact": W.PIECE_SAID[fact], "state": state, "n": len(bad) or len(over) or len(held), "of": len(held) + len(bad),
-                "worst": (bad or list(over) or [""])[0], "others": others_of(fact, places) if held or bad else "", "whose": _preparer(fact) or ""}
+        return {"fact": W.PIECE_SAID[fact], "state": state, "n": len(bad) or len(over) or len(held), "of": len(held) + len(bad), "issues": list(bad) + list(over),
+                "worst": ([x["says"] for x in bad] or [x["says"] for x in over] or [""])[0], "others": others_of(fact, places) if held or bad else "", "whose": _preparer(fact) or ""}
+
+    def plant_of(says: str) -> str:
+        m = re.match(r"^\S+ at (\S+)", says)
+        return m.group(1) if m else ""
     if c:
         reg = c["reg"]
         for fact in ("purchases_under_contract", "purchases_open_market"):
             held = [r for r in c["taken"] if W._receipt_fact(r, reg) == fact]
-            bad = [x for f, _, x in c["refused_k"] + c["dropped_k"] if f == fact] + [x for k, x in c["late"] if k[0] == fact]
+            bad = [row_issue(fact, x, pl) for f, pl, x in c["refused_k"] + c["dropped_k"] if f == fact] + [row_issue(fact, x, plant_of(x)) for k, x in c["late"] if k[0] == fact]
             places = {r["plant_code"] for r in held} | {pl for f, pl, _ in c["refused_k"] + c["dropped_k"] if f == fact}
             out.append(fact_row(fact, held, bad, (), places))
-        out.append(fact_row("material_transfers", c["moved"], c["unmoved"], c["over_lane"], {""}))
-        out.append(fact_row("bills_in_use", c["held"], c["unheld"], (), {""}))
-        out.append(fact_row("supply_allocation", c["given"], c["ungiven"], (), {a["plant_code"] for a in c["given"]}))
-        out.append(fact_row(W.REQ_FACT, c["needs"], c["unneeded"], (), {r["plant_code"] for r in c["needs"]}))
+        lanes = []
+        for x in c["over_lane"]:
+            m = _LANE.match(x)
+            lanes.append({"key": ("lane", m.group("fr"), m.group("to"), m.group("per")) if m else ("lane", x), "state": STATES[1],
+                          "depth": (float(m.group("by").replace(",", "")),) if m else (), "says": x, "whose": _whose("material_transfers", m.group("to") if m else "")})
+        out.append(fact_row("material_transfers", c["moved"], [row_issue("material_transfers", x) for x in c["unmoved"]], lanes, {""}))
+        out.append(fact_row("bills_in_use", c["held"], [row_issue("bills_in_use", x, plant_of(x)) for x in c["unheld"]], (), {""}))
+        out.append(fact_row("supply_allocation", c["given"], [row_issue("supply_allocation", x, plant_of(x)) for x in c["ungiven"]], (), {a["plant_code"] for a in c["given"]}))
+        out.append(fact_row(W.REQ_FACT, c["needs"], [row_issue(W.REQ_FACT, x, plant_of(x)) for x in c["unneeded"]], (), {r["plant_code"] for r in c["needs"]}))
     st = storage(p)
     over = [r for r in st if (r["over_own"] or 0) > 0.5]
     beyond = [r for r in st if (r["beyond"] or 0) > 0.5]
     worst = max(beyond or over, key=lambda r: (r["beyond"] or 0, r["over_own"] or 0), default=None)
+    said = lambda r: (f"{r['class']} at {r['plant']} in {r['period']}: {r['peak']:,.0f} positions against {r['own']:,.0f} own"
+                      + (f", beyond the overflow tier by {r['beyond']:,.0f}" if r["beyond"] else f", over by {r['over_own']:,.0f}"))
+    s_issues = []
+    for k in sorted({(r["plant"], r["class"]) for r in over}):
+        rs = [r for r in over if (r["plant"], r["class"]) == k]
+        top_ = max(rs, key=lambda r: (r["beyond"] or 0, r["over_own"] or 0))
+        s_issues.append({"key": ("storage", *k), "state": STATES[1], "depth": (max(r["beyond"] or 0 for r in rs), max(r["over_own"] or 0 for r in rs)),
+                         "says": said(top_), "whose": NO_OWNER})
     out.append({"fact": STORAGE, "state": STATES[1] if over else STATES[3] if st else STATES[4], "n": len({(r["plant"], r["class"]) for r in over}),
-                "of": len({(r["plant"], r["class"]) for r in st}), "others": "", "whose": "",
-                "worst": (f"{worst['class']} at {worst['plant']} in {worst['period']}: {worst['peak']:,.0f} positions against {worst['own']:,.0f} own"
-                          + (f", beyond the overflow tier by {worst['beyond']:,.0f}" if worst["beyond"] else f", over by {worst['over_own']:,.0f}")) if worst else ""})
+                "of": len({(r["plant"], r["class"]) for r in st}), "others": "", "whose": NO_OWNER if over else "", "issues": s_issues,
+                "worst": said(worst) if worst else ""})
     with _LOCK:
         _CACHE[key] = out
     return out
@@ -644,29 +736,95 @@ G_KIND = ("short", "excess", "above_cover")
 
 
 def quick(rows: list[dict]) -> dict:
-    """A plan's quick reading (#447 (c)): the worst state any fact stands in, with the fact it is reached on."""
+    """A plan's quick reading (#447 (c)): the worst state any fact stands in, with the fact it is reached on — the row measured
+    from read as it stands."""
     if not rows:
         return {"state": "", "fact": ""}
     top = min(rows, key=lambda x: STATES.index(x["state"]))
     return {"state": top["state"], "fact": top["fact"] if top["state"] not in (STATES[3], STATES[4]) else ""}
 
 
+def option_quick(rows: list[dict]) -> dict:
+    """An option's Health (#448 (b)): the worst state among its issues that are new or worse against the row measured from,
+    with the fact it is reached on; where there is none, *nothing new or worse*. An issue standing already sets none."""
+    if not rows:
+        return {"state": "", "fact": ""}
+    hit = [(STATES.index(i["state"]), x["fact"]) for x in rows for i in x.get("issues") or [] if i.get("against") in ("new", "worse")]
+    if not hit:
+        return {"state": NOTHING_NEW, "fact": ""}
+    n, fact = min(hit, key=lambda t: t[0])
+    return {"state": STATES[n], "fact": fact}
+
+
+def _worst(i: dict) -> tuple:
+    """An issue's rank, the worst first: its state, then the first part of its depth."""
+    return (STATES.index(i["state"]), -float((i.get("depth") or (0,))[0]))      # the level, or the first measure: never units of two materials set against each other
+
+
+def _deeper(a: tuple, b: tuple) -> int:
+    """+1 where depth `a` is deeper than `b` by more than rounding — a higher level, or half a unit, a position or a tonne more
+    — read in order; -1 where shallower; 0 as before."""
+    for x, y in zip(a, b):
+        if x > y + 0.5:
+            return 1
+        if x < y - 0.5:
+            return -1
+    return 0
+
+
 def against_health(rows: list[dict], base: list[dict] | None) -> list[dict]:
-    """How each fact stands against the row measured from (#447 (d)): as before, better, worse, new."""
+    """How each fact stands against the row measured from, issue by issue (#448 (a)): an issue is new — not standing there;
+    worse — standing there and deeper by more than rounding; as before; or better. The fact reads new where any issue is new,
+    else worse where any is worse, else better where any is better or one standing there is gone, else as before; a fact the
+    row measured from had nothing of reads new. `n_new` counts the issues new or worse; `n_standing` those standing already."""
     was = {x["fact"]: x for x in base or []}
     out = []
     for x in rows:
         b = was.get(x["fact"])
-        if not b or (b["state"] == STATES[4] and x["state"] != STATES[4]):
+        bi = {i["key"]: i for i in (b or {}).get("issues") or []}
+        issues = []
+        for i in x.get("issues") or []:
+            o = bi.get(i["key"])
+            how = "new" if o is None else {1: "worse", -1: "better", 0: "as before"}[_deeper(i["depth"], o["depth"])] if i["depth"] else ("new" if o is None else "as before")
+            issues.append({**i, "against": how})
+        hows = {i["against"] for i in issues}
+        gone = bool(set(bi) - {i["key"] for i in issues})
+        if b is None or (b["state"] == STATES[4] and x["state"] != STATES[4]):
             how = "new"
         else:
-            a, z = STATES.index(x["state"]), STATES.index(b["state"])
-            how = "worse" if a < z or (a == z and x["n"] > b["n"] and a < 3) else "better" if a > z or (a == z and x["n"] < b["n"] and a < 3) else "as before"
-        out.append({**x, "against": how})
+            how = "new" if "new" in hows else "worse" if "worse" in hows else "better" if "better" in hows or gone else "as before"
+        nw = [i for i in issues if i["against"] in ("new", "worse")]
+        top = min(nw, key=_worst, default=None)
+        out.append({**x, "issues": issues, "against": how, "n_new": len(nw), "n_standing": len(issues) - len(nw),
+                    "worst_new": top["says"] if top else "", "whose_new": "; ".join(dict.fromkeys(i["whose"] for i in nw if i.get("whose")))})
     return out
+
+
+def standing(base: list[dict] | None) -> list[dict]:
+    """What stands in the row measured from already (#448 (b)): a fact a row with its issues — the state, how many, the worst
+    and whose — said once and held against no option."""
+    out = []
+    for x in base or []:
+        iss = x.get("issues") or []
+        if not iss:
+            continue
+        top = min(iss, key=_worst)
+        out.append({"fact": x["fact"], "state": x["state"], "n": len(iss), "worst": top["says"],
+                    "whose": "; ".join(dict.fromkeys(i["whose"] for i in iss if i.get("whose"))) or "no owner named"})
+    return out
+
+
+_OPTION: "OrderedDict[tuple, dict]" = OrderedDict()     # an option's Health as last read against its question's point, for My plans
 
 
 def held(p: dict) -> list[dict] | None:
     """A plan's health where it is already held in memory, else None — My plans reads it only so (#447 (d))."""
     with _LOCK:
         return _CACHE.get((p["id"], _state(p), "health"))
+
+
+def option_held(p: dict) -> dict | None:
+    """An option's Health against the plan as it stood when asked, where a review has read it and the option has not moved
+    since — My plans reads it only so (#448 (b))."""
+    with _LOCK:
+        return _OPTION.get((p["id"], _state(p)))

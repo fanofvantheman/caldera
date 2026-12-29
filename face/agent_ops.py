@@ -477,10 +477,14 @@ class Answering:
                 c = by.setdefault(r["storage_class"], {"own_positions": r["own_pallets"], "working_limit": r["working_limit"], "overflow_positions": r["overflow_pallets"],
                                                        "overflow_rate_a_position_week": r["overflow_rate"], "main_plan_at_peak": {}})
                 c["main_plan_at_peak"][r["period"]] = round(float(r["peak_pallets"] or 0))
-            for r in levers.storage(p):                    # its own balance's positions beside the main plan's (#446 (d))
+            for r in levers.storage(p):                    # its own balance's positions beside the main plan's (#446 (d)), shortages made good (#448 (c))
                 if r["plant"] == plant and r["class"] in by:
                     by[r["class"]].setdefault("this_plan_at_peak", {})[r["period"]] = round(r["peak"])
-            return {"plan": p["name"], "main_plan": main, "plant": plant, "classes": by, "key_materials_a_position": pos}
+                    if r.get("short", 0) > 0.5:
+                        by[r["class"]].setdefault("of_which_what_it_is_short_of", {})[r["period"]] = round(r["short"])
+            return {"plan": p["name"], "main_plan": main, "plant": plant, "classes": by, "key_materials_a_position": pos,
+                    "note": "the main plan as it stands, stock below nothing taking no room; this plan or option with every shortage made good as it falls - "
+                            "what its balance falls short in a period counted as received in that period - so what it is short of takes the room it would take"}
         return self._read("storage", asked, "plan.storage", go)
 
     def read_response(self, asked: dict) -> object:
@@ -503,10 +507,18 @@ class Answering:
                     "rows_changed": row.get("n_rows"), "other_owners_who_must_agree": next((x["owners"] for x in t["disturbs"] if x["key"] == b["id"]), []),
                     "left_to_be_bought": [{k: x[k] for k in ("material", "plant", "worst", "from", "value", "role", "people") if x.get(k) is not None}
                                           for x in t["left"] if x.get("key") == b["id"]],
-                    "health_by_fact": [{"fact": h["fact"], "state": h["state"], "how_many": h["n"], "the_worst": h["worst"], "against_the_plan_asked_on": h["against"],
+                    "health": {"state": (row.get("quick") or {}).get("state"), "reached_on": (row.get("quick") or {}).get("fact")},
+                    "health_by_fact": [{"fact": h["fact"], "state_as_it_stands": h["state"], "against_the_plan_asked_on": h["against"],
+                                        "new_or_worse": [{"issue": i["says"], "is": i["against"], "state": i["state"], **({"whose": i["whose"]} if i.get("whose") else {})}
+                                                         for i in h.get("issues") or [] if i.get("against") in ("new", "worse")],
+                                        "standing_already": h.get("n_standing", 0),
                                         **({"another_roles": h["others"]} if h.get("others") else {})} for h in row.get("health") or []],
+                    "standing_already_in_the_plan_asked_on": [{"fact": x["fact"], "state": x["state"], "issues": x["n"], "the_worst": x["worst"], "whose": x["whose"]}
+                                                              for x in t.get("standing") or []],
                     "note": "against accept is this option's gaps at the material and plant less the plan asked on's, in each measure money is read in; figures are not added across materials. "
-                            "Health is told fact by fact, each by its own test, the worst first: would be refused, over a limit, carries a gap, holds, nothing of it here"}
+                            "Health is told fact by fact, each by its own test, the worst first: would be refused, over a limit, carries a gap, holds, nothing of it here. "
+                            "An option answers for what it changes: its health is the worst of its issues new or worse against the plan asked on - a balance, a store, a lane or a row - "
+                            "and an issue standing already there is said once, with whose it is, and held against no option. Storage is read with every shortage made good as it falls"}
         return self._read("an option's figures", asked, "plan.purchasing_plans", go)
 
     def keep_source(self, asked: dict) -> object:

@@ -3,15 +3,17 @@
    material stock (plan.material_stock; the opening, what arrives from transit or by transfer and the period's purchases are its peak) — against the node's own
    positions, the working limit below them, and the overflow tier at its rate. Utilisation is the peak over the own tier:
    a campaign business peaks after intake, and a period end never shows it. The cost of running out of room is the
-   overflow tier's rate, a step; nothing here moves a unit cost (point 6). */
+   overflow tier's rate, a step; nothing here moves a unit cost (point 6). A balance below nothing — a shortage carried forward
+   in the material stock — takes no room: a store holds no stock below nothing, so its opening and closing count as none here
+   (ambiguity #448 (d)). Nothing is made good: this is a plan as it stands. */
 MODEL (name plan.storage_load, kind FULL, grain (version_id, node_code, storage_class, period));
 WITH fg AS (
   SELECT f.version_id, f.node_code, a.storage_class, f.period, SUM(f.closing / a.units_per_pallet) AS end_pallets, SUM(f.peak / a.units_per_pallet) AS peak_pallets
   FROM plan.inventory_flow f JOIN dims.ref_storage_attribute a ON a.item_kind = 'finished' AND a.item_code = f.material_code GROUP BY ALL
 ),
 rm AS (
-  SELECT s.version_id, s.plant_code AS node_code, a.storage_class, s.period, SUM(s.closing_quantity / a.units_per_pallet) AS end_pallets,
-         SUM((s.opening_quantity + s.transit_quantity + s.purchase_quantity + s.transfer_in_quantity) / a.units_per_pallet) AS peak_pallets
+  SELECT s.version_id, s.plant_code AS node_code, a.storage_class, s.period, SUM(GREATEST(s.closing_quantity, 0) / a.units_per_pallet) AS end_pallets,
+         SUM((GREATEST(s.opening_quantity, 0) + s.transit_quantity + s.purchase_quantity + s.transfer_in_quantity) / a.units_per_pallet) AS peak_pallets
   FROM plan.material_stock s JOIN dims.ref_storage_attribute a ON a.item_kind = 'input' AND a.item_code = s.input_code GROUP BY ALL
 ),
 load AS (
