@@ -114,8 +114,9 @@ class Answering:
 
     # ---- where a reading or an act reaches ----
     def _plan(self, n) -> dict | Refused:
-        if n is None:
-            return W.plan(self.asked["id"]) or Refused("the plan asked on is no longer there")
+        if n is None:                                       # the plan as it stood when asked, whatever is done in it meanwhile (#444 (h))
+            p = W.plan(self.asked["id"])
+            return W.as_at(p, (questions.one(self.run) or {}).get("point")) if p else Refused("the plan asked on is no longer there")
         r = next((x for x in self.responses if x["n"] == n), None)
         if not r:
             made = ", ".join(str(x["n"]) for x in self.responses) or "none yet"
@@ -141,7 +142,7 @@ class Answering:
     # ---- the four readings ----
     def read_plan(self, asked: dict) -> object:
         def go():
-            p = W.plan(self.asked["id"])
+            p = self._plan(None)
             names = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(p, "dims.dim_input_material")}
             plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
             keys = sorted({(k["input_code"], k["plant_code"]) for k in W.structures(p, "dims.ref_key_material") if k["plant_code"] in p["plants"]})
@@ -397,7 +398,7 @@ class Answering:
     # ---- the readings of #439: the levers, the lanes, storage, a response's figures ----
     def read_levers(self, asked: dict) -> object:
         def go():
-            p = W.plan(self.asked["id"])
+            p = self._plan(None)
             mat, plant = str(asked.get("material") or ""), str(asked.get("plant") or "")
             if (mat, plant) not in {(k["input_code"], k["plant_code"]) for k in W.structures(p, "dims.ref_key_material")}:
                 return Refused(f"{mat or 'that material'} is not a key material at {plant or 'that plant'} in the plan - the plan reading lists them")
@@ -473,7 +474,7 @@ class Answering:
             r = self._response(asked.get("response"))
             if isinstance(r, Refused):
                 return r
-            own, b = W.plan(self.asked["id"]), W.plan(r["plan"])
+            own, b = self._plan(None), W.plan(r["plan"])
             mat, plant = str(asked.get("material") or ""), str(asked.get("plant") or "")
             base, w = levers.worked(own), levers.worked(b)
             ms = (w["gaps"] or {}).get("measures") or []

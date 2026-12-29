@@ -197,7 +197,29 @@ def _pulled(d: dict, lead: dict, cal: list[str]) -> str | None:
 
 # ── the table ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand: str = "planned", who: str | None = None) -> dict:
+MEASURED = (("asked", "before you asked"), ("ref", "vs reference point"), ("push", "vs last push"))
+
+
+def points(r: dict) -> dict:
+    """The points a question's options may be measured from (#444 (j)): the plan as it stood when asked — its point, or for a
+    question asked before points were kept the plan as it stands (#444 (m)); the reference point in force; the last push —
+    the last two where there is one. {key: (state or None, words)}."""
+    from . import history as H
+    own = W.plan(r["plan"]) if r.get("own_there") else None
+    out = {"asked": (r.get("point"), "before you asked")}
+    if own and W.history(own["id"]).get("chain"):
+        c = W.chain(own["id"], own)
+        head = c.st.ref(c.head)
+        ref = H.reference(c, head, {"kind": "none"}) if head else {"kind": "none"}
+        if ref.get("kind") == "ref":
+            out["ref"] = (ref["id"], f"vs reference point — {ref['name']}")
+        last = c.st.ref(c.closed)
+        if last:
+            out["push"] = (last, "vs last push")
+    return out
+
+
+def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand: str = "planned", who: str | None = None, frm: str = "asked") -> dict:
     """The lever table of a question (#438 (c)), with what each response leaves to be bought (d) and what it disturbs (e). `about`:
     the material and plant the question is most about — its first period short is read there; `material`, `plant`, `measure`:
     the review's filters, which the figure against accept is read in. Money only once the run has ended (#438 (j))."""
@@ -214,7 +236,11 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
     srcs = SR._sources()
     held = _held(who)
     script = {x["name"]: x for x in ((A.script() or {}).get("responses") or [])} if (r.get("answered_by") or "script") == "script" else {}
-    base = worked(own, demand, at, money) if own else None
+    pts = points(r)
+    frm = frm if frm in pts else "asked"
+    asked_p = W.as_at(own, r.get("point")) if own else None      # the plan as it stood when asked (#444 (h), (j))
+    base_p = W.as_at(own, pts[frm][0]) if own and frm != "asked" else asked_p
+    base = worked(base_p, demand, at, money) if base_p else None
     base_sf = shortfall(base["rows"]) if base else {}
     base_money = against(base["gaps"], material, plant, measure) if base and money else None
     cal = _calendar(own) if own else []
@@ -223,10 +249,17 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
     if not rec:                                         # before the recommendation was a field: the word in a response's line
         rec = {"response": next((x["response"] for x in r["lines"] if str(x.get("line") or "").lstrip().lower().startswith("recommended")), None)}
     rows, left, disturbs = [], [], []
-    if own:
-        rows.append({"key": own["id"], "response": "accept — the plan asked on", "accept": True, "recommended": rec.get("response") == "accept",
-                     "levers": "accept", "first_short": first_short(base_sf, about), "pulled": None, "too_late": False, "against": 0.0 if base_money is not None else None,
-                     "n_left": 0, "n_owners": 0, "n_rows": 0, "n_steps": 0, "in_step": None, "branch": None})
+    def plain(p_: dict, words: str, key: str) -> dict:
+        w_ = worked(p_, demand, at, money) if p_ is not base_p else base
+        m_ = against(w_["gaps"], material, plant, measure) if money else None
+        return {"key": key, "response": words, "accept": True, "recommended": key == "asked" and rec.get("response") == "accept",
+                "levers": "", "first_short": first_short(shortfall(w_["rows"]), about), "pulled": None, "too_late": False,
+                "against": (m_ - base_money) if m_ is not None and base_money is not None else None,
+                "n_left": 0, "n_owners": 0, "n_rows": len(diff(p_, base_p)) if p_ is not base_p else 0, "n_steps": 0, "in_step": None, "branch": None}
+    if own:                                             # Before you asked, then My plan as it stands, a row of its own (#444 (j))
+        rows.append(plain(asked_p, "Before you asked", "asked"))
+        if r.get("point"):
+            rows.append(plain(own, "My plan as it stands", "now"))
     lines_by: dict = {}                                 # a response is known by its branch, not its name (#439 (g))
     for x in r["lines"]:
         lines_by.setdefault(x.get("plan") or x["response"], []).append(x)
@@ -240,7 +273,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
             continue
         w = worked(b, demand, at, money)
         sf = shortfall(w["rows"])
-        ds = diff(b, own) if own else []
+        ds = diff(b, asked_p) if own else []
         lead = {k: v.get("lead_periods") for k, v in srcs.items()}
         lead.update({s["contract_code"]: s.get("lead_periods") for s in W.own_sources(b["id"])})
         pulled = min((x for x in (_pulled(d, lead, cal) for d in ds) if x), default=None)
@@ -314,7 +347,8 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
                      "not_adopted": sum(1 for st in steps if st["id"] not in {a["adopted"]["step"] for a in W.adopted_from(own["id"], b["id"])}) if own else 0})
     head = [x for x in rows if x["accept"]]
     rest = sorted([x for x in rows if not x["accept"]], key=lambda x: (x["n_owners"], x["n_rows"]))   # least disturbing first (#438 (c))
-    return {"rows": head + rest, "left": left, "disturbs": disturbs, "share": at, "close": close, "money": money}
+    return {"rows": head + rest, "left": left, "disturbs": disturbs, "share": at, "close": close, "money": money,
+            "measured": frm, "measured_from": [(k, v[1]) for k, v in pts.items()]}
 
 
 def freight_by(p: dict, material: str, plant: str) -> dict[str, dict[str, float]]:

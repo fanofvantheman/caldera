@@ -33,14 +33,15 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       adjusted as the owner chooses. At a plant its owner does not keep, the
                                                       plan reads the main plan's, by its consumption copy
   workspaces/purchasing/plans/<plan>/copies/<copy>/   each copy it has taken, never changed
-  workspaces/purchasing/plans/<plan>/history.json     its History (ambiguity #430 (c), (e)): its steps in order, on the
-                                                      chassis's `History` kept as plain data — each step one act: who, when,
-                                                      the act and what it was asked with, and for every row it changed what
-                                                      the row held before and after. Written where a plan's rows are saved
-                                                      (`_write_csv`, `_save_plan`), so no page changes a plan off the record.
-                                                      A plan made before it began says its rows are as they stood
-  A branch (#430 (a)) is a plan like any other, marked `branch_of` the plan asked on, forked whole from it — every row and
-  the same copies — with `forked_at`, the moment the fork was made; its own steps begin there. Only the agent that made it,
+  workspaces/purchasing/plans/<plan>/history.json     its History as kept before the chain (ambiguity #430 (c), (e)): read
+                                                      for a plan whose chain is not made yet, and once when it is; never written
+  facts/refs/plans/<plan>/...                         its History now (ambiguity #444): states in the store of versioned
+                                                      facts — the course it is on, the lines left behind, its reference points,
+                                                      its pushes (`chain`, read by face/history.py). Made at the plan's first act
+                                                      (`ensure`); a step is a save that changes a row
+  workspaces/purchasing/plans/<plan>/at/<state>/      the plan as it stood at a state, written once to be read (`as_at`)
+  A branch (#430 (a)) is a plan like any other, marked `branch_of` the plan asked on, forked from the plan as it stood when
+  asked (its `point`, #444 (h)) — every row and the same copies; its chain begins at the point. Only the agent that made it,
   on that run, writes it.
   A scenario forked (#431 (d)) is made the same way and marked as nothing: every row and the same copies, none of the
   pushes and none of the steps of the plan it was forked from.
@@ -319,6 +320,8 @@ def _may_write(pid: str) -> None:
     p = plan(pid)
     if p and p.get("branch_of") and _OPEN.writer != (p.get("made_by"), p.get("run")):
         raise BranchRefused(f"{p['name']} is a branch the agent made — it is read, not typed in: adopt a step from it, or fork it as a scenario of your own")
+    if p:
+        ensure(pid)                                    # an act's first write: the plan's chain is made where it is not yet (#444 (m))
 
 
 def _add(pid: str, changes: list[dict]) -> None:
@@ -360,7 +363,9 @@ def _history_file(pid: str) -> pathlib.Path:
     return _plans_dir() / pid / "history.json"
 
 
-def _load(pid: str) -> tuple[History, str | None]:
+def _old_load(pid: str) -> tuple[History, str | None]:
+    """A plan's History as it was kept before the chain (#430): a list of row changes in a file beside the plan. Read for a plan
+    whose chain is not made yet, and once more when it is made from it (#444 (m)); never written now."""
     f = _history_file(pid)
     if not f.exists():
         return History(), None
@@ -368,16 +373,232 @@ def _load(pid: str) -> tuple[History, str | None]:
     return History.from_data(d.get("steps")), d.get("began")
 
 
+# ── the chain (ambiguity #444 (a), (b)): a plan's History as states in the store of versioned facts ────────────────────────
+# A state holds the rows of each file the plan keeps (KEYS) and what it reads (the copies `reads` names), and the graph's
+# state of each IBP plan the graph has shown it over (#444 (g)) — nothing else. A save that changes a row commits a state:
+# that is the step. Who made it, the act's words, an adoption's mark and a taking out's ride on it (`meta`); the rows it
+# changed are read by differing the state with its parent. The files on disk stay what every calculation reads: they are the
+# state stood at, written out.
+
+ROOT_SAY = "Where its History begins"
+
+
+def chain(pid: str, p: dict | None = None):
+    """The plan's one History (`face/history.py`): its courses, its reference points, its pushes."""
+    from . import history as H
+    p = p if p is not None else (plan(pid) or {})
+    return H.Chain(H.store(), f"plans/{pid}/course/main", f"plans/{pid}/course", f"plans/{pid}/tag", closed=f"plans/{pid}/pushed",
+                   root_say=ROOT_SAY, begins=p.get("point"))
+
+
+def _rows_key(fname: str) -> str:
+    from facts.store import key_of
+    return key_of("rows", fname)
+
+
+def _reads_key() -> str:
+    from facts.store import key_of
+    return key_of("reads")
+
+
+def graph_key(code: str, version: str) -> str:
+    from facts.store import key_of
+    return key_of("graph", code, version)
+
+
+def _contents(pid: str) -> dict[str, list[list]]:
+    """The plan's files as a state holds them: each file the header then its rows, and what the plan reads."""
+    d = _plans_dir() / pid
+    out = {}
+    for f in KEYS:
+        path = d / f
+        if path.exists():
+            out[_rows_key(f)] = [[0, _header(path)]] + [[1, _flat(r)] for r in _read_csv(path)]
+    pj = json.loads((d / "plan.json").read_text()) if (d / "plan.json").exists() else {}
+    out[_reads_key()] = [[pj.get("reads") or {}]]
+    return out
+
+
+def _make_state(st, contents: dict, parent: str | None, who: str, note: str = "", meta: dict | None = None, at: str | None = None) -> str:
+    """A state of the given contents on `parent`: a fact whose content has not changed keeps its version."""
+    was = st.facts(parent) if parent else {}
+    now = {}
+    for k, rows in contents.items():
+        cid = st.content(rows)
+        prev = was.get(k)
+        now[k] = prev if prev and st.get(prev)["content"] == cid else st.version(cid, prev, who, {"source": "step"})
+    return st.state(now, parent, who, note, at=at, meta=meta)
+
+
+def _carry(st, contents: dict, parent: str | None) -> dict:
+    """What a state holds that is not on disk — the graph's states (#444 (g)) — carried from the step before."""
+    from facts.store import parts_of
+    if parent:
+        for k, v in st.facts(parent).items():
+            if k not in contents and parts_of(k)[0] == "graph":
+                contents[k] = st.rows(parent, k)
+    return contents
+
+
+def _work_back(cont: dict, s: dict) -> dict | None:
+    """The plan's contents before an old step, worked back from its rows' before and after; None where a row does not."""
+    out = dict(cont)
+    for c in s.get("changes") or []:
+        if c["file"] == "reads":
+            rd = json.loads(json.dumps((out.get(_reads_key()) or [[{}]])[0][0]))
+            k = c["key"][0]
+            pl = k.split(" ", 1)[1] if k.startswith("consumption ") else None
+            cur = (rd.get("consumption") or {}).get(pl) if pl else rd.get("structures")
+            if cur != (c["after"] or {}).get("copy"):
+                return None
+            was = (c["before"] or {}).get("copy")
+            if pl:
+                rd.setdefault("consumption", {})[pl] = was
+            else:
+                rd["structures"] = was
+            out[_reads_key()] = [[rd]]
+            continue
+        if c["file"] not in KEYS:
+            continue
+        key = _rows_key(c["file"])
+        rows = out.get(key)
+        if rows is None:
+            if c["after"] is not None:
+                return None
+            rows = [[0, list((c["before"] or {}).keys())]]
+        header, body = rows[0][1], [dict(r[1]) for r in rows[1:]]
+        i = next((j for j, r in enumerate(body) if _key(c["file"], r) == list(c["key"])), None)
+        cur = _flat(body[i], list((c["after"] or c["before"] or {}).keys())) if i is not None else None
+        if (cur or None) != (c["after"] or None):
+            return None
+        if c["before"] is None:
+            del body[i]
+        elif i is None:
+            body.append(_flat({h: c["before"].get(h, "") for h in header} if header else c["before"]))
+        else:
+            body[i] = {**body[i], **c["before"]}
+        out[key] = [[0, header]] + [[1, r] for r in body]
+    return out
+
+
+def _old_steps(pid: str) -> tuple[list[dict], str | None]:
+    """The steps kept before the chain, in order — each one taken out put back where it stood, since its taking-out names it."""
+    h, began = _old_load(pid)
+    done = [x[0] for x in h.done if x]
+    out = list(done) + [x["took_out"] for x in done if isinstance(x.get("took_out"), dict) and x["took_out"].get("id")]
+    return sorted(out, key=lambda x: x.get("at") or ""), began
+
+
+def _meta(rec: dict) -> dict:
+    t = rec.get("took_out")
+    m = {"id": rec.get("id"), "act": rec.get("act") or "", "says": said(rec), "asked": rec.get("asked")}
+    if rec.get("adopted"):
+        m["adopted"] = rec["adopted"]
+    if t:
+        m["took_out"] = {"id": t.get("id"), "at": t.get("at"), "says": t.get("says") or said(t), **({"adopted": t["adopted"]} if t.get("adopted") else {})}
+    return m
+
+
+def ensure(pid: str) -> str | None:
+    """The state the plan stands at, its chain made first where it is not yet — at an act, never on opening a page (#444 (m)).
+    A plan kept before this: the state as it stands, and each earlier step's state worked back from the rows that step
+    recorded; where a row does not work back the chain begins there, and the earlier steps are kept with its first state as
+    record."""
+    c = chain(pid)
+    st = c.st
+    head = st.ref(c.head)
+    if head:
+        return head
+    p = plan(pid)
+    if not p:
+        return None
+    now = _contents(pid)
+    old, began = _old_steps(pid)
+    states, cur, record = [now], now, []
+    for i in range(len(old) - 1, -1, -1):
+        back = _work_back(cur, old[i])
+        if back is None:
+            record = old[:i + 1]
+            break
+        states.insert(0, back)
+        cur = back
+    kept = old[len(record):]
+    from . import history as H
+    root = _make_state(st, states[0], None, p["owner"], "made", at=began or p.get("made_at"),
+                       meta={"root": True, "record": [{"id": x.get("id"), "at": x.get("at"), "who": x.get("who"), "says": said(x)} for x in record]})
+    st.move(c.head, root, None, p["owner"], "made")
+    sid = root
+    for x, cont in zip(kept, states[1:]):
+        new = _make_state(st, cont, sid, x.get("who") or p["owner"], "step", meta=_meta(x), at=x.get("at"))
+        st.move(c.head, new, sid, x.get("who") or p["owner"], "step|" + said(x))
+        sid = new
+    return sid
+
+
 def _commit(pid: str, rec: dict) -> None:
-    """A step written at the head of the plan's History — a taking-out also takes the step it names out of the order."""
-    if not rec["changes"] and not rec.get("took_out"):
+    """A step: the plan's files as they now stand, committed as a state on the one it stands at (#444 (b)). A step that changes
+    nothing is not one."""
+    if not rec["changes"] and not rec.get("took_out") and not rec.get("graph"):
         return
-    h, began = _load(pid)
-    if rec.get("took_out"):
-        h.take_out(lambda st: st and st[0].get("id") == rec["took_out"]["id"])
-    h.take([rec])
-    (_plans_dir() / pid).mkdir(parents=True, exist_ok=True)
-    _history_file(pid).write_text(json.dumps({"began": began or rec["at"], "steps": h.to_data()}, indent=1), encoding="utf-8")
+    from . import history as H
+    c = chain(pid)
+    at = ensure(pid)
+    if at is None:
+        return
+    contents = _carry(c.st, _contents(pid), at)
+    for k, v in (rec.get("graph") or {}).items():
+        contents[k] = v
+    new = _make_state(c.st, contents, at, rec.get("who") or "", "step", meta=_meta(rec), at=rec.get("at"))
+    if not c.st.differ(at, new):
+        return
+    H.advance(c, new, at, rec.get("who") or "", "step|" + said(rec))
+
+
+_CHANGES: dict = {}
+
+
+def changes_of(parent: str | None, sid: str) -> list[dict]:
+    """The rows one state changed from its parent, row by row as the old History kept them: {file, key, before, after}."""
+    k = (parent, sid)
+    if k in _CHANGES:
+        return _CHANGES[k]
+    from . import history as H
+    st = H.store()
+    a, b = (st.facts(parent) if parent else {}), st.facts(sid)
+    out = []
+    for f in KEYS:
+        rk = _rows_key(f)
+        if a.get(rk) == b.get(rk):
+            continue
+        ra = st.rows(parent, rk) if rk in a else []
+        rb = st.rows(sid, rk) if rk in b else []
+        cols = sorted({k_ for r in ra + rb if r[0] == 1 for k_ in r[1]})
+        was = {tuple(_key(f, r[1])): _flat(r[1], cols) for r in ra if r[0] == 1}
+        now = {tuple(_key(f, r[1])): _flat(r[1], cols) for r in rb if r[0] == 1}
+        out += [{"file": f, "key": list(x), "before": was.get(x), "after": now.get(x)} for x in sorted(set(was) | set(now)) if was.get(x) != now.get(x)]
+    rk = _reads_key()
+    if a.get(rk) != b.get(rk):
+        ra = (st.rows(parent, rk) if rk in a else [[{}]])[0][0]
+        rb = (st.rows(sid, rk) if rk in b else [[{}]])[0][0]
+        pairs = [("structures", ra.get("structures"), rb.get("structures"))] + \
+                [(f"consumption {pl}", (ra.get("consumption") or {}).get(pl), (rb.get("consumption") or {}).get(pl))
+                 for pl in sorted(set(ra.get("consumption") or {}) | set(rb.get("consumption") or {}))]
+        out += [{"file": "reads", "key": [x], "before": {"copy": u} if u else None, "after": {"copy": v} if v else None} for x, u, v in pairs if u != v]
+    if len(_CHANGES) > 4000:
+        _CHANGES.clear()
+    _CHANGES[k] = out
+    return out
+
+
+def _rec(st, sid: str) -> dict:
+    s = st.get(sid)
+    m = s.get("meta") or {}
+    r = {"id": sid, "was": m.get("id"), "at": s.get("at"), "who": s.get("who"), "act": m.get("act") or "", "says": m.get("says") or "",
+         "asked": m.get("asked"), "changes": changes_of(s.get("parent"), sid)}
+    for k in ("adopted", "took_out"):
+        if m.get(k):
+            r[k] = m[k]
+    return r
 
 
 @contextmanager
@@ -433,9 +654,31 @@ def quiet():
 
 
 def history(pid: str) -> dict:
-    """The plan's History: its steps standing, in order (each a record), and when it began — None where no step has been taken."""
-    h, began = _load(pid)
-    return {"began": began, "steps": [st[0] for st in h.done if st]}
+    """The plan's History: its steps standing — the course from where it began to the step stood at — in order, each a record
+    {id, at, who, act, says, asked, changes, adopted, took_out}; when it began; `chain` whether the chain is made. A plan whose
+    chain is not made yet reads its old History, and nothing is written (#444 (m)). A branch's steps begin after the question's
+    point (#444 (h))."""
+    c = chain(pid)
+    st = c.st
+    head = st.ref(c.head) if "/" not in pid else None
+    if not head:
+        h, began = _old_load(pid)
+        return {"began": began, "steps": [x[0] for x in h.done if x], "chain": False, "record": [], "head": None}
+    course = st.course(head, {c.begins} if c.begins else None)
+    if c.begins and course and course[-1] == c.begins:
+        course = course[:-1]
+    root = course[-1] if course and not st.get(course[-1]).get("parent") else None
+    steps = [_rec(st, x) for x in reversed(course) if x != root]
+    rm = st.meta(root) if root else {}
+    return {"began": st.get(root)["at"] if root else (st.get(c.begins)["at"] if c.begins else None), "steps": steps, "chain": True,
+            "record": rm.get("record") or [], "head": head, "root": root}
+
+
+def standing_steps(pid_or_steps) -> list[dict]:
+    """The steps of a History that stand: each not taken out by a later one."""
+    steps = history(pid_or_steps)["steps"] if isinstance(pid_or_steps, str) else pid_or_steps
+    gone = {(x.get("took_out") or {}).get("id") for x in steps if x.get("took_out")}
+    return [x for x in steps if x["id"] not in gone and (x.get("was") or "") not in gone]
 
 
 def said(rec: dict) -> str:
@@ -492,26 +735,52 @@ def branches_of(pid: str) -> list[dict]:
     return sorted([b for b in all_plans() if b.get("branch_of") == pid], key=lambda b: b["made_at"])
 
 
-def fork(src: dict, owner: str, name: str, agent: str | None = None, run: str | None = None) -> dict:
+def fork(src: dict, owner: str, name: str, agent: str | None = None, run: str | None = None, at: str | None = None) -> dict:
     """A plan forked whole (#430 (a), #431 (d)): every row it holds and the same copies of what it reads — not fresh ones —
     none of its pushes and none of its steps. Nothing is worked on forking. Made by an agent on a run, it is a branch of the
     plan forked; made by the person (no agent), it is a scenario of theirs, free of what it came from. Owned by the person."""
     stamp = dt.datetime.now()
     pid = f"{stamp.strftime('%Y%m%d-%H%M%S-%f')}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:32] or 'branch'}"
+    if src.get("as_at"):                               # a fork of the plan as it stood: of the plan itself, from that state
+        at, src = at or src.get("at_state"), plan(src["id"].split("/")[0]) or src
     with quiet():
         shutil.copytree(_plans_dir() / src["id"], _plans_dir() / pid,
-                        ignore=shutil.ignore_patterns("sent.json", "history.json", "freight_carried.json", "plan.json"))
-        b = {**{k: v for k, v in src.items() if k not in ("refused", "made_by", "run", "branch_of", "forked_at")}, "id": pid, "name": name, "owner": owner,
+                        ignore=shutil.ignore_patterns("sent.json", "history.json", "freight_carried.json", "plan.json", "at"))
+        b = {**{k: v for k, v in src.items() if k not in ("refused", "made_by", "run", "branch_of", "forked_at", "point", "role")}, "id": pid, "name": name, "owner": owner,
              "made_at": stamp.isoformat(timespec="seconds"), "made_from": src["name"]}
+        if src.get("role"):
+            b["role"] = src["role"]                        # a fork keeps the role of what it was forked from (#445 (c))
+        if at:                                         # its rows are the state's, not the plan's files as they stand (#444 (h))
+            from . import history as H
+            rd = _write_out(_plans_dir() / pid, H.store(), at)
+            if rd:
+                b["reads"] = rd
         if agent:
             b.update({"made_by": agent, "run": run, "branch_of": src["id"], "forked_at": stamp.isoformat(timespec="microseconds")})
+            if at:
+                b["point"] = at
         _save_plan(b)
+        if agent and at:                               # the branch's chain begins at the question's point: a line off it
+            from . import history as H
+            H.store().move(f"plans/{pid}/course/main", at, None, agent, "fork")
     return b
 
 
 def in_step(b: dict) -> tuple[bool, dict | None]:
-    """Whether a branch is in step with the plan it was asked on (#430 (i)): every step that plan has taken since the fork is
-    one adopted from this branch and still standing. Else the first step that put it out of step."""
+    """Whether a branch is in step with the plan it was asked on, read from the chain (#444 (k)): the plan stands at the
+    question's point, or at steps since that were all adopted from this branch. Else the first other step. A branch made
+    before the point was kept is read by the clock, as it was (#430 (i))."""
+    if b.get("point"):
+        c = chain(b["branch_of"])
+        head = c.st.ref(c.head)
+        course = c.st.course(head) if head else []
+        if b["point"] not in course:
+            return False, (_rec(c.st, head) if head else None)
+        for sid in reversed(course[:course.index(b["point"])]):
+            r = _rec(c.st, sid)
+            if (r.get("adopted") or {}).get("branch") != b["id"]:
+                return False, r
+        return True, None
     for st in history(b["branch_of"])["steps"]:
         if st["at"] <= b.get("forked_at", ""):
             continue
@@ -522,21 +791,129 @@ def in_step(b: dict) -> tuple[bool, dict | None]:
 
 def adopted_from(pid: str, branch: str | None = None) -> list[dict]:
     """The steps standing in a plan that were adopted from a branch (from the one given)."""
-    return [st for st in history(pid)["steps"] if st.get("adopted") and (branch is None or st["adopted"]["branch"] == branch)]
+    return [st for st in standing_steps(pid) if st.get("adopted") and (branch is None or st["adopted"]["branch"] == branch)]
 
 
 def adopted_at(pid: str, at: str, branches: set[str]) -> list[dict]:
-    """The steps adopted from those branches that stood in the plan's History at a moment — read from the steps standing and
-    those taken out since (#430 (k))."""
-    steps = history(pid)["steps"]
-    out = []
-    for st in steps:
-        if st.get("adopted") and st["adopted"]["branch"] in branches and st["at"] <= at:
-            out.append(st)
-        t = st.get("took_out")
-        if t and t.get("adopted") and t["adopted"]["branch"] in branches and t["at"] <= at < st["at"]:
-            out.append(t)
-    return out
+    """The steps adopted from those branches that stood in the plan's History at a moment (#430 (k)): adopted by then and not
+    taken out by then."""
+    steps = [x for x in history(pid)["steps"] if (x.get("at") or "") <= at]
+    return [x for x in standing_steps(steps) if x.get("adopted") and x["adopted"]["branch"] in branches]
+
+
+def _write_out(d: pathlib.Path, st, sid: str, reads_into: dict | None = None) -> dict:
+    """A state's rows written as the files of a plan's folder — each file it holds, and none it does not — and what it reads.
+    Quiet: writing out a state is no step. Returns what the state reads."""
+    d.mkdir(parents=True, exist_ok=True)
+    facts = st.facts(sid)
+    with quiet():
+        for f in KEYS:
+            k = _rows_key(f)
+            path = d / f
+            if k in facts:
+                rows = st.rows(sid, k)
+                header = next((r[1] for r in rows if r[0] == 0), None) or []
+                _write_csv(path, [r[1] for r in rows if r[0] == 1], header or None)
+            elif path.exists():
+                path.unlink()
+    rk = _reads_key()
+    return (st.rows(sid, rk)[0][0] if rk in facts else None) or {}
+
+
+def go(pid: str, to: str, who: str) -> tuple[bool, str]:
+    """Undo, Redo, or any step listed gone to (#444 (c)): the files written from that state, the steps after it kept ahead to be
+    gone forward to again. Refused on a branch, which is read, and behind the last push, which is record (#444 (f))."""
+    from . import history as H
+    p = plan(pid)
+    if not p:
+        return False, "no such plan"
+    if p.get("branch_of"):
+        return False, f"{p['name']} is a branch the agent made — it is read, not typed in"
+    at = ensure(pid)
+    c = chain(pid, p)
+    to = _resolve(pid, to)
+    why = H.refusal(c, to) if to else None
+    if why:
+        return False, why
+    now = H.go(c, to, at, who) if to else None
+    if not now:
+        return False, "that is not a step of this plan's History"
+    rd = _write_out(_plans_dir() / pid, c.st, now)
+    if rd and rd != p.get("reads"):
+        p = plan(pid)
+        p["reads"] = rd
+        with quiet():
+            _save_plan(p)
+    return True, now
+
+
+def _resolve(pid: str, sid: str) -> str | None:
+    """A step named by its state, or — a step kept before the chain — by the id it had then."""
+    from . import history as H
+    st = H.store()
+    try:
+        st.get(sid)
+        return sid
+    except (KeyError, ValueError, OSError):
+        pass
+    c = chain(pid)
+    head = st.ref(c.head)
+    return next((x for x in (st.course(head) if head else []) if st.meta(x).get("id") == sid), None)
+
+
+def set_point(pid: str, on: str | None, name: str, tid: str, who: str) -> tuple[bool, str]:
+    """Set a reference point (#444 (e)): on the step stood at or any step of the chain, with a name or *Point n*."""
+    from . import history as H
+    p = plan(pid)
+    if not p:
+        return False, "no such plan"
+    at = ensure(pid)
+    tid = H.set_point(chain(pid, p), at, _resolve(pid, on) if on else at, name, tid, who)
+    return True, tid
+
+
+def close(pid: str, who: str, version: str, at: str) -> None:
+    """A push (#444 (e), (f)): its state marked on the chain — the steps at and before it are record from now — and a reference
+    point set there, *As pushed* with its date."""
+    from . import history as H
+    head = ensure(pid)
+    if not head:
+        return
+    c = chain(pid)
+    c.st.move(c.closed, head, c.st.ref(c.closed), who, f"push|{version}")
+    day = dt.datetime.fromisoformat(at).strftime("%-d %b %H:%M") if at else ""
+    H.set_point(c, head, head, f"As pushed {day}".strip(), "", who)
+
+
+def point(pid: str) -> str | None:
+    """A question's point (#444 (h)): the state the plan stood at when it was asked — the chain made first where it is not."""
+    return ensure(pid)
+
+
+def as_at(p: dict, sid: str | None) -> dict:
+    """The plan as it stood at a state (#444 (i)), read by the functions a plan is read by: written out once beside the plan, by
+    the state's own name — never listed as a plan, removed with it. A state never changes, so it is written once."""
+    if not sid or "/" in p["id"]:
+        return p
+    from . import history as H
+    st = H.store()
+    rel = f"{p['id']}/at/{sid[:24]}"
+    d = _plans_dir() / rel
+    done = d / "plan.json"
+    if done.exists():
+        return json.loads(done.read_text())
+    tmp = _plans_dir() / p["id"] / "at" / f".{sid[:24]}.{dt.datetime.now().strftime('%H%M%S%f')}"
+    rd = _write_out(tmp, st, sid)
+    cp = tmp / "copies"
+    if not cp.exists():
+        cp.symlink_to(pathlib.Path("..") / ".." / "copies")
+    q_ = {**p, "id": rel, "reads": rd or p.get("reads"), "at_state": sid, "as_at": True}
+    (tmp / "plan.json").write_text(json.dumps(q_, indent=1))
+    try:
+        tmp.rename(d)
+    except OSError:                                    # written by another first: theirs is the same state
+        shutil.rmtree(tmp, ignore_errors=True)
+    return json.loads(done.read_text())
 
 
 # ── plans ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -690,6 +1067,10 @@ def remove_plan(who: str, p: dict) -> list[dict]:
         folder = _plans_dir() / x["id"]
         if re.fullmatch(r"[A-Za-z0-9-]+", x["id"]) and folder.parent.resolve() == _plans_dir().resolve() and folder.is_dir():
             shutil.rmtree(folder)
+            from . import history as H                 # its chain's pointers with it; the states stay in the store, named by nothing
+            refs = H.store().root / "refs" / "plans" / x["id"]
+            if refs.is_dir():
+                shutil.rmtree(refs)
     d["removed"] = (d.get("removed") or []) + out
     _write_side(d)
     return out
@@ -2076,6 +2457,8 @@ def record_push(p: dict, this: dict, carried: dict) -> None:
     d["pushes"] = (d.get("pushes") or []) + [{**this, "plan": p["id"], "plan_name": p["name"], "digest": digest(p["id"])}]
     d["last"] = {"plan": p["id"], "at": this["at"], "version": this["version"], **{k: carried.get(k) or [] for k in CARRIED}}
     _write_side(d)
+    if not this.get("cut"):                            # the holder's own push closes History; a cut's taking marks nothing (#444 (f))
+        close(p["id"], this.get("by") or p["owner"], this["version"], this["at"])
 
 
 def _cell(r: dict) -> tuple:

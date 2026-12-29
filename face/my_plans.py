@@ -38,41 +38,42 @@ QUESTION_PAGE = REMOVE + """<h1>{% if r %}{{ r.words }}<small>asked of {{ r.agen
 </tbody></table></div>{% endif %}
 {% if rec and (rec.gives_up or rec.guide) %}<p class="small">{% if rec.gives_up %}<b>What it gives up</b>, in the agent's words: {{ rec.gives_up }}{% endif %}{% if rec.guide %} <span class="muted">It {{ 'follows the guide' if rec.guide == 'follows the guide' else 'departs from the guide' }}: {{ rec.guide_why }}</span>{% endif %}</p>{% endif %}
 {% if rx and rx.branch %}<p class="acts">{% if r.stands == 'open' and rx.not_adopted %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt_all') }}" onsubmit='return confirm({{ ("Adopt every step of " ~ rx.response ~ " not yet adopted, in order? Each is adopted as a single step is, and it stops at the first refused.")|tojson }})'><input type="hidden" name="branch" value="{{ rx.branch.id }}"><button class="act" title="each step not yet adopted, in order, each a step of its own in your plan's History, marked as adopted together">Adopt all its steps</button></form> {% endif %}<a class="button act" href="{{ url_for('plan.purchasing_question', q=r.id, f_response=rx.response) }}#steps">Its steps</a> <a class="button act" href="{{ url_for('plan.material_purchases', purchasing=rx.branch.id) }}">Open its balance</a></p>
-<p class="hint">Each figure is the one the comparison below gives for this response, in four parts: what it achieves, what it changes, what it leaves for someone to do, and who else must agree. <b>Against accept</b> is read at one material at one plant alone; what a response leaves short of another material, or at another plant, is not in it — that is under <i>What it leaves</i>. <b>Adopting</b> makes its steps again in {{ r.plan_name }} as your own, each asked of your role. It is not a push to the main plan, it is not the agreement of another owner, and it sends nothing to the ERP.</p>{% endif %}
+<p class="hint">Each figure is the one the comparison below gives for this response, in four parts: what it achieves, what it changes, what it leaves for someone to do, and who else must agree. <b>Against before you asked</b> is read at one material at one plant alone; what a response leaves short of another material, or at another plant, is not in it — that is under <i>What it leaves</i>. <b>Adopting</b> makes its steps again in {{ r.plan_name }} as your own, each asked of your role. It is not a push to the main plan, it is not the agreement of another owner, and it sends nothing to the ERP.</p>{% endif %}
 {% elif r.answered_by and r.answered_by != 'script' and not r.running %}<h2 id="recommendation">Recommendation</h2><p class="lede small">The agent recommended no response.</p>{% endif %}
 {% if unseen %}<h2 id="unseen">What the agent could not see<span class="count">what the recommendation rests on and no reading showed · {{ unseen|length }} limit{{ 's' if unseen|length != 1 }} · in its own words</span></h2>
 <div class="scroll"><table class="unseen"><thead><tr><th>Limit</th><th>What it saw</th><th>The low end</th><th>The high end</th><th>Whose fact it is</th></tr></thead><tbody>
 {% for x in unseen %}<tr><td class="says small">{{ x.limit }}</td><td class="says small">{{ x.saw }}</td><td class="small">{{ x.low_end }}</td><td class="small">{{ x.high_end }}</td><td class="small">{{ x.whose }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
 {% if prof and prof.cols %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}#levers">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for f in filters if f.on %}<input type="hidden" name="f_{{ f.key }}" value="{{ f.on }}">{% endfor %}<label>Material<select name="f_material" onchange="this.form.submit()">{% for m in prof.materials %}<option value="{{ m }}" {{ 'selected' if m == prof.material }}>{{ names.get(m, m) }}</option>{% endfor %}</select></label><label>Plant<select name="f_plant" onchange="this.form.submit()">{% for x in prof.plants %}<option value="{{ x }}" {{ 'selected' if x == prof.plant }}>{{ plants.get(x, x) }}</option>{% endfor %}</select></label><label>Measure<select name="f_measure" onchange="this.form.submit()"><option value="">all</option>{% for m in measures %}<option value="{{ m }}" {{ 'selected' if m == measure }}>{{ m }}</option>{% endfor %}</select></label><label>Demand<select name="f_demand" onchange="this.form.submit()">{% for k, l in demands %}<option value="{{ k }}" {{ 'selected' if k == demand }}>{{ l }}{% if k != 'planned' and at %} ({{ '%g'|format(at * 100) }}%){% endif %}</option>{% endfor %}</select></label></form>{% endif %}
-{% if lev.rows %}<h2 id="levers">Responses against accept<span class="count">how the responses compare · accept is the plan asked on as it stands · every figure the build's</span></h2>
-<div class="scroll"><table class="levers"><thead><tr><th>Response</th><th>Recommended</th><th>Levers it pulls</th><th>First short{% if about_name %} — {{ about_name }}{% endif %}</th><th>Must be pulled by</th><th class="n">Against accept — {{ money_name or 'money' }}, {{ names.get(prof.material, prof.material) }} at {{ plants.get(prof.plant, prof.plant) }}</th><th class="n">Left to be bought</th><th class="n">Other owners who must agree</th><th class="n">Rows changed</th><th class="n">Steps</th><th>In step</th><th></th></tr></thead><tbody>
+{% if lev.rows %}<h2 id="levers">Responses measured from {{ dict(lev.measured_from).get(lev.measured, 'before you asked') }}<span class="count">how the responses compare · every figure the build's</span></h2>
+{% if lev.measured_from|length > 1 %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_question') }}#levers">{{ context_fields() }}<input type="hidden" name="q" value="{{ r.id }}">{% for k in ('material', 'plant', 'measure', 'demand') %}{% if request.args.get('f_' ~ k) %}<input type="hidden" name="f_{{ k }}" value="{{ request.args.get('f_' ~ k) }}">{% endif %}{% endfor %}<label>Measured from<select name="f_from" onchange="this.form.submit()">{% for k, l in lev.measured_from %}<option value="{{ k }}" {{ 'selected' if k == lev.measured }}>{{ l }}</option>{% endfor %}</select></label></form>{% endif %}
+<div class="scroll"><table class="levers"><thead><tr><th>Response</th><th>Recommended</th><th>Levers it pulls</th><th>First short{% if about_name %} — {{ about_name }}{% endif %}</th><th>Must be pulled by</th><th class="n">Against {{ dict(lev.measured_from).get(lev.measured, 'before you asked') }} — {{ money_name or 'money' }}, {{ names.get(prof.material, prof.material) }} at {{ plants.get(prof.plant, prof.plant) }}</th><th class="n">Left to be bought</th><th class="n">Other owners who must agree</th><th class="n">Rows changed</th><th class="n">Steps</th><th>In step</th><th></th></tr></thead><tbody>
 {% for x in lev.rows %}<tr><td>{{ x.response }}</td><td class="small">{{ 'recommended' if x.recommended else '' }}</td><td class="small">{{ x.levers or '' }}</td><td class="small">{{ per(x.first_short) if x.first_short else 'none' }}</td>
 <td class="small">{% if x.pulled %}{{ per(x.pulled) }}{% if x.too_late %} <b class="shortmark" title="at or before the plan's close, {{ per(lev.close) }}">too late</b>{% endif %}{% elif not x.accept %}no period{% endif %}</td>
-<td class="n">{% if x.against is none %}{{ '' if lev.money else 'when the run ends' }}{% elif x.accept %}0{% else %}{{ '{:+,.0f}'.format(x.against) }}{% endif %}</td><td class="n">{{ x.n_left }}</td><td class="n">{{ x.n_owners }}</td><td class="n">{{ x.n_rows }}</td><td class="n">{{ x.n_steps }}</td>
+<td class="n">{% if x.against is none %}{{ '' if lev.money else 'when the run ends' }}{% else %}{{ '{:+,.0f}'.format(x.against) }}{% endif %}</td><td class="n">{{ x.n_left }}</td><td class="n">{{ x.n_owners }}</td><td class="n">{{ x.n_rows }}</td><td class="n">{{ x.n_steps }}</td>
 <td class="small">{% if x.branch %}{{ 'in step' if x.in_step else 'out of step' }}{% endif %}</td>
 <td class="acts">{% if x.branch and r.stands == 'open' and x.not_adopted %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_adopt_all') }}" onsubmit='return confirm({{ ("Adopt every step of " ~ x.response ~ " not yet adopted, in order? Each is adopted as a single step is, and it stops at the first refused.")|tojson }})'><input type="hidden" name="branch" value="{{ x.branch.id }}"><button class="act" title="each step not yet adopted, in order, each a step of its own in your plan's History, marked as adopted together">Adopt all its steps</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="hint">Accept first, then the responses, least disturbing first: fewest other owners who must agree, then fewest rows changed against the plan asked on. <b>Against accept</b> is the response's gaps at the material and plant chosen less the plan's, in the measure chosen (the profit steered by unless another is chosen) — what a shortage, a write-off and stock above cover cost there, with the freight on transfers. <b>Must be pulled by</b> is the first period the response differs from the plan: a bill's first period, a transfer's period, a purchase's period less its source's lead time; at or before the plan's close, {{ per(lev.close) if lev.close else 'its close' }}, it reads too late. Figures are never added across materials: the gaps of two materials overlap and their units differ.{% if demand != 'planned' %} Tonnes are read with demand {{ '%g'|format(at * 100) }}% {{ 'above' if demand == 'above' else 'below' }} plan in every period, nothing else moved; money is read as planned.{% endif %}</p>
+<p class="hint"><b>Before you asked</b> first — your plan as it stood when you asked, whatever you have done in it since — then <b>My plan as it stands</b>, then the responses, least disturbing first: fewest other owners who must agree, then fewest rows changed against your plan before you asked. Every figure is measured from the point chosen in <b>Measured from</b>: before you asked, your reference point, or your last push. A response's figures do not move as you adopt its steps. <b>Against</b> is the response's gaps at the material and plant chosen less that point's, in the measure chosen (the profit steered by unless another is chosen) — what a shortage, a write-off and stock above cover cost there, with the freight on transfers. <b>Must be pulled by</b> is the first period the response differs from the plan: a bill's first period, a transfer's period, a purchase's period less its source's lead time; at or before the plan's close, {{ per(lev.close) if lev.close else 'its close' }}, it reads too late. Figures are never added across materials: the gaps of two materials overlap and their units differ.{% if demand != 'planned' %} Tonnes are read with demand {{ '%g'|format(at * 100) }}% {{ 'above' if demand == 'above' else 'below' }} plan in every period, nothing else moved; money is read as planned.{% endif %}</p>
 {% if lev.left %}<h3>What a response leaves to be bought <span class="small muted" style="font-weight:400">— what must still be bought for it to hold, and whose that is to buy</span></h3>
-<div class="scroll"><table class="left"><thead><tr><th>Response</th><th>What</th><th>Material</th><th>Plant</th><th class="n">Tonnes short at the worst</th><th>From</th><th class="n">The plan asked on, at the worst</th><th class="n">At the plan's price</th><th class="n">Sources held there</th><th>Whose to buy</th><th>Held by</th></tr></thead><tbody>
+<div class="scroll"><table class="left"><thead><tr><th>Response</th><th>What</th><th>Material</th><th>Plant</th><th class="n">Tonnes short at the worst</th><th>From</th><th class="n">Measured from, at the worst</th><th class="n">At the plan's price</th><th class="n">Sources held there</th><th>Whose to buy</th><th>Held by</th></tr></thead><tbody>
 {% for x in lev.left %}<tr><td>{{ x.response }}</td><td class="small">{{ 'short' if x.kind == 'short' else 'refused to the agent: ' ~ (x.step or 'a step') }}</td><td class="small">{{ names.get(x.material, x.material) }}</td><td class="small">{{ plants.get(x.plant, x.plant) }}</td>
 <td class="n">{{ '{:,.0f}'.format(x.worst) if x.worst is not none else '' }}</td><td class="small">{{ per(x['from']) if x['from'] else '' }}</td><td class="n">{{ '{:,.0f}'.format(x.was) if x.was is not none else '' }}</td>
 <td class="n">{% if x.kind == 'short' %}{{ '{:,.0f}'.format(x.value) if x.value is not none else 'no price held' }}{% endif %}</td><td class="n">{{ x.sources if x.sources is not none else '' }}</td><td class="small">{{ x.role or '' }}</td><td class="small">{{ x.people or '' }}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="hint">Wherever a response's balance is short and the plan asked on is not, or is shorter — and every act refused to the agent as another role's. A response another role must finish reads here as needing that role, not as one that does not cover.</p>{% endif %}
+<p class="hint">Wherever a response's balance is short and the point it is measured from is not, or is shorter — and every act refused to the agent as another role's. A response another role must finish reads here as needing that role, not as one that does not cover.</p>{% endif %}
 {% if lev.disturbs %}<h3>What a response disturbs <span class="small muted" style="font-weight:400">— its steps by kind, what they touch, and who else must agree</span></h3>
 <div class="scroll"><table class="disturbs"><thead><tr><th>Response</th><th class="n">Bills held in use</th><th class="n">Transfers</th><th class="n">Purchases planned</th><th class="n">Sources kept</th><th class="n">Products</th><th class="n">Plants</th><th class="n">Periods</th><th class="n">Suppliers</th><th>Other owners who must agree</th></tr></thead><tbody>
 {% for x in lev.disturbs %}<tr><td>{{ x.response }}</td><td class="n">{{ x['bills held in use'] }}</td><td class="n">{{ x['transfers'] }}</td><td class="n">{{ x['purchases planned'] }}</td><td class="n">{{ x['sources kept'] }}</td><td class="n">{{ x.products }}</td><td class="n">{{ x.plants }}</td><td class="n">{{ x.periods }}</td><td class="n">{{ x.suppliers }}</td><td class="says small">{{ x.owners|join('; ') or 'none' }}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="hint">Steps by kind from the response's History; products, plants, periods and suppliers from its rows that differ from the plan asked on; the other owners are the roles owning a fact it changes, where it changes it, and whoever must buy what it leaves short — less the roles you hold.</p>{% endif %}{% endif %}
+<p class="hint">Steps by kind from the response's History; products, plants, periods and suppliers from its rows that differ from your plan before you asked; the other owners are the roles owning a fact it changes, where it changes it, and whoever must buy what it leaves short — less the roles you hold.</p>{% endif %}{% endif %}
 {% if lever_rows %}<h2 id="kinds">The levers<span class="count">what else could be done · which responses pull each kind of lever · why the agent left the others, in its words</span></h2>
 <div class="scroll"><table class="kinds"><thead><tr><th>Lever</th><th>Pulled by</th><th>The agent said</th><th>Why, in its words</th><th>Whose, in its words</th><th>What the build has for it here{% if about_name %} — {{ about_name }}{% endif %}</th></tr></thead><tbody>
 {% for x in lever_rows %}<tr><td>{{ x.lever }}{% if x.own %} <span class="muted small">(named by the agent)</span>{% endif %}</td><td class="small">{{ x.pulled_by|join('; ') }}</td><td class="small">{{ x.said }}</td><td class="says small">{{ x.why }}</td><td class="small">{{ x.whose }}</td><td class="says small">{{ x.here }}</td></tr>{% endfor %}
 </tbody></table></div>
 <p class="hint">A kind of lever is pulled by the responses that say they pull it; a kind no response pulls carries the agent's line — ruled out, another role's, or could not be read — or reads <i>not said</i>. What the build has is the acts this business holds under each kind for a shortage.</p>{% endif %}
-{% if prof and prof.cols %}<h2 id="profile">Profile<span class="count">each response beside the plan asked on · every figure the plan's own</span></h2>
-<div class="scroll"><table class="profile"><thead><tr><th>Measure</th><th>Material</th><th>Plant</th><th>Period</th>{% for c in prof.cols %}<th class="n" title="{{ 'the plan asked on' if c.kind == 'asked on' else 'a response, a branch of it' }}">{{ c.name }}{% if c.kind == 'asked on' %} (asked on){% endif %}</th>{% endfor %}</tr></thead><tbody>
+{% if prof and prof.cols %}<h2 id="profile">Profile<span class="count">each response beside your plan before you asked · every figure the plan's own</span></h2>
+<div class="scroll"><table class="profile"><thead><tr><th>Measure</th><th>Material</th><th>Plant</th><th>Period</th>{% for c in prof.cols %}<th class="n" title="{{ 'your plan as it stands' if c.kind == 'asked on' else 'a response, a branch of it' }}">{{ c.name }}{% if c.kind == 'asked on' %} (as it stands){% endif %}</th>{% endfor %}</tr></thead><tbody>
 {% for x in prof_rows %}<tr><td>{{ x.measure }}</td><td class="small">{{ names.get(x.material, x.material) }}</td><td class="small">{{ plants.get(x.plant, x.plant) }}</td><td class="small">{{ per(x.period) }}</td>{% for v in x.v %}<td class="n">{{ '' if v is none else '{:,.0f}'.format(v) }}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
 <p class="hint">Read for one material at one plant, opening on the pair the responses touched most; the last rows are what is spent on every material at every plant. A response that moves the need to another material shows as that material's shortfall — choose it in Material. Tonnes short is the closing below nothing; spent on material is the planned purchases at each source's price. Each figure is the plan's own balance, as the Material balance shows it. Then, once the run has ended, the gaps at the material and plant in each measure they are read in, and the freight on the transfers of the material into and out of the plant, at the lane's rate in force — linear, with no step for another load.</p>{% endif %}
@@ -91,11 +92,11 @@ QUESTION_PAGE = REMOVE + """<h1>{% if r %}{{ r.words }}<small>asked of {{ r.agen
 <p class="small">{% if r.answered_by and r.answered_by != 'script' %}Answered by the model <b>{{ r.answered_by }}</b>{% if r.answered_by in tested %}, one the build is tested with{% else %}, not on the build's list of models tested with it{% endif %}{% set others = (r.served_by or [])|reject('equalto', r.answered_by)|list %}{% if others %} — another model served some of its calls: <b>{{ others|join(', ') }}</b>{% endif %}.{% if r.ceiling %} The ceiling as it stood: {{ r.ceiling.responses }} responses, {{ r.ceiling.acts }} acts in a response, {{ '%g'|format(r.ceiling.minutes) }} minutes, {{ '%.2f'|format(r.ceiling.cost) }} {{ r.ceiling.currency }}.{% endif %} {{ (r.calls or [])|length }} call{{ 's' if (r.calls or [])|length != 1 }} to the model, {{ '{:,}'.format(r.tokens_in or 0) }} tokens in and {{ '{:,}'.format(r.tokens_out or 0) }} out, {{ '%.2f'|format(r.cost or 0) }} {{ (r.ceiling or {}).currency }} — the build's count at the prices supplied, not the provider's bill.{% else %}Answered by the demonstration's script.{% endif %} {% if r.running %}<b>Being answered.</b>{% elif r.ended_said %}<b>Ended:</b> {{ r.ended_said }}{% if r.ended_at %} — {{ when(r.ended_at) }}{% endif %}.{% endif %}</p>
 {% if readings %}<h3 id="read">What the agent read <span class="small muted" style="font-weight:400">— {{ readings|length }} reading{{ 's' if readings|length != 1 }}, in order · what left the machine</span></h3>
 <table class="read"><thead><tr><th class="n">#</th><th>When</th><th>Reading</th><th>Of</th><th>Material</th><th>Plant</th><th>Returned</th><th>Why refused</th><th></th></tr></thead><tbody>
-{% for x in readings %}<tr><td class="n">{{ x.n }}</td><td class="small">{{ when(x.at) }}</td><td>{{ x.reading }}</td><td class="small">{% if x.asked.response is defined and x.asked.response is not none %}response {{ x.asked.response }}{% else %}the plan asked on{% endif %}</td><td class="small">{{ x.asked.material or '' }}</td><td class="small">{{ x.asked.plant or '' }}</td><td class="small">{{ 'returned' if x.ok else 'refused' }}</td><td class="small says">{{ '' if x.ok else x.returned }}</td>
+{% for x in readings %}<tr><td class="n">{{ x.n }}</td><td class="small">{{ when(x.at) }}</td><td>{{ x.reading }}</td><td class="small">{% if x.asked.response is defined and x.asked.response is not none %}response {{ x.asked.response }}{% else %}your plan before you asked{% endif %}</td><td class="small">{{ x.asked.material or '' }}</td><td class="small">{{ x.asked.plant or '' }}</td><td class="small">{{ 'returned' if x.ok else 'refused' }}</td><td class="small says">{{ '' if x.ok else x.returned }}</td>
 <td class="acts">{% if x.ok %}<button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('rd-{{ x.n }}'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">What it returned</button>{% endif %}</td></tr>
 {% if x.ok %}<tr class="sub" id="rd-{{ x.n }}" hidden><td colspan="9"><pre class="small" style="white-space:pre-wrap;max-height:28rem;overflow:auto">{{ x.returned|tojson(indent=1) }}</pre></td></tr>{% endif %}{% endfor %}
 </tbody></table>
-<p class="hint">Every reading the agent made, in order: which, asked with what, when, and what it returned, whole — what was sent to the model. A reading is let through by the same test that lists the page showing the same thing to the agent's role, and reaches the plan asked on and the responses of this question only.</p>{% endif %}
+<p class="hint">Every reading the agent made, in order: which, asked with what, when, and what it returned, whole — what was sent to the model. A reading is let through by the same test that lists the page showing the same thing to the agent's role, and reaches your plan as it stood when you asked and the responses of this question only.</p>{% endif %}
 {% if r.instructions %}<h3 id="told">What the agent was told <span class="small muted" style="font-weight:400">— {% if r.wording %}how to answer in the wording {{ r.wording }}{% else %}before wordings were named{% endif %} · {% if r.guide %}the guide as it stood{% if r.guide.version %} since {{ r.guide.version }}{% endif %}{% else %}the guide not read{% endif %} · <a href="{{ url_for('plan.agent_told_read', wording=r.wording) if r.wording else url_for('plan.agent_told_read') }}">what an agent is told</a></span></h3>
 {% if r.guide %}<table class="guide-read"><thead><tr><th class="n">Order</th><th>The guide for a response, as the agent read it</th></tr></thead><tbody>{% for s in r.guide.statements %}<tr><td class="n">{{ loop.index }}</td><td class="says">{{ s }}</td></tr>{% else %}<tr><td colspan="2" class="muted">no statement stood</td></tr>{% endfor %}</tbody></table>{% endif %}
 <p><button type="button" class="act" aria-expanded="false" onclick="var t = document.getElementById('told-text'); t.hidden = !t.hidden; this.setAttribute('aria-expanded', String(!t.hidden))">Show the instructions</button></p>
@@ -156,12 +157,32 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 
 {% if chosen %}<h2 id="chosen">{{ chosen.name }}<span class="count">{{ 'My plan' if chosen_kind == 'My plan' else 'a scenario of yours' }} · the plan chosen above · <a href="{{ url_for('plan.material_purchases', purchasing=chosen.id) }}">open its material balance</a></span></h2>
 {% if agent and not chosen.made_by %}<form class="toolbar" method="post" action="{{ url_for('plan.purchasing_agent') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><label>Your question <input name="question" required style="width:32rem;max-width:100%" value="{{ agent.question }}" placeholder="what you want answered"></label><button class="act">Ask {{ agent.name }}</button>{% if agent.model %}<span class="hint">{{ agent.name }} answers with the model <b>{{ agent.model }}</b>{% if agent.tested %}, one the build is tested with{% else %} — not on the build's list of models tested with it, so its answers are your business's own risk{% endif %}: at most {{ agent.ceiling.responses }} responses of {{ agent.ceiling.acts }} acts each, {{ '%g'|format(agent.ceiling.minutes) }} minutes and {{ '%.2f'|format(agent.ceiling.cost) }} {{ agent.ceiling.currency }} of model use as counted. Each response is a branch of this plan; it reads what its role's pages would show, pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, with the reason. The question goes on behind the page; its review shows the branches as they are made.</span>{% else %}<span class="hint">{{ agent.name }} works the responses {{ agent.responses|length }} ways from the demonstration's script, each a branch of this plan, and stops; it pushes nothing and leaves this plan as it is — you adopt from a branch by the step. What its role does not reach it is refused, and the receipt says so.</span>{% endif %} <a class="small" href="{{ url_for('plan.agent_told_read') }}">What an agent is told</a></form>{% endif %}
-<div class="card" id="history" style="margin-bottom:1.2rem"><h3>History <span class="small muted" style="font-weight:400">— every step taken in this plan, in order{% if hist.began %} · kept from {{ when(hist.began) }}; its rows before then are as they stood{% else %} · no step yet: its rows are as they stood{% endif %}</span></h3>
-{% if hist_rows %}<table class="hist"><thead><tr><th>When</th><th>Who</th><th>What it did</th><th>Adopted from</th><th>Question</th><th class="n">Rows changed</th><th></th></tr></thead><tbody>
+<div class="card hc" id="history" style="margin-bottom:1.2rem"><h3>History <span class="small muted" style="font-weight:400">— every step taken in this plan, in order{% if hist.began %} · kept from {{ when(hist.began) }}{% endif %}{% if hist.record %} · {{ hist.record|length }} earlier step{{ 's' if hist.record|length != 1 }} kept as record, from before its rows could be worked back{% endif %}</span></h3>
+{{ hist_style|safe }}<script type="application/json" id="hc-data">{{ chain.H|tojson }}</script><div id="hc-look"></div><div id="hc-rail"></div>
+<form id="hc-act" method="post" action="{{ url_for('plan.purchasing_history') }}" hidden><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="act"><input type="hidden" name="id"><input type="hidden" name="at"><input type="hidden" name="name"><input type="hidden" name="hfrom" value="{{ chain.choice }}"></form>
+<script src="{{ url_for('plan.history_js') }}"></script>
+<script>(function () { var H = JSON.parse(document.getElementById('hc-data').textContent), S = {naming: null, fold: true}, may = {{ 'true' if may and chosen_kind != 'Branch' else 'false' }};
+  var against = {{ chain.choice|tojson }}; against = against === 'main' ? 'main' : (against.indexOf('tag:') === 0 || against.indexOf('line:') === 0) ? against : 'ref';
+  function send(o) { var f = document.getElementById('hc-act'); ['act', 'id', 'at', 'name'].forEach(function (k) { f.elements[k].value = o[k] || ''; }); f.submit(); }
+  function draw() { var d = HistoryChain.draw(H, {naming: S.naming, fold: S.fold, against: against, base: H.base && H.base.say, baseLower: 'where its History begins', who: true, mayName: may});
+    document.getElementById('hc-look').innerHTML = may ? d.look : ''; document.getElementById('hc-rail').innerHTML = d.rail;
+    var b = document.querySelector('#hc-rail [data-refname]'); if (b) b.focus(); }
+  document.getElementById('history').addEventListener('click', function (e) { var a = e.target.closest('[data-go],[data-against],[data-mark],[data-name],[data-fold]'); if (!a) return; e.preventDefault();
+    if (a.dataset.go !== undefined) { if (may) send({act: 'go', id: a.dataset.go}); return; }
+    if (a.dataset.fold !== undefined) { S.fold = a.dataset.fold === '1'; draw(); return; }
+    if (a.dataset.name !== undefined) { S.naming = a.dataset.name; draw(); return; }
+    if (a.dataset.mark !== undefined) { send({act: 'mark', id: a.dataset.mark, at: a.dataset.at}); return; }
+    if (a.dataset.against !== undefined) { var u = new URL(location.href); u.searchParams.set('hfrom', a.dataset.against); u.hash = 'history'; location.href = u.toString(); } });
+  document.getElementById('history').addEventListener('keydown', function (e) { if (!e.target.matches('[data-refname]')) return;
+    if (e.key === 'Enter') { e.preventDefault(); send({act: 'mark', name: e.target.value, at: S.naming}); } if (e.key === 'Escape') { S.naming = null; draw(); } });
+  draw(); })();</script>
+{% if chain.choices %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}#history" style="margin-top:.8rem"><input type="hidden" name="purchasing" value="{{ chosen.id }}"><label>Changed since<select name="hfrom" onchange="this.form.submit()">{% for k, l in chain.choices %}<option value="{{ k }}" {{ 'selected' if k == chain.choice }}>{{ l }}</option>{% endfor %}</select></label><span class="small muted">{{ chain.rows|length }} row{{ 's' if chain.rows|length != 1 }} changed</span></form>
+{% if chain.rows %}<table class="hist-from"><thead><tr><th>Fact</th><th>Row</th><th>How</th><th style="min-width:20rem">What changed</th></tr></thead><tbody>{% for x in chain.rows %}<tr><td class="small">{{ x.fact }}</td><td class="small">{{ x.row }}</td><td class="small">{{ x.how }}</td><td class="says small">{{ x.fields }}</td></tr>{% endfor %}</tbody></table>{% endif %}{% endif %}
+{% if hist_rows %}<table class="hist" style="margin-top:.8rem"><thead><tr><th>When</th><th>Who</th><th>What it did</th><th>Adopted from</th><th>Question</th><th class="n">Rows changed</th><th></th></tr></thead><tbody>
 {% for h in hist_rows %}<tr><td class="small">{{ when(h.at) }}</td><td class="small">{{ h.who }}</td><td class="says">{{ h.said }}</td><td class="small">{% if h.adopted %}{{ h.adopted.branch_name }}{% if h.agent_name %} — {{ h.agent_name }} (an agent){% endif %}{% if h.adopted.together %} · adopted together{% endif %}{% endif %}</td><td class="small says">{% if h.adopted %}<a href="{{ url_for('plan.purchasing_question', q=h.adopted.question) }}">{{ words_of.get(h.adopted.question, h.adopted.question) }}</a>{% endif %}</td><td class="n">{{ h.n_rows }}</td>
 <td class="acts">{% if may and h.may_out %}<form class="inline" method="post" action="{{ url_for('plan.purchasing_take_out') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="step" value="{{ h.id }}"><button class="act" title="each row it changed goes back to what it held, where nothing has changed it since">Take out</button></form>{% elif h.not_out %}<span class="small muted">{{ h.not_out }}</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table>{% endif %}
-<p class="hint"><b>Take out</b> puts back what one step changed, wherever it sits: a row changed again since is left as it stands, and you are told which. Taking out is itself a step; there is no redo — a step comes back by adopting it again or typing it.</p></div>
+<p class="hint"><b>Undo</b> steps back along History and reads the plan as it stood there; <b>Redo</b> goes forward again, and nothing is lost: something new done from an earlier step leaves the later ones as a line off it. <b>Set a reference point</b> names a step you do not mean to reconsider: your changes are compared with it from then, and the steps before it fold. Your push sets one, and what came before it is record — read and compared with, not gone back to or taken out; a cut leaves History open. <b>Changed since</b> lists the rows changed from the point chosen. <b>Take out</b> puts back what one step changed, wherever it sits: a row changed again since is left as it stands, and you are told which. Taking out is itself a step.</p></div>
 <div class="card" id="dependencies"><h3>Dependencies <span class="small muted" style="font-weight:400">— {{ cur.received }} of {{ cur.inputs }} received{% if cur.n_moved %} · {{ cur.n_moved }} changed since{% endif %} · copies, not connections</span></h3>
 <table class="dep"><thead><tr><th>Dependency</th><th>Taken from</th><th>How</th><th>Received</th><th>Copy taken</th><th>Changed since</th><th></th></tr></thead><tbody>
 {% macro moved_mark(c, why, pl=None) %}{% if not c %}<span class="muted">—</span>{% elif why %}<span class="moved">↓ changed</span> <a class="drill" title="open the material balance" aria-label="open the material balance" href="{{ url_for('plan.material_purchases', purchasing=chosen.id, plant=pl) }}">↗</a><div class="small muted">{{ why }}</div>{% else %}<span class="latest">the latest</span>{% endif %}{% endmacro %}
@@ -292,10 +313,10 @@ def _rec_rows(lev: dict, at_name: str, about_name: str, money_name: str, names: 
         out.append({"part": part, "reading": reading, "of": of, "figure": figure, "n": n})
 
     if rx.get("against") is not None:
-        add("What it achieves", f"Against accept — {money_name or 'money'}", at_name, f"{rx['against']:+,.0f}", True)
+        add("What it achieves", f"Against before you asked — {money_name or 'money'}", at_name, f"{rx['against']:+,.0f}", True)
     add("What it achieves", "First short", about_name, per(rx["first_short"]) if rx.get("first_short") else "none")
     add("What it changes", "Must be pulled by", "", per(rx["pulled"]) + (" — too late" if rx.get("too_late") else "") if rx.get("pulled") else "no period")
-    add("What it changes", "Rows changed against the plan asked on", "", f"{rx['n_rows']:,}", True)
+    add("What it changes", "Rows changed against your plan before you asked", "", f"{rx['n_rows']:,}", True)
     d = next((x for x in lev.get("disturbs") or [] if x["key"] == rx["key"]), None)
     if d:
         add("What it changes", "Products", "", f"{d['products']:,}", True)
@@ -434,6 +455,49 @@ def _tie(chosen: dict, who: str, into: str | None, kept_o: list[str]) -> dict:
     shown, f = SR.filtered(rows, request.args)
     return {"tie_rows": rows, "tie_shown": shown, "tie_f": f, "working": working, "back": url_for("plan.purchasing_plans", purchasing=chosen["id"], into=into),
             "tie_keep": {"purchasing": chosen["id"], **({"into": into} if into else {})}}
+
+
+def _chain_view(chosen: dict, hist: dict, choice: str | None) -> dict:
+    """My plans' History (#444 (a), (j)): the plan's one chain as the shared script draws it, and the rows changed by fact from a
+    chosen point — the reference point in force by default, the last push, or any step, line or earlier reference point. A plan
+    whose chain is not made yet is read from its old History, and nothing is written (#444 (m))."""
+    from . import history as H
+    base = {"kind": "main", "id": hist.get("root"), "at": "", "say": W.ROOT_SAY}
+    if not hist.get("chain"):
+        steps = [{"id": x["id"], "say": W.said(x), "at": x["at"], "who": x.get("who") or "", "here": i == 0, "ahead": False, "record": False, "tags": []}
+                 for i, x in enumerate(reversed(hist["steps"]))]
+        steps.append({"id": "@root", "say": W.ROOT_SAY, "at": hist.get("began") or chosen.get("made_at") or "", "who": "", "here": not steps, "ahead": False, "record": False, "first": True, "tags": []})
+        return {"H": {"steps": steps, "refs": [], "lines": [], "ref": dict(base), "base": base, "closed": None}, "rows": [], "from_said": "", "choices": [], "choice": ""}
+    c = W.chain(chosen["id"], chosen)
+    head = hist["head"]
+    h = H.hist(c, head, base)
+    pts = [("ref", f"the reference point in force — {h['ref']['name']}" if h["ref"].get("kind") == "ref" else "the reference point in force — none set, so where its History begins")]
+    if h.get("closed"):
+        pts.append(("push", "your last push"))
+    pts += [(f"tag:{t['tag']}", f"reference point — {t['name']}") for t in h["refs"]]
+    pts += [(f"line:{x['id']}", f"line — {x['say']}") for x in h["lines"]]
+    pts += [(f"step:{x['id']}", f"step — {x['say']} ({when(x['at'])})") for x in h["steps"] if not x["here"]]
+    choice = choice if choice in dict(pts) or (choice or "") == "main" else "ref"
+    if choice == "ref":
+        at = h["ref"]["id"] if h["ref"].get("kind") == "ref" else hist.get("root")
+    elif choice == "push":
+        at = h["closed"]
+    elif choice == "main":
+        at = hist.get("root")
+    else:
+        at = choice.split(":", 1)[1]
+        if choice.startswith("tag:"):
+            at = next((t["id"] for t in h["refs"] if t["tag"] == at), None)
+    rows = []
+    for ch in (W.changes_of(at, head) if at and at != head else []):
+        if ch["file"] not in W.KEYS:
+            continue
+        b, a = ch["before"] or {}, ch["after"] or {}
+        fields = [k for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k) and k not in ("entered_by", "entered_at")]
+        rows.append({"fact": W.KEPT_SAID.get(ch["file"], ch["file"]), "row": " · ".join(x for x in ch["key"] if x),
+                     "how": "added" if not ch["before"] else "taken away" if not ch["after"] else "changed",
+                     "fields": "; ".join(f"{k}: {b.get(k, '') or '—'} → {a.get(k, '') or '—'}" for k in fields) if ch["before"] and ch["after"] else ""})
+    return {"H": h, "rows": rows, "from_said": dict(pts).get(choice, "where its History begins"), "choices": pts, "choice": choice}
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
@@ -589,7 +653,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 hist_rows.append({**h, "said": W.said(h), "n_rows": len(rows_ch), "agent_name": agents.get((h.get("adopted") or {}).get("agent") or ""),
                                   "may_out": bool(rows_ch) and not copy and not h.get("took_out"),
                                   "not_out": "a copy taken" if copy else ("a taking-out" if h.get("took_out") else "")})
-            ctx = dict(hist=hist, hist_rows=hist_rows, note_start=questions.note_for(chosen, qs), not_pushed=_not_pushed(who, chosen), pull_doubt=pull_doubt, again_of=again.marks(into), orders_kept=kept_o, orders_other=[pl for pl in chosen["plants"] if pl not in kept_o],
+            record = set()
+            if hist.get("chain"):
+                from . import history as H
+                record = H.record(W.chain(chosen["id"], chosen))
+            for h in hist_rows:                            # a step at or before the last push is record: not taken out (#444 (f))
+                if h["id"] in record:
+                    h["may_out"], h["not_out"] = False, "before your last push"
+            from . import history as _HM
+            ctx = dict(hist_style=_HM.STYLE, hist=hist, hist_rows=hist_rows, chain=_chain_view(chosen, hist, request.args.get("hfrom")), note_start=questions.note_for(chosen, qs), not_pushed=_not_pushed(who, chosen), pull_doubt=pull_doubt, again_of=again.marks(into), orders_kept=kept_o, orders_other=[pl for pl in chosen["plants"] if pl not in kept_o],
                        **_tie(chosen, who, into, kept_o), mine_pieces=mine_pieces, piece_said=W.PIECE_SAID, there_pieces={(x["fact"], x["place"] or ""): x for x in (there or {}).get("pieces") or []},
                        not_mine=[f"{W.PIECE_SAID[k[0]]}{' at ' + plants.get(k[1], k[1]) if k[1] else ''} — {(reads.fact_preparer(k[0]) or {}).get('type_name') or 'nobody yet'}'s"
                                  for k, x in sorted(cut.items()) if k not in mine_pieces and any(x.values())],
@@ -677,7 +749,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             measure = request.args.get("f_measure") if request.args.get("f_measure") in mnames else ""
             money_m = next((k for k, n in gap_ms if n == measure), gap_ms[0][0] if gap_ms else "")
             money_name = dict(gap_ms).get(money_m, "")
-            lev = levers.table(r, prof["material"], prof["plant"], money_m, (about["material"], about["plant"]), demand, who) if r.get("made") else {"rows": [], "left": [], "disturbs": []}
+            lev = levers.table(r, prof["material"], prof["plant"], money_m, (about["material"], about["plant"]), demand, who, request.args.get("f_from") or "asked") if r.get("made") else {"rows": [], "left": [], "disturbs": []}
             lever_rows = _lever_rows(r, lev, about) if r.get("made") or r.get("lever_lines") else []
             if prof["cols"] and money:                     # the profile gains the gaps' measures and the freight on transfers (#438 (h))
                 pers = W.periods(prof["cols"][0]["p"])["plan"]
@@ -737,6 +809,31 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     + ("; " + next(c["says"] for c in checks if not c["ok"]) if not all(c["ok"] for c in checks) else "") if done
                     else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
         return redirect(url_for("plan.purchasing_question", q=(b or {}).get("run")))
+
+    @bp.post("/purchasing/history")
+    def purchasing_history():
+        """An act on a plan's History (#444 (c), (e)): go to a step — Undo, Redo, any step or line — or set a reference point."""
+        who = who_fn(); f = request.form
+        p = _mine(who)
+        act = f.get("act") or ""
+        checks = [plan_acts.may_work(who, p)]
+        done = False
+        if all(c["ok"] for c in checks):
+            if act == "go":
+                to = f.get("id") or ""
+                if to == "@root":                              # where the History of a plan kept before the chain begins
+                    W.ensure(p["id"])
+                    to = W.history(p["id"]).get("root") or ""
+                done, said_ = W.go(p["id"], to, who)
+                checks.append({"check": "gone to the step", "ok": done, "says": "the plan as it stood there; the steps after it are kept" if done else said_})
+            elif act == "mark":
+                done, _ = W.set_point(p["id"], f.get("at") or None, f.get("name") or "", f.get("id") or "", who)
+                checks.append({"check": "reference point set", "ok": done, "says": (" ".join((f.get("name") or "").split()) or "the reference point") + " — your changes are compared with it from now"})
+            else:
+                checks.append({"check": "an act on History", "ok": False, "says": f"{act or 'nothing'} is not one"})
+        session.last = receipts.write("plan.history", who, f"History of {p['name'] if p else 'no plan'}", checks, done)
+        session.say(checks[-1]["says"] if done else "refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), done)
+        return redirect(url_for("plan.purchasing_plans", purchasing=p["id"] if p else None, hfrom=f.get("hfrom") or None) + "#history")
 
     @bp.post("/purchasing/take_out")
     def purchasing_take_out():

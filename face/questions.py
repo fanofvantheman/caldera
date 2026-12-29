@@ -61,7 +61,8 @@ def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: s
          "plan": asked["id"], "plan_name": asked["name"], "words": words, "lines": [], "branched": True, "answering": True,
          "answered_by": answered_by, "served_by": [], "ceiling": ceiling, "readings": [], "calls": [], "tokens_in": 0, "tokens_out": 0,
          "cost": 0.0, "ended": None, "ended_says": "", "ended_part": None, "instructions": instructions,
-         "wording": wording}                               # the wording of the model's part it is answered under (#440 (d))
+         "wording": wording,                               # the wording of the model's part it is answered under (#440 (d))
+         "point": W.point(asked["id"])}                    # the state the plan stood at when asked: a point on its chain (#444 (h))
     _write(r)
     return r
 

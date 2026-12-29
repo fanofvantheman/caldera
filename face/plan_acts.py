@@ -79,7 +79,9 @@ def branch(actor: str, owner: str, asked: dict | None, name: str, run: str | Non
                "says": f"for {owner}" if is_agent(actor) and run else "an agent makes a branch only when invoked"}]
     if not all(x["ok"] for x in checks):
         return checks, False, None
-    return checks, True, W.fork(asked, owner, name, actor, run)
+    from . import questions
+    point = (questions.one(run) or {}).get("point") if run else None      # every branch of a run forked from the question's point (#444 (h))
+    return checks, True, W.fork(asked, owner, name, actor, run, at=point)
 
 
 def fork(actor: str, src: dict | None, name: str) -> tuple[list[dict], bool, dict | None]:
@@ -344,10 +346,13 @@ def take_out(who: str, p: dict | None, sid: str) -> tuple[list[dict], bool, list
     held before, where the row still holds what the step left; a row changed since is left and said. Taking out is a step at
     the head, in words, naming the step it took out. Asked: a plan of the person's own, and of each fact it puts back, who
     prepares it at the plant. A step that took a copy, and a taking-out, are not taken out."""
-    st = next((x for x in W.history(p["id"])["steps"] if x["id"] == sid), None) if p else None
+    st = next((x for x in W.history(p["id"])["steps"] if sid in (x["id"], x.get("was"))), None) if p else None
     rows = [c for c in (st or {}).get("changes") or [] if c["file"] in W.KEYS]
+    from . import history as H
+    record = bool(st) and st["id"] in H.record(W.chain(p["id"], p))
     copy = any(c["file"] == "reads" for c in (st or {}).get("changes") or [])
     checks = [may_work(who, p), {"check": "a step that stands", "ok": bool(st), "says": W.said(st) if st else "no such step stands in the plan"},
+              {"check": "after your last push", "ok": not record, "says": "it is before your last push: what came before a push is record — changed by changing it and pushing again" if record else "after your last push"},
               {"check": "a step that changed rows", "ok": bool(rows) and not copy and not (st or {}).get("took_out"),
                "says": "taking a copy is not taken out" if copy else "a taking-out is not taken out" if (st or {}).get("took_out")
                else f"{len(rows)} row{'s' if len(rows) != 1 else ''}" if rows else "it changed no row"}]
@@ -362,7 +367,7 @@ def take_out(who: str, p: dict | None, sid: str) -> tuple[list[dict], bool, list
                    "says": "you prepare every row it put in" if not barred else "not yours to put back: " + "; ".join(sorted(set(barred)))})
     if not all(c["ok"] for c in checks):
         return checks, False, []
-    with W.step(p["id"], who, "take_out", f"took out: {W.said(st)}", None, took_out=st):
+    with W.step(p["id"], who, "take_out", f"took out: {W.said(st)}", None, took_out={"id": st["id"], "at": st["at"], "says": W.said(st), **({"adopted": st["adopted"]} if st.get("adopted") else {})}):
         n, left = W.put_back(p["id"], st)
     checks.append({"check": "put back", "ok": True, "says": f"{n} row{'s' if n != 1 else ''} put back" + (f"; changed since, left as they stand: {'; '.join(left)}" if left else "")})
     return checks, True, left

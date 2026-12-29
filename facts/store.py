@@ -79,8 +79,16 @@ class Store:
     def version(self, content: str, base: str | None, who: str, how: dict | None = None, local: bool = False, at: str | None = None) -> str:
         return self.put({"t": "version", "content": content, "base": base, "who": who, "at": at or _now(), "how": how or {}, "local": bool(local)})
 
-    def state(self, facts: dict[str, str], parent: str | None, who: str, note: str = "", at: str | None = None) -> str:
-        return self.put({"t": "state", "facts": dict(facts), "parent": parent, "who": who, "at": at or _now(), "note": note})
+    def state(self, facts: dict[str, str], parent: str | None, who: str, note: str = "", at: str | None = None, meta: dict | None = None) -> str:
+        """A state. `meta` — what rides on a step beside its facts (the act's words, an adoption's mark): kept in the state only
+        where it is given, so every state made without it keeps the name it always had."""
+        obj = {"t": "state", "facts": dict(facts), "parent": parent, "who": who, "at": at or _now(), "note": note}
+        if meta:
+            obj["meta"] = dict(meta)
+        return self.put(obj)
+
+    def meta(self, sid: str) -> dict:
+        return self.get(sid).get("meta") or {}
 
     def facts(self, sid: str) -> dict[str, str]:
         return self.get(sid)["facts"]
@@ -174,7 +182,8 @@ class Store:
         return sorted(k for k in set(fa) | set(fb) if fa.get(k) != fb.get(k) and cid(fa.get(k)) != cid(fb.get(k)))
 
     # ---- what is done with states. Each returns a new state; none changes one.
-    def commit(self, name: str, contents: dict[str, list[list]], who: str, note: str = "", how: dict | None = None) -> tuple[str, list[str]]:
+    def commit(self, name: str, contents: dict[str, list[list]], who: str, note: str = "", how: dict | None = None,
+               meta: dict | None = None, at: str | None = None) -> tuple[str, list[str]]:
         """Make `contents` the committed state under `name`: every fact given, whole. A fact whose content has not changed
         keeps its version; one that has gets a new version made from the old; one no longer given is gone from the new
         state (its versions stay in the store). Returns (state, the keys that changed)."""
@@ -192,7 +201,7 @@ class Store:
         changed += [k for k in was if k not in now]
         if old and not changed:
             return old, []
-        sid = self.state(now, old, who, note)
+        sid = self.state(now, old, who, note, at=at, meta=meta)
         self.move(name, sid, old, who, note)
         return sid, changed
 

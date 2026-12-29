@@ -297,6 +297,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
 <div class="pg-menu" id="pg-menu" hidden></div>
+<script src="{{ url_for('plan.history_js') }}"></script>
 <script>
 (function(){
 const D = {{ d|tojson }};
@@ -381,44 +382,15 @@ function controls(){
   const c = vcur();
   const ctl = (key, label, value, alts, id) => "<div class='pg-ctl" + (alts ? " open" : "") + (SET === key ? " set" : "") + "' data-ctl='" + key + "'><span>" + label + "</span><b" + (id ? " id='" + id + "'" : "") + ">" + esc(value) + "</b>" + (alts ? "<div class='alts'>" + alts + "</div>" : "") + "</div>";
   let h = "";
-  const H = D.hist, hs = (H && H.steps) || [], lines = (H && H.lines) || [], refs = (H && H.refs) || [], i = hs.findIndex(x => x.here);
-  const tm = x => new Date(x).toLocaleTimeString("en-AU", {hour: "2-digit", minute: "2-digit"}), lsay = x => x.say.replace(/^left at (\\S+): /, (m, t) => "left at " + tm(t) + ": ");
-  // looking is going: standing at an earlier step, the column says so, with the way back to the latest
-  if (hs.length){ const un = i >= 0 && hs[i + 1], re = i > 0 && hs[i - 1], bt = (x, t, c, tip) => "<a class='lb" + (c || "") + (x ? "'" + " data-go='" + esc(x.id) + "' title='" + tip + "'" : " off'") + ">" + t + "</a>";
-    h += "<div class='pg-look'><span class='lead'>" + bt(un, "Undo", " main", "Take back the last step. Nothing is lost: Redo brings it back.") + bt(re, "Redo", "", "Go forward one step again") + (i > 0 ? bt(hs[0], "Back to the latest", "", "The plan as you last left it") : "") + "</span>" +
-      (i > 0 ? "You are seeing the plan as it stood after <b>" + esc(hs[i].say) + "</b><i>" + tm(hs[i].at) + "</i>" : un ? "Undo takes back: <b>" + esc(hs[0].say) + "</b>" : "Nothing to undo: this is the plan as you opened it.") + "</div>"; }
-  if (hs.length || lines.length){ const n = Math.max(0, hs.length - 1);
-    // History as a chain: the steps on one line, latest at the top; a named point is a notch above its step, a course left
-    // behind a stub off the step where the person turned; what came before the named point in force is folded. The chain
-    // carries the comparison too: a named point, a course left behind or the main plan at its foot is what differences
-    // are measured from, and a point is named where the person stands
-    const own = !!(H && H.ref && H.ref.kind === "ref"), fi = own ? hs.findIndex(x => x.id === H.ref.id) : -1, canFold = fi >= 0 && fi < hs.length - 1 && fi >= i;
-    const shown = canFold && FOLD ? hs.slice(0, fi + 1) : hs.slice(0, 30), at = {};
-    const can = hs.length > 1 || lines.length || refs.length, tagOf = a => refs.find(r => "tag:" + r.tag === a), lineOf = a => lines.find(x => "line:" + x.id === a);
-    if (AGAINST !== "ref" && AGAINST !== "main" && !tagOf(AGAINST) && !lineOf(AGAINST)) AGAINST = "ref";
-    const cmp = AGAINST === "ref" ? (own ? H.ref : null) : tagOf(AGAINST) || null;      // the named point being compared with, if it is one
-    const cl = cmp ? null : lineOf(AGAINST) || null, name = cmp ? cmp.name : cl ? lsay(cl) : "Main plan", here = (hs.find(x => x.here) || {}).id;
-    CMPNAME = cmp ? cmp.name : cl ? lsay(cl) : "the main plan";
-    const out = OPEN === "history" ? (D.calcs || []).filter(k => sinceOf(k).length > 0).length : 0;
-    lines.forEach(x => { const k = shown.some(s => s.id === x.at) ? x.at : ""; (at[k] = at[k] || []).push(x); });
-    const TG = t => "<em>" + t + "</em>", acts = l => l.length ? "<span class='acts'>" + l.join("") + "</span>" : "";
-    const lrow = x => "<div class='rr'><a class='sb' data-go='" + esc(x.id) + "' title='Go to where this line ends. The course you are on is kept as a line in its turn.'>" + esc(lsay(x)) + (cl === x ? TG("compared with") : "") + "</a>" +
-      acts(cl === x ? [] : ["<a data-against='line:" + esc(x.id) + "' title='Measure differences from this line as it stands now'>Compare with it</a>"]) + "</div>";
-    const notch = x => refs.filter(r => r.id === x.id).map(r => { const on = !!(cmp && cmp.tag === r.tag);
-      return "<div class='rr'><a class='nt" + (x.ahead ? " ahead" : "") + "'>" + esc(r.name) + (on ? TG("compared with") : own && r.tag === H.ref.tag ? TG("in force") : "") + "</a>" +
-        acts((on ? [] : ["<a data-against='tag:" + esc(r.tag) + "' title='Measure differences from this point'>Compare with this</a>"]).concat(x.here ? [] : ["<a data-go='" + esc(x.id) + "' title='The plan as it stood at this point'>Go to here</a>"])) + "</div>"; }).join("");
-    const nameBox = x => { const old = refs.filter(r => r.id !== x.id).map(r => "<a class='mvn' data-mark='" + esc(r.tag) + "' data-at='" + esc(x.id) + "' title='The name moves to this point. The step it was on stays in History.'>" + esc(r.name) + "</a>").join("");
-      return "<span class='refset'><input data-refname maxlength='40' placeholder='name this point'><i>Enter to keep · Esc to leave</i></span>" + (old ? "<span class='mv'>or move a name here: " + old + "</span>" : ""); };
-    const row = x => "<div class='rr" + (x.here ? " hereat" : "") + "'><a class='rw" + (x.here ? " here" : "") + (x.ahead ? " ahead" : "") + "'" + (x.here ? "" : " data-go='" + esc(x.id) + "' title='" + (x.ahead ? "Go forward to this step again" : "The plan as it stood after this step") + "'") + ">" + esc(x.say) + (x.here ? "<em>you are here</em>" : "") + "<i>" + tm(x.at) + (x.ahead ? " · undone" : "") + "</i></a>" +
-      (NAMING === x.id ? nameBox(x) : acts(can && !x.ahead ? ["<a data-name='" + esc(x.id) + "' title='Nothing is undone and nothing recalculated: the point is kept under a name, to compare with or go back to.'>Name this point</a>"] : [])) + "</div>";
-    if (NAMING && !shown.some(x => x.id === NAMING)) NAMING = null;
-    const ha = OPEN !== "history" ? null : "<div class='rail'>" + shown.map((x, k) => (k === i && i > 0 ? "<i class='hint'>Undone. Do something new and " + (i > 1 ? "these stay" : "this stays") + " on the line, where you turned off.</i>" : "") + (at[x.id] || []).map(lrow).join("") + notch(x) + row(x)).join("") + (at[""] || []).map(lrow).join("") +
-      (shown.length < hs.length ? "<a class='fd' data-fold='0'>" + (hs.length - shown.length) + " earlier step" + (hs.length - shown.length > 1 ? "s" : "") + "</a>" : canFold ? "<a class='fd' data-fold='1'>Fold what came before " + esc(H.ref.name) + "</a>" : "") +
-      (can ? "<div class='rr'><a class='nt base'>Main plan" + (!cmp && !cl ? TG("compared with") : "") + "</a>" + acts(!cmp && !cl ? [] : ["<a data-against='main' title='Measure differences from the main plan'>Compare with this</a>"]) + "</div>" : "") + "</div>" +
-      (out ? "<i class='note'>" + out + " figure" + (out === 1 ? " is" : "s are") + " out of step with your plan. Recalculate first, or a point named now keeps " + (out === 1 ? "it as it is" : "them as they are") + ".</i>" : "") +
-      (KEPT ? "<i class='note'>The course you left is kept, as a line off the step where you turned.</i>" : "");
-    h += ctl("history", "History", i > 0 ? "Step " + (n - i) + " of " + n : !n ? "As opened" : n + (n === 1 ? " step" : " steps"), ha);
-    if (can) h += "<div class='pg-vs'>compared with <b>" + esc(name) + "</b></div>"; }
+  // History, drawn by the one script both pages load (face/history.py, /history.js): the bar that says where you stand, and the chain
+  const H = D.hist, out = OPEN === "history" ? (D.calcs || []).filter(k => sinceOf(k).length > 0).length : 0;
+  const HC = window.HistoryChain.draw(H, {naming: NAMING, fold: FOLD, against: AGAINST, kept: KEPT, base: "Main plan", baseLower: "the main plan",
+    note: out ? out + " figure" + (out === 1 ? " is" : "s are") + " out of step with your plan. Recalculate first, or a reference point set now keeps " + (out === 1 ? "it as it is" : "them as they are") + "." : ""});
+  AGAINST = HC.against; CMPNAME = HC.cmpname; h += HC.look;
+  if (H && ((H.steps || []).length || (H.lines || []).length)){ const n = HC.n, i = HC.i;
+    if (NAMING && !(H.steps || []).some(x => x.id === NAMING)) NAMING = null;
+    h += ctl("history", "History", i > 0 ? "Step " + (n - i) + " of " + n : !n ? "As opened" : n + (n === 1 ? " step" : " steps"), OPEN !== "history" ? null : HC.rail);
+    if (HC.can) h += "<div class='pg-vs'>compared with <b>" + esc(HC.name) + "</b></div>"; }
   for (const k in LENS){ const L = LENS[k]; if (L.when && !L.when()) continue;
     const cur = L.opts.find(o => o[0] === S[k]) || L.opts[0];
     h += ctl(k, L.label, cur[1], OPEN === k ? L.opts.filter(o => o !== cur).map(o => "<a data-pick='" + o[0] + "'>" + esc(o[1]) + "</a>").join("") : null); }
@@ -1991,12 +1963,10 @@ _FACTS: dict = {}                                 # the store, and when the comm
 
 
 def _store():
-    """The plan's inputs as versioned facts (`facts`): beside the plan's data, where a rebuild of the plan does not touch it."""
-    from chassis import CONFIG
-    from facts import Store
-    if "store" not in _FACTS:
-        _FACTS["store"] = Store(CONFIG.db.parent / "facts")
-    return _FACTS["store"]
+    """The plan's inputs as versioned facts (`facts`): beside the plan's data, where a rebuild of the plan does not touch it —
+    the one store a History is kept in (`face/history.py`)."""
+    from . import history as H
+    return H.store()
 
 
 def _safe(x) -> str:
@@ -2092,113 +2062,44 @@ def _prop(st, sid: str):
     return json.loads(rows[0][0]) if rows else None
 
 
+def _chain(st, plan_code: str, version: str, who: str, name: str | None = None):
+    """A person's chain in this plan (`face/history.py`): their courses under one prefix, their reference points under another,
+    read back to the main plan's states."""
+    from . import history as H
+    fam = _mine_name(plan_code, version, who, "x").rsplit("/", 1)[0]
+    return H.Chain(st, name or f"{fam}/base", fam, _mine_name(plan_code, version, who, "x", "tag").rsplit("/", 1)[0],
+                   stop={e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")})
+
+
 def _steps(st, plan_code: str, version: str, who: str, name: str, at: str) -> list[dict]:
-    """A person's steps in the state they are in, latest first: one for each act they made — where their named state came to
-    rest — with the act's own words. The steps ahead of where they stand, after going back, are kept and marked."""
-    label = _labels(st, plan_code, version, who)
-    stop = {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}
-    tip = next((e["to"] for e in reversed(st.history(name)) if not str(e.get("note") or "").startswith("go")), at)
-    chain = st.course(tip, stop)
-    if at not in chain:
-        chain = st.course(at, stop)
-    out, ahead = [], True
-    for sid in chain:
-        if sid == at:
-            ahead = False
-        if sid in label or sid in (at, chain[-1]):
-            first = sid in stop or (sid == chain[-1] and sid not in label)
-            out.append({"id": sid, "say": "Opened from the main plan" if first else label.get(sid, {}).get("say") or "As it stood", "at": label.get(sid, {}).get("at") or st.get(sid)["at"],
-                        "here": sid == at, "ahead": ahead})
-    return out
+    from . import history as H
+    return H.steps(_chain(st, plan_code, version, who, name), at)
 
 
 def _labels(st, plan_code: str, version: str, who: str) -> dict:
-    """Every state a person's act came to rest on in this plan, on any course of theirs: the act's own words and time."""
-    label, mine = {}, _mine_name(plan_code, version, who, "x").rsplit("/", 1)[0]
-    for f in sorted((st.root / "refs" / mine).glob("*.log")):
-        for e in st.history(f"{mine}/{f.stem}"):
-            a, _, say = str(e.get("note") or "").partition("|")
-            if a not in ("go", "line", "opened", "fork", "kept", "reset"):
-                label[e["to"]] = {"say": say or {"move": "A change", "pull": "Pulled from the main plan", "revert": "Reset to the main plan's", "recalc": "Recalculated"}.get(a, a), "at": e["at"]}
-    return label
+    from . import history as H
+    return H.labels(_chain(st, plan_code, version, who))
 
 
 def _tags(st, plan_code: str, version: str, who: str) -> list[dict]:
-    """A person's named references in this plan: each a name on a step. They are the person's and the plan's, not a
-    version's, so one stands wherever its step lies on the course of the version the person is in."""
-    base, out = _mine_name(plan_code, version, who, "x", "tag").rsplit("/", 1)[0], []
-    mine, stop, live = _mine_name(plan_code, version, who, "x").rsplit("/", 1)[0], {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}, set()
-    for f in (st.root / "refs" / mine).glob("*.log"):      # the steps of every version of theirs, those ahead of where they stand included
-        tip = next((e["to"] for e in reversed(st.history(f"{mine}/{f.stem}")) if not str(e.get("note") or "").startswith("go")), None)
-        live.update(st.course(tip, stop) if tip else ())
-    for f in sorted((st.root / "refs" / base).glob("*.log")):
-        h = st.history(f"{base}/{f.stem}")
-        if h and h[-1]["to"] in live:             # one whose step is on none of their versions any more is not listed
-            out.append({"tag": f.stem, "name": str(h[0].get("note") or "").partition("|")[2] or "Reference", "id": h[-1]["to"], "at": h[-1]["at"]})
-    return out
+    from . import history as H
+    return H.tags(_chain(st, plan_code, version, who))
 
 
 def _reference(st, plan_code: str, version: str, who: str, state: str, at: str, committed: str) -> dict:
-    """The reference in force where a person stands: the latest they set, or moved, at or before it. Going back past one
-    leaves the one before in force; with none of their own, it is the main plan."""
-    stop = {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}
-    back = set(st.course(at, stop))
-    on = [t for t in _tags(st, plan_code, version, who) if t["id"] in back]
-    if on:
-        return dict(max(on, key=lambda t: t["at"]), kind="ref")
-    return {"kind": "main", "id": committed, "at": ""}
+    from . import history as H
+    return H.reference(_chain(st, plan_code, version, who), at, {"kind": "main", "id": committed, "at": ""})
 
 
 def _hist(st, plan_code: str, version: str, who: str, state: str, name: str, at: str, committed: str, kept=None) -> dict:
-    """What the page is told of a person's course: their steps, each with the references on it; every reference of theirs
-    in this plan; the one in force."""
-    tags, steps = _tags(st, plan_code, version, who), _steps(st, plan_code, version, who, name, at)
-    for x in steps:
-        x["tags"] = [t["name"] for t in tags if t["id"] == x["id"]]
-    return {"steps": steps, "refs": tags, "ref": _reference(st, plan_code, version, who, state, at, committed), "kept": kept,
-            "lines": _lines(st, plan_code, version, who, name, steps, tags)}
+    """What the page is told of a person's course: the one History (`face/history.py`)."""
+    from . import history as H
+    return H.hist(_chain(st, plan_code, version, who, name), at, {"kind": "main", "id": committed, "at": ""}, kept)
 
 
 def _lines(st, plan_code: str, version: str, who: str, name: str, steps: list[dict], tags: list[dict]) -> list[dict]:
-    """The courses a person has left behind in this plan, each once: where it ends, the step of the course they are on
-    where they turned, and what it is known by — the latest named point on it and the steps after that, or, with none,
-    when it was left and its last step. A course whose end lies on the one they are on is not a line."""
-    if not steps:
-        return []
-    mine, stop = name.rsplit("/", 1)[0], {e["to"] for e in st.history(f"committed/{_safe(plan_code)}/{_safe(version)}")}
-    tip_of = lambda ref: next((e["to"] for e in reversed(st.history(ref)) if not str(e.get("note") or "").startswith("go")), None)
-    t0 = tip_of(name)
-    chain = st.course(t0, stop) if t0 else []
-    here, listed, label, out, seen = set(chain) | {x["id"] for x in steps}, [x["id"] for x in steps], _labels(st, plan_code, version, who), [], set()
-    named = {}
-    for t in tags:
-        named.setdefault(t["id"], []).append(t)
-    for f in sorted((st.root / "refs" / mine).glob("*.log")):
-        ref = f"{mine}/{f.stem}"
-        t = tip_of(ref)
-        if ref == name or not t or t in here or t in seen:
-            continue
-        seen.add(t)
-        theirs = st.course(t, stop)
-        at, own = listed[-1], []
-        for sid in theirs:                        # latest first: the line's own states, until it meets the course the person is on (that one too: a point named where they turned is on both)
-            if sid in here:
-                own.append(sid)
-                at = next((x for x in chain[chain.index(sid):] if x in listed), listed[-1]) if sid in chain else sid if sid in listed else listed[-1]
-                break
-            own.append(sid)
-        n, say = 0, None
-        for sid in own:
-            if sid in named:
-                pt = max(named[sid], key=lambda x: x["at"])
-                say = pt["name"] + (f" + {n} step{'' if n == 1 else 's'}" if n else "")
-                break
-            n += 1 if sid in label else 0
-        if not say:
-            lab = label.get(t) or {}
-            say = "left at " + str(lab.get("at") or st.get(t)["at"]) + ": " + (lab.get("say") or "as it stood")
-        out.append({"id": t, "at": at, "say": say, "when": label.get(t, {}).get("at") or st.get(t)["at"], "named": bool(say and not say.startswith("left at "))})
-    return out
+    from . import history as H
+    return H.lines(_chain(st, plan_code, version, who, name), steps, tags)
 
 
 def _figures(sid: str, pers: list[str]) -> dict:
@@ -2408,6 +2309,9 @@ def _derive(sc: dict, mv: dict, pers: list[str]) -> dict:
 
 
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
+    from . import history as _H
+    _H.register(bp)                               # the one script History is drawn by, here and on My plans
+
     def _own_plans(version: str | None, who: str) -> list[dict]:
         """The person's material plans the graph can present: those holding consumption copied from the IBP plan it is open
         on, newest first."""
@@ -2529,6 +2433,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             else:
                 name, at, committed = _own(code, version, sp, body.get("state"), body.get("from"), by=who)
             cur = sid = at or committed
+            from . import history as H
+            ch = _chain(st, code, version, sp, name) if sp is not None else None
+            moved_already = False
             lab = {n["key"]: n["label"] for n in NODES}
             say, kept = "", None
             pers, rule = [str(x) for x in (body.get("periods") or [])][:80], _rule()
@@ -2612,29 +2519,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             elif act == "revert" and (item in FI.ITEMS or item == "all"):
                 sid = st.revert(sid, FI.keys_of(st, sid, tuple(k for i, ks in FI.ITEMS.items() if item in (i, "all") for k in ks)), who)
                 say = f"Reset {lab.get(item, 'everything')} to the main plan's"
-            elif act == "go" and any(x["id"] == body.get("id") for x in _steps(st, code, version, sp, name, cur)):
-                sid = str(body.get("id"))             # back to a step, or forward again to one gone back over: the plan as it stood after it
-            elif act == "go" and (any(x["id"] == body.get("id") for x in _lines(st, code, version, sp, name, _steps(st, code, version, sp, name, cur), _tags(st, code, version, sp)))
-                                  or any(t["id"] == body.get("id") for t in _tags(st, code, version, sp))):
-                import time                           # to the end of a line left behind: the course the person was on is kept as a line in its turn
-                tip = next((e["to"] for e in reversed(st.history(name)) if not str(e.get("note") or "").startswith("go")), cur)
-                st.move(_mine_name(code, version, sp, "k" + format(int(time.time() * 1000), "x")), tip, None, who, "kept")
-                sid = str(body.get("id")); act = "line"
-            elif act == "mark":                       # a name on the step the person stands at: nothing is undone and nothing recalculated
-                import time
-                tags, tid = _tags(st, code, version, sp), str(body.get("id") or "")
-                at_ = str(body.get("at") or sid)          # the step being named: where the person stands, or a step of their course
-                if at_ != sid and not any(x["id"] == at_ for x in _steps(st, code, version, sp, name, cur)):
-                    at_ = sid
-                said = " ".join(str(body.get("name") or "").split())[:40]
-                if not tid and said:                      # a name already given, typed again whatever its capitals, moves
-                    tid = next((t["tag"] for t in tags if str(t.get("name") or "").lower() == said.lower()), "")
-                if tid and any(t["tag"] == tid for t in tags):      # one already set, brought to this step
-                    tname = _mine_name(code, version, sp, tid, "tag")
-                    if st.ref(tname) != at_:
-                        st.move(tname, at_, st.ref(tname), who, "moved")
-                else:
-                    st.move(_mine_name(code, version, sp, "t" + format(int(time.time() * 1000), "x"), "tag"), at_, None, who, "set|" + (said or f"Point {len(tags) + 1}"))
+            elif act == "go" and sp is not None and H.where(ch, str(body.get("id") or ""), cur):      # back to a step, forward again, or to the end of a line
+                sid = H.go(ch, str(body.get("id")), cur, who) or cur
+                moved_already = True
+            elif act == "mark" and sp is not None:    # a reference point set on the step stood at, or a step of the course: nothing undone, nothing recalculated
+                H.set_point(ch, sid, str(body.get("at") or sid), str(body.get("name") or ""), str(body.get("id") or ""), who)
             elif act == "fork" and body.get("to"):    # a version started on purpose from a step: the one the person is in is not moved
                 at_ = str(body.get("id") or sid)
                 if at_ == sid or any(x["id"] == at_ for x in _steps(st, code, version, sp, name, cur)) or any(t["id"] == at_ for t in _tags(st, code, version, sp)):
@@ -2643,14 +2532,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         st.move(nname, at_, None, who, "fork")
             if sp is None:
                 sid = committed                       # looked at only: the committed plan as it now stands
-            elif sid != cur:
-                if act in ("move", "pull", "revert", "recalc"):
-                    ahead = [x for x in _steps(st, code, version, sp, name, cur) if x["ahead"]]
-                    if ahead:                         # something new from an earlier step: the course left behind is set aside as a version of the person's own
-                        import time
-                        kept = "k" + format(int(time.time() * 1000), "x")
-                        st.move(_mine_name(code, version, sp, kept), ahead[0]["id"], None, who, "kept")
-                st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
+            elif sid != cur and not moved_already:     # something new from an earlier step: the course left behind is kept as a line off it
+                kept = H.advance(ch, sid, at, who, f"{act}|{say}" if say else str(act)) if act in ("move", "pull", "revert", "recalc") else None
+                if act not in ("move", "pull", "revert", "recalc"):
+                    st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
             if sp is None:
                 return jsonify(dict(_reading(sid, committed, pers), hist=None, prop=None, cmpat=None))
             out = dict(_reading(sid, committed, pers), hist=_hist(st, code, version, sp, body.get("state"), name, sid, committed, kept))
