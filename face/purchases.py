@@ -221,7 +221,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             vp = reads.version_periods(version)
         else:                                             # the purchasing plan's own, over the copies it holds
             p = purchasing_plan.plan(c.get("purchasing"))
-            if not p or p["owner"] != who:
+            if not purchasing_plan.may_open(who, p):
                 return page(NONE, title="Material balance", active="purchases")
             version = None
             stock = sorted(purchasing_plan.balance(p), key=lambda r: (r["input_code"], r["plant_code"], r["period"]))

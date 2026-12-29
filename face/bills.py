@@ -209,7 +209,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     def _plan(who: str) -> dict | None:
         p = purchasing_plan.plan(ctx_fn().get("purchasing"))
-        return p if p and p["owner"] == who else None
+        return p if purchasing_plan.may_open(who, p) else None
 
     def _back(anchor: str) -> str:
         b = request.form.get("back") or ""

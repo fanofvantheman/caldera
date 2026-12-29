@@ -224,7 +224,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         or what stands in the IBP plan this plan's consumption at the plant is copied from (its balance at the last run)."""
         if against.startswith("plan:"):
             o = W.plan(against[5:])
-            if not o or o["owner"] != p["owner"]:
+            if not o or not (o["owner"] == p["owner"] or W.may_open(who_fn(), o)):
                 return None, "", ""
             rows = [r for r in W.balance(o) if r["input_code"] == mat and r["plant_code"] == plant]
             return {r["period"]: r for r in rows}, o["name"], ""
@@ -671,7 +671,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def view():
         c = ctx_fn(); who = who_fn()
         p = W.plan(c.get("purchasing"))
-        if request.args.get("ibp") or not p or p["owner"] != who:      # what stands in the IBP plan, read only (#339)
+        if request.args.get("ibp") or not W.may_open(who, p):      # what stands in the IBP plan, read only (#339)
             return ibp_view(request.args.get("ibp") or c.get("version"), who, "main_balance" if request.args.get("ibp") else "purchases")
         names = {r["material_code"]: r.get("material_name") or r["material_code"] for r in W.structures(p, "dims.dim_input_material")}
         info = {r["material_code"]: r for r in W.structures(p, "dims.dim_input_material")}
@@ -707,7 +707,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         marked_again = look_again(table, main, plant, who)
         if against.startswith("plan:") and against not in dict(againsts):   # reached by turning a comparison round from a plan this one does not list
             o = W.plan(against[5:])
-            if o and o["owner"] == p["owner"]:
+            if o and (o["owner"] == p["owner"] or W.may_open(who, o)):
                 againsts.append((against, o["name"]))
         cmp, cmp_name, cmp_says = (compared(p, mat, plant, against, len(rows), periods) if against and rows else (None, "", ""))
         # the comparison turned round in one move: the other plan opened as the balance, this one compared with it
@@ -753,7 +753,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
     def _mine(who: str) -> dict | None:
         p = W.plan(ctx_fn().get("purchasing"))
-        return p if p and p["owner"] == who else None
+        return p if W.may_open(who, p) else None
 
     def _back() -> str:
         b = request.form.get("back") or url_for("plan.material_purchases")

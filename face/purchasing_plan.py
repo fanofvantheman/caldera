@@ -322,6 +322,18 @@ def _may_write(pid: str) -> None:
         raise BranchRefused(f"{p['name']} is a branch the agent made — it is read, not typed in: adopt a step from it, or fork it as a scenario of your own")
     if p:
         ensure(pid)                                    # an act's first write: the plan's chain is made where it is not yet (#444 (m))
+        fix_role(p)
+
+
+def fix_role(p: dict) -> None:
+    """A plan kept before roles were named gets the role the rule reads, written at its first act and never on opening a page
+    (#445 (c)) — so no later row it holds changes which role it is of."""
+    if p and not p.get("role") and not p.get("as_at"):
+        role = role_of(p)[0]
+        if role:
+            pin_role(role)
+            with quiet():
+                _save_plan({**p, "role": role})
 
 
 def _add(pid: str, changes: list[dict]) -> None:
@@ -748,8 +760,9 @@ def fork(src: dict, owner: str, name: str, agent: str | None = None, run: str | 
                         ignore=shutil.ignore_patterns("sent.json", "history.json", "freight_carried.json", "plan.json", "at"))
         b = {**{k: v for k, v in src.items() if k not in ("refused", "made_by", "run", "branch_of", "forked_at", "point", "role")}, "id": pid, "name": name, "owner": owner,
              "made_at": stamp.isoformat(timespec="seconds"), "made_from": src["name"]}
-        if src.get("role"):
-            b["role"] = src["role"]                        # a fork keeps the role of what it was forked from (#445 (c))
+        role = src.get("role") or role_of(src)[0]
+        if role:
+            b["role"] = role                               # a fork keeps the role of what it was forked from (#445 (c))
         if at:                                         # its rows are the state's, not the plan's files as they stand (#444 (h))
             from . import history as H
             rd = _write_out(_plans_dir() / pid, H.store(), at)
@@ -993,6 +1006,172 @@ def points_of(p: dict) -> list[tuple[str, str, str]]:
 
 # ── plans ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+# ── a role's side: My plan is the role's (ambiguity #445) ──────────────────────────────────────────────────────────────────
+# Every materials plan names one role, of those owning a fact a materials plan carries; there is one My plan for each such
+# role, the same for everyone who holds it. Its record — which plan is My plan, since when and by whom, every swap and push
+# with who made it, what the last push carried, the plan held from before the last swap — is the role's, kept in
+# workspaces/purchasing/roles/<role>.json and written by an act, never by a page. Scenarios and branches stay the person's.
+
+def _auth(sql: str, *params) -> list[dict]:
+    try:
+        return q(sql, *params)
+    except Exception:                                  # noqa: BLE001 — a warehouse before the register of authority
+        return []
+
+
+def mat_roles(who: str | None) -> list[dict]:
+    """The roles a person holds that own a fact a materials plan carries: {role, name, site}, by code."""
+    marks = ",".join("?" * len(PIECE_FACTS))
+    return [{"role": r["role_no"], "name": r["role_name"], "site": r["site"]} for r in _auth(
+        f"""select role_no, any_value(role_name) role_name, any_value(site) site from dims.planning_authority
+            where person = ? and level = 'prepare' and plan is null and fact in ({marks}) group by role_no order by role_no""", who or "", *PIECE_FACTS)]
+
+
+def role_name(role: str | None) -> str:
+    r = _auth("select role_name from dims.planning_role where role_no = ?", role or "")
+    return r[0]["role_name"] if r else (role or "no role")
+
+
+def role_holders(role: str | None) -> list[str]:
+    """Who holds a role, people only: an agent works in branches, never in a role's My plan."""
+    from .reviews import is_agent
+    return [r["person"] for r in _auth("select distinct person from dims.planning_assignment where role_no = ? and live order by person", role or "") if not is_agent(r["person"])]
+
+
+def role_pieces(role: str | None) -> list[tuple[str, str]]:
+    """What may be pushed from a role's My plan: the facts the role owns, at the places it owns them (#445 (b))."""
+    out = []
+    rows = _auth(f"select distinct fact, site from dims.planning_authority where role_no = ? and level = 'prepare' and plan is null and fact in ({','.join('?' * len(PIECE_FACTS))})",
+                 role or "", *PIECE_FACTS)
+    plants = None
+    for fact in PIECE_FACTS:
+        for r in [x for x in rows if x["fact"] == fact]:
+            if not _site_bound(fact):
+                out.append((fact, ""))
+            elif r["site"] is None:
+                plants = plants if plants is not None else sorted(x["plant_code"] for x in q("select distinct plant_code from dims.ref_key_material"))
+                out += [(fact, pl) for pl in plants]
+            else:
+                out.append((fact, r["site"]))
+    return sorted(set(out), key=lambda x: (PIECE_FACTS.index(x[0]), x[1]))
+
+
+def _held_pieces(p: dict) -> set[tuple[str, str]]:
+    """The facts and places a plan holds rows for."""
+    out = set()
+    for r in typed(p["id"]):
+        out.add((_receipt_fact(r, register_sources()) if r.get("source_code") else "purchases_open_market", r.get("plant_code") or ""))
+    if transfers(p["id"]):
+        out.add(("material_transfers", ""))
+    if bills(p["id"]):
+        out.add(("bills_in_use", ""))
+    out |= {("supply_allocation", a.get("plant_code") or "") for a in allocation(p["id"])}
+    out |= {(REQ_FACT, r.get("plant_code") or "") for r in planned(p["id"])}
+    return out
+
+
+def role_of(p: dict) -> tuple[str | None, str]:
+    """A plan's role (#445 (c)): named on it as it was made, or — a plan kept before this — read by a rule, and nothing is
+    written: the one materials role its keeper holds; of several, the role owning the most of the facts and places the plan
+    holds rows for, then the role held to no one plant, then the lowest code. (role, how it was read)."""
+    if p.get("role"):
+        return p["role"], ""
+    rs = mat_roles(p.get("owner"))
+    if not rs:
+        return None, "its keeper holds no role a materials plan is of"
+    if len(rs) == 1:
+        return rs[0]["role"], "the one materials role its keeper holds"
+    held = _held_pieces(p)
+    score = {r["role"]: len(held & set(role_pieces(r["role"]))) for r in rs}
+    best = sorted(rs, key=lambda r: (-score[r["role"]], r["site"] is not None, r["role"]))[0]
+    return best["role"], "read by rule: the role owning the most of what it holds rows for, then the one held to no plant"
+
+
+def _role_file(role: str) -> pathlib.Path:
+    return _plans_dir().parent / "roles" / f"{re.sub(r'[^A-Za-z0-9@._-]+', '-', role or 'none')}.json"
+
+
+def role_side(role: str | None) -> dict:
+    """A role's side as it stands (#445 (d)): `my_plan`, `since`, `by`, `how`, `swaps` (each with who made it), `pushes` (each
+    with who pushed), `last` (what the last push carried), `held` (the plan as it stood before the last swap: a state), and
+    `written`. Until an act writes it, My plan is read by rule and nothing is written: the plan of this role a holder's own
+    record names as My plan, else the one last pushed, else the newest a holder made themself."""
+    base = {"role": role, "my_plan": None, "since": None, "by": None, "how": "", "swaps": [], "pushes": [], "last": None, "held": None, "written": False}
+    if not role:
+        return base
+    f = _role_file(role)
+    if f.exists():
+        d = {**base, **json.loads(f.read_text(encoding="utf-8")), "written": True}
+        if plan(d.get("my_plan")) or not d.get("my_plan"):
+            return d
+        base = {**d, "my_plan": None}
+    holders = role_holders(role)
+    cand = [p for who in holders for p in _own(who) if not p.get("branch_of") and role_of(p)[0] == role]
+    ids = {p["id"] for p in cand}
+    for who in holders:
+        s = side(who)
+        if s.get("written") and s.get("my_plan") in ids:
+            return {**base, "my_plan": s["my_plan"], "how": f"the plan {who} had as My plan", "pushes": base["pushes"] or [x for x in s.get("pushes") or [] if x.get("plan") in ids],
+                    "last": base["last"] or ((s.get("last") or {}) if (s.get("last") or {}).get("plan") in ids else None)}
+    pushed = sorted([x for who in holders for x in side(who).get("pushes") or [] if x.get("plan") in ids], key=lambda x: x.get("at") or "")
+    if pushed:
+        return {**base, "my_plan": pushed[-1]["plan"], "how": "the plan of this role last pushed"}
+    made = sorted([p for p in cand if not p.get("made_by")], key=lambda p: p["made_at"], reverse=True)
+    if made:
+        return {**base, "my_plan": made[0]["id"], "how": "the newest plan of this role a holder made"}
+    return base
+
+
+def _write_role(d: dict) -> None:
+    f = _role_file(d["role"])
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({k: d.get(k) for k in ("role", "my_plan", "since", "by", "how", "swaps", "pushes", "last", "held")}, indent=1), encoding="utf-8")
+
+
+def pin_role(role: str | None) -> None:
+    """Before an act that makes a plan of a role: its My plan as read, written, so the plan made does not take its place."""
+    d = role_side(role)
+    if role and not d["written"] and d["my_plan"]:
+        _write_role(d)
+
+
+def is_my_plan(p: dict | None) -> bool:
+    return bool(p) and not p.get("branch_of") and role_side(role_of(p)[0])["my_plan"] == p["id"]
+
+
+def may_open(who: str | None, p: dict | None) -> bool:
+    """Who opens and types in a plan (#445 (e)): its keeper; and a role's My plan, everyone who holds the role. Whoever does not
+    hold the role does not open it; a scenario or a branch is its keeper's alone (#254)."""
+    if not p or not who:
+        return False
+    if p.get("owner") == who:
+        return True
+    return is_my_plan(p) and any(r["role"] == role_of(p)[0] for r in mat_roles(who))
+
+
+def my_plans_of(who: str | None) -> list[dict]:
+    """The My plans a person works: one for each materials role they hold that has one, by role code."""
+    out, seen = [], set()
+    for r in mat_roles(who):
+        mp = plan(role_side(r["role"])["my_plan"])
+        if mp and mp["id"] not in seen:
+            seen.add(mp["id"])
+            out.append(mp)
+    return out
+
+
+def swap_mark(who: str | None, p: dict) -> dict | None:
+    """A colleague's swap, on the My plan row of every other holder (#445 (f)): who swapped and when, and the plan as it stood
+    before — the last one only. It stays until the role's My plan is next pushed or swapped."""
+    d = role_side(role_of(p)[0])
+    sw = (d.get("swaps") or [])[-1:] or None
+    if not sw or not d.get("held") or sw[0].get("by") == who or d.get("my_plan") != p["id"]:
+        return None
+    if any((x.get("at") or "") > (sw[0].get("at") or "") for x in d.get("pushes") or []):
+        return None
+    return {"by": sw[0].get("by"), "at": sw[0].get("at"), "held": d["held"]}
+
+
 def _own(who: str | None) -> list[dict]:
     """Every plan this person keeps, branches among them, the newest first."""
     d = _plans_dir()
@@ -1004,9 +1183,9 @@ def plans(who: str | None, branches: bool = False) -> list[dict]:
     """The plans this person keeps: My plan first, then their scenarios the newest first (#431 (i)) — a branch is not among
     them unless asked for (#430 (b)), and then each comes after the rest, the newest first."""
     own = _own(who)
-    mine = side(who)["my_plan"] if own else None
-    top = [p for p in own if p["id"] == mine]
-    rest = [p for p in own if p["id"] != mine and not p.get("branch_of")]
+    top = my_plans_of(who)                             # a My plan for each materials role held, whoever made it (#445 (a))
+    ids = {p["id"] for p in top}
+    rest = [p for p in own if p["id"] not in ids and not p.get("branch_of") and not is_my_plan(p)]
     return top + rest + ([p for p in own if p.get("branch_of")] if branches else [])
 
 
@@ -1089,32 +1268,47 @@ def pin(who: str) -> None:
 
 
 def my_plan(who: str | None) -> dict | None:
-    return plan(side(who)["my_plan"])
+    """The first of a person's My plans (by role code), or None."""
+    m = my_plans_of(who)
+    return m[0] if m else None
 
 
 def kind_of(p: dict, s: dict | None = None) -> str:
     """What a plan is to the person who keeps it — read, never stored (#431 (b)): My plan, a branch, else a scenario."""
     if p.get("branch_of"):
         return BRANCH
-    return MY_PLAN if (s or side(p["owner"]))["my_plan"] == p["id"] else SCENARIO
+    return MY_PLAN if is_my_plan(p) else SCENARIO
 
 
 def swap_in(who: str, p: dict) -> dict:
-    """The scenario named My plan; the plan it replaces becomes a scenario (#431 (e)). One entry in the person's record, and
-    nothing else: no row, no copy and nothing in the main plan moves, so it is a step of neither plan's History."""
-    d = side(who)
+    """A scenario named its role's My plan (#445 (f)): the plan it replaces becomes a scenario of the one who swapped, and the
+    plan as it stood before the swap is held — a state of its chain, the last one only — for every other holder to make a
+    scenario from. One entry in the role's record, naming who swapped; no row and nothing in the main plan moves."""
+    role = role_of(p)[0]
+    d = role_side(role)
     was = plan(d["my_plan"])
+    for x in (p, was):
+        if x:
+            fix_role(x)
     now = _now()
-    x = {"at": now, "from": d["my_plan"], "from_name": (was or {}).get("name"), "to": p["id"], "to_name": p["name"]}
-    d.update(my_plan=p["id"], since=now, how="swapped in")
+    x = {"at": now, "by": who, "from": d["my_plan"], "from_name": (was or {}).get("name"), "to": p["id"], "to_name": p["name"]}
+    if was:
+        d["held"] = {"plan": was["id"], "name": was["name"], "state": ensure(was["id"]), "at": now, "by": who}
+        if was.get("owner") != who:                     # the plan it replaces becomes the swapper's scenario
+            was["owner"] = who
+            with quiet():
+                _save_plan(was)
+    d.update(my_plan=p["id"], since=now, by=who, how="swapped in")
     d["swaps"] = (d.get("swaps") or []) + [x]
-    _write_side(d)
+    _write_role(d)
     return x
 
 
-def until(s: dict, pid: str) -> str | None:
-    """When a plan stopped being My plan, where it was and is no longer."""
-    return next((x["at"] for x in reversed(s.get("swaps") or []) if x.get("from") == pid), None) if s.get("my_plan") != pid else None
+def until(s: dict | None, pid: str) -> str | None:
+    """When a plan stopped being its role's My plan, where it was and is no longer."""
+    p = plan(pid)
+    d = role_side(role_of(p)[0]) if p else {}
+    return next((x["at"] for x in reversed(d.get("swaps") or []) if x.get("from") == pid), None) if d.get("my_plan") != pid else None
 
 
 def removed(who: str | None) -> dict[str, dict]:
@@ -1250,13 +1444,14 @@ def plan_versions(versions: list[dict]) -> dict[str, dict]:
     return out
 
 
-def make(who: str, name: str, source: str, plants: list[str], start_from: str | None) -> dict:
-    """A new plan (`_make`); its rows as made are where its History begins, not a step (#430 (c))."""
+def make(who: str, name: str, source: str, plants: list[str], start_from: str | None, role: str | None = None) -> dict:
+    """A new plan (`_make`), naming its role as it is made (#445 (c)); its rows as made are where its History begins, not a step
+    (#430 (c))."""
     with quiet():
-        return _make(who, name, source, plants, start_from)
+        return _make(who, name, source, plants, start_from, role)
 
 
-def _make(who: str, name: str, source: str, plants: list[str], start_from: str | None) -> dict:
+def _make(who: str, name: str, source: str, plants: list[str], start_from: str | None, role: str | None = None) -> dict:
     """A new plan: its close and last period are the IBP plan its consumption is first taken from; a copy of that
     consumption for each plant and a copy of the structures are taken now; from another plan, its typed receipts and
     nothing else are copied; seeded (`SEED`), its typed receipts are purchasing's receipts standing in that IBP plan,
@@ -1268,6 +1463,8 @@ def _make(who: str, name: str, source: str, plants: list[str], start_from: str |
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     p = {"id": f"{stamp}-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:32] or 'plan'}", "name": name, "owner": who, "made_at": _now(),
          "made_from": None, "actuals_to": v["from_period"], "through": v["plan_through"], "plants": plants, "reads": {"consumption": {}, "structures": None}}
+    if role:
+        p["role"] = role
     _save_plan(p)
     if start_from == SEED:
         p["made_from"] = f"what stands in {reads.plan_codes().get(source, (source, source))[1]}"
@@ -1284,7 +1481,7 @@ def _make(who: str, name: str, source: str, plants: list[str], start_from: str |
             _write_csv(_plans_dir() / p["id"] / "allocation.csv", al, ALLOCATION_COLUMNS)
     elif start_from:
         src = plan(start_from)
-        if src and src["owner"] == who:
+        if src and may_open(who, src):
             p["made_from"] = src["name"]
             rows = [r for r in typed(src["id"]) if r["plant_code"] in plants and p["actuals_to"] < r["period"] <= p["through"]]
             _save_receipts(p["id"], rows)
@@ -1374,7 +1571,7 @@ def reads_of(p: dict) -> dict:
 
 def change(pid: str, plant: str, source: str, who: str) -> dict:
     p = plan(pid)
-    if not p or p["owner"] != who:
+    if not may_open(who, p):                       # its keeper, and on a role's My plan every holder (#445 (e))
         raise ValueError("not a plan of yours")
     c = take_consumption(p, plant, source, who)
     _save_plan(p)
@@ -1384,7 +1581,7 @@ def change(pid: str, plant: str, source: str, who: str) -> dict:
 def refresh(pid: str, who: str) -> list[dict]:
     """A new copy from each IBP plan the plan reads, and of the structures. Nothing is previewed."""
     p = plan(pid)
-    if not p or p["owner"] != who:
+    if not may_open(who, p):                       # its keeper, and on a role's My plan every holder (#445 (e))
         raise ValueError("not a plan of yours")
     out = [take_structures(p, who)]
     for pl, c in reads_of(p)["consumption"].items():
@@ -1398,7 +1595,7 @@ def refresh_one(pid: str, what: str, who: str, plant: str | None = None) -> str:
     """One dependency taken again (ambiguity #311): a plant's consumption from the IBP plan it came from, or one part of
     the structures copy. A copy shared by request is changed only by asking again. Says what was taken."""
     p = plan(pid)
-    if not p or p["owner"] != who:
+    if not may_open(who, p):                       # its keeper, and on a role's My plan every holder (#445 (e))
         raise ValueError("not a plan of yours")
     if what == "consumption":
         c = reads_of(p)["consumption"].get(plant or "")
@@ -2188,7 +2385,7 @@ def refresh_requirement(pid: str, plant: str, who: str, keep: bool) -> dict:
     it then stands; what the owner adjusted is kept as typed (`keep`) or overwritten. Overwriting is the initial calculation
     again. Says how many cells moved and how many adjustments were kept or overwritten."""
     p = plan(pid)
-    if not p or p["owner"] != who:
+    if not may_open(who, p):                       # its keeper, and on a role's My plan every holder (#445 (e))
         raise ValueError("not a plan of yours")
     if not keeps_requirement(p, plant):
         raise ValueError("the planned requirement at this plant is not yours: the plan reads the main plan's")
@@ -2479,38 +2676,61 @@ def held_by(who: str, version: str | None = None) -> list[tuple[str, str]]:
     return out
 
 
-def sent(pid: str) -> dict | None:
-    """The plan's last push, read from its keeper's record (#431 (f)): into which IBP plan, when, by whom, its note, and —
-    where it is the side's last push — what it carried; `pushes`, every push the plan carried. None where it carried none."""
+def whose_piece(k: tuple[str, str], who: str | None) -> str:
+    """Whose a fact at a place is to push, said from a plan of another role (#445 (b)): where it is the same person's under
+    another role, that role and its My plan; else the role type that owns it."""
+    from . import reads
+    for r in mat_roles(who):
+        if k in set(role_pieces(r["role"])):
+            mp = plan(role_side(r["role"])["my_plan"])
+            return f"yours as {r['name']}: pushed from that role's My plan, " + (mp["name"] if mp else "which has none yet — make one with New plan")
+    return f"{reads.fact_preparer(k[0]).get('type_name') or 'nobody yet'}'s"
+
+
+def _pushes_of(pid: str, who: str | None = None) -> tuple[list[dict], dict]:
+    """Every push a plan carried, from its role's record (#445 (d)) and — pushes made before roles kept one — its keeper's,
+    the first first; and the record whose last push is read."""
     p = plan(pid)
-    if not p:
+    owner = who or (p or {}).get("owner")
+    d = role_side(role_of(p)[0]) if p else {"pushes": [], "last": None}
+    seen, out = set(), []
+    for x in (d.get("pushes") or []) + (side(owner).get("pushes") if owner else []):
+        k = (x.get("plan"), x.get("at"), x.get("version"))
+        if x.get("plan") == pid and k not in seen:
+            seen.add(k)
+            out.append(x)
+    out.sort(key=lambda x: x.get("at") or "")
+    last = d.get("last") if (d.get("last") or {}).get("plan") == pid else (side(owner).get("last") if owner else None)
+    return out, last or {}
+
+
+def sent(pid: str) -> dict | None:
+    """The plan's last push (#431 (f), #445 (d)): into which IBP plan, when, by whom, its note, and — where it is the record's
+    last push — what it carried; `pushes`, every push the plan carried. None where it carried none."""
+    if not plan(pid):
         return None
-    d = side(p["owner"])
-    mine = [x for x in d["pushes"] if x.get("plan") == pid]
+    mine, last = _pushes_of(pid)
     if not mine:
         return None
-    last = d.get("last") or {}
     carried = {k: last.get(k) or [] for k in CARRIED} if last.get("plan") == pid and last.get("at") == mine[-1].get("at") else {k: [] for k in CARRIED}
     return {**carried, **mine[-1], "pushes": mine}
 
 
 def pushes(pid: str, who: str | None = None) -> list[dict]:
-    """Every push the plan carried, the first first: into which IBP plan, when, by whom, its note (#428 (c)) — read from its
-    keeper's record, where the pushes of a side are one sequence whichever plan carried each (#431 (f)). Given who kept it,
-    a plan since removed is read too: the record outlives it (#432 (c))."""
-    owner = who or (plan(pid) or {}).get("owner")
-    return [x for x in side(owner)["pushes"] if x.get("plan") == pid] if owner else []
+    """Every push the plan carried, the first first (#428 (c)) — from its role's record, and its keeper's for pushes made
+    before; given who kept it, a plan since removed is read too (#432 (c))."""
+    return _pushes_of(pid, who)[0]
 
 
 def against(pid: str) -> dict | None:
-    """What *changed since pushed* is counted against: on My plan, the side's last push, whichever plan carried it (#431 (f));
-    on any other plan, its own last push."""
+    """What *changed since pushed* is counted against: on a role's My plan, the role's last push (#445 (h)); on any other
+    plan, its own last push."""
     p = plan(pid)
     if not p:
         return None
-    d = side(p["owner"])
-    if d["my_plan"] == pid:
-        return d.get("last")
+    if is_my_plan(p):
+        d = role_side(role_of(p)[0])
+        return d.get("last") or side(p["owner"]).get("last")
     return sent(pid)
 
 
@@ -2520,7 +2740,7 @@ def digest(pid: str) -> str:
     import hashlib
     h = hashlib.sha256()
     root = _plans_dir() / pid
-    for f in sorted(x for x in root.rglob("*") if x.is_file()) if root.is_dir() else []:
+    for f in sorted(x for x in root.rglob("*") if x.is_file() and x.relative_to(root).parts[0] != "at") if root.is_dir() else []:
         h.update(str(f.relative_to(root)).encode()); h.update(f.read_bytes())
     return h.hexdigest()
 
@@ -2528,10 +2748,19 @@ def digest(pid: str) -> str:
 def record_push(p: dict, this: dict, carried: dict) -> None:
     """A push added to its keeper's record: into which IBP plan, when, its note, which plan was My plan, the plan's files as
     one digest — and what it carried, kept as the side's last."""
-    d = side(p["owner"])
-    d["pushes"] = (d.get("pushes") or []) + [{**this, "plan": p["id"], "plan_name": p["name"], "digest": digest(p["id"])}]
-    d["last"] = {"plan": p["id"], "at": this["at"], "version": this["version"], **{k: carried.get(k) or [] for k in CARRIED}}
-    _write_side(d)
+    fix_role(p)
+    role = role_of(p)[0]
+    d = role_side(role)
+    entry = {**this, "plan": p["id"], "plan_name": p["name"], "digest": digest(p["id"]), "role": role}
+    d["pushes"] = (d.get("pushes") or []) + [entry]
+    d["last"] = {"plan": p["id"], "at": this["at"], "version": this["version"], "by": this.get("by"), **{k: carried.get(k) or [] for k in CARRIED}}
+    if role:
+        _write_role(d)                                 # the role's record (#445 (d)); a plan of no role keeps its keeper's
+    else:
+        s_ = side(p["owner"])
+        s_["pushes"] = (s_.get("pushes") or []) + [entry]
+        s_["last"] = d["last"]
+        _write_side(s_)
     if not this.get("cut"):                            # the holder's own push closes History; a cut's taking marks nothing (#444 (f))
         close(p["id"], this.get("by") or p["owner"], this["version"], this["at"])
 
@@ -2558,7 +2787,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     from . import reads
     if p and p.get("branch_of"):                       # a branch is never pushed (#430 (b))
         return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a branch the agent made — never pushed: adopt a step from it, or fork it as a scenario of your own"}], False, {"receipts": []}
-    if p and side(p["owner"])["my_plan"] != p["id"]:  # only My plan is pushed, whatever page reaches it (#431 (g))
+    if p and not is_my_plan(p):                         # only a role's My plan is pushed, whatever page reaches it (#431 (g), #445)
         return [{"check": "My plan", "ok": False, "says": f"{p['name']} is a scenario of yours — swap it in to push it"}], False, {"receipts": []}
     v = reads.version(version) or {}
     plan_periods = set(reads.version_periods(version)["plan"]) if v else set()
@@ -2637,7 +2866,9 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
             given.append({k: a.get(k) for k in ALLOCATION_COLUMNS if k not in ("entered_by", "entered_at")})
     # pushed at the grain of ownership (ambiguity #377 (c)): each fact at each place the sender prepares it goes whole and
     # replaces whole what stood for it there; a figure that is another role's is not carried by this push
-    mine = held_by(who)
+    role = role_of(p)[0] if p else None
+    owned = role_pieces(role) if role else held_by(who)      # what goes up from a plan is what its role owns, where it owns it (#445 (b))
+    mine = owned if (p and at_cut is not None) else [x for x in owned if x in set(held_by(who))] if p else owned   # at a cut, checked as the role's (#445 (h))
     if pick is not None:
         mine = [x for x in mine if x in pick]
     if not p:                                               # a spreadsheet carries receipts and nothing else
@@ -2647,13 +2878,13 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     # prepares at that plant goes with them, so the main plan never holds the one without the other
     alone = []
     for f, pl in [x for x in mine if x[0] == ORD_FACT]:
-        bear = [x for x in held_by(who) if x[0] in ("purchases_under_contract", "purchases_open_market") and x[1] in (pl, "")]
+        bear = [x for x in owned if x[0] in ("purchases_under_contract", "purchases_open_market") and x[1] in (pl, "")]
         if p and any(x not in mine for x in bear):
             alone.append(pl)
     # a plant whose planned requirement the plan does not hold (its consumption not received) is not pushed empty
     mine = [x for x in mine if x[0] != REQ_FACT or (cut.get(x) or {}).get("requirements")]
     others = {k: v for k, v in cut.items() if k not in mine and k[0] not in (REQ_FACT, ORD_FACT)}
-    not_mine = [f"{sum(len(v[w]) for w in v)} of {PIECE_SAID[k[0]]}{' at ' + k[1] if k[1] else ''} — {reads.fact_preparer(k[0]).get('type_name') or 'nobody yet'}'s"
+    not_mine = [f"{sum(len(v[w]) for w in v)} of {PIECE_SAID[k[0]]}{' at ' + k[1] if k[1] else ''} — " + whose_piece(k, who)
                 for k, v in sorted(others.items()) if any(v.values())]
     go = {k: cut.get(k, {w: [] for w in PIECE_LISTS}) for k in mine}
     was = standing(version)
@@ -3046,7 +3277,7 @@ def answer(rid: str, who: str, source: str | None, says: str) -> dict:
 def take_shared(pid: str, rid: str, who: str) -> dict:
     """The copy shared in answer to a request taken into the plan, as its plant's consumption — read as by request."""
     p, r = plan(pid), request(rid)
-    if not p or p["owner"] != who or not r or r["plan"] != pid:
+    if not may_open(who, p) or not r or r["plan"] != pid:
         raise ValueError("not a request of this plan of yours")
     if not (r.get("answer") or {}).get("shared"):
         raise ValueError("nothing was shared in answer")

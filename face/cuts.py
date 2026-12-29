@@ -104,25 +104,26 @@ def _write(c: dict) -> None:
 
 
 def holders(version: str) -> list[dict]:
-    """Each person whose My plan reads the IBP plan, with the pieces their push would carry."""
+    """Each role whose My plan reads the IBP plan, with the pieces its push carries — the facts the role owns at the places it
+    owns them (#445 (h)): one plan a role. `who` is the role's code — a cut's line names the role and its plan; a plan of no
+    role (its keeper holds none) is taken as its keeper's, as before."""
     from . import levers, reviews
-    people = sorted({p["owner"] for p in W.all_plans() if not p.get("branch_of")})
-    out = []
-    for who in people:
-        if reviews.is_agent(who):
+    out, seen = [], set()
+    for p in [x for x in W.all_plans() if not x.get("branch_of")]:
+        if p["id"] in seen or reviews.is_agent(p["owner"]) or not W.is_my_plan(p) or levers.source(p) != version:
             continue
-        p = W.my_plan(who)
-        if not p or levers.source(p) != version:
-            continue
-        out.append({"who": who, "plan": p, "pieces": W.held_by(who)})
-    return out
+        seen.add(p["id"])
+        role = W.role_of(p)[0]
+        out.append({"who": role or p["owner"], "role": role, "role_name": W.role_name(role) if role else p["owner"], "plan": p,
+                    "keeper": p["owner"], "pieces": W.role_pieces(role) if role else W.held_by(p["owner"])})
+    return sorted(out, key=lambda h: h["who"])
 
 
 def _unchanged(who: str, p: dict, version: str) -> bool:
     """Unchanged since its last push into this plan: that push is the side's last, and the plan's files are as they were when
     it was made (a push made before pushes kept a digest reads changed)."""
-    mine = [x for x in W.pushes(p["id"], who) if x.get("version") == version]
-    if not mine or (W.side(who).get("last") or {}).get("plan") != p["id"]:
+    mine = [x for x in W.pushes(p["id"]) if x.get("version") == version]
+    if not mine or ((W.against(p["id"]) or {}).get("plan") != p["id"]):
         return False
     return bool(mine[-1].get("digest")) and mine[-1]["digest"] == W.digest(p["id"])
 
@@ -149,14 +150,14 @@ def take(version: str, taker: str) -> dict:
     note = f"taken at the cut {c['no']}"
     for h in hs:
         who, p = h["who"], h["plan"]
-        base = {"holder": who, "plan": p["id"], "plan_name": p["name"]}
+        base = {"holder": who, "holder_name": h["role_name"], "plan": p["id"], "plan_name": p["name"]}
         mine = [k for k in h["pieces"] if k not in two]
         c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TWO, "says": f"{_said(k)} is held by {' and '.join(claim[k])}: taken from neither"}
                        for k in h["pieces"] if k in two]
         if _unchanged(who, p, version):
             c["lines"].append({**base, "fact": "", "place": "", "outcome": UNCHANGED, "says": "unchanged since the last push: what it pushed stands"})
         elif mine:
-            checks, placed, _ = W.send(version, W.typed(p["id"]), p["name"], who, p, note=note, pick=mine, by=taker, at_cut=c["no"])
+            checks, placed, _ = W.send(version, W.typed(p["id"]), p["name"], h["keeper"], p, note=note, pick=mine, by=taker, at_cut=c["no"])
             if placed:
                 c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TAKEN, "says": "taken as it stood"} for k in sorted(mine)]
             else:                                          # piece by piece: what holds is taken, what a check refuses is said
@@ -164,7 +165,7 @@ def take(version: str, taker: str) -> dict:
                 for k in mine:
                     groups.setdefault(k[1], []).append(k)
                 for place, ks in sorted(groups.items()):
-                    checks, placed, _ = W.send(version, W.typed(p["id"]), p["name"], who, p, note=note, pick=ks, by=taker, at_cut=c["no"])
+                    checks, placed, _ = W.send(version, W.typed(p["id"]), p["name"], h["keeper"], p, note=note, pick=ks, by=taker, at_cut=c["no"])
                     why = "; ".join(x["says"] for x in checks if not x["ok"])
                     c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TAKEN if placed else REFUSED, "says": "taken as it stood" if placed else why}
                                    for k in sorted(ks)]
@@ -276,7 +277,7 @@ def register(bp, page, who_fn, busy, session, run_plan, scoped: dict) -> None:
         if placed and act == "take":
             c = take(version, who)
             n = {o: sum(1 for x in c["lines"] if x["outcome"] == o) for o in (TAKEN, REFUSED, UNCHANGED, TWO)}
-            checks += [{"check": f"{x['holder']} — {_said((x['fact'], x['place'])) if x['fact'] else x['plan_name']}", "ok": True,
+            checks += [{"check": f"{x.get('holder_name') or x['holder']} — {_said((x['fact'], x['place'])) if x['fact'] else x['plan_name']}", "ok": True,
                         "flag": x["outcome"] in (REFUSED, TWO), "says": f"{x['outcome']}: {x['says']}"} for x in c["lines"]]
             session.last = receipts.write("cut.take", who, f"{version}: cut {c['no']}", checks, True)
             session.say(f"cut {c['no']} taken — {n[TAKEN]} piece{'s' if n[TAKEN] != 1 else ''} taken, {n[REFUSED]} refused, {n[UNCHANGED]} plan{'s' if n[UNCHANGED] != 1 else ''} unchanged"

@@ -624,8 +624,8 @@ def _purchasing_plans(who, chosen) -> list[dict]:
     is (ambiguity #431 (i)) — never anyone else's. With none chosen the block opens on My plan."""
     from flask import has_request_context, request
     from . import purchasing_plan
-    s = purchasing_plan.side(who)
-    out = [{"value": p["id"], "label": f"{p['name']} — {'My plan' if p['id'] == s['my_plan'] else 'a scenario'}"} for p in purchasing_plan.plans(who)]
+    out = [{"value": p["id"], "label": f"{p['name']} — " + (f"My plan, {purchasing_plan.role_name(purchasing_plan.role_of(p)[0])}" if purchasing_plan.is_my_plan(p) else "a scenario")}
+           for p in purchasing_plan.plans(who)]      # a My plan for each role held (#445 (a))
     b = purchasing_plan.plan(request.args.get("purchasing")) if has_request_context() else None
     if b and b.get("branch_of") and b.get("owner") == who:         # a branch is offered only while it is the one opened (ambiguity #430 (b))
         out.append({"value": b["id"], "label": f"{b['name']} — a branch"})

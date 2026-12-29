@@ -37,12 +37,13 @@ def may_work(actor: str, p: dict | None, run: str | None = None) -> dict:
         ok = p.get("made_by") == actor and bool(run) and p.get("run") == run
         return {"check": "a plan the agent made", "ok": ok, "says": f"{p['name']}, made by {actor} on this run" if ok
                 else f"{p['name']} is not a plan {actor} made on this run — an agent works only in the plans it made"}
-    ok = p.get("owner") == actor
-    return {"check": "a plan of yours", "ok": ok, "says": p["name"] if ok else f"{p['name']} is not yours"}
+    ok = W.may_open(actor, p)                          # its keeper; a role's My plan, every holder of the role (#445 (e))
+    return {"check": "a plan of yours", "ok": ok, "says": p["name"] if ok else
+            (f"{p['name']} is a scenario of {p['owner']}'s now" if W.until(None, p["id"]) else f"{p['name']} is not yours")}
 
 
 def start(actor: str, owner: str, name: str, source: str, plants: list[str], start_from: str | None,
-          run: str | None = None) -> tuple[list[dict], bool, dict | None]:
+          run: str | None = None, role: str | None = None) -> tuple[list[dict], bool, dict | None]:
     """A new plan for `owner`, its consumption from the IBP plan `source`, started from another of the owner's plans or from
     nothing. Made by an agent, it says so and which run made it; it is the owner's all the same (#426 (e))."""
     c = reads.entering(actor, PLAN_FACTS)
@@ -50,8 +51,15 @@ def start(actor: str, owner: str, name: str, source: str, plants: list[str], sta
     checks = [c, {"check": "a name", "ok": bool(name), "says": name or "a plan has a name"},
               {"check": "a plant", "ok": bool(plants), "says": ", ".join(plants) if plants else "a plan buys for a plant"}]
     if start_from and start_from != W.SEED:
-        checks.append({"check": "started from a plan of the owner's", "ok": bool(src) and src.get("owner") == owner,
-                       "says": src["name"] if src and src.get("owner") == owner else "not a plan of the owner's"})
+        checks.append({"check": "started from a plan of the owner's", "ok": W.may_open(owner, src),
+                       "says": src["name"] if W.may_open(owner, src) else "not a plan of the owner's"})
+    held = W.mat_roles(owner)                           # the plan's role, named as it is made (#445 (c))
+    if not role and len(held) == 1:
+        role = held[0]["role"]
+    if held:
+        ok = any(r["role"] == role for r in held)
+        checks.append({"check": "a role of the owner's", "ok": ok, "says": W.role_name(role) if ok else
+                       f"choose which of {' or '.join(r['name'] for r in held)} the plan is of"})
     if is_agent(actor):
         checks.append({"check": "for whoever invoked it", "ok": bool(run) and owner != actor, "says": f"for {owner}" if run else "an agent makes a plan only when invoked"})
     elif owner != actor:
@@ -59,9 +67,9 @@ def start(actor: str, owner: str, name: str, source: str, plants: list[str], sta
     if not all(x["ok"] for x in checks):
         return checks, False, None
     if not is_agent(actor):
-        W.pin(owner)                                    # My plan as read, written before a plan is made (#431 (c))
+        W.pin_role(role)                                # the role's My plan as read, written before a plan is made (#431 (c), #445)
     try:
-        p = W.make(owner, name, source, plants, start_from or None)
+        p = W.make(owner, name, source, plants, start_from or None, role)
     except ValueError as e:
         return checks + [{"check": "made", "ok": False, "says": str(e)}], False, None
     if is_agent(actor):
@@ -73,8 +81,8 @@ def start(actor: str, owner: str, name: str, source: str, plants: list[str], sta
 def branch(actor: str, owner: str, asked: dict | None, name: str, run: str | None) -> tuple[list[dict], bool, dict | None]:
     """A response made as a branch of the plan asked on (#430 (a)): an agent, invoked by the plan's owner, forks it whole."""
     checks = [reads.entering(actor, PLAN_FACTS),
-              {"check": "asked on a plan of the owner's", "ok": bool(asked) and asked.get("owner") == owner and not asked.get("branch_of"),
-               "says": asked["name"] if asked and asked.get("owner") == owner and not asked.get("branch_of") else "a branch is made of a plan of the owner's own"},
+              {"check": "asked on a plan of the owner's", "ok": W.may_open(owner, asked) and not asked.get("branch_of"),
+               "says": asked["name"] if W.may_open(owner, asked) and not asked.get("branch_of") else "a branch is made of a plan of the owner's own"},
               {"check": "for whoever invoked it", "ok": is_agent(actor) and bool(run) and owner != actor,
                "says": f"for {owner}" if is_agent(actor) and run else "an agent makes a branch only when invoked"}]
     if not all(x["ok"] for x in checks):
@@ -84,16 +92,33 @@ def branch(actor: str, owner: str, asked: dict | None, name: str, run: str | Non
     return checks, True, W.fork(asked, owner, name, actor, run, at=point)
 
 
-def fork(actor: str, src: dict | None, name: str) -> tuple[list[dict], bool, dict | None]:
+def fork(actor: str, src: dict | None, name: str, held: str | None = None) -> tuple[list[dict], bool, dict | None]:
     """A scenario of the person's own, forked whole from My plan, a scenario or a branch (#431 (d)): every row it holds and
-    the same copies, none of its pushes and none of its steps — asked with a name and nothing else, and free from then on."""
+    the same copies, none of its pushes and none of its steps — asked with a name and nothing else, and free from then on.
+    With `held`, the plan as it stood before a colleague's swap (#445 (f)): offered to every other holder of the role while
+    the role's record holds it, forked from that state."""
+    if held:
+        role = W.role_of(src)[0] if src else None
+        h = W.role_side(role).get("held") or {}
+        mark = W.swap_mark(actor, W.plan(W.role_side(role)["my_plan"]) or {}) if role else None
+        ok = bool(src) and h.get("plan") == src["id"] and h.get("state") == held and bool(mark) and any(r["role"] == role for r in W.mat_roles(actor))
+        checks = [reads.entering(actor, PLAN_FACTS),
+                  {"check": "the plan as it stood before a colleague's swap", "ok": ok and not is_agent(actor),
+                   "says": f"{src['name']} as it stood before {h.get('by')} swapped it out" if ok else "no plan held from before a colleague's swap"},
+                  {"check": "a name", "ok": bool(name), "says": name or "a scenario has a name"}]
+        if not all(x["ok"] for x in checks):
+            return checks, False, None
+        W.pin_role(role)
+        p = W.fork(src, actor, name, at=held)
+        checks.append({"check": "forked", "ok": True, "says": f"{name}: {src['name']} as it stood before the swap — a scenario of yours"})
+        return checks, True, p
     checks = [reads.entering(actor, PLAN_FACTS),
-              {"check": "a plan of yours", "ok": bool(src) and src.get("owner") == actor and not is_agent(actor),
-               "says": src["name"] if src and src.get("owner") == actor else "a person forks a plan they keep"},
+              {"check": "a plan of yours", "ok": W.may_open(actor, src) and not is_agent(actor),
+               "says": src["name"] if W.may_open(actor, src) else "a person forks a plan they keep"},
               {"check": "a name", "ok": bool(name), "says": name or "a scenario has a name"}]
     if not all(x["ok"] for x in checks):
         return checks, False, None
-    W.pin(actor)
+    W.pin_role(W.role_of(src)[0])                       # a fork keeps the role of what it was forked from (#445 (c))
     p = W.fork(src, actor, name)
     checks.append({"check": "forked", "ok": True,
                    "says": f"{name}: every row of {src['name']} and the same copies, none of its pushes and none of its steps — a scenario of yours"})
@@ -103,31 +128,34 @@ def fork(actor: str, src: dict | None, name: str) -> tuple[list[dict], bool, dic
 def swap(actor: str, p: dict | None) -> tuple[list[dict], bool]:
     """A scenario of the person's named My plan; the plan it replaces becomes a scenario (#431 (e)). One act, one receipt, one
     entry in the person's record. Refused on a branch and on a plan of another's."""
-    s = W.side(actor)
+    role = W.role_of(p)[0] if p else None              # a scenario of that role named the role's My plan (#445 (f))
+    s = W.role_side(role)
     was = W.plan(s["my_plan"])
-    ok = bool(p) and p.get("owner") == actor and not p.get("branch_of") and s["my_plan"] != p["id"]
+    holds = any(r["role"] == role for r in W.mat_roles(actor))
+    ok = bool(p) and p.get("owner") == actor and not p.get("branch_of") and s["my_plan"] != p["id"] and holds
     checks = [reads.entering(actor, PLAN_FACTS),
               {"check": "a scenario of yours", "ok": ok and not is_agent(actor),
                "says": "no plan chosen" if not p else f"{p['name']} is not yours" if p.get("owner") != actor
                else f"{p['name']} is a branch — fork it as a scenario of your own, and swap that in" if p.get("branch_of")
-               else f"{p['name']} is My plan already" if s["my_plan"] == p["id"] else f"{p['name']}, a scenario of yours"}]
+               else f"{p['name']} is My plan already" if s["my_plan"] == p["id"]
+               else f"{p['name']} is a plan of {W.role_name(role)}, a role you do not hold" if not holds else f"{p['name']}, a scenario of yours"}]
     if not all(x["ok"] for x in checks):
         return checks, False
     W.swap_in(actor, p)
-    checks.append({"check": "swapped", "ok": True, "says": f"{p['name']} is My plan" + (f"; {was['name']} is a scenario of yours" if was else "")})
+    checks.append({"check": "swapped", "ok": True, "says": f"{p['name']} is My plan for {W.role_name(role)}" + (f"; {was['name']} is a scenario of yours" if was else "")})
     return checks, True
 
 
 def remove(actor: str, p: dict | None) -> tuple[list[dict], bool]:
     """A scenario or a branch of the person's removed outright, never My plan (#432 (a), (b)): a scenario takes the branches
     asked on it with it. One act, one receipt, a line for each plan that went. Nothing brings it back."""
-    s = W.side(actor)
-    ok = bool(p) and p.get("owner") == actor and s["my_plan"] != p["id"]
+    mine = W.is_my_plan(p)
+    ok = bool(p) and p.get("owner") == actor and not mine
     checks = [reads.entering(actor, PLAN_FACTS),
               {"check": "a scenario or a branch of yours", "ok": ok and not is_agent(actor),
                "says": "no plan chosen" if not p else f"{p['name']} is not yours" if p.get("owner") != actor
-               else f"{p['name']} is My plan — it is not removed: swap another in first" if s["my_plan"] == p["id"]
-               else f"{p['name']}, a {W.kind_of(p, s).lower()} of yours"}]
+               else f"{p['name']} is My plan — it is not removed: swap another in first" if mine
+               else f"{p['name']}, a {W.kind_of(p).lower()} of yours"}]
     if not all(x["ok"] for x in checks):
         return checks, False
     gone = W.remove_plan(actor, p)
@@ -138,12 +166,11 @@ def remove(actor: str, p: dict | None) -> tuple[list[dict], bool]:
 def remove_all(actor: str) -> tuple[list[dict], bool]:
     """Every scenario and every branch the person keeps removed — the branches of My plan too — and My plan left as it stands,
     with its History (#432 (e)). One act, one receipt, a line for each plan removed."""
-    s = W.side(actor)
-    mine = W.plans(actor, branches=True)
-    gone = [p for p in mine if p["id"] != s["my_plan"]]
+    mps = W.my_plans_of(actor)
+    gone = [p for p in W.plans(actor, branches=True) if p["owner"] == actor and not W.is_my_plan(p)]
     checks = [reads.entering(actor, PLAN_FACTS),
-              {"check": "My plan stays", "ok": bool(s["my_plan"]) and not is_agent(actor),
-               "says": f"{W.plan(s['my_plan'])['name']} stays as it stands, with its History" if s["my_plan"] else "you keep no plan"},
+              {"check": "My plan stays", "ok": bool(mps) and not is_agent(actor),
+               "says": f"{' and '.join(x['name'] for x in mps)} stay{'s' if len(mps) == 1 else ''} as {'it stands' if len(mps) == 1 else 'they stand'}, with {'its' if len(mps) == 1 else 'their'} History" if mps else "you keep no plan"},
               {"check": "something to remove", "ok": bool(gone), "says": f"{len(gone)} plan{'s' if len(gone) != 1 else ''}" if gone else "no scenario or branch of yours"}]
     if not all(x["ok"] for x in checks):
         return checks, False
@@ -294,8 +321,11 @@ def adopt(who: str, branch: dict | None, sid: str, question: dict | None, togeth
     asked = W.plan(branch["branch_of"]) if branch else None
     st = next((x for x in W.history(branch["id"])["steps"] if x["id"] == sid), None) if branch else None
     twice = bool(asked) and any(x["adopted"]["step"] == sid for x in W.adopted_from(asked["id"], branch["id"]))
-    checks = [{"check": "a branch of a plan of yours", "ok": bool(branch and asked) and asked.get("owner") == who and branch.get("owner") == who,
-               "says": f"{branch['name']}, a branch of {asked['name']}" if branch and asked else "no branch of a plan of yours"},
+    mine = bool(branch and asked) and branch.get("owner") == who and W.may_open(who, asked)
+    checks = [{"check": "a branch of a plan of yours", "ok": mine,          # the plan swapped out by a colleague is theirs now (#445 (g))
+               "says": f"{branch['name']}, a branch of {asked['name']}" if mine else
+               f"{asked['name']} is a scenario of {asked['owner']}'s now — fork the branch as a scenario of your own" if branch and asked and branch.get("owner") == who
+               else "no branch of a plan of yours"},
               {"check": "its question open", "ok": bool(question) and question.get("stands") == "open",
                "says": "open" if question and question.get("stands") == "open" else "a step is adopted while its question is open"},
               {"check": "a step of the branch", "ok": bool(st), "says": W.said(st) if st else "no such step in the branch"},

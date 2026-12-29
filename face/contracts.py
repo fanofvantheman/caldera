@@ -333,7 +333,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             held.setdefault(r["input_code"], []).append(r["plant_code"])
         # the positions: the person's own materials plan where they keep one, else the IBP plan standing (#334 (k))
         mine = purchasing_plan.plan(c.get("purchasing"))
-        if not mine or mine["owner"] != who:
+        if not purchasing_plan.may_open(who, mine):
             mine = next(iter(purchasing_plan.plans(who)), None)
         absent: set = set()
         if mine:

@@ -95,8 +95,8 @@ def ask(who: str, asked: dict | None, words: str) -> tuple[list[dict], str | Non
     a = offered(who)
     words = " ".join((words or "").split())
     checks = [{"check": "an agent offered", "ok": bool(a), "says": a["name"] if a else "no agent shares a role of yours with a model or a script to answer"},
-              {"check": "a plan of yours", "ok": bool(asked) and asked.get("owner") == who and not asked.get("branch_of"),
-               "says": asked["name"] if asked and asked.get("owner") == who and not asked.get("branch_of") else "an agent is invoked on a plan of your own"},
+              {"check": "a plan of yours", "ok": W.may_open(who, asked) and not asked.get("branch_of"),       # a role's My plan, by any holder (#445 (g))
+               "says": asked["name"] if W.may_open(who, asked) and not asked.get("branch_of") else "an agent is invoked on a plan of your own"},
               {"check": "a question", "ok": bool(words), "says": words or "an ask says what you want answered"},
               {"check": "one run at a time", "ok": not RUNS.running(who), "says": "nothing of yours is being answered" if not RUNS.running(who)
                else "a question of yours is being answered — stop it, or wait for it to end"}]
