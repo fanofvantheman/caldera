@@ -206,7 +206,7 @@ def points(r: dict) -> dict:
     the last two where there is one. {key: (state or None, words)}."""
     from . import history as H
     own = W.plan(r["plan"]) if r.get("own_there") else None
-    out = {"asked": (r.get("point"), "before you asked")}
+    out = {"asked": (r.get("point"), "before you asked" if r.get("point") else "your plan as it stands")}
     if own and W.history(own["id"]).get("chain"):
         c = W.chain(own["id"], own)
         head = c.st.ref(c.head)
@@ -257,7 +257,7 @@ def table(r: dict, material: str, plant: str, measure: str, about: tuple, demand
                 "against": (m_ - base_money) if m_ is not None and base_money is not None else None,
                 "n_left": 0, "n_owners": 0, "n_rows": len(diff(p_, base_p)) if p_ is not base_p else 0, "n_steps": 0, "in_step": None, "branch": None}
     if own:                                             # Before you asked, then My plan as it stands, a row of its own (#444 (j))
-        rows.append(plain(asked_p, "Before you asked", "asked"))
+        rows.append(plain(asked_p, "Before you asked" if r.get("point") else "My plan as it stands", "asked"))      # a question asked before points were kept reads as it did (#444 (m))
         if r.get("point"):
             rows.append(plain(own, "My plan as it stands", "now"))
     lines_by: dict = {}                                 # a response is known by its branch, not its name (#439 (g))

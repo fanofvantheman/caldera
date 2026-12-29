@@ -831,6 +831,8 @@ def go(pid: str, to: str, who: str) -> tuple[bool, str]:
         return False, f"{p['name']} is a branch the agent made — it is read, not typed in"
     at = ensure(pid)
     c = chain(pid, p)
+    if to == "@root":                                  # where the History of a plan kept before the chain begins
+        to = history(pid).get("root") or ""
     to = _resolve(pid, to)
     why = H.refusal(c, to) if to else None
     if why:
@@ -914,6 +916,79 @@ def as_at(p: dict, sid: str | None) -> dict:
     except OSError:                                    # written by another first: theirs is the same state
         shutil.rmtree(tmp, ignore_errors=True)
     return json.loads(done.read_text())
+
+
+def graph_at(pid: str, code: str, version: str, sid: str | None = None) -> str | None:
+    """The graph's state of an IBP plan as a state of this plan names it (#444 (g)) — the plan's head where no state is given;
+    where the state names none, the graph's state the plan was first seen with there (the old name's), or None."""
+    from . import history as H
+    st = H.store()
+    c = chain(pid)
+    sid = sid or st.ref(c.head)
+    k = graph_key(code, version)
+    if sid and k in st.facts(sid):
+        rows = st.rows(sid, k)
+        return rows[0][1] if rows else None
+    return st.ref(f"plans/{pid}/graph/{_safe_ref(code)}/{_safe_ref(version)}")
+
+
+def _safe_ref(x) -> str:
+    return re.sub(r"[^A-Za-z0-9@._-]+", "_", str(x or "none"))[:120] or "none"
+
+
+def graph_step(pid: str, code: str, version: str, gname: str, gsid: str, was: str | None, who: str, says: str) -> None:
+    """A move made on the graph with this plan presenting, a step on the plan's chain (#444 (g)): the graph's state as now,
+    held in the plan's state as one fact that names it. The graph's state the plan was seen with before its first such step
+    is kept as that fact's first value."""
+    from . import history as H
+    st = H.store()
+    at = ensure(pid)
+    if not at:
+        return
+    k = graph_key(code, version)
+    first = f"plans/{pid}/graph/{_safe_ref(code)}/{_safe_ref(version)}"
+    if k not in st.facts(at) and was and not st.ref(first):
+        st.move(first, was, None, who, "first")
+    rec = _record(who, "graph", says)
+    rec["graph"] = {k: [[gname, gsid]]}
+    _commit(pid, rec)
+
+
+def hist_view(p: dict, base: dict) -> dict:
+    """A plan's chain as the shared script draws it (#444 (a)); a plan whose chain is not made yet, from its old History, with
+    nothing written (#444 (m))."""
+    from . import history as H
+    h = history(p["id"])
+    if h.get("chain"):
+        return H.hist(chain(p["id"], p), h["head"], dict(base, root=h.get("root")))
+    steps = [{"id": x["id"], "say": said(x), "at": x["at"], "who": x.get("who") or "", "here": i == 0, "ahead": False, "record": False, "tags": []}
+             for i, x in enumerate(reversed(h["steps"]))]
+    steps.append({"id": "@root", "say": ROOT_SAY, "at": h.get("began") or p.get("made_at") or "", "who": "", "here": not steps, "ahead": False, "record": False, "first": True, "tags": []})
+    return {"steps": steps, "refs": [], "lines": [], "ref": dict(base), "base": base, "closed": None, "kept": None}
+
+
+def points_of(p: dict) -> list[tuple[str, str, str]]:
+    """The points of a plan's History another page may compare with (#444 (j)): the reference point in force, the last push and
+    each earlier reference point — and for a branch the plan before its question was asked. (key, words, state). Read only: a
+    plan whose chain is not made yet has none."""
+    from . import history as H
+    out = []
+    if p.get("branch_of") and p.get("point"):
+        out.append(("point:asked", "before you asked", p["point"]))
+        return out
+    c = chain(p["id"], p)
+    head = c.st.ref(c.head)
+    if not head:
+        return out
+    tg = H.tags(c)
+    ref = H.reference(c, head, {"kind": "none"}, tg)
+    if ref.get("kind") == "ref":
+        out.append(("point:ref", f"vs reference point — {ref['name']}", ref["id"]))
+    last = c.st.ref(c.closed)
+    if last:
+        out.append(("point:push", "vs last push", last))
+    out += [(f"point:tag:{t['tag']}", f"reference point — {t['name']}", t["id"]) for t in tg if t["id"] != ref.get("id")]
+    return out
 
 
 # ── plans ────────────────────────────────────────────────────────────────────────────────────────────────────────────────

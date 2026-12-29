@@ -385,7 +385,7 @@ function controls(){
   // History, drawn by the one script both pages load (face/history.py, /history.js): the bar that says where you stand, and the chain
   const H = D.hist, out = OPEN === "history" ? (D.calcs || []).filter(k => sinceOf(k).length > 0).length : 0;
   const HC = window.HistoryChain.draw(H, {naming: NAMING, fold: FOLD, against: AGAINST, kept: KEPT, base: "Main plan", baseLower: "the main plan",
-    note: out ? out + " figure" + (out === 1 ? " is" : "s are") + " out of step with your plan. Recalculate first, or a reference point set now keeps " + (out === 1 ? "it as it is" : "them as they are") + "." : ""});
+    note: (H && H.graph_note ? H.graph_note + " " : "") + (out ? out + " figure" + (out === 1 ? " is" : "s are") + " out of step with your plan. Recalculate first, or a reference point set now keeps " + (out === 1 ? "it as it is" : "them as they are") + "." : "")});
   AGAINST = HC.against; CMPNAME = HC.cmpname; h += HC.look;
   if (H && ((H.steps || []).length || (H.lines || []).length)){ const n = HC.n, i = HC.i;
     if (NAMING && !(H.steps || []).some(x => x.id === NAMING)) NAMING = null;
@@ -2308,6 +2308,29 @@ def _derive(sc: dict, mv: dict, pers: list[str]) -> dict:
     return dict(_flow_live(list(agg.values()), pers, hit["plants"], inp["kinds"], hit.get("cap")), **{k: v for k, v in _dside(hit, pers).items() if k != "baseline"})
 
 
+WORDS_OF = {"move": "A change on the graph", "pull": "Pulled from the main plan", "revert": "Reset to the main plan's", "recalc": "Recalculated"}
+
+
+def _plan_hist(mp: dict, code: str, version: str, committed: str) -> dict:
+    """A materials plan presenting shows that plan's chain (#444 (g)): its steps, reference points and lines, the same as on My
+    plans. Read only: a plan whose chain is not made yet shows its old History, and nothing is written."""
+    from . import purchasing_plan as W
+    h = W.hist_view(mp, {"kind": "main", "id": committed, "at": "", "say": "Main plan"})
+    h["graph_note"] = "History here is this plan's, the same as on My plan: the graph's own steps before it took this plan's begin at its first step here."
+    return h
+
+
+def _as_graph(pt: dict | None, mp: dict | None, code: str, version: str, committed: str) -> dict | None:
+    """A point of a materials plan's chain read as the graph's state it names (#444 (g)), for the graph's comparisons."""
+    if not pt or not mp or pt.get("kind") == "main":
+        return pt
+    from . import purchasing_plan as W
+    try:
+        return dict(pt, id=W.graph_at(mp["id"], code, version, pt["id"]) or committed)
+    except (KeyError, ValueError):
+        return dict(pt, id=committed)
+
+
 def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     from . import history as _H
     _H.register(bp)                               # the one script History is drawn by, here and on My plans
@@ -2432,8 +2455,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 name, at, committed = None, None, _committed(code, version)
             else:
                 name, at, committed = _own(code, version, sp, body.get("state"), body.get("from"), by=who)
-            cur = sid = at or committed
             from . import history as H
+            from . import purchasing_plan as W
+            mp = pres["plan"] if pres["kind"] == "plan" else None      # a materials plan presenting: its one History is the graph's here (#444 (g))
+            if mp and act not in ("none", "arrive", "reset"):
+                gs = W.graph_at(mp["id"], code, version)
+                if gs and gs != (at or committed) and st.ref(name) != gs:      # the plan stood back on its own page: the graph stands with it
+                    st.move(name, gs, st.ref(name), who, "go")
+                    at = gs
+            cur = sid = at or committed
             ch = _chain(st, code, version, sp, name) if sp is not None else None
             moved_already = False
             lab = {n["key"]: n["label"] for n in NODES}
@@ -2519,6 +2549,17 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             elif act == "revert" and (item in FI.ITEMS or item == "all"):
                 sid = st.revert(sid, FI.keys_of(st, sid, tuple(k for i, ks in FI.ITEMS.items() if item in (i, "all") for k in ks)), who)
                 say = f"Reset {lab.get(item, 'everything')} to the main plan's"
+            elif act == "go" and mp:                  # a step of the plan's chain: its files, and the graph's state it names
+                ok, why = W.go(mp["id"], str(body.get("id") or ""), who)
+                if not ok:
+                    return jsonify({"conflict": why}), 409
+                gs = W.graph_at(mp["id"], code, version) or committed
+                if gs != cur:
+                    st.move(name, gs, cur, who, "go")
+                sid = gs
+                moved_already = True
+            elif act == "mark" and mp:
+                W.set_point(mp["id"], str(body.get("at") or "") or None, str(body.get("name") or ""), str(body.get("id") or ""), who)
             elif act == "go" and sp is not None and H.where(ch, str(body.get("id") or ""), cur):      # back to a step, forward again, or to the end of a line
                 sid = H.go(ch, str(body.get("id")), cur, who) or cur
                 moved_already = True
@@ -2536,16 +2577,21 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 kept = H.advance(ch, sid, at, who, f"{act}|{say}" if say else str(act)) if act in ("move", "pull", "revert", "recalc") else None
                 if act not in ("move", "pull", "revert", "recalc"):
                     st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
+                if mp and act in ("move", "pull", "revert", "recalc"):      # the move a step on the plan's chain, naming the graph's state (#444 (g))
+                    W.graph_step(mp["id"], code, version, name, sid, cur, who, say or WORDS_OF.get(act, act))
+                    kept = None
             if sp is None:
                 return jsonify(dict(_reading(sid, committed, pers), hist=None, prop=None, cmpat=None))
-            out = dict(_reading(sid, committed, pers), hist=_hist(st, code, version, sp, body.get("state"), name, sid, committed, kept))
+            hist = _plan_hist(mp, code, version, committed) if mp else _hist(st, code, version, sp, body.get("state"), name, sid, committed, kept)
+            out = dict(_reading(sid, committed, pers), hist=hist)
             out["prop"] = _prop(st, sid)
 
             def against(ag):
                 """The state a choice on the History chain names: the main plan, the named point in force, a named point, a line, a version."""
                 tg = next((t for t in out["hist"]["refs"] if "tag:" + t["tag"] == ag), None)
                 ln = next((x for x in out["hist"]["lines"] if "line:" + x["id"] == ag), None)
-                return {"kind": "main", "id": committed, "at": ""} if ag == "main" else out["hist"]["ref"] if ag == "ref" else dict(tg, kind="ref") if tg else {"kind": "line", "id": ln["id"], "at": ""} if ln else {"kind": "version", "id": st.ref(_mine_name(code, version, sp, ag)) or committed, "at": "", "version": ag}
+                got = {"kind": "main", "id": committed, "at": ""} if ag == "main" else out["hist"]["ref"] if ag == "ref" else dict(tg, kind="ref") if tg else {"kind": "line", "id": ln["id"], "at": ""} if ln else {"kind": "version", "id": st.ref(_mine_name(code, version, sp, ag)) or committed, "at": "", "version": ag}
+                return _as_graph(got, mp, code, version, committed)
             out["cmpat"] = _cmp_at(st, against(str(body.get("cmp") or "ref")), pers)
             if body.get("since"):
                 ag = str(body.get("since"))
@@ -2784,8 +2830,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 else:
                     _, at, committed = _own(pcode, version, sp, hstate, by=who_fn())
                 own = _reading(at or committed, committed, pers)
-                if sp is not None:
+                if sp is not None and pres["kind"] == "plan":      # a materials plan presenting: its chain, and the graph's state its head names (#444 (g))
+                    gs = W.graph_at(mplan["id"], pcode, version)
+                    if gs and gs != at:
+                        at = gs
+                        own = _reading(at, committed, pers)
+                    hist = _plan_hist(mplan, pcode, version, committed)
+                elif sp is not None:
                     hist = _hist(_store(), pcode, version, sp, hstate, _mine_name(pcode, version, sp, hstate), at or committed, committed)
+                if sp is not None:
                     moved = bool(at) and _moved_production(_store(), at, committed)
                 for k, x in own.items():          # the demand side keeps what it is named and valued by; its figures are the state's
                     if k in live and x:
@@ -2795,7 +2848,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                             live[k] = x
             if target and "network" in live:          # what the inventory is compared with travels with it; the reference's is the person's
                 live["network"] = dict(live["network"], cmp={"target": target})
-            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist, "prop": _prop(_store(), at or committed) if pers and sp else None, "hasprop": bool(pers), "cmpat": _cmp_at(_store(), hist.get("ref"), pers) if hist else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
+            d = {"mv": own.get("mv") or {"demand": {}, "service": {}}, "own": own.get("own") or {}, "calc": own.get("calc") or {}, "hist": hist, "prop": _prop(_store(), at or committed) if pers and sp else None, "hasprop": bool(pers), "cmpat": _cmp_at(_store(), _as_graph(hist.get("ref"), mplan if pres["kind"] == "plan" else None, pcode, version, committed), pers) if hist else None, "calcs": list(__import__("facts.inputs", fromlist=["CALC"]).CALC),
                  "demo": {"name": _demo()["name"], "arrivals": [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "object": str(a.get("object") or ""), "kind": str((a.get("change") or {}).get("kind") or "")} for a in _demo()["arrivals"] if not a.get("waiting")]}, "sstate": (mine or {}).get("cur") or "base", "mine": mine, "moves": moves, "live": live, "pallets": pallets, "storage": storage, "products": products, "cpi": [cpi.get(x, 0.0) for x in members[0]["periods"]] if members else [], "periods": members[0]["periods"], "nodes": [dict(n, pals=rpals, palsdim="location") if n["key"] == "g_routing" and rpals else n for n in NODES], "links": LINKS, "procs": PROCESSES, "actions": ACTIONS, "members": members} if members else None
             # the objects that have a screen of their own, and where it is — on the same plan the graph is open on: the person's
             # newest material plan holding consumption copied from this IBP plan, compared with what stands in it (ambiguity #317)

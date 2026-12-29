@@ -228,6 +228,16 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 return None, "", ""
             rows = [r for r in W.balance(o) if r["input_code"] == mat and r["plant_code"] == plant]
             return {r["period"]: r for r in rows}, o["name"], ""
+        if against.startswith("point:"):                 # a point of the plan's own History (#444 (j)): the plan as it stood there
+            pt = next((x for x in W.points_of(p) if x[0] == against), None)
+            if not pt:
+                return None, "", ""
+            base = W.plan(p["branch_of"]) if pt[0] == "point:asked" else p
+            o = W.as_at(base, pt[2]) if base else None
+            if not o:
+                return None, "", ""
+            rows = [r for r in W.balance(o) if r["input_code"] == mat and r["plant_code"] == plant]
+            return {r["period"]: r for r in rows}, pt[1], ""
         if against == "stands":
             c = W.reads_of(p)["consumption"].get(plant)
             if not c:
@@ -686,7 +696,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         # a plan's branches are offered as plans are (#430 (b)); a branch is compared with the plan it was asked on and its siblings
         root = p.get("branch_of") or p["id"]
         againsts = [(f"plan:{o['id']}", o["name"]) for o in W.plans(who) if o["id"] != p["id"]] + \
-                   [(f"plan:{b['id']}", f"{b['name']} — a branch") for b in W.branches_of(root) if b["id"] != p["id"]] + [("stands", "What stands in the main plan this plan reads")]
+                   [(f"plan:{b['id']}", f"{b['name']} — a branch") for b in W.branches_of(root) if b["id"] != p["id"]] + [("stands", "What stands in the main plan this plan reads")] + \
+                   [(k, l) for k, l, _ in W.points_of(p)]
         made_here = any(b["output_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
         takes_here = any(b["input_code"] == mat and b["plant_code"] == plant for b in W.structures(p, "dims.ref_making_bill"))
         mine_req = {r["period"]: r for r in W.planned(p["id"]) if r["plant_code"] == plant and r["input_code"] == mat} if W.keeps_requirement(p, plant) else {}
