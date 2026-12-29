@@ -83,7 +83,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=2.8" },
-    { name = "chassis", extras = ["agent"], path = "99_core_clones/chassis-0.27.0-py3-none-any.whl" },
+    { name = "chassis", extras = ["agent"], path = "99_core_clones/chassis-0.28.0-py3-none-any.whl" },
     { name = "coa-map", path = "99_core_clones/coa_map-0.5.0-py3-none-any.whl" },
     { name = "dlt", extras = ["duckdb"] },
     { name = "duckdb" },
@@ -233,14 +233,14 @@ wheels = [
 
 [[package]]
 name = "chassis"
-version = "0.27.0"
-source = { path = "99_core_clones/chassis-0.27.0-py3-none-any.whl" }
+version = "0.28.0"
+source = { path = "99_core_clones/chassis-0.28.0-py3-none-any.whl" }
 dependencies = [
     { name = "duckdb" },
     { name = "flask" },
 ]
 wheels = [
-    { filename = "chassis-0.27.0-py3-none-any.whl", hash = "sha256:a888ebdf2c6e2805e667dc7c00430ba0344b6e9f216d946185dd467f81e947b0" },
+    { filename = "chassis-0.28.0-py3-none-any.whl", hash = "sha256:06cd1baae8f788ab83c2f8227cc246aa06560a9d8c7233e64836891032700d44" },
 ]
 
 [package.optional-dependencies]

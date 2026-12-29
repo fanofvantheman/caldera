@@ -138,7 +138,8 @@ PLAN = {
     "reg_cost_pool_rule": (),
     "reg_profit_definition": (),                                     # the definitions of profit and the one steered by (ambiguity #425)
     "reg_response_guide": ("position",),                             # the business's guide for a response (ambiguity #440 (b))
-    "reg_agent": ("most_responses", "most_acts", "most_minutes", "most_cost", "price_in_per_million", "price_out_per_million", "demand_share"),   # the agents and what answers for each (ambiguity #426 (a), #434 (a))
+    "reg_agent": ("most_responses", "most_acts", "most_minutes", "most_cost", "price_in_per_million", "price_out_per_million", "demand_share",
+                  "price_cache_write_per_million", "price_cache_read_per_million"),   # the agents and what answers for each (ambiguity #426 (a), #434 (a))
     "reg_agent_setting": (),                                         # what an agent may do on each act (ambiguity #426 (c))
     "reg_purchase_act": (),
     "reg_unit_cost_act": ("per_case",),

@@ -66,7 +66,14 @@ def agents() -> list[dict]:
 def ceiling_of(row: dict) -> dict:
     return {"responses": int(row.get("most_responses") or 0), "acts": int(row.get("most_acts") or 0), "minutes": float(row.get("most_minutes") or 0),
             "cost": float(row.get("most_cost") or 0), "currency": row.get("cost_currency") or "", "price_in": float(row.get("price_in_per_million") or 0),
-            "price_out": float(row.get("price_out_per_million") or 0), "effort": row.get("effort") or "", "may_fall_back": bool(row.get("may_fall_back"))}
+            "price_out": float(row.get("price_out_per_million") or 0), "effort": row.get("effort") or "", "may_fall_back": bool(row.get("may_fall_back")),
+            "cache": bool(row.get("cache")), "price_cache_write": _price(row.get("price_cache_write_per_million")),
+            "price_cache_read": _price(row.get("price_cache_read_per_million"))}
+
+
+def _price(x) -> float | None:
+    """A price on the register, or None where it gives none — the loop then counts at the input price."""
+    return None if x is None or x == "" else float(x)
 
 
 def offered(who: str) -> dict | None:
@@ -180,8 +187,9 @@ def _model_run(stop_set: threading.Event, a: dict, who: str, asked: dict, words:
             client = anthropic.Anthropic()                     # the sign-in on the machine; no key is held by the build
         loop = Loop(client, model=a["model"], effort=c["effort"], system=agent_ops.instructions(c),
                     opening=agent_ops.opening(words, asked), operations=work.operations(),
-                    ceiling=Ceiling(minutes=c["minutes"], cost=c["cost"], price_in=c["price_in"], price_out=c["price_out"]),
-                    fallback=FALLBACK_BETA if c["may_fall_back"] else None, stop=stop_set,
+                    ceiling=Ceiling(minutes=c["minutes"], cost=c["cost"], price_in=c["price_in"], price_out=c["price_out"],
+                                    price_cache_write=c.get("price_cache_write"), price_cache_read=c.get("price_cache_read")),
+                    fallback=FALLBACK_BETA if c["may_fall_back"] else None, cache=bool(c.get("cache")), stop=stop_set,
                     on_call=lambda call: questions.note(run_id, call=call))
         work.loop = loop
         ending = loop.run()

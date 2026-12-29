@@ -11,7 +11,7 @@ The wheel sits beside this file and is declared in `pyproject.toml`:
 dependencies = ["chassis[agent]", "anthropic>=2.8", ...]     # the agent extra only where a model answers
 
 [tool.uv.sources]
-chassis = { path = "99_core_clones/chassis-0.27.0-py3-none-any.whl" }
+chassis = { path = "99_core_clones/chassis-0.28.0-py3-none-any.whl" }
 ```
 
 `uv sync` installs it. A new wheel version: replace the file, bump the path, `uv lock && uv sync`.
