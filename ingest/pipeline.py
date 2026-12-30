@@ -141,6 +141,7 @@ PLAN = {
     "reg_agent": ("most_responses", "most_acts", "most_minutes", "most_cost", "price_in_per_million", "price_out_per_million", "demand_share",
                   "price_cache_write_per_million", "price_cache_read_per_million"),   # the agents and what answers for each (ambiguity #426 (a), #434 (a))
     "reg_agent_setting": (),                                         # what an agent may do on each act (ambiguity #426 (c))
+    "reg_the_day": (),                                               # the day it is in the world: the world's, a story's or a showing's (ambiguity #451 (a))
     "reg_purchase_act": (),
     "reg_unit_cost_act": ("per_case",),
     "reg_sourcing": ("share",),
@@ -209,6 +210,7 @@ READ_BY = {
     "reg_response_guide": ("dims.response_guide",),
     "reg_agent": ("dims.agent",),
     "reg_agent_setting": ("dims.agent_setting",),
+    "reg_the_day": ("dims.the_day",),
     "reg_purchase_act": ("plan.purchase_act", "plan.purchase_published", "plan.purchase_published_version", "plan.transfer_act", "plan.transfer_published",
                          "plan.transfer_freight"),
     "reg_unit_cost_act": ("plan.unit_cost_act",),

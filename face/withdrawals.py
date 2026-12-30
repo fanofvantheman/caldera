@@ -23,6 +23,7 @@ from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
 from . import finance_live
+from . import reads as _day_of
 from . import schedule as S
 from . import reviews
 from .words import said
@@ -62,7 +63,7 @@ HISTORY = """<h1>Change history<small>{{ version|plan }} · every act on the pla
 
 
 def _shown_at(a) -> str:
-    return str(a or "")[:16].replace("T", " ")
+    return _day_of.shown(a)
 
 
 def _n(x, d=0) -> str:
@@ -189,7 +190,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, entries_landing, 
         elif placed and grid == "demand":
             layer = int(acts[0]["what"].split(" ")[1])
             entries_landing.place([{"entry_id": f"LW-F-{stamp}", "action": "withdraw", "withdraws": subject, "version_id": version, "layer_no": layer,
-                                    "entered_by": who, "entered_on": dt.date.today().isoformat(), "reason_code": "", "effect_type": "primary",
+                                    "entered_by": who, "entered_on": _day_of.the_day().isoformat(), "reason_code": "", "effect_type": "primary",
                                     "scope_material": "", "scope_customer": "", "period_from": "", "period_to": "", "value_kind": "cases", "value": 0,
                                     "spread_rule": "baseline_shape", "note": reason}], who)
         if placed and grid in ("finance", "schedule"):

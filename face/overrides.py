@@ -33,6 +33,7 @@ from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
 from .words import said
+from . import reads                  # a stamp shown through reads.shown (ambiguity #451 (e))
 
 SETTING_VERB = "version.name"
 RUN_VERB = "run.plan"
@@ -234,7 +235,7 @@ def offer(src: dict, dst: dict, kind: str) -> list[dict]:
             out.append({"id": f"{p['point']}|{r[rd['id']]}", "point": p["point"], "point_name": p["point_name"], "stage": p["stage"], "verb": p["verb"],
                         "kind": p["kind"], "register": p["register"], "act_id": r[rd["id"]], "cell": dict(zip(p["cells"], key)),
                         "figures": {v: _shown(r.get(v)) for v in p["values"]},
-                        "by": r.get("_by"), "at": str(r.get("_at") or "")[:16].replace("T", " "), "reason": r.get("_why"),
+                        "by": r.get("_by"), "at": reads.shown(r.get("_at")), "reason": r.get("_why"),
                         "held": ({v: _shown(h.get(v)) for v in p["values"]} | {"by": h.get("_by"), "reason": h.get("_why"), "act_id": h.get(rd["id"])}) if h else None,
                         "now": now.get(key) or {}, "status": status, "row": r})
     return out

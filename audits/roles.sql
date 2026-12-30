@@ -42,3 +42,9 @@ SELECT role_code, action FROM @this_model WHERE action NOT IN (SELECT verb::TEXT
 AUDIT (name verb_class_vocabulary);
 /* blocking: a right is one of five classes */
 SELECT verb, right_class FROM @this_model WHERE right_class NOT IN ('enter', 'maintain', 'decide', 'read', 'run');
+
+AUDIT (name the_day_one);
+/* blocking: the plan's world stands at no day, or at one that is not a date — nothing falls back to the machine's (ambiguity #451 (c)) */
+SELECT 'no day is supplied' AS what WHERE NOT EXISTS (SELECT 1 FROM @this_model)
+UNION ALL
+SELECT 'not a date: ' || day_as_supplied FROM @this_model WHERE day IS NULL;

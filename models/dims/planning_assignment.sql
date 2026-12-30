@@ -12,7 +12,7 @@ WITH acts AS (
 ),
 latest AS (SELECT * FROM acts QUALIFY ROW_NUMBER() OVER (PARTITION BY person, role_no ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1)
 SELECT l.person, l.role_no, l.valid_from, l.valid_to, l.plan, l.set_by, l.set_on,
-       (l.valid_from IS NULL OR l.valid_from <= CURRENT_DATE) AND (l.valid_to IS NULL OR l.valid_to >= CURRENT_DATE) AS live,
+       (l.valid_from IS NULL OR l.valid_from <= (SELECT day FROM dims.the_day)) AND (l.valid_to IS NULL OR l.valid_to >= (SELECT day FROM dims.the_day)) AS live,   -- the day it is (ambiguity #451 (b))
        l.plan IS NULL OR l.plan IN (SELECT pp.plan FROM dims.ref_process_plan pp JOIN dims.planning_role r ON r.role_no = l.role_no
                                     WHERE pp.process = r.process) AS plan_known
 FROM latest l

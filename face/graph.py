@@ -2164,7 +2164,7 @@ def _crop_update(version: str | None, a: dict, by: str) -> None:
             str(ch.get("region") or ""), str(ch.get("material") or ""), str(ch.get("material") or ""))
     at = dt.datetime.now()
     purchasing_plan.ESTIMATES.place([{"act_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}-{i:03d}", "element_code": e["element_code"],
-                                      "recorded_on": at.date().isoformat(), "quantity": float(e["contracted_quantity"] or 0.0) * float(ch["pct"]) / 100.0,
+                                      "recorded_on": reads.the_day().isoformat(), "quantity": float(e["contracted_quantity"] or 0.0) * float(ch["pct"]) / 100.0,
                                       "shift_periods": int(ch.get("shift") or 0), "reason": str(a.get("label") or a["key"]), "entered_by": by,
                                       "entered_at": at.isoformat(timespec="seconds")} for i, e in enumerate(els, start=1)], by)
 
@@ -2202,7 +2202,7 @@ def _order_seen(a: dict, by: str) -> None:
              "quantity": ch.get("quantity"), "ordered_on": ch.get("ordered_on"), "due_date": ch.get("due"), "delivered_on": ch.get("delivered_on"),
              "delivered_quantity": ch.get("delivered_quantity"), "request_ref": ch.get("request")}
     row.update({k: v for k, v in given.items() if v is not None})
-    row.update({"order_no": order, "line_no": line, "seen_on": at.date().isoformat(), "ordered_on": row.get("ordered_on") or at.date().isoformat()})
+    row.update({"order_no": order, "line_no": line, "seen_on": reads.the_day().isoformat(), "ordered_on": row.get("ordered_on") or reads.the_day().isoformat()})
     purchasing_plan.SEEN.place([{"act_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}", **row}], by)
 
 
@@ -2878,7 +2878,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if mplan and bal and moved:
                 taken = [c.get("taken_at") or "" for c in W.reads_of(mplan)["consumption"].values() if c and c.get("source") == version]
                 import datetime as _dt
-                when = _dt.datetime.fromisoformat(max(taken)).strftime("%-d %b") if any(taken) else "an earlier date"
+                when = reads.shown_at(_dt.datetime.fromisoformat(max(taken))).strftime("%-d %b") if any(taken) else "an earlier date"
                 d["reqmark"] = f"requirements as copied on {when}; your production has moved since"
             # everyone has the way through (ambiguity #318): to the plan presenting — a material plan of the person's, beside what
             # stands in the IBP plan; otherwise what stands in the IBP plan, read only (#339)

@@ -124,8 +124,8 @@ def may_write(who: str, p: dict, c: dict) -> bool:
 BOX = """{% if rp %}<div class="card rp-box" id="commentary"><b title="A review page is this screen at one {{ rp.p.cut_level }}{% if rp.p.condition_fact %} where {{ rp.condition }}{% endif %}, in the {{ rp.p.review_name|lower }}. Its commentary is written here and pushed as any fact.">{{ rp.p.page_label }}</b>
 <span class="small muted">· {{ rp.c.member_name }} · {{ rp.p.review_name }} · written by {{ rp.c.role_name or 'nobody yet' }}</span>
 {% if rp.may and not rp.shut %}<form method="post" action="{{ url_for('plan.review_page_commentary') }}" style="margin-top:.5rem"><input type="hidden" name="page" value="{{ rp.p.page }}"><input type="hidden" name="member" value="{{ rp.c.member }}"><input type="hidden" name="back" value="{{ rp.back }}">
-<textarea name="words" rows="3" style="width:100%">{{ rp.words or '' }}</textarea><div class="actions"><button class="primary">Save and push</button> <span class="small muted">the save is its push{% if rp.at %} · last by {{ rp.by }}, {{ rp.at[:16]|replace('T', ' ') }}{% endif %}</span></div></form>
-{% elif rp.words %}<p style="margin:.5rem 0 0">{{ rp.words }}</p><p class="small muted">{{ rp.by }}, {{ rp.at[:16]|replace('T', ' ') }}{% if rp.shut %} · {{ rp.shut }}{% endif %}</p>
+<textarea name="words" rows="3" style="width:100%">{{ rp.words or '' }}</textarea><div class="actions"><button class="primary">Save and push</button> <span class="small muted">the save is its push{% if rp.at %} · last by {{ rp.by }}, {{ rp.at|shown }}{% endif %}</span></div></form>
+{% elif rp.words %}<p style="margin:.5rem 0 0">{{ rp.words }}</p><p class="small muted">{{ rp.by }}, {{ rp.at|shown }}{% if rp.shut %} · {{ rp.shut }}{% endif %}</p>
 {% else %}<p class="small muted" style="margin:.5rem 0 0">No commentary yet{% if rp.shut %} · {{ rp.shut }}{% endif %}.</p>{% endif %}</div>{% endif %}"""
 
 

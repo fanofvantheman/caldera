@@ -51,7 +51,8 @@ def _now() -> str:
 
 
 def when(x) -> str:
-    return str(x or "")[:16].replace("T", " ")
+    from . import reads
+    return reads.shown(x)
 
 
 def acts(version: str) -> list[dict]:

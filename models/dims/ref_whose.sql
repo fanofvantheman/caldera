@@ -31,6 +31,7 @@ SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('chart_of_accounts', 'The chart of accounts', 'Dimensions', 'business', 'loaded', NULL, 'dims.dim_gl_account', 'The company''s own GL accounts, each arriving with the cost family it belongs to.'),
   ('cost_centres', 'The plan''s own cost centres', 'Dimensions', 'business', 'supplied', NULL, 'dims.dim_cost_centre;dims.dim_organisation_hierarchy', 'One set of cost centres over every company''s ledger, with the functions above them.'),
   ('calendar', 'The trading calendar', 'Dimensions', 'business', 'supplied', NULL, 'dims.dim_period;dims.dim_week', 'The weeks and periods the business trades by, and which period is open.'),
+  ('the_day', 'The day it is', 'Dimensions', 'business', 'supplied', NULL, 'dims.the_day', 'The one day the plan is worked on: who holds a role, what has arrived, what is late and what is due are read from it, never from the clock.'),
   ('promo_group', 'A promotion group', 'Dimensions', 'business', 'supplied', NULL, 'dims.ref_promo_group', 'A set of materials promoted together, that a promotion names in place of each.'),
   -- Facts: what a figure means, and how it is held
   ('fact', 'A fact', 'Facts', 'model', NULL, NULL, 'dims.ref_fact;dims.ref_fact_retired;dims.ref_fact_figure', 'A figure or a decision the plan has: what it means, its unit, and where its figures are held. A new one is a capability asked for.'),

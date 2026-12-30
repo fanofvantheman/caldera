@@ -33,6 +33,7 @@ from chassis.warehouse import Busy
 from flask import jsonify, redirect, request, url_for
 
 from . import figures, session as _session, steady_q as q
+from . import reads as _day_of
 from .words import dim, said
 
 VERB = "register.roles.maintain"
@@ -190,7 +191,7 @@ P_ASG = FLOW + """{{ flow('assignments') }}<div class="make"><div>
 <label class="field small" title="Who fills the role in one plan; left at every plan, in each plan the process keeps">Plan <select name="plan"><option value="">every plan</option>{% for p in plans %}<option value="{{ p.plan }}">{{ p.plan_name }}</option>{% endfor %}</select></label>
 <div class="fields" style="grid-template-columns:1fr 1fr"><label class="field small">From <input type="date" name="valid_from" value="{{ today }}"></label><label class="field small" title="Left empty, the assignment is open-ended">To <input type="date" name="valid_to"></label></div>
 <div class="actions"><button class="primary" onclick="this.textContent='Assigning…'">Assign role</button></div></form>{% else %}<p class="hint">Roles are assigned by {{ holders|join(', ') or 'nobody yet' }}.</p>{% endif %}{{ receipt(last) }}
-</div><div class="stands quiet"><h2>Assignments<span class="count" data-n="asg">{{ rows|length }}</span></h2>{{ ctx(rows|map(attribute='person')|unique|sort) }}
+</div><div class="stands quiet"><h2>Assignments<span class="count" data-n="asg">{{ rows|length }}</span></h2>{{ ctx(rows|map(attribute='person')|unique|sort) }}<p class="small muted">Who holds a role is read as at {{ the_day }}, the day the plan is worked on.</p>
 <style>table.asg th{white-space:normal;vertical-align:bottom}table.asg td{vertical-align:top}table.asg td.says{min-width:16rem}</style><div class="scroll"><table class="asg"><thead><tr><th>Person</th><th>Domain</th><th>Role</th><th>Plan</th><th>From</th><th>To</th><th>Owns</th><th></th></tr></thead><tbody>
 {% for a in rows %}<tr class="{{ 'muted' if not a.live }}" {{ at(a, 'asg') }}><td>{{ a.person }}</td><td class="small{{ ' muted' if not a.domain }}">{{ a.domain_name }}</td><td><span class="small muted">{{ a.role_no }}</span> {{ a.role_name }}{{ pn(a) }}</td><td class="small{{ ' muted' if not a.plan }}">{{ a.plan_name or 'every plan' }}</td><td class="small">{{ a.valid_from or '' }}</td><td class="small{{ ' muted' if not a.valid_to }}">{{ a.valid_to or 'open' }}</td><td class="small says">{{ a.prepares|join('; ') }}</td>
 <td class="acts">{% if may and a.live %}<form class="inline" method="post" action="{{ url_for('plan.planning_assignment_end') }}"><input type="hidden" name="process" value="{{ a.process }}"><input type="hidden" name="person" value="{{ a.person }}"><input type="hidden" name="role_no" value="{{ a.role_no }}"><button class="act" title="It held until yesterday: kept here as history">End</button></form>{% endif %}{% if may %}<form class="inline" method="post" action="{{ url_for('plan.planning_assignment_delete') }}"><input type="hidden" name="process" value="{{ a.process }}"><input type="hidden" name="person" value="{{ a.person }}"><input type="hidden" name="role_no" value="{{ a.role_no }}"><button class="act" title="It should never have been there: it leaves this list">Delete</button></form>{% endif %}</td></tr>{% endfor %}
@@ -305,7 +306,7 @@ def reg_roles() -> list[dict]:
 
 def reg_assignments() -> list[dict]:
     """Every assignment standing — ended ones kept as history, deleted ones (ending before they begin) not."""
-    today, out = dt.date.today(), []
+    today, out = _day_of.the_day(), []
     for r in _latest(ASSIGNMENTS, ("person", "role_no")):
         vf, vt = _day(r.get("valid_from")), _day(r.get("valid_to"))
         if vf and vt and vt < vf:
@@ -762,7 +763,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         def when(a: dict) -> str:
             if a["live"]:
                 return ""
-            return f" (ended {a['valid_to']})" if a["valid_to"] and a["valid_to"] < dt.date.today() else f" (from {a['valid_from']})"
+            return f" (ended {a['valid_to']})" if a["valid_to"] and a["valid_to"] < _day_of.the_day() else f" (from {a['valid_from']})"
         held = [a["person"].split("@")[0] + when(a) for a in s["asg"] if r and a["role_no"] == r["role_no"]]
         checks = [who_may(who),
                   {"check": "a role", "ok": bool(r), "says": f"{r['role_no']} {r['role_name']}" if r else "a role that stands"},
@@ -787,7 +788,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             pname = {p["plan"]: p["plan_name"] for p in _plans(None)}
             for r in rows:
                 r["plan_name"] = pname.get(r.get("plan") or "", r.get("plan") or "")
-            return show(P_ASG, "Assignments", "planning_roles", rows=rows, roles=s["roles"], people=people, today=dt.date.today().isoformat(), plans=plans,
+            return show(P_ASG, "Assignments", "planning_roles", rows=rows, roles=s["roles"], people=people, today=_day_of.the_day().isoformat(), the_day=f"{_day_of.the_day():%A} {_day_of.the_day().day} {_day_of.the_day():%B %Y}", plans=plans,
                         empty=[{**r, "prepares": prepares(r)} for r in every["roles"] if not r["held"]], cover=[r for r in every["roles"] if len(r["held"]) > 1])
         except Busy as e:
             return busy("Assignments", e)
@@ -798,7 +799,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         role = next((r for r in s["roles"] if r["role_no"] == no), None)
         cur = next((a for a in s["asg"] if a["person"] == person and a["role_no"] == no), None)
         known = person in {r["principal"] for r in q("select distinct principal from dims.ctl_role_assignment")}
-        today = dt.date.today()
+        today = _day_of.the_day()
         vf = (cur["valid_from"].isoformat() if cur and cur["valid_from"] else "") if end else (f.get("valid_from") or today.isoformat())
         vt = (today - dt.timedelta(days=1)).isoformat() if end else (f.get("valid_to") or "")
         plan = (cur.get("plan") or "") if end and cur else (f.get("plan") or "").strip()
@@ -830,7 +831,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         person, no = (f.get("person") or "").strip(), (f.get("role_no") or "").strip()
         a = next((x for x in s["asg"] if x["person"] == person and x["role_no"] == no), None)
         role = next((r for r in s["roles"] if r["role_no"] == no), None)
-        vf = (a["valid_from"] if a and a["valid_from"] else dt.date.today())
+        vf = (a["valid_from"] if a and a["valid_from"] else _day_of.the_day())
         checks = [who_may(who),
                   {"check": "an assignment", "ok": bool(a), "says": f"{person} · {no} {role['role_name'] if role else ''}" if a else f"{person} is not assigned {no}"}]
         return done("planning.assignment.delete", who, f"{person} · {no}", checks,

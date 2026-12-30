@@ -30,6 +30,7 @@ from flask import redirect, request, url_for
 
 from . import overrides, purchasing_plan as W
 from .words import said
+from . import reads                  # a stamp shown through reads.shown (ambiguity #451 (e))
 
 ACT_COLUMNS = ["act_id", "version_id", "stage", "action", "reason", "entered_by", "entered_at"]
 ACTS = LogLanding("plan", "reg_stage_act", ACT_COLUMNS)
@@ -45,7 +46,7 @@ PAGE = """<h1>Stages<small>{{ version|plan }} · eight stages in order, each wit
 <table><thead><tr><th>#</th><th>Stage</th><th>Hands over</th><th>Owner</th><th>State</th><th>Last act</th><th>Recalculated</th><th></th></tr></thead><tbody>
 {% for s in stages %}<tr class="{{ 'off' if s.folded }}"><td>{{ s.ord }}</td><td><b>{{ s.stage_name }}</b></td><td class="small">{{ s.hands_over }}</td><td class="small">{{ s.owners|join(', ') or '—' }}</td>
 <td>{% if s.folded %}<span class="small muted">one with {{ s.folded }} — signed off with it</span>{% else %}<span class="state {{ s.state|replace(' ', '-') }}">{{ said_state[s.state] }}</span>{% endif %}{% if s.feeds %}<div class="small muted">purchasing: {{ s.feeds.sent }} receipt{{ '' if s.feeds.sent == 1 else 's' }} pushed{% if s.feeds.source %} — “{{ s.feeds.source }}”{% endif %} · {% if s.feeds.published is none %}never published: the stages after read them as they stand{% elif s.feeds.waiting %}<b>{{ s.feeds.waiting }} not yet published</b> — the stages after use the {{ s.feeds.published }} published {{ s.feeds.published_at }}{% else %}as published {{ s.feeds.published_at }}{% endif %}</div>{% endif %}</td>
-<td class="small">{% if s.last_action %}{{ did[s.last_action] }} {{ s.last_at[:16].replace('T', ' ') }} by {{ s.last_by }}{% if s.last_reason %} — {{ s.last_reason }}{% endif %}{% else %}—{% endif %}</td>
+<td class="small">{% if s.last_action %}{{ did[s.last_action] }} {{ s.last_at|shown }} by {{ s.last_by }}{% if s.last_reason %} — {{ s.last_reason }}{% endif %}{% else %}—{% endif %}</td>
 <td class="small">{% if s.recalc == 'behind' %}<span class="state behind">behind</span> <span class="muted">— not yet recalculated since an override before it</span>{% elif s.recalc %}<span class="state">{{ s.recalc }}</span> <span class="muted">— placed, not yet run</span>{% else %}<span class="muted">yes</span>{% endif %}</td>
 <td>{% if is_open and not s.folded and (s.may or may_ibp) %}<form class="inline" method="post" action="{{ url_for('plan.stage_act') }}"><input type="hidden" name="stage" value="{{ s.stage }}">
 <input name="reason" placeholder="{{ 'note; why, to reopen' if s.state != 'open' else 'note' }}" size="14"> {% if s.state == 'open' and s.may %}<button class="act" name="action" value="hand_over">Sign off</button>{% endif %}{% if s.state == 'handed over' and may_ibp %}<button class="act" name="action" value="publish">Publish</button> {% endif %}{% if (s.state == 'handed over' and (s.may or may_ibp)) or (s.state == 'published' and may_ibp) %}<button class="act" name="action" value="reopen">Reopen</button>{% endif %}</form>{% endif %}</td></tr>{% endfor %}</tbody></table>
@@ -53,7 +54,7 @@ PAGE = """<h1>Stages<small>{{ version|plan }} · eight stages in order, each wit
 {% if any_behind %}<p>{% if may_run %}<form class="inline" method="post" action="{{ url_for('plan.recalculate') }}"><button class="primary" onclick="this.textContent='Recalculating…'">Recalculate</button></form> {% endif %}<span class="hint">{{ waiting_n }} override{{ 's' if waiting_n != 1 }} placed on {{ version|plan }} and not yet run{% if not may_run %} — recalculated by {{ run_holders }}{% endif %}.</span></p>{% endif %}
 <p class="hint">A sign-off is in force at once: the plan is run with it.</p>
 <h2 id="setting">Recalculation<span class="count">a set-up setting, for every Plan — after an override or a port, the models after it recalculate at once, or are marked behind until asked</span></h2>
-<p>Recalculation is <b>{{ mode }}</b>{% if recalc.entered_by %} <span class="small muted">— set by {{ recalc.entered_by }}, {{ (recalc.entered_at or '')[:16].replace('T', ' ') }}: {{ recalc.reason }}</span>{% else %} <span class="small muted">— the default: a monthly cycle has no point recalculating the stages after one still being adjusted</span>{% endif %}</p>
+<p>Recalculation is <b>{{ mode }}</b>{% if recalc.entered_by %} <span class="small muted">— set by {{ recalc.entered_by }}, {{ recalc.entered_at|shown }}: {{ recalc.reason }}</span>{% else %} <span class="small muted">— the default: a monthly cycle has no point recalculating the stages after one still being adjusted</span>{% endif %}</p>
 {% if may_set %}<form class="entry" method="post" action="{{ url_for('plan.recalc_setting') }}">
 <label>recalculation<select name="mode"><option value="automatic" {{ 'selected' if mode == 'manual' }}>automatic — at once, after every override and port</option><option value="manual" {{ 'selected' if mode == 'automatic' }}>manual — the stages after it behind until asked</option></select></label>
 <label class="wide">why<input name="reason" required placeholder="a weekly tactical cycle"></label>
@@ -89,7 +90,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             feeds_unit = next((x["unit_to"] for x in rows if x["stage"] == W.stage_code()), None)
             pub, st_ = W.published(version), W.standing(version)
             feeds = {"sent": len(W.stands(version)), "source": (st_ or {}).get("source"), "published": len(pub["receipts"]) if pub else None,
-                     "published_at": (pub or {}).get("at", "")[:16].replace("T", " "), "waiting": W.unpublished(version) if pub else 0}
+                     "published_at": reads.shown((pub or {}).get("at", "")), "waiting": W.unpublished(version) if pub else 0}
             for r in rows:
                 s = ref[r["stage"]]
                 last_of_unit = r["ord"] == r["unit_to"]

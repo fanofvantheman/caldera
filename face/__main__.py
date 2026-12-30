@@ -22,6 +22,7 @@ from chassis.warehouse import Busy, q
 
 from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, controlled_refused, held_of, roles, session, setup_refused
 from . import conform, reads
+from . import reads as _day_of
 from . import words as _words
 from . import my_plans
 from . import supply_requests
@@ -163,6 +164,7 @@ def _n(x: float | None, d: int = 0) -> str:
 
 
 plan.add_app_template_filter(_n, "n")
+plan.add_app_template_filter(reads.shown, "shown")          # a stamp as a page shows it, never later than the day (ambiguity #451 (e))
 plan.add_app_template_filter(lambda x: f"{_z(x) + 0.0:+,.0f}" if _z(x) else "0", "signed")
 plan.add_app_template_filter(lambda x: "" if x is None else (f"{x / 1e6:,.2f}M" if abs(x) >= 1e6 else f"{_z(x, 1e3) / 1e3 + 0.0:,.0f}k"), "k")
 plan.add_app_template_filter(lambda x: "" if x is None else f"${_z(x, 1e6, 1) / 1e6 + 0.0:,.1f}M", "m")
@@ -527,7 +529,7 @@ ENTRIES_PAGE = TOOLBAR + """
 <table><thead><tr><th>Layer</th><th>Entry</th><th>By</th><th>On</th><th>Reason</th><th>{{ dim('material', 'material') }}</th><th>{{ dim('customer') }}</th><th>Window</th><th class="n">Value</th><th>Spread</th><th>Note</th><th></th></tr></thead><tbody>
 {% for e in rows %}<tr id="{{ e.entry_id }}" class="{{ 'off' if e.withdrawn and e.withdrawn_by_owner }}">
 <td>{{ e.layer_no }}</td><td><code>{{ e.entry_id }}</code>{% if not e.entered_by_owner %} <span class="state">refused</span>{% endif %}{% if e.withdrawn and not e.withdrawn_by_owner %} <span class="state">withdrawal refused</span>{% endif %}</td>
-<td>{{ e.entered_by }}</td><td>{{ e.entered_on }}</td><td title="{{ e.reason_description or '' }}">{{ e.reason_code }}{% if not e.reason_known %} <span class="state">unknown</span>{% endif %}</td>
+<td>{{ e.entered_by }}</td><td>{{ e.entered_on|shown }}</td><td title="{{ e.reason_description or '' }}">{{ e.reason_code }}{% if not e.reason_known %} <span class="state">unknown</span>{% endif %}</td>
 <td>{{ e.scope_material }}</td><td>{{ e.scope_customer }}</td><td>{{ e.period_from }}{% if e.period_to != e.period_from %} – {{ e.period_to }}{% endif %}</td>
 <td class="n">{{ e.value|n(2) }} {{ 'cases' if e.value_kind == 'cases' else 'on baseline' }}{% if e.effect_type != 'primary' %} · {{ e.effect_type }}{% endif %}</td><td>{{ e.spread_rule }}</td><td class="small">{{ e.note or '' }}</td>
 <td class="acts">{% if not e.withdrawn and e.version_status == 'open' and e.layer_no in may_withdraw %}<a class="small" href="{{ url_for('plan.withdrawal', grid='demand', id=e.entry_id, version=version) }}">withdraw…</a>{% endif %}</td></tr>{% endfor %}
@@ -586,7 +588,7 @@ def withdraw():
     placed = receipts.judge(checks)
     if placed:
         ENTRIES.place([{"entry_id": f"LW-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}", "action": "withdraw", "withdraws": eid, "version_id": version,
-                        "layer_no": layer, "entered_by": who, "entered_on": dt.date.today().isoformat(), "reason_code": "", "effect_type": "primary",
+                        "layer_no": layer, "entered_by": who, "entered_on": _day_of.the_day().isoformat(), "reason_code": "", "effect_type": "primary",
                         "scope_material": "", "scope_customer": "", "period_from": "", "period_to": "", "value_kind": "cases", "value": 0,
                         "spread_rule": "baseline_shape", "note": f.get("note", "")}], who)
     session.last = receipts.write("withdraw", who, eid, checks, placed)
@@ -656,7 +658,7 @@ def _enter(f: dict, who: str) -> tuple[dict, bool, str]:
     eid = f"LE-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
     if placed:
         ENTRIES.place([{"entry_id": eid, "action": "enter", "withdraws": "", "version_id": version, "layer_no": layer, "entered_by": who,
-                        "entered_on": dt.date.today().isoformat(), "reason_code": f["reason_code"], "effect_type": f["effect_type"],
+                        "entered_on": _day_of.the_day().isoformat(), "reason_code": f["reason_code"], "effect_type": f["effect_type"],
                         "scope_material": f["scope_material"], "scope_customer": f["scope_customer"], "period_from": f["period_from"],
                         "period_to": f["period_to"], "value_kind": f["value_kind"], "value": value, "spread_rule": f["spread_rule"], "note": f.get("note") or ""}], who)
         reviews.saved(who, version, DEMAND_FACT, f["scope_customer"], f"layer {layer}: {f.get('note') or f['reason_code']}")   # the save is its push (#377 (d))
@@ -718,7 +720,7 @@ SUBMISSIONS_PAGE = TOOLBAR + """
 </tbody></table>{% endif %}
 <h2>Acts on file<span class="count">latest per subject and node</span></h2>
 <table><thead><tr><th>Subject</th><th>Node</th><th>State</th><th>By</th><th>On</th><th>Note</th></tr></thead><tbody>
-{% for a in acts %}<tr class="{{ '' if a.acted_by_holder else 'off' }}"><td>{{ a.subject }}</td><td>{{ a.scope_node }}</td><td><span class="state {{ a.state }}">{{ a.state }}</span>{% if not a.acted_by_holder %} <span class="state">refused</span>{% endif %}</td><td>{{ a.acted_by }}</td><td>{{ a.acted_on }}</td><td class="small">{{ a.note or '' }}</td></tr>{% endfor %}
+{% for a in acts %}<tr class="{{ '' if a.acted_by_holder else 'off' }}"><td>{{ a.subject }}</td><td>{{ a.scope_node }}</td><td><span class="state {{ a.state }}">{{ a.state }}</span>{% if not a.acted_by_holder %} <span class="state">refused</span>{% endif %}</td><td>{{ a.acted_by }}</td><td>{{ a.acted_on|shown }}</td><td class="small">{{ a.note or '' }}</td></tr>{% endfor %}
 </tbody></table>
 {% if pending %}<p class="hint">{{ pending|length }} act{{ '' if pending|length == 1 else 's' }} placed since the last run — the matrix shows them after the run.</p>{% endif %}
 <style>table.matrix td.stage{vertical-align:top}.state.submitted{background:var(--ink);color:var(--paper)}.state.rolled_up,.state.ready{background:var(--panel)}
@@ -798,7 +800,7 @@ def submit():
     sid = f"SB-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
     if placed:
         SUBMISSIONS.place([{"submission_id": sid, "action": act, "version_id": version, "subject": subject, "scope_node": node, "submitted_by": who,
-                            "submitted_on": dt.date.today().isoformat(), "note": f.get("note", "")}], who)
+                            "submitted_on": _day_of.the_day().isoformat(), "note": f.get("note", "")}], who)
     session.last = receipts.write(act, who, f"{subject}@{node}", checks, placed)
     session.say(f"{act} of {subject} at {node} placed — the matrix shows it after the next run" if placed else f"{act} refused: " + "; ".join(c["says"] for c in checks if not c["ok"]), placed)
     return redirect(url_for("plan.submissions", version=version))
@@ -1013,7 +1015,7 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 {{ fin_typed(fin) }}{{ fin_toast(fin) }}
 <h2>Saves<span class="count">{{ version|plan }} · each save is one reason; withdrawing it returns its figures to the demand plan — or withdraw one figure from the list above · <a href="{{ url_for('plan.change_history', version=version, record="Finance's plan") }}">change history</a></span></h2>
 <table><thead><tr><th>Save</th><th>When</th><th>By</th><th>Reason</th><th>{{ dim('customer', plural=True) }}</th><th>{{ dim('period', 'period', plural=True) }}</th><th class="n">Figures</th><th class="n">Held</th><th class="n">◆ moved</th><th>Note</th><th></th></tr></thead><tbody>
-{% for s in fin.saves %}<tr class="{{ 'off' if s.released }}"><td><code>{{ s.save_id }}</code></td><td class="small">{{ s.entered_on[:16].replace('T', ' ') }}</td><td class="small">{{ s.entered_by }}</td><td class="small">{{ s.reason or s.reason_code }}</td><td>{{ s.customers }}</td><td class="small">{{ s.period_from }}{% if s.period_to != s.period_from %} – {{ s.period_to }}{% endif %}</td>
+{% for s in fin.saves %}<tr class="{{ 'off' if s.released }}"><td><code>{{ s.save_id }}</code></td><td class="small">{{ s.entered_on|shown }}</td><td class="small">{{ s.entered_by }}</td><td class="small">{{ s.reason or s.reason_code }}</td><td>{{ s.customers }}</td><td class="small">{{ s.period_from }}{% if s.period_to != s.period_from %} – {{ s.period_to }}{% endif %}</td>
 <td class="n">{{ s.figures }}</td><td class="n">{{ s.held }}</td><td class="n">{{ s.moved or '' }}</td><td class="small">{{ s.note or '' }}</td>
 <td class="acts">{% if s.released %}<span class="state">released</span>{% elif fin.may and fin.open %}<a class="small" href="{{ url_for('plan.withdrawal', grid='finance', id=s.save_id, version=version) }}">withdraw…</a>{% endif %}</td></tr>
 {% else %}<tr><td colspan="11" class="muted">Nothing typed on {{ version|plan }}: Finance's plan is the demand plan valued{% if fin.any_built %}, and the built accounts are empty{% endif %}.</td></tr>{% endfor %}</tbody></table>
@@ -1958,7 +1960,7 @@ STRUCTURES = """<h1>Structures as loaded<small>what the plan was given, from whi
 {% else %}<p class="muted">Every member carries what the plan needs.</p>{% endif %}
 <h2 id="provisional">Provisional<span class="count">held in the plan ahead of the client's master — the client's master is never edited from here</span></h2>
 {% if provisional %}<table><thead><tr><th>Their code</th><th>As sent</th><th>Placed under</th><th class="n">Cases sent</th><th>By</th><th>At</th><th>Why</th></tr></thead><tbody>
-{% for p in provisional %}<tr><td><code>{{ p.item_code }}</code></td><td class="small">{{ p.description or '' }}</td><td>{{ p.target_code }} <span class="muted small">{{ p.target_name or '' }}</span></td><td class="n">{{ p.cases|n if p.cases else '' }}</td><td>{{ p.acted_by }}</td><td class="small">{{ p.acted_at }}</td><td class="small">{{ p.reason or '' }}</td></tr>{% endfor %}</tbody></table>
+{% for p in provisional %}<tr><td><code>{{ p.item_code }}</code></td><td class="small">{{ p.description or '' }}</td><td>{{ p.target_code }} <span class="muted small">{{ p.target_name or '' }}</span></td><td class="n">{{ p.cases|n if p.cases else '' }}</td><td>{{ p.acted_by }}</td><td class="small">{{ p.acted_at|shown }}</td><td class="small">{{ p.reason or '' }}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">Placed, not yet planned: a provisional member has a place in our structure and no price or route until the client's master carries it.</p>
 {% else %}<p class="muted">Nothing is provisional.</p>{% endif %}
 <h2 id="doors">Open disagreements by door<span class="count">where what arrived and the plan's structures disagree, and nobody has decided</span></h2>
@@ -2120,7 +2122,7 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 <h2 id="sender">From the promotions system<span class="count">each file is taken in by an act; a re-sent event replaces the earlier one, a cancelled one is removed</span></h2>
 <table><thead><tr><th>File</th><th class="n">Events</th><th class="n">Funding lines</th><th>State</th><th></th></tr></thead><tbody>
 {% for f in files %}<tr><td><code>{{ f.file_id }}</code></td><td class="n">{{ f.events|length if f.events else '' }}</td><td class="n">{{ f.funding|length if f.funding else '' }}</td>
-<td>{% if f.taken_in_at %}taken in {{ f.taken_in_at }}{% else %}<span class="severity">waiting</span>{% endif %}</td>
+<td>{% if f.taken_in_at %}taken in {{ f.taken_in_at|shown }}{% else %}<span class="severity">waiting</span>{% endif %}</td>
 <td>{% if not f.taken_in_at and may %}<form class="inline" method="post" action="{{ url_for('plan.take_in') }}"><input type="hidden" name="file_id" value="{{ f.file_id }}"><button class="act">Take in</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 <h2 id="calendar">The calendar<span class="count">every event the plan carries, by window — the promotions system's codes beside ours</span></h2>
@@ -2143,7 +2145,7 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 <p class="hint">Cases, then net sales at the list and terms in force. A neighbour line moves cases only — the neighbour carries none of the event's price or funding and is priced at its own list and terms. The return is the net incremental net sales, less the price reduction and scan funding the event gives on every other case sold in its window at the promoted scope (the baseline cases sell at the reduced price too), less its lump sums. A blank under neighbours means none declared, not none assumed; competitors' and other accounts' events are not modelled.</p>
 <h2 id="neighbours">Neighbour lines<span class="count">declared on an event, never estimated — a rate on a neighbouring range's baseline in the event's window</span></h2>
 {% if nbs %}<table><thead><tr><th>Event</th><th>Neighbour</th><th>Effect</th><th class="n">Rate on its baseline</th><th class="n">Materials</th><th>By</th><th>At</th><th>Note</th></tr></thead><tbody>
-{% for n in nbs %}<tr class="{{ '' if n.event_in_calendar else 'off' }}"><td>{{ n.event_id }}</td><td>{{ n.scope_material }}</td><td>{{ n.effect_type }}</td><td class="n">{{ n.rate|pct1s }}</td><td class="n">{{ n.materials }}</td><td>{{ n.entered_by }}</td><td class="small">{{ n.entered_at }}</td><td class="small">{{ n.note or '' }}</td></tr>{% endfor %}
+{% for n in nbs %}<tr class="{{ '' if n.event_in_calendar else 'off' }}"><td>{{ n.event_id }}</td><td>{{ n.scope_material }}</td><td>{{ n.effect_type }}</td><td class="n">{{ n.rate|pct1s }}</td><td class="n">{{ n.materials }}</td><td>{{ n.entered_by }}</td><td class="small">{{ n.entered_at|shown }}</td><td class="small">{{ n.note or '' }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No neighbour line is declared.</p>{% endif %}
 {% if may %}<form class="entry" method="post" action="{{ url_for('plan.neighbour_new') }}" style="margin-top:1rem"><input type="hidden" name="version" value="{{ version|plan }}">
 <label>event<select name="event_id">{% for e in cal %}{% if e.owner == who %}<option value="{{ e.event_id }}">{{ e.event_id }} · {{ e.account_code }} · {{ e.promo_group_code }} · {{ e.window_start }}</option>{% endif %}{% endfor %}</select></label>
@@ -2208,7 +2210,7 @@ def events():
         fam: dict[str, int] = {}
         for e in cal:
             fam[e["mechanic_family"]] = fam.get(e["mechanic_family"], 0) + 1
-        after = max(dt.date.today(), reads.open_period_start() or dt.date.today())
+        after = max(_day_of.the_day(), reads.open_period_start() or _day_of.the_day())
         next_start = {a["account_code"]: _next_promo_start(a["promo_week_start"], after).isoformat() for a in accts}
         return _page(EVENTS, title="Promotions", active="events", width="none", version=version, cal=cal,
                      n_sender=sum(1 for e in cal if e["source"] == "sender"), n_plan=sum(1 for e in cal if e["source"] == "plan"),
@@ -2469,7 +2471,7 @@ def event_new():
                                  "uplift_pct": up if up_given else "", "dip_pct": dip if dip_given else "", "tpr_per_case": tpr,
                                  "scan_funding_per_case": scan, "fixed_fee": fee, "media_fee": media, "envelope_drawdown": draw,
                                  "status": f["status"], "owner": who, "baseline_version": version,
-                                 "note": note, "entered_on": dt.date.today().isoformat()}], who)
+                                 "note": note, "entered_on": _day_of.the_day().isoformat()}], who)
     session.last = receipts.write("event", who, eid, checks, placed)
     session.say(f"{eid} placed at {acct.get('account_code')} — in the calendar after the next run" if placed
                 else "event refused: " + "; ".join(c["says"] for c in checks if not c["ok"] and not c.get("flag")), placed)
@@ -2624,7 +2626,7 @@ FORECAST = """<h1>Statistical forecast<small>{{ version|plan }} · the baseline 
 <div class="card stat"><span>waiting for a decision</span><b>{{ door_items|length }}</b><div class="small muted">{{ held_cases|k }} cases held out · {{ gap_cases|k }} on our calculation</div></div></div>
 <h2 id="inforce">In force, account by account<span class="count">the file arrives once; each account's planner takes in their own series, and the latest taken in for an account is the one its plan reads</span></h2>
 <table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>Run in force</th><th>Made</th><th>History to</th><th>Taken in by</th><th>At</th></tr></thead><tbody>
-{% for r in runs_in_force %}<tr><td>{{ r.account_code }}</td><td>{{ r.run_id }}</td><td>{{ r.made_on }}</td><td>{{ r.last_history_week }}</td><td>{{ r.taken_in_by }}</td><td class="small">{{ r.taken_in_at }}</td></tr>{% endfor %}</tbody></table>
+{% for r in runs_in_force %}<tr><td>{{ r.account_code }}</td><td>{{ r.run_id }}</td><td>{{ r.made_on }}</td><td>{{ r.last_history_week }}</td><td>{{ r.taken_in_by }}</td><td class="small">{{ r.taken_in_at|shown }}</td></tr>{% endfor %}</tbody></table>
 <h2>What the run says it is<span class="count">{{ run.run_id }}, the latest in force here</span></h2>
 <table><tbody><tr><th>What the numbers are</th><td>{{ 'baseline only — promotions removed; the plan adds them from the calendar' if run.content == 'baseline_only' else run.content }}</td></tr>
 <tr><th>Fitted on</th><td>{{ run.history_basis }}, to week {{ run.last_history_week }}</td></tr>
@@ -2797,7 +2799,7 @@ def terms():
         rows = sorted(({**r, "account_name": names.get(r["account_code"], r["account_code"])} for r in reads.terms()
                        if under is None or r["account_code"] in under),
                       key=lambda r: (r["account_name"], r["instrument_code"], r["valid_from"]))
-        today = dt.date.today()
+        today = _day_of.the_day()
         amendable = [r for r in rows if not r["valid_to"] or r["valid_to"] >= today]
         verb = "register.terms.maintain"
         return _page(TERMS, title="Terms", active="terms", rows=rows, amendable=amendable, accounts=len({r["account_code"] for r in rows}), version=version,
@@ -2811,7 +2813,7 @@ def terms():
 def _next_monday() -> dt.date:
     """The earliest date an amendment can usefully start: a rate is read at each week's start, so the next Monday on or
     after both today and the first open period."""
-    after = max(dt.date.today(), reads.open_period_start() or dt.date.today())
+    after = max(_day_of.the_day(), reads.open_period_start() or _day_of.the_day())
     return after + dt.timedelta(days=(7 - after.weekday()) % 7)
 
 

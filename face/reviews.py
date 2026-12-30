@@ -36,6 +36,7 @@ from flask import redirect, request, url_for
 from markupsafe import Markup
 
 from .one_table import BAR, pick
+from . import reads                  # a stamp shown through reads.shown (ambiguity #451 (e))
 
 FACT_ACT_COLUMNS = ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent", "process"]
 FACT_ACTS = LogLanding("plan", "reg_fact_act", FACT_ACT_COLUMNS)
@@ -91,7 +92,7 @@ def closed_says(version: str, fact: str, process: str | None = None) -> str | No
         if not r:
             return None
         return (f"the {r['review_name'][0].lower() + r['review_name'][1:]} is closed in this plan — by {r['closed_by']}, "
-                f"{str(r['closed_at'] or '')[:16].replace('T', ' ')}; nothing in it changes until it is reopened")
+                f"{reads.shown(r['closed_at'])}; nothing in it changes until it is reopened")
     if no_plan(fact):
         shut = _safe("""select s.version_id, s.review_name, s.closed_by, s.closed_at from plan.review_state s join dims.ref_fact f on f.review = s.review
                         join dims.ctl_version v on v.version_id = s.version_id
@@ -101,14 +102,14 @@ def closed_says(version: str, fact: str, process: str | None = None) -> str | No
         from . import reads
         codes = reads.plan_codes()
         each = "; ".join(f"the {r['review_name'][0].lower() + r['review_name'][1:]} of {(codes.get(r['version_id']) or (r['version_id'],))[0]} — closed by {r['closed_by']}, "
-                         f"{str(r['closed_at'] or '')[:16].replace('T', ' ')}" for r in shut)
+                         f"{reads.shown(r['closed_at'])}" for r in shut)
         return f"this is one register across every plan, and its review is closed in a plan still open: {each}; nothing in it changes until that is reopened"
     r = (_safe("""select s.review_name, s.closed_by, s.closed_at from plan.review_state s join dims.ref_fact f on f.review = s.review
                   where s.version_id = ? and f.fact = ? and s.state = 'closed'""", version, fact) or [None])[0]
     if not r:
         return None
     return (f"the {r['review_name'][0].lower() + r['review_name'][1:]} is closed in this plan — by {r['closed_by']}, "
-            f"{str(r['closed_at'] or '')[:16].replace('T', ' ')}; nothing in it changes until it is reopened")
+            f"{reads.shown(r['closed_at'])}; nothing in it changes until it is reopened")
 
 
 def check_open(version: str, facts: str | tuple[str, ...], process: str | None = None) -> dict:
@@ -244,7 +245,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         return "financial" if via == "finplan" else "ibp"
 
     def when(x) -> str:
-        return str(x or "")[:16].replace("T", " ")
+        return reads.shown(x)
 
     def chain(version: str, process: str) -> list[dict]:
         return _safe("select * from plan.review_state where version_id = ? and process = ? order by ord", version, process)

@@ -27,6 +27,7 @@ from flask import request, url_for
 from markupsafe import escape
 
 from .figures import LIST_STYLE
+from . import reads as _day_of
 from .words import dim
 
 PAGE = """<h1 title="How each supplier's orders and each grower's estimates have held up against what was delivered. Read only: it is the evidence for a source's lead time and for how far an estimate can be trusted, and changes nothing.">Supplier performance<small>{{ span }}</small></h1>
@@ -82,7 +83,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         fy_of = lambda d: next((c["fiscal_year"] for c in cal if d and c["period_start"] <= d <= c["period_end"]), None)
         # the close a span counts back from: the last day of the period the IBP plan standing was closed at (#335 (b))
         v = reads.version(reads.default_version()) or {}
-        close = next((_d(c["period_end"]) for c in cal if c["period"] == v.get("from_period")), None) or dt.date.today()
+        close = next((_d(c["period_end"]) for c in cal if c["period"] == v.get("from_period")), None) or _day_of.the_day()
         close_fy = fy_of(close)
         if span_key == "season":
             lo_d = next(_d(c["period_start"]) for c in cal if c["fiscal_year"] == close_fy - 1)

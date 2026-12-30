@@ -14,7 +14,7 @@ from . import calendar as cal
 from .structures import (USEFUL_LIFE, PRODUCT_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, split_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
 from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
-from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, profit_definitions, response_guides, agents, reports, capacity_register, assumptions, assumption_amendments, version_acts, PRIOR_CYCLE, strategic_plan, strategic_growth, version_kinds, step_horizons
+from .registers import key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, profit_definitions, response_guides, agents, the_day, reports, capacity_register, assumptions, assumption_amendments, version_acts, PRIOR_CYCLE, strategic_plan, strategic_growth, version_kinds, step_horizons
 from .plan import business_plan_entries, latest_view_entries, prior_cycle_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
 from .emit import emit_all, dataclass_rows, header_only
 from . import sender
@@ -166,6 +166,7 @@ def main() -> None:
     plan["reg_profit_definition"] = profit_definitions()                # the definitions of profit and the one steered by (ambiguity #425)
     plan["reg_response_guide"] = response_guides()                      # the business's guide for a response (ambiguity #440 (b))
     plan.update(agents())                                               # the agents, and what an agent may do on each act (ambiguity #426)
+    plan["reg_the_day"] = the_day()                                     # the day it is in the world, never the machine's (ambiguity #451 (a))
     history["cost_actual"] += costs.capex_actuals(shipments, tables["ref_route"], periods, LATEST_CLOSED, plan["reg_capex"])   # draws nothing
     history["cost_actual"] += costs.material_actuals(shipments, tables["ref_route"], primary_lines(tables), INPUT_MATERIALS, periods, LATEST_CLOSED, args.seed)   # a stream of its own
     # each plan's own actuals (ambiguity #417 (xiv)): the actuals for its actual periods, copied into it as of its naming, at

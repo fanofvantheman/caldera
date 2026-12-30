@@ -105,6 +105,7 @@ from chassis.working import History
 from calc import bills as B
 from calc import inventory as I
 from calc import purchases as P
+from . import reads                  # a stamp shown through reads.shown (ambiguity #451 (e))
 
 ACT_COLUMNS = ["act_id", "action", "withdraws", "version_id", "input_code", "plant_code", "source_code", "period", "quantity", "price", "reason", "entered_by", "entered_at"]
 ACTS = LogLanding("plan", "reg_purchase_act", ACT_COLUMNS)           # the IBP plan's register of typed purchases
@@ -902,7 +903,8 @@ def close(pid: str, who: str, version: str, at: str) -> None:
         return
     c = chain(pid)
     c.st.move(c.closed, head, c.st.ref(c.closed), who, f"push|{version}")
-    day = dt.datetime.fromisoformat(at).strftime("%-d %b %H:%M") if at else ""
+    from . import reads
+    day = reads.shown_at(dt.datetime.fromisoformat(at)).strftime("%-d %b %H:%M") if at else ""
     H.set_point(c, head, head, f"As pushed {day}".strip(), "", who)
 
 
@@ -1721,7 +1723,7 @@ def take_pushed(p: dict, fact: str, place: str, who: str) -> dict:
     n, held = _rows_differing(p, fact, place or "", x)
     now = _now()
     where = f" at {place}" if place else ""
-    says = (f"took {row['said']}{where} as {row['by']} pushed it {row['at'][:16].replace('T', ' ')}: "
+    says = (f"took {row['said']}{where} as {row['by']} pushed it {reads.shown(row['at'])}: "
             + (f"{n} row{'s' if n != 1 else ''} of this plan replaced" if n else "no row of this plan differed"))
     rows = _plan_rows(p)
     with step(p["id"], who, "take_pushed", says, {"fact": fact, "place": place or "", "version": row["version"], "pushed_at": row["at"]}):
@@ -1988,7 +1990,7 @@ def place_estimates(p: dict, who: str) -> tuple[list[str], list[str]]:
         o = reads.fact_preparer(ESTIMATE_FACT) or {}
         return [], [f"{len(diff)} estimate{'s' if len(diff) != 1 else ''} of expected supply — prepared by {o.get('type_name') or 'nobody yet'}"]
     at = dt.datetime.now()
-    ESTIMATES.place([{"act_id": f"EST-{at.strftime('%Y%m%d-%H%M%S-%f')}-{i:03d}", "element_code": e, "recorded_on": at.date().isoformat(), "quantity": x["quantity"],
+    ESTIMATES.place([{"act_id": f"EST-{at.strftime('%Y%m%d-%H%M%S-%f')}-{i:03d}", "element_code": e, "recorded_on": reads.the_day().isoformat(), "quantity": x["quantity"],
                       "shift_periods": x["shift_periods"], "reason": x.get("reason") or f"sent from {p['name']}", "entered_by": who, "entered_at": at.isoformat(timespec="seconds")}
                      for i, (e, x) in enumerate(sorted(diff.items()), start=1)], who)
     return [f"{len(diff)} estimate{'s' if len(diff) != 1 else ''} of expected supply recorded"], []
@@ -3123,7 +3125,7 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
         {"check": "the supply review is open", "ok": not shut, "says": shut or f"the supply review is open in {name}"},
         {"check": "what is pushed", "ok": bool(go),
          "says": ("; ".join(f"{PIECE_SAID[f]}{' at ' + pl if pl else ''}: {sum(len(x) for x in go[(f, pl)].values())}"
-                            + (f", replacing what {was_pieces[(f, pl)]['by']} pushed {was_pieces[(f, pl)]['at'][:16].replace('T', ' ')}" if (f, pl) in was_pieces
+                            + (f", replacing what {was_pieces[(f, pl)]['by']} pushed {reads.shown(was_pieces[(f, pl)]['at'])}" if (f, pl) in was_pieces
                                else ", replacing the copy standing whole" if was and not was.get("pieces") else ", nothing stood there")
                             for f, pl in sorted(go)) if go else "nothing of this plan is yours to push — each fact goes by whoever prepares it")},
         {"check": "the orders with the purchases they bear on", "ok": not alone,
@@ -3314,7 +3316,7 @@ def stage_lock(version: str) -> str | None:
     """Why nothing more is taken from purchasing on this IBP plan, or None: its stage is signed off."""
     st = stage(version)
     if st.get("state") in ("handed over", "published"):
-        by = f" by {st['last_by']}, {str(st.get('last_at') or '')[:16].replace('T', ' ')}" if st.get("last_by") else ""
+        by = f" by {st['last_by']}, {reads.shown(st.get('last_at'))}" if st.get("last_by") else ""
         return f"{STAGE_NAME} is {'published' if st['state'] == 'published' else 'signed off'} there{by} — it takes no more until it is reopened"
     return None
 

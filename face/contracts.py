@@ -36,6 +36,7 @@ from flask import redirect, request, url_for
 from calc import contracts as C
 
 from . import conform, figures, purchasing_plan, reviews
+from . import reads as _day_of
 from .figures import LIST_STYLE, Filter, Measure
 from .planning_roles import _latest
 
@@ -114,7 +115,7 @@ SOURCES_PAGE = """<h1>Sources of supply<small>where each material at each plant 
 <button class="act" name="act" value="take">Take it on as an anticipated source</button><button class="act" name="act" value="turn">Turn it down</button><span class="small muted">Taking it on makes it yours, and open to every plan; turned down, it stays in that plan, which still cannot be pushed.</span></form>{% endif %}
 {% if sel.state == 'anticipated' and may %}<form class="notice" method="post" action="{{ url_for('plan.contract_request') }}"><input type="hidden" name="back" value="{{ here() }}"><input type="hidden" name="code" value="{{ sel.contract_code }}">
 <button class="act" name="act" value="send">{{ 'Ask the ERP again' if sel.req else 'Ask the ERP for this contract' }}</button>{% if sel.req and not sel.req.not_coming %} <button class="act" name="act" value="not_coming" title="the ERP refused or dropped it: the source may be asked for again">Not coming</button>{% elif sel.req %} <button class="act" name="act" value="take_back" title="the ERP holds it after all">Take back</button>{% endif %}{% if sel.req %}<input type="hidden" name="ref" value="{{ sel.req.request_ref }}">{% endif %}
-<span class="small muted">{% if sel.req %}Asked for as {{ sel.req.request_ref }} on {{ sel.req.entered_at[:10] }} by {{ sel.req.entered_by }}{{ ', marked not coming' if sel.req.not_coming }}. {% if sel.tie_diff %}Changed here since: {{ sel.tie_diff|join('; ') }}. {% endif %}Asking again replaces it.{% else %}Writes the request for the ERP — what the ERP will hold of this source, and what the plan everyone works in plans on it — and moves no figure.{% endif %}</span></form>
+<span class="small muted">{% if sel.req %}Asked for as {{ sel.req.request_ref }} on {{ (sel.req.entered_at|shown)[:10] }} by {{ sel.req.entered_by }}{{ ', marked not coming' if sel.req.not_coming }}. {% if sel.tie_diff %}Changed here since: {{ sel.tie_diff|join('; ') }}. {% endif %}Asking again replaces it.{% else %}Writes the request for the ERP — what the ERP will hold of this source, and what the plan everyone works in plans on it — and moves no figure.{% endif %}</span></form>
 <form class="notice" method="post" action="{{ url_for('plan.contract_match') }}"><input type="hidden" name="back" value="{{ here(source=None) }}"><input type="hidden" name="code" value="{{ sel.contract_code }}">
 {% if candidates %}{% for c in candidates %}<p><b>The ERP's contract {{ c.contract_code }} {{ ('answers ' ~ c.answers ~ ', asked for on this source:') if c.answers else 'may be this one:' }}</b> {{ c.supplier }}, {{ c.material }}, {{ c.term_from or 'open' }} to {{ c.term_through or 'open' }}, at most {{ num(c.maximum_quantity) if c.maximum_quantity is not none else '–' }} a year{{ (', ' ~ num(c.period_limit) ~ ' a period') if c.period_limit is not none }}, {{ num(c.price) if c.price is not none else 'the price in force' }} a {{ sel.uom }}{% if c.price is not none and sel.price is not none and (c.price - sel.price)|abs > 1e-9 %} (you expected {{ num(sel.price) }}){% endif %}.
 <label class="small"> share <input name="share_{{ c.contract_code }}" value="{{ c.share }}" size="4">%</label> <button class="act" name="decline" value="{{ c.contract_code }}" formnovalidate>Not this one</button></p>{% endfor %}{% else %}<p class="small muted">No contract the ERP holds looks like this one yet.</p>{% endif %}
@@ -157,7 +158,7 @@ def _arrived(r: dict) -> bool:
     """A row the ERP has sent by today (ambiguity #334 (j)): one with no date has always been held."""
     a = (r.get("arrives_on") or "").strip()
     try:
-        return not a or dt.date.fromisoformat(a[:10]) <= dt.date.today()
+        return not a or dt.date.fromisoformat(a[:10]) <= _day_of.the_day()
     except ValueError:
         return True
 

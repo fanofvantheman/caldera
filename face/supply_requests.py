@@ -33,6 +33,7 @@ from chassis.warehouse import Busy, q
 from flask import request
 
 from . import purchasing_plan as W
+from . import reads                  # a stamp shown through reads.shown
 
 FACT = "purchases_open_market"                       # what is sent is a step of process around this fact (#391 (a))
 CFACT = "supply_contracts"                           # a request for a contract: a step of process around the sources (#400 (b))
@@ -759,7 +760,7 @@ def send_contract(who: str, code: str) -> tuple[list[dict], bool, dict | None]:
                        else f"{code or 'no source'} is not a source procurement keeps — a planner's sketch is taken on first"}]
     if was:
         checks.append({"check": "asked for before", "ok": True, "flag": True,
-                       "says": f"replaces {was['request_ref']}, sent {str(was.get('entered_at'))[:10]} by {was.get('entered_by')}" + (" and marked not coming" if was["not_coming"] else "")})
+                       "says": f"replaces {was['request_ref']}, sent {reads.shown(was.get('entered_at'))[:10]} by {was.get('entered_by')}" + (" and marked not coming" if was["not_coming"] else "")})
     placed = receipts.judge(checks)
     if not placed:
         return checks, False, None

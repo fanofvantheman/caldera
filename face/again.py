@@ -18,7 +18,8 @@ from markupsafe import Markup, escape
 
 def _day(at) -> str:
     try:
-        return dt.datetime.fromisoformat(str(at)).strftime("%a %-d %b")
+        from . import reads
+        return reads.shown_at(dt.datetime.fromisoformat(str(at))).strftime("%a %-d %b")
     except (TypeError, ValueError):
         return str(at or "")[:10]
 

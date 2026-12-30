@@ -19,7 +19,7 @@ WITH erp AS (
          COALESCE(is_primary::TEXT, '') = 'Y' AS primary_in_erp, 'erp' AS state, TRY_CAST(NULLIF(arrives_on::TEXT, '') AS DATE) AS arrived_on, NULL::TEXT AS written_by, NULL::TEXT AS written_on,
          NULL::TEXT AS act_id
   FROM bronze.ref_bill
-  WHERE NULLIF(arrives_on::TEXT, '') IS NULL OR TRY_CAST(arrives_on AS DATE) <= current_date
+  WHERE NULLIF(arrives_on::TEXT, '') IS NULL OR TRY_CAST(arrives_on AS DATE) <= (SELECT day FROM dims.the_day)   -- arrived by the day it is (ambiguity #451 (b))
 ),
 acts AS (
   SELECT * FROM bronze.reg_bill WHERE NULLIF(plant_code::TEXT, '') IS NOT NULL

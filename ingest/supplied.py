@@ -46,12 +46,51 @@ def _latest(rows: list[dict], key: tuple[str, ...], when: str) -> dict[tuple, di
     return {k: v[1] for k, v in out.items()}
 
 
-def _bills(R) -> tuple[list[dict], list[dict]]:
-    """The bills as dims.ref_bill and dims.ref_bom read them (ambiguity #392 (b), (d)): the ERP's arrived by today, and the
-    bills planning holds not succeeded and whose code the ERP does not hold; an ERP primary of a product whose anticipated
-    primary stands reads as another bill of it until the match."""
+def the_day(R) -> str | None:
+    """The day it is in the plan's world, as dims.the_day reads it (ambiguity #451 (a)): the latest row of the register of the
+    day — the world's under any a showing places — as an ISO date; None where no row holds a date. Never the machine's."""
     import datetime as _dt
-    today = _dt.date.today().isoformat()
+    rows = [r for r in R("reg_the_day", "plan") if (r.get("day") or "").strip()]
+    if not rows:
+        return None
+    last = max(enumerate(rows), key=lambda x: ((x[1].get("set_on") or "") != "", x[1].get("set_on") or "", x[1]["_file"], x[0]))[1]
+    try:
+        return _dt.date.fromisoformat(last["day"].strip()).isoformat()
+    except ValueError:
+        return None
+
+
+# what reads the machine's date, in a model or in the code of the face, the loader or the calculation (ambiguity #451 (c)):
+# written apart so this file does not find itself
+_CLOCK = (r"\bcurrent" + r"_date\b", r"\bcurrent" + r"_timestamp\b")
+_CLOCK_PY = (r"date\.to" + r"day\(", r"\.to" + r"day\(\)", r"now\(\)\.da" + r"te\(\)", r"\.da" + r"te\(\)\.isoformat\(")
+
+
+def clock_readers() -> list[str]:
+    """Each place a model reads the machine's date, or the face, the loader or the calculation does: file and line."""
+    out = []
+    for f in sorted((BUILD / "models").rglob("*")):
+        if f.suffix not in (".sql", ".py"):
+            continue
+        text = f.read_text(encoding="utf-8")
+        text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S) if f.suffix == ".sql" else text
+        for i, line in enumerate(text.splitlines(), 1):
+            code = line.split("--")[0] if f.suffix == ".sql" else line.split("#")[0]
+            if any(re.search(p, code, flags=re.I) for p in _CLOCK) or (f.suffix == ".py" and any(re.search(p, code) for p in _CLOCK_PY)):
+                out.append(f"{f.relative_to(BUILD)}:{i}")
+    for d in ("face", "ingest", "calc"):
+        for f in sorted((BUILD / d).rglob("*.py")):
+            for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if any(re.search(p, line.split("#")[0]) for p in _CLOCK_PY):
+                    out.append(f"{f.relative_to(BUILD)}:{i}")
+    return out
+
+
+def _bills(R) -> tuple[list[dict], list[dict]]:
+    """The bills as dims.ref_bill and dims.ref_bom read them (ambiguity #392 (b), (d)): the ERP's arrived by the day it is,
+    and the bills planning holds not succeeded and whose code the ERP does not hold; an ERP primary of a product whose
+    anticipated primary stands reads as another bill of it until the match."""
+    today = the_day(R) or ""
     key = lambda b: (b["plant_code"], b["parent_material"], b.get("bill_code") or "")
     erp = [b for b in R("ref_bill") if not (b.get("arrives_on") or "") or b["arrives_on"] <= today]
     held = {key(b) for b in erp}
@@ -100,6 +139,13 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
 
     def say(what: str, level: str, bad: list[str], good: str) -> None:
         out.append({"what": what, "level": level, "ok": not bad, "says": "; ".join(bad[:8]) + (f" and {len(bad) - 8} more" if len(bad) > 8 else "") if bad else good})
+
+    # ── the day it is (ambiguity #451 (c)): supplied, and read from nowhere else ────────────────────────────────────────
+    day = the_day(R)
+    say("a day is supplied — the day the plan's world stands at", "required", [] if day else ["no row of the register of the day holds a date"],
+        f"{day}")
+    say("nothing reads the machine's date for a day of the plan's world", "required", clock_readers(),
+        "no model reads it, and the face, the loader and the calculation read the day through its one function")
 
     # ── the organisation (DEC-20261208-01): facts, role types, roles, people ────────────────────────────────────────────
     types = {k[0]: r for k, r in _latest(R("reg_role_type", "plan"), ("type_code",), "set_on").items() if (r.get("cardinality") or "") != "deleted"}

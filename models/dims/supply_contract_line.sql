@@ -9,7 +9,7 @@ WITH latest AS (
 ),
 contract AS (                                  -- a contract the ERP has not yet sent (arrives_on after today) is not held (ambiguity #334 (j))
   SELECT contract_code, status FROM bronze.reg_supply_contract
-  WHERE NULLIF(arrives_on::TEXT, '') IS NULL OR TRY_CAST(arrives_on AS DATE) <= current_date
+  WHERE NULLIF(arrives_on::TEXT, '') IS NULL OR TRY_CAST(arrives_on AS DATE) <= (SELECT day FROM dims.the_day)   -- arrived by the day it is (ambiguity #451 (b))
   QUALIFY ROW_NUMBER() OVER (PARTITION BY contract_code ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1
 )
 SELECT l.contract_code::TEXT AS contract_code, l.plant_code::TEXT AS plant_code, l.call_off_quantity::DOUBLE AS call_off_quantity, l.area::DOUBLE AS area,

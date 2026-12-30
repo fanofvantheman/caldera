@@ -20,6 +20,7 @@ from chassis import receipts
 from chassis.landing import LogLanding
 from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
+from . import reads                  # a stamp shown through reads.shown (ambiguity #451 (e))
 
 FACT = "profit_steered_by"
 ACTS = LogLanding("plan", "reg_profit_definition", ["act_id", "act", "definition", "definition_name", "statement_lines", "reason", "set_by", "set_at"])
@@ -111,7 +112,7 @@ def register(bp, page, who_fn, busy, session, run_plan, scoped: dict) -> None:
             section, balance = request.args.get("section") or "", request.args.get("balance") or ""
             rows = [r for r in every if (not section or r["pnl_line"] == section) and (not balance or r["normal_balance"] == balance)]
             names = {d["definition"]: d["name"] for d in defs.values()}
-            acts = [{**a, "when": str(a["set_at"] or "")[:16].replace("T", " "), "name": names.get(a["definition"], a["definition_name"] or a["definition"]),
+            acts = [{**a, "when": reads.shown(a["set_at"]), "name": names.get(a["definition"], a["definition_name"] or a["definition"]),
                      "n_lines": len([x for x in a["statement_lines"].split(";") if x]) if a["act"] == "declare" else None,
                      "act_said": "declared" if a["act"] == "declare" else "named the profit steered by"} for a in reversed(_acts())]
             ordered = sorted(defs.values(), key=lambda d: (not d["steered"], d["name"]))

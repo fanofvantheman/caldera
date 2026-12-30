@@ -26,6 +26,64 @@ def _since_run(fn):
     return call
 
 
+@_since_run
+def _the_day_row() -> dict | None:
+    rows = q("select day, declared_by, set_by, set_on from dims.the_day limit 1")
+    return rows[0] if rows else None
+
+
+def the_day():
+    """The day it is in the plan's world (ambiguity #451 (a), (b)): the one row of dims.the_day — the world's, a story's or a
+    showing's — as a date. Everything in the face that decides or dates something in that world asks it: who holds a role,
+    whether a source has arrived, what is late and what is due, the first period an entry may start in, the day a new
+    assignment starts from, and the day written into a row as when something happened. Never the machine's date, and no
+    falling back to it: where no day is supplied it says so. A stamp — when an act was made — stays the machine's."""
+    import datetime as dt
+    r = _the_day_row()
+    if not r or not r.get("day"):
+        raise RuntimeError("no day is supplied: the register of the day holds none — the run that takes it in has not been made")
+    d = r["day"]
+    return d if isinstance(d, dt.date) else dt.date.fromisoformat(str(d)[:10])
+
+
+def the_day_said() -> dict:
+    """The day in force and who declared it — the world, the story or the showing — for a page that says it."""
+    r = _the_day_row() or {}
+    return {"day": the_day(), "declared_by": r.get("declared_by") or "world", "set_by": r.get("set_by"), "set_on": r.get("set_on")}
+
+
+def shown_at(x):
+    """A stamp as a page shows it — the one function every stamp shown goes through (ambiguity #451 (e)): as made where it falls
+    on or before the day it is; where the machine made it later, the day it is at the stamp's own time of day. Nothing on a page
+    is dated later than the day; the order on a page stays the stamps'. Takes a stamp as text, a datetime or a date and gives a
+    datetime (a date for a date); what is not a stamp is given back as it came."""
+    import datetime as dt
+    if x in (None, ""):
+        return x
+    try:
+        t = x if isinstance(x, (dt.datetime, dt.date)) else (dt.date.fromisoformat(str(x)) if len(str(x).strip()) == 10 else dt.datetime.fromisoformat(str(x).strip()))
+    except ValueError:
+        return x
+    try:
+        day = the_day()
+    except Exception:            # noqa: BLE001 — a warehouse before the day: shown as made
+        return t
+    if isinstance(t, dt.datetime):
+        return dt.datetime.combine(day, t.time(), t.tzinfo) if t.date() > day else t
+    return day if t > day else t
+
+
+def shown(x) -> str:
+    """A stamp as a page writes it, `2026-11-20 10:31` (a date alone, `2026-11-20`), through `shown_at`."""
+    import datetime as dt
+    t = shown_at(x)
+    if isinstance(t, dt.datetime):
+        return t.isoformat(sep=" ", timespec="minutes")[:16]
+    if isinstance(t, dt.date):
+        return t.isoformat()
+    return str(x or "")[:16].replace("T", " ")
+
+
 # a version as the face reads it: its status is its state — open or closed — read from the acts (plan.version_state);
 # what it was named (open, frozen, closed) is kept beside it
 _VERSIONS = """select v.* replace (coalesce(s.state, case v.status when 'open' then 'open' else 'closed' end) as status), v.status as named_status,

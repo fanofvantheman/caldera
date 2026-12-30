@@ -17,6 +17,7 @@ from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
 from .words import said
+from . import reads as _day_of
 
 ACTS = {"submit": ("submit_verb", ("open", "sent_back", "nothing")), "reopen": (None, ("submitted", "accepted")),
         "accept": ("decide_verb", ("submitted",)), "send_back": ("decide_verb", ("submitted", "accepted"))}
@@ -30,7 +31,7 @@ PAGE = """<h1>Workflow<small>{{ process_label }} · {{ version|plan }} · each s
 <div class="small muted">{% if s.due_on %}due {{ s.due_on }}{% if s.late %} · <b class="no">late</b>{% endif %}{% else %}no due date{% endif %}{% if s.n %} · {{ s.n_in }} of {{ s.n }} in{% endif %}</div></th>{% endfor %}</tr></thead><tbody>
 {% for n in nodes %}<tr class="{{ 'grp' if not n.is_leaf }}"><td class="sticky" style="padding-left:{{ 0.4 + n.depth * 1.0 }}rem">{% if n.is_leaf %}{{ n.name }}{% else %}<b>{{ n.name }}</b>{% endif %} <span class="small muted">{{ n.code }}</span></td>
 {% for s in steps %}{% set c = cells.get((s.step, n.code)) %}<td class="wfc {{ c.state if c }}">{% if c and (c.has_figures or c.acted_by) %}<span class="state {{ c.state }}">{{ says[c.state] }}</span>{% if not n.is_leaf and c.n_beneath %} <span class="small muted">{{ c.n_in }}/{{ c.n_beneath }} in</span>{% endif %}
-{% if c.acted_by %}<div class="small muted">{{ c.acted_by }} · {{ c.acted_on }}{% if c.note %} — {{ c.note }}{% endif %}</div>{% endif %}
+{% if c.acted_by %}<div class="small muted">{{ c.acted_by }} · {{ c.acted_on|shown }}{% if c.note %} — {{ c.note }}{% endif %}</div>{% endif %}
 {% for a in c.acts %}<form class="inline" method="post" action="{{ url_for('plan.workflow_act') }}"><input type="hidden" name="step" value="{{ s.step }}"><input type="hidden" name="node" value="{{ n.code }}"><input type="hidden" name="act" value="{{ a }}">{% if a == 'send_back' %}<input name="note" size="10" required placeholder="why">{% endif %}<button class="act small">{{ a.replace('_', ' ') }}</button></form>{% endfor %}
 {% elif c %}<span class="small muted">—</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
 <p class="hint">A node is open while it has figures and no one has submitted it. Submitting hands it over: it takes no entry until it is sent back (with a reason) or reopened. Accepting is the reviewer's; it too keeps the node closed to entry. Nothing a calculation reads waits on these states — the plan is calculated from what is entered, whatever its state. A node above a cost centre shows how many of the cost centres beneath it are in. Due dates are set on the process's plan administration page.</p>{% endif %}
@@ -117,7 +118,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
                         and any(roles.may(who, x, node, dimension=dim, kind=v.get("version_kind")) for x in _verb(s, a))
                         and not (a == "submit" and not r["has_figures"])]
                 cells[(r["step"], r["node"])] = {**r, "acts": acts}
-            today = dt.date.today().isoformat()
+            today = _day_of.the_day().isoformat()
             for s in steps:
                 mine = [r for r in rows if r["step"] == s["step"] and r["is_leaf"] and r["has_figures"]]
                 s["n"], s["n_in"] = len(mine), sum(1 for r in mine if r["state"] in ("submitted", "accepted"))
@@ -154,7 +155,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         sid = f"SB-W-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
         if placed:
             landing.place([{"submission_id": sid, "action": act, "version_id": version, "subject": step["subject"], "scope_node": node, "submitted_by": who,
-                            "submitted_on": dt.date.today().isoformat(), "note": note, "due_on": ""}], who)
+                            "submitted_on": _day_of.the_day().isoformat(), "note": note, "due_on": ""}], who)
         session.last = receipts.write(f"workflow.{act}", who, f"{f.get('step')}@{node}", checks, placed)
         nxt = f.get("next") or ""
         back = nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("plan.workflow", via=_process())
@@ -185,7 +186,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         sid = f"SB-D-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
         if placed:
             landing.place([{"submission_id": sid, "action": "due", "version_id": version, "subject": step["subject"], "scope_node": "ALL", "submitted_by": who,
-                            "submitted_on": dt.date.today().isoformat(), "note": "", "due_on": due}], who)
+                            "submitted_on": _day_of.the_day().isoformat(), "note": "", "due_on": due}], who)
         session.last = receipts.write("workflow.due", who, f"{f.get('step')}@{version}", checks, placed)
         back = url_for("plan.versions", via=_process())
         if not placed:

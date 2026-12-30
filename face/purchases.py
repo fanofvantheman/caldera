@@ -121,10 +121,12 @@ def per(x: str | None) -> str:
 def when(x: str | None) -> str:
     """A moment as a planner reads it: 2026-11-21T10:31:07 → 21 Nov 10:31."""
     import datetime as dt
+    from . import reads
     try:
         t = dt.datetime.fromisoformat(x or "")
     except ValueError:
         return x or ""
+    t = reads.shown_at(t)                           # never later than the day it is (ambiguity #451 (e))
     return f"{t.day} {t:%b %H:%M}"
 
 

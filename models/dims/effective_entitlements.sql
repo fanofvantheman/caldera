@@ -12,7 +12,7 @@ SELECT DISTINCT a.principal, ra.action, a.scope_dimension, b.descendant_code AS 
 FROM dims.ctl_role_assignment a
 JOIN dims.ctl_role_action ra ON ra.role_code = a.role_code
 JOIN bridges b ON b.scope_dimension = a.scope_dimension AND b.ancestor_code = a.scope_node
-WHERE (a.valid_to IS NULL OR a.valid_to >= CURRENT_DATE)
+WHERE (a.valid_to IS NULL OR a.valid_to >= (SELECT day FROM dims.the_day))      -- the day it is (ambiguity #451 (b))
   AND ra.action NOT IN (SELECT right_verb FROM dims.ref_fact WHERE right_verb IS NOT NULL)
 UNION
 -- a right a planning fact names is held through the role architecture and nowhere else (DEC-20261124-07): by whoever

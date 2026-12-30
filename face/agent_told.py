@@ -21,6 +21,7 @@ from chassis.warehouse import Busy, q
 from flask import redirect, request, url_for
 
 from . import wordings
+from . import reads                  # a stamp shown through reads.shown (ambiguity #451 (e))
 
 FACT = "ibp_response_guide"
 PROCESS = "ibp"
@@ -80,7 +81,7 @@ def _acts() -> list[dict]:
 def version() -> str:
     """The guide's version: when its last act was made."""
     g = standing()
-    return str(g[0]["version_at"] or "")[:16].replace("T", " ") if g else ""
+    return reads.shown(g[0]["version_at"]) if g else ""
 
 
 def register(bp, page, who_fn, busy, session, run_plan, scoped: dict) -> None:
@@ -90,14 +91,14 @@ def register(bp, page, who_fn, busy, session, run_plan, scoped: dict) -> None:
     def show(endpoint: str):
         try:
             who = who_fn()
-            guide = [{**g, "when": str(g["worded_at"] or "")[:16].replace("T", " ")} for g in standing()]
+            guide = [{**g, "when": reads.shown(g["worded_at"])} for g in standing()]
             text = {g["statement_id"]: g["statement"] for g in guide}
             acts = []
             for a in _acts():
                 text.setdefault(a["statement_id"], a["statement"])
                 if a["statement"]:
                     text[a["statement_id"]] = a["statement"]
-                acts.append({**a, "when": str(a["set_at"] or "")[:16].replace("T", " "), "said": ACT_SAID.get(a["act"], a["act"]),
+                acts.append({**a, "when": reads.shown(a["set_at"]), "said": ACT_SAID.get(a["act"], a["act"]),
                              "statement": a["statement"] or text.get(a["statement_id"], a["statement_id"])})
             chosen = wordings.of(request.args.get("wording")) or wordings.in_force()
             return page(PAGE, title="What an agent is told", active="agent_told", width="none", guide=guide, acts=list(reversed(acts)), version=version(),

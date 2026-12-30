@@ -25,7 +25,7 @@
 MODEL (name dims.supply_contract, kind FULL, grain (contract_code));
 WITH arrived AS (
   SELECT * FROM bronze.reg_supply_contract
-  WHERE NULLIF(arrives_on::TEXT, '') IS NULL OR TRY_CAST(arrives_on AS DATE) <= current_date
+  WHERE NULLIF(arrives_on::TEXT, '') IS NULL OR TRY_CAST(arrives_on AS DATE) <= (SELECT day FROM dims.the_day)   -- arrived by the day it is (ambiguity #451 (b))
 ),
 latest AS (
   SELECT * FROM arrived

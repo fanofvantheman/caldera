@@ -558,6 +558,18 @@ VARIETIES = [("GOLDEN_QUEEN", "Golden Queen", "PEACH", "Jan-Mar"), ("TATURA_204"
              ("PACKHAM", "Packham's Triumph", "PEAR", "Feb-Apr"), ("H1015", "H 1015", "TOMATO", "Feb-Apr")]
 # The world's words for the build's (ambiguity #304 (b)): what an element of a crop contract is called here
 LABELS = [("element", "field"), ("elements", "fields")]
+# The day it is in the world (ambiguity #451 (a)): one declared day, never the machine's — Friday 20 November 2026, inside the
+# open period and the last day the world's own records reach. A story may declare its own and a showing set another (#452); this
+# is the default they stand over. Moved deliberately, by changing this row and building the world again.
+THE_DAY = "2026-11-20"
+THE_DAY_COLUMNS = ["day", "declared_by", "set_by", "set_on"]
+
+
+def the_day() -> list[dict]:
+    """The register of the day, as the world declares it: one row, the world's, under any a showing places."""
+    return [{"day": THE_DAY, "declared_by": "world", "set_by": "", "set_on": ""}]
+
+
 ESTIMATED_ON = "2026-10-01"          # the season's first estimate on every field: the area × the yield at contract
 
 
