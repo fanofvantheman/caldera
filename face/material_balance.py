@@ -68,19 +68,7 @@ def fact_of(source: dict | None) -> str:
     return MFACT if (source or {}).get("kind") == "market" else CFACT
 
 
-def lead_shut():
-    """Whether a period is inside a source's lead time, by the send's own test (ambiguity #399 (f)): the day to place by on or
-    before the day the main plan stands at. With no main plan to measure from, the count from the plan's first period."""
-    from . import supply_requests as SR
-    pos = SR._position(SR.working_scenario())
-    cal = SR._periods() if pos else None
-
-    def shut(period: str, lead: int, i: int) -> bool:
-        if not pos:
-            return i < lead
-        by = SR.place_by(period, lead, cal)
-        return bool(by) and by <= pos
-    return shut
+lead_shut = plan_acts.lead_shut           # the lead-time test, written in the act (a page and an agent meet the same rule)
 
 STATE = {"agreed": "agreed", "anticipated": "anticipated", "market": "indicative", "own": "this plan only"}
 GRADE_SAYS = {"on_hand": "on hand", "confirmed": "confirmed delivery", "firm": "firm right", "indicative": "indicative", "speculative": "speculative"}
@@ -763,14 +751,12 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def balance_plan():
         """Planned purchases typed behind their rows: a quantity on a source in the period it arrives (#298 (b)); emptied, the
         cell is taken away and a contract's call-off stands again. Refused in a closed period — out of season, or inside
-        the source's lead time — and where the person does not prepare the quantities at the plant."""
+        the source's lead time — by the act, which an agent meets too (`plan_acts.open_periods`)."""
         f = request.form; who = who_fn(); p = _mine(who)
         mat, plant = f.get("material") or "", f.get("plant") or ""
         bad, cells, asked = [], {}, set()
         if p:
             rows = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
-            order = sorted(rows)
-            late = lead_shut()
             have = {(r.get("source_code") or "", r["period"]): r for r in W.typed(p["id"]) if r["input_code"] == mat and r["plant_code"] == plant}
             for name, raw in f.items():
                 tag, _, rest = name.partition("|")
@@ -788,21 +774,6 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 asked.add(fact_of(l))
                 if not reads.may_enter(who, fact_of(l), plant):          # a cell of the other owner's: the form shows it as a figure (#372 (g))
                     bad.append(f"{l.get('contract_name') or code} in {per(period)}: typed by whoever prepares {'the open market' if fact_of(l) == MFACT else 'purchases under contract'} at this plant"); continue
-                lead = int(_f(l.get("lead_periods")))
-                if not l.get("closed") and late(period, lead, order.index(period)):   # inside the lead time: a figure there may be emptied (#399 (e))
-                    if raw == "" and was:
-                        cells[(mat, plant, code, period)] = None; continue
-                    try:
-                        same = bool(was) and abs(_f(was.get("quantity")) - float(raw)) <= 0.5   # the figure shown, as the cell rounds it, posted back
-                    except ValueError:
-                        same = False
-                    if raw and not same:
-                        bad.append(f"{l.get('contract_name') or code} in {per(period)}: inside its lead time of {lead} period{'s' if lead != 1 else ''} — a figure there may be emptied, not typed")
-                    continue
-                if l.get("closed"):
-                    if raw:
-                        bad.append(f"{l.get('contract_name') or code} in {per(period)}: " + ("out of season — nothing can be bought" if l.get("closed") else f"inside its lead time of {lead} period{'s' if lead != 1 else ''}"))
-                    continue
                 if raw == "":
                     cells[(mat, plant, code, period)] = None; continue
                 try:
@@ -811,7 +782,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     bad.append(f"{raw!r} for {code} in {per(period)}"); continue
                 if x < 0:
                     bad.append(f"{code} in {per(period)}: a quantity not below zero"); continue
-                if was and abs(_f(was.get("quantity")) - x) < 1e-9:
+                if was and (abs(_f(was.get("quantity")) - x) < 1e-9 or x == round(_f(was.get("quantity")))):   # the figure shown, as the cell rounds it, posted back
                     continue
                 cells[(mat, plant, code, period)] = x
         checks, kept = plan_acts.keep_purchases(who, p, plant, tuple(sorted(asked)) or (CFACT, MFACT), cells, bad)     # one checked act (#426 (d))

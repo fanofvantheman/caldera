@@ -259,7 +259,7 @@ def keep_purchases(actor: str, p: dict | None, plant: str, facts: tuple[str, ...
     """Planned purchases typed in the plan (#298 (b)): {(material, plant, source, period): quantity or None}. `bad` — what the
     caller found wrong with the cells as typed."""
     bad = bad or []
-    checks = [entering(actor, p, facts, (plant,)), may_work(actor, p, run), buyable(p, cells),
+    checks = [entering(actor, p, facts, (plant,)), may_work(actor, p, run), buyable(p, cells), open_periods(p, cells),
               {"check": "a quantity on an open source", "ok": bool(cells) and not bad,
                "says": "; ".join(bad) if bad else (f"{len(cells)} cell{'s' if len(cells) != 1 else ''}" if cells else "nothing typed differs from what was shown")}]
     if not all(x["ok"] for x in checks):
@@ -270,6 +270,53 @@ def keep_purchases(actor: str, p: dict | None, plant: str, facts: tuple[str, ...
                [(_purchase_fact(p, k[2], facts), k[1]) for k in cells]):
         W.set_purchases(p["id"], cells, {}, actor)
     return checks, True
+
+
+def lead_shut():
+    """Whether a period is inside a source's lead time, by the send's own test (ambiguity #399 (f)): the day to place by on or
+    before the day the main plan stands at. With no main plan to measure from, the count from the plan's first period."""
+    from . import supply_requests as SR
+    pos = SR._position(SR.working_scenario())
+    cal = SR._periods() if pos else None
+
+    def shut(period: str, lead: int, i: int) -> bool:
+        if not pos:
+            return i < lead
+        by = SR.place_by(period, lead, cal)
+        return bool(by) and by <= pos
+    return shut
+
+
+def open_periods(p: dict | None, cells: dict) -> dict:
+    """Whether each purchase falls in a period its source is open in, written here once for a page and an agent alike (moved
+    from the Material balance, as #430 (g) moved the source check): out of the material's season nothing can be bought, and
+    inside the source's lead time a figure may be emptied, not typed. A cell emptied asks nothing; a source the balance does
+    not show is `buyable`'s to refuse."""
+    typed = {k: x for k, x in cells.items() if x is not None}
+    if not p or not typed:
+        return {"check": "a period the source is open in", "ok": True, "says": "nothing typed to buy"}
+    at: dict = {}
+    for r in W.balance(p):
+        at.setdefault((r["input_code"], r["plant_code"]), {})[r["period"]] = r
+    late, bad = lead_shut(), []
+    label = lambda x: (x or "").replace("P", " P", 1)
+    for (m, pl, src, period), x in sorted(typed.items()):
+        rows = at.get((m, pl)) or {}
+        s_ = next((s for s in (rows.get(period) or {}).get("sources") or [] if s["contract_code"] == src), None)
+        if not s_:
+            continue
+        name = s_.get("contract_name") or src
+        if s_.get("closed"):
+            bad.append(f"{name} in {label(period)}: out of season — nothing can be bought")
+            continue
+        try:
+            lead = int(float(s_.get("lead_periods") or 0))
+        except (TypeError, ValueError):
+            lead = 0
+        if late(period, lead, sorted(rows).index(period)):
+            bad.append(f"{name} in {label(period)}: inside its lead time of {lead} period{'s' if lead != 1 else ''} — a figure there may be emptied, not typed")
+    return {"check": "a period the source is open in", "ok": not bad,
+            "says": "; ".join(bad) if bad else "every purchase in a period its source is open"}
 
 
 def buyable(p: dict | None, cells: dict) -> dict:
