@@ -1,11 +1,12 @@
-# Orders arrive in the ERP while the planners work. Chosen with the environment variable
-# CALDERA_DEMO_SCENARIO=demo/orders_arrive.yaml (from build/); the default file is demo/plan_on_a_page.yaml.
+# Orders arrive in the ERP while the planners work. Chosen on the Demonstration page (before a showing is first started,
+# with the environment variable CALDERA_STORY=demo/orders_arrive.yaml, from build/); the default is demo/plan_on_a_page.yaml.
+# The keys a story may hold (figures, day, opens_as, plans) are described in demo/plan_on_a_page.yaml.
 #
 # change.kind:  order       an order line as the ERP is seen to hold it today (ambiguity #388 (d)): a new order, a due date
 #                           moved, a delivery (delivered_on, delivered_quantity) or a cancellation (quantity 0). What the
 #                           change does not say is the line's as last seen. It is in no plan until whoever plans with the
 #                           orders at the plant pulls them on My plans and pushes them with the planned purchases they bear
-#                           on. Reset on the page takes the demonstration's sightings away again; a run restores what stood.
+#                           on. A new showing starts without them.
 #                           request: a reference — the order answers that request to buy, and carries it on the line; or
 #                           `open` — the ERP raises it on the oldest request sent at the material and plant that has no order
 #                           yet, at `share` of what was sent unless a quantity is given, due a week into the period it was
@@ -14,6 +15,7 @@
 #
 # The figures are placeholders, declared, until the demonstration is rehearsed: which orders, how much, and when.
 name: Orders placed during the cycle
+figures: placeholder
 arrivals:
   - key: market-order
     label: Sugar for Loxton is bought on the open market for January

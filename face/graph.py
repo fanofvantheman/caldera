@@ -507,7 +507,7 @@ let ACTING = 0, DSTATE = D.sstate || "base", DASK = null;
 function vfork(sid){ vkeep(); const id = "v" + Date.now().toString(36), from = V.cur; V.n = (V.n || 0) + 1;
   act({act: "fork", id: sid, to: id}).then(() => { V.list.push({id: id, name: "Version " + V.n, tint: tint()}); V.p[id] = V.p[from]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); V.cur = id; G = null; draw(); vrename(); }); }
 function keepV(id){ V.n = (V.n || 0) + 1; const nm = "Version " + V.n; V.list.push({id: id, name: nm, tint: tint()}); V.p[id] = V.p[V.cur]; V.c = V.c || {}; V.c[id] = JSON.parse(JSON.stringify(vc())); KEPT = nm; vkeep(); }
-function act(a){ if (D.presents === "reference" || (LOOK && ["none", "arrive", "reset"].indexOf(a.act) < 0)) return Promise.resolve();      // looked at only: the server refuses it too
+function act(a){ if (D.presents === "reference" || (LOOK && ["none", "arrive"].indexOf(a.act) < 0)) return Promise.resolve();      // looked at only: the server refuses it too
   const body = Object.assign({state: V.cur, periods: D.periods, cmp: AGAINST, presents: D.presents}, a), n = ++ACTING; if (VFROM[body.state]) body.from = VFROM[body.state];
   return fetch("graph/act", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json()).then(j => { if (n !== ACTING || j.busy || j.conflict) return;
     DKEYS.forEach(k => { if (j[k] && D.live[k]) D.live[k].by = j[k].by; }); if (j.mv) D.mv = j.mv; if (j.own) D.own = j.own; if (j.calc) D.calc = j.calc; if ("cmpat" in j) D.cmpat = j.cmpat; DSTATE = body.state; DASK = null;
@@ -1171,18 +1171,18 @@ function slide(){
   clearTimeout(settle); settle = setTimeout(() => { QUICK = true; try { draw(); } finally { QUICK = false; } }, 220);
 }
 // one control works again everything out of step with this plan — shown only while something is, naming what
-// the demonstration, as declared beside the build: what arrives in the main plan from others, each by name, and Reset
+// the demonstration, as the story in force declares it: what arrives in the main plan from others, each by name
 const arrivalsOf = k => ((D.demo || {}).arrivals || []).filter(x => x.object === k);
 // an order seen in the ERP changes nothing on the graph, so it is said: what arrived, and that it stands in no plan until a run takes it
-// in and the owner of the fact pulls it (ambiguity #404). Kept here until Reset or a reload; the words are the arrival's own.
+// in and the owner of the fact pulls it (ambiguity #404). Kept here until a reload; the words are the arrival's own.
 const SEEN = {};
 const seenSay = x => "<p class='line seen'><b>" + esc(x.label) + "</b> — seen in the ERP. It is in no plan yet: it comes in with the next run, and stands in a plan once " + (ownSay(x.object) ? esc(ownSay(x.object)) + " pulls" : "its owner pulls") + " it.</p>";
 const seenIn = k => ((D.demo || {}).arrivals || []).filter(x => SEEN[x.key] && (k === undefined || x.object === k)).map(seenSay).join("");
 function demoLine(){ const el0 = document.getElementById("pg-demo"), as = (D.demo || {}).arrivals || []; if (!el0) return;
-  el0.innerHTML = "Demonstration · " + as.map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a> · ").join("") + "<a href='#' data-demoreset>Reset</a>" + seenIn(); }
+  el0.innerHTML = as.length ? "Demonstration · " + as.map(x => "<a href='#' data-arrive='" + esc(x.key) + "'>" + esc(x.label) + "</a>").join(" · ") + seenIn() : ""; }
 document.addEventListener("click", e => { const t = e.target.closest("[data-goto]"); if (!t) return; e.preventDefault(); e.stopPropagation(); S.pan = Math.max(PMIN, Math.min(pmax(), +t.dataset.goto)); draw(); });
-document.addEventListener("click", e => { const t = e.target.closest("[data-arrive],[data-demoreset]"); if (!t) return; e.preventDefault(); e.stopPropagation();
-  if (t.dataset.arrive !== undefined){ const x = ((D.demo || {}).arrivals || []).find(y => y.key === t.dataset.arrive); if (x && x.kind === "order"){ SEEN[x.key] = true; demoLine(); } act({act: "arrive", id: t.dataset.arrive}); } else act({act: "reset"}).then(() => location.reload()); });
+document.addEventListener("click", e => { const t = e.target.closest("[data-arrive]"); if (!t) return; e.preventDefault(); e.stopPropagation();
+  const x = ((D.demo || {}).arrivals || []).find(y => y.key === t.dataset.arrive); if (x && x.kind === "order"){ SEEN[x.key] = true; demoLine(); } act({act: "arrive", id: t.dataset.arrive}); });
 function recalcCtl(){ const el0 = document.getElementById("pg-recalc"), st = (D.calcs || []).filter(k => sinceOf(k).length > 0);
   el0.hidden = !st.length; if (st.length){ el0.querySelector("b").textContent = "Recalculate " + st.length;
     el0.title = "Work again, from your plan as you hold it: " + st.map(k => OBJ[k].label).join(", ") + ". Nothing is taken from the main plan."; } }
@@ -2135,21 +2135,73 @@ def _since(sid: str, was: str, pers: list[str]) -> dict:
 
 
 def _demo() -> dict:
-    """What the demonstration sets up, as declared beside the build (`demo/plan_on_a_page.yaml`, or the file the build was
-    given): the content that arrives in the main plan from others. Read each time; the code holds none of it."""
-    import os
-    import yaml
+    """What the demonstration sets up, as the story in force declares it (`ingest/showing.py`): the content that arrives in
+    the main plan from others. Read each time; the code holds none of it."""
     from chassis import CONFIG
-    path = os.environ.get("CALDERA_DEMO_SCENARIO") or CONFIG.root / "demo" / "plan_on_a_page.yaml"
-    try:
-        with open(path, encoding="utf-8") as f:
-            d = yaml.safe_load(f) or {}
-    except (OSError, yaml.YAMLError):
-        return {"name": "", "arrivals": []}
+    from ingest import showing
+    d = showing.story(CONFIG.root)
     return {"name": str(d.get("name") or ""), "arrivals": [a for a in (d.get("arrivals") or []) if isinstance(a, dict) and a.get("key") and isinstance(a.get("change"), dict)]}
 
 
-DEMO_AMEND = "AA-DEMO-"                  # the id a demonstration's own amendment carries, so a reset can take it away again
+DEMO_AMEND = "AA-DEMO-"                  # the id a demonstration's own amendment carries
+
+
+def arrive(st, cname: str, version: str | None, a: dict, committed: str) -> str:
+    """Content arriving in the main plan from someone else, as the story declares it — from the graph's strip, from the
+    Demonstration page, or waiting at a showing's start. Nobody's own state is touched.
+    Crop news (`estimate`) is a dated estimate of expected supply on every field of a region, placed in the landing as
+    any estimate is and taken in by the next run (ambiguity #299 (h), #304 (h)): nothing of the plan's own store moves."""
+    from facts import inputs as FI
+    ch, by = a["change"], str(a.get("from") or "another planner")
+    if ch.get("kind") == "estimate":
+        _crop_update(version, a, by)
+        return committed
+    if ch.get("kind") == "order":                 # an order seen in the ERP: in no plan until its owner pulls it (#388 (d))
+        _order_seen(a, by)
+        return committed
+    contents = {k: st.rows(committed, k) for k in st.facts(committed)}
+    for k in list(contents):
+        kp = FI.parts_of(k)
+        if ch.get("kind") == "baseline" and kp[0] == "baseline" and kp[1] == str(ch.get("category")):
+            contents[k] = [[m, w, x * (1 + float(ch.get("pct") or 0) / 100)] for m, w, x in contents[k]]
+        elif ch.get("kind") == "adjustment" and kp[0] == "layers" and kp[1] == str(ch.get("category")):
+            star = next((r for m, w, r, a_ in contents[k] if m == "*"), 0.0)
+            contents[k] = [x for x in contents[k] if x[0] != "*"] + [["*", "*", star + float(ch.get("points") or 0) / 100, 0.0]]
+        elif ch.get("kind") == "service" and kp[0] == "service" and kp[1] == str(ch.get("class")):
+            contents[k] = [[m, max(0.5, min(0.995, round(f + float(ch.get("points") or 0) / 100, 3)))] for m, f in contents[k]]
+    return st.commit(cname, contents, by, note=f"arrived: {a.get('label') or a['key']}", how={"source": by})[0]
+
+
+
+def _applied(a: dict) -> None:
+    """An arrival applied, said in the showing's record — once one has been started; before that nothing is written."""
+    import datetime as dt
+    import json
+    import os
+    from chassis import CONFIG
+    from ingest import showing
+    rec = showing.record(CONFIG.root)
+    if not rec:
+        return
+    rec.setdefault("applied", {})[str(a["key"])] = dt.datetime.now().isoformat(timespec="seconds")
+    f = showing.data(CONFIG.root) / showing.RECORD
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rec, indent=1), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def apply_arrival(key: str) -> str | None:
+    """An arrival of the story in force applied to the main plan, as from the graph's strip; the arrival's label, or None
+    where the story has no such arrival."""
+    a = next((x for x in _demo()["arrivals"] if str(x["key"]) == str(key)), None)
+    if not a:
+        return None
+    version = reads.default_version()
+    v = reads.version(version) if version else None
+    code = (v or {}).get("plan_code") or version or "no plan"
+    arrive(_store(), f"committed/{_safe(code)}/{_safe(version)}", version, a, _committed(code, version))
+    _applied(a)
+    return str(a.get("label") or a["key"])
 
 
 def _crop_update(version: str | None, a: dict, by: str) -> None:
@@ -2204,19 +2256,6 @@ def _order_seen(a: dict, by: str) -> None:
     row.update({k: v for k, v in given.items() if v is not None})
     row.update({"order_no": order, "line_no": line, "seen_on": reads.the_day().isoformat(), "ordered_on": row.get("ordered_on") or reads.the_day().isoformat()})
     purchasing_plan.SEEN.place([{"act_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}", **row}], by)
-
-
-def _crop_updates_removed() -> int:
-    """The demonstration's own estimates (and any amendment of the build before them) taken out of the landing again; the
-    next run restores what they moved."""
-    from . import assumptions, purchasing_plan
-    n = 0
-    for land in (assumptions.LANDING, purchasing_plan.ESTIMATES, purchasing_plan.SEEN):
-        for f in sorted(land.folder.glob("*.csv")) if land.folder.is_dir() else []:
-            with open(f, encoding="utf-8") as fh:
-                if DEMO_AMEND in fh.read():
-                    f.unlink(); n += 1
-    return n
 
 
 def _rule() -> str:
@@ -2451,7 +2490,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if pres["kind"] == "reference":       # the Reference is fact: nothing is done on it, the demonstration's included (#381 (e))
                 return jsonify({"conflict": "the Reference is looked at only: it is the plan of the cycle before, as it closed"}), 409
             sp = _space(code, version, who, pres)
-            if sp is None and act not in ("none", "arrive", "reset"):
+            if sp is None and act not in ("none", "arrive"):
                 return jsonify({"conflict": "the main plan is looked at only: choose a plan of your own to change it"}), 409
             if sp is None:
                 name, at, committed = None, None, _committed(code, version)
@@ -2460,7 +2499,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             from . import history as H
             from . import purchasing_plan as W
             mp = pres["plan"] if pres["kind"] == "plan" else None      # a materials plan presenting: its one History is the graph's here (#444 (g))
-            if mp and act not in ("none", "arrive", "reset"):
+            if mp and act not in ("none", "arrive"):
                 gs = W.graph_at(mp["id"], code, version)
                 if gs and gs != (at or committed) and st.ref(name) != gs:      # the plan stood back on its own page: the graph stands with it
                     st.move(name, gs, st.ref(name), who, "go")
@@ -2481,42 +2520,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             cname = f"committed/{_safe(code)}/{_safe(version)}"
             arrival = next((a for a in _demo()["arrivals"] if str(a["key"]) == str(body.get("id"))), None) if act == "arrive" else None
 
-            def arrive(a, committed):
-                """Content arriving in the main plan from someone else, as the demonstration declares it. Nobody's own state is touched.
-                Crop news (`estimate`) is a dated estimate of expected supply on every field of a region, placed in the landing as
-                any estimate is and taken in by the next run (ambiguity #299 (h), #304 (h)): nothing of the plan's own store moves."""
-                ch, by = a["change"], str(a.get("from") or "another planner")
-                if ch.get("kind") == "estimate":
-                    _crop_update(version, a, by)
-                    return committed
-                if ch.get("kind") == "order":                 # an order seen in the ERP: in no plan until its owner pulls it (#388 (d))
-                    _order_seen(a, by)
-                    return committed
-                contents = {k: st.rows(committed, k) for k in st.facts(committed)}
-                for k in list(contents):
-                    kp = FI.parts_of(k)
-                    if ch.get("kind") == "baseline" and kp[0] == "baseline" and kp[1] == str(ch.get("category")):
-                        contents[k] = [[m, w, x * (1 + float(ch.get("pct") or 0) / 100)] for m, w, x in contents[k]]
-                    elif ch.get("kind") == "adjustment" and kp[0] == "layers" and kp[1] == str(ch.get("category")):
-                        star = next((r for m, w, r, a_ in contents[k] if m == "*"), 0.0)
-                        contents[k] = [x for x in contents[k] if x[0] != "*"] + [["*", "*", star + float(ch.get("points") or 0) / 100, 0.0]]
-                    elif ch.get("kind") == "service" and kp[0] == "service" and kp[1] == str(ch.get("class")):
-                        contents[k] = [[m, max(0.5, min(0.995, round(f + float(ch.get("points") or 0) / 100, 3)))] for m, f in contents[k]]
-                return st.commit(cname, contents, by, note=f"arrived: {a.get('label') or a['key']}", how={"source": by})[0]
-
-            if act == "reset":
-                # the demonstration back to its start: this person's state on the main plan as it was built, and the main plan
-                # with whatever the demonstration declares as already waiting when it opens
-                built = next((h["to"] for h in reversed(st.history(cname)) if h.get("note") == "read from the plan as built"), committed)
-                if built != committed:
-                    st.move(cname, built, committed, "the plan", "demonstration reset")
-                committed = sid = built
-                _crop_updates_removed()
-                for a in _demo()["arrivals"]:
-                    if a.get("waiting"):
-                        committed = arrive(a, committed)
-            elif arrival:
-                committed = arrive(arrival, committed)
+            if arrival:
+                committed = arrive(st, cname, version, arrival, committed)
+                _applied(arrival)
             elif act == "recalc" and (item in FI.CALC or item == "all"):      # "all": everything out of step, and only that
                 todo = [o for o, c in FI.worked(st, sid, rule, pers)[1].items() if c["since"]] if item == "all" else [item]
                 if todo:

@@ -37,18 +37,16 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"   # the provider's beta carryi
 
 
 def script() -> dict | None:
-    """The demonstration's script for an agent, as declared (`agent:` in the demonstration's file), or None."""
-    import os
-    import yaml
+    """The demonstration's script for an agent, as declared (`agent:` in the story in force), or None. What answers a
+    question is the showing's where one has been started, else the story's own `answer` (#452 (i))."""
     from chassis import CONFIG
-    path = os.environ.get("CALDERA_DEMO_SCENARIO") or CONFIG.root / "demo" / "plan_on_a_page.yaml"
-    try:
-        with open(path, encoding="utf-8") as f:
-            d = (yaml.safe_load(f) or {}).get("agent")
-    except (OSError, yaml.YAMLError, AttributeError):
-        return None
+    from ingest import showing
+    d = showing.story(CONFIG.root).get("agent")
     if not isinstance(d, dict) or not d.get("principal"):
         return None
+    rec = showing.record(CONFIG.root)
+    if rec and rec.get("answers"):
+        d = {**d, "answer": "script" if rec["answers"] == "script" else "model"}
     return {"principal": str(d["principal"]), "name": str(d.get("name") or d["principal"]),
             "question": str(d.get("question") or "").strip(),      # the words offered as the line's starting text (#428 (a))
             "answer": str(d.get("answer") or "").strip().lower(),  # "script": the script answers whatever the register supplies (#434 (b))

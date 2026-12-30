@@ -1,16 +1,24 @@
 # What the demonstration of "My plan" on the planning graph sets up.
 #
 # Each arrival is content that reaches the main plan from someone else while the presenter is working in their own
-# plan. An arrival marked `waiting: true` is already there when the demonstration opens: Reset on the page puts the
-# presenter's own plan back as built and the main plan as built with the waiting arrivals in it. The others are applied
-# only when the presenter asks for them from the page. The build reads this file each time, so a change here needs no restart.
-# Another file can be given to the build with the environment variable CALDERA_DEMO_SCENARIO.
+# plan. An arrival marked `waiting: true` is already there when a showing of this story starts (the Demonstration page,
+# Start the showing). The others are applied only when the presenter asks for them, on the graph's strip or the
+# Demonstration page. The build reads this file each time, so a change here needs no restart. Another story is chosen on
+# the Demonstration page; before a showing is first started, the story the face was started with is named by the
+# environment variable CALDERA_STORY (the older CALDERA_DEMO_SCENARIO is read beside it).
+#
+# figures:      placeholder or rehearsed — whether the figures below are placeholders, declared, or rehearsed
+# day:          optional — the day the story is set on (YYYY-MM-DD); none: the world's
+# opens_as:     optional — who the face acts as when a showing starts; none: whoever was last chosen
+# plans:        optional — the plans standing at the start, each a role's My plan made from the main plan as New plan makes
+#               it: name, kept_by (the person), role (its number), covers (a plant, or ALL); none: no plan stands
 #
 # change.kind:  baseline    a product category's statistical baseline, by pct percent
 #               adjustment  demand planning's adjustment to a category, by points (percentage points of its baseline)
 #               service     a service class's level, by points
 #               yield       a crop's expected yield, by region — an amendment taken in by the next run (see demo/short_crop.yaml)
 name: A newer statistical forecast
+figures: placeholder
 arrivals:
   - key: forecast
     label: A newer statistical forecast arrives

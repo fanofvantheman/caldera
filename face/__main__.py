@@ -30,6 +30,7 @@ from . import planning_roles
 from . import graph
 from . import plan_list
 from . import one_table
+from . import demonstration
 from . import fact_library
 from . import dimensions
 from . import profit
@@ -142,7 +143,12 @@ def _page(body: str, **ctx) -> str:
     acts = ctx.pop("receipt_acts", None)            # a page showing a receipt names the acts it belongs to
     if acts is not None and ctx.get("last") and (ctx["last"].get("by") != who or not any(ctx["last"].get("act", "").startswith(x) for x in acts)):
         ctx["last"] = None
-    return SHELL.page(body, who=who, held=held, principals=principals, flash=session.flash(), **ctx)
+    html = SHELL.page(body, who=who, held=held, principals=principals, flash=session.flash(), **ctx)
+    if demonstration.supplied():                    # the demonstration's page, from the foot of the sidebar only where stories are supplied
+        foot = (f'<a class="side-foot" href="{url_for("plan.demonstration")}" style="display:block;margin-top:1.5rem;padding:.6rem .75rem 0;border-top:1px solid var(--rule);'
+                f'font-size:.85rem;text-decoration:none;color:var(--ink){";font-weight:600" if ctx.get("active") == "demonstration" else ""}">Demonstration</a>')
+        html = html.replace("</nav>\n</aside>", "</nav>" + foot + "\n</aside>", 1)
+    return html
 
 
 def _ctx() -> dict:
@@ -3042,6 +3048,7 @@ dimensions.register(plan, _page, _who, _busy, session)
 whose.register(plan, _page, _busy)      # what is the model's and what is the business's (ambiguity #427)
 profit.register(plan, _page, _who, _busy, session, _run_plan, SCOPED)      # the definitions of profit (ambiguity #425)
 agent_told.register(plan, _page, _who, _busy, session, _run_plan, SCOPED)      # what an agent is told (ambiguity #440 (e))
+demonstration.register(plan, _page, _who, _busy, session, roles, _run_plan)       # the demonstration's page (ambiguity #452)
 cuts.register(plan, _page, _who, _busy, session, _run_plan, SCOPED)      # the cut (ambiguity #442)
 why_moved.register(plan, _page, _who, _ctx, _busy, session, roles)
 graph.register(plan, _page, _who, _ctx, _busy, session, roles)

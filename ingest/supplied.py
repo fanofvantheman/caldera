@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import os
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -327,7 +326,8 @@ def main(argv: list[str] | None = None) -> int:
 
 def report(root: Path, landing: Path) -> int:
     """Each statement said; 1 where a required one fails."""
-    arrivals = Path(os.environ.get("CALDERA_DEMO_SCENARIO") or BUILD / "demo" / "plan_on_a_page.yaml")
+    from ingest import showing
+    arrivals = showing.story_path(BUILD)                 # the story in force: the showing's, else the one the face was given
     res = check(root, landing, arrivals)
     for r in res:
         print(f"{'ok  ' if r['ok'] else ('FAIL' if r['level'] == 'required' else 'note')}  {r['what']} — {r['says']}")
