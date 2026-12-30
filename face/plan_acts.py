@@ -10,9 +10,11 @@ branch (#430 (b)) is worked by its agent alone: its owner reads it, adopts a ste
 
 The acts on the person's side of the plan (#431, #432) are here too: fork, swap, remove and remove all.
 
-Who may enter a fact (#449 (a)) is asked in one place, `entering`: in an option — a branch — whether its holder reads the
-plan asked on, whoever prepares the fact, and the step is marked another role's where the plan's role does not own the fact
-there (`whose`); in every other plan, who prepares the fact at the plant, as before. Only the push is held to the owner.
+Who may enter a fact (#449 (a), #450 (a)) is asked in one place, `entering`: in a plan of one's own — My plan, a scenario —
+whether the plan is one the actor may work in, whoever prepares the fact; in an option — a branch — whether its holder reads
+the plan asked on, and the step is marked another role's where the plan's role does not own the fact there (`whose`); with no
+plan of one's own, who prepares the fact at the plant. Only the push is held to the owner: a push sends what its sender owns.
+A page asks the same (`opens`) and keeps no check of its own.
 
 Each act that does is one step of the plan's History (#430 (c)), kept with the act and what it was asked with, so that a step
 of a branch can be adopted — made again, by the person, in the plan asked on, through the same act (`adopt`) — and a step
@@ -32,13 +34,24 @@ TFACT, BFACT = "material_transfers", "bills_in_use"
 WHOSE_CHECKS = ("who prepares it", "who prepares it at the plant", "who prepares transfers at both plants", "who chooses the bill in use")
 
 
+def own_plan(actor: str, p: dict | None) -> bool:
+    """A plan of one's own the actor works in: My plan or a scenario they may work in — not an option (#450 (a))."""
+    return bool(p) and not p.get("branch_of") and may_work(actor, p)["ok"]
+
+
 def entering(actor: str, p: dict | None, facts: str | tuple[str, ...], sites: tuple = (None,), check: str = "who prepares it") -> dict:
-    """Which check an act that enters a fact meets, written once (#449 (a)). In an option — a branch — the fact may be entered
-    whoever prepares it: what is asked is whether the plan is read, the plan asked on being its holder's, and what that plan
-    carries its holder reads; an agent is held to what its holder may read and to no less (#449 (c)). Everywhere else — My
-    plan, a scenario — who prepares the fact at each site, as before (DEC-20261208-01 point 4; #297). The check is marked
-    `whose` so an adoption can tell a refusal for that alone (#449 (f))."""
+    """Which check an act that enters a fact meets, written once (#449 (a), #450 (a)). In a plan of one's own — My plan, a
+    scenario — the fact may be entered whoever prepares it: what is asked is whether the plan is the actor's to work in. In an
+    option — a branch — whether the plan is read, the plan asked on being its holder's, and what that plan carries its holder
+    reads; an agent is held to what its holder may read and to no less (#449 (c)). Only with no plan of one's own to work in,
+    who prepares the fact at each site (DEC-20261208-01 point 4; #297). Nothing enters a no member by entry (#417 (c))."""
     facts = (facts,) if isinstance(facts, str) else tuple(dict.fromkeys(facts))
+    if own_plan(actor, p):
+        from . import conform
+        g = conform.check_entry(facts)
+        if not g["ok"]:
+            return g
+        return {"check": check, "ok": True, "says": f"{p['name']}: a plan of yours — entered whoever prepares it; only the push is held to the owner"}
     if p and p.get("branch_of"):
         asked = W.plan(p["branch_of"])
         ok = bool(asked) and W.may_open(p.get("owner"), asked)
@@ -47,14 +60,19 @@ def entering(actor: str, p: dict | None, facts: str | tuple[str, ...], sites: tu
             g = conform.check_entry(facts)              # nothing enters a no member by entry (#417 (c)), in an option as anywhere
             if not g["ok"]:
                 return g
-        return {"check": "entered in an option", "ok": ok, "whose": True,
+        return {"check": "entered in an option", "ok": ok,
                 "says": f"an option of {asked['name']}: entered whoever prepares it — only the push is held to the owner" if ok
                 else "an option is worked in freely only by the holder of the plan it is a branch of, and their agent"}
     for site in sites:
         c = reads.entering(actor, facts, site)
         if not c["ok"]:
-            return {**c, "check": check, "whose": c["check"] == "who prepares it"}
+            return {**c, "check": check}
     return {**c, "check": check}
+
+
+def opens(actor: str, p: dict | None, fact: str, site: str | None = None) -> bool:
+    """Whether a page opens a fact's cells to the actor in a plan: the act's own check, asked and nothing added (#450 (b))."""
+    return bool(entering(actor, p, fact, (site,))["ok"])
 
 
 def whose(p: dict | None, fact: str, place: str | None) -> dict:
@@ -421,8 +439,8 @@ def redo(actor: str, p: dict, act: str, asked: dict) -> tuple[list[dict], bool]:
 
 def adopt(who: str, branch: dict | None, sid: str, question: dict | None, together: str | None = None) -> tuple[list[dict], bool]:
     """A step of a branch adopted (#430 (f), (g)): the act that made it made again, with what it was asked with, in the plan
-    asked on, by the person — so the person's own role is what is asked, and whatever the act refuses is refused with its
-    reason. The step it makes says it was adopted: the agent, the question, the branch and which of its steps. The branch is
+    asked on, by the person — so what is asked is the person's own, and whatever the act refuses is refused with its
+    reason; a step on another role's fact is adopted like any other (#450 (d)). The step it makes says it was adopted: the agent, the question, the branch and which of its steps. The branch is
     not changed. A step adopted and still standing is not adopted twice."""
     asked = W.plan(branch["branch_of"]) if branch else None
     st = next((x for x in W.history(branch["id"])["steps"] if x["id"] == sid), None) if branch else None
@@ -456,9 +474,8 @@ def adopt(who: str, branch: dict | None, sid: str, question: dict | None, togeth
 def adopt_all(who: str, branch: dict | None, question: dict | None) -> tuple[list[dict], bool]:
     """A whole response adopted in one move (ambiguity #438 (i)): each step of the branch not yet adopted and standing, in its
     order, through the checks of a single adoption — each a step of its own in the plan's History, marked as adopted together.
-    A step refused only for being another role's to enter in the plan adopted into is left in the option, named with whose,
-    and the next is taken (#449 (f)); any other refusal stops it, saying which and why; those before it stand. Taking out
-    stays by the step."""
+    A step on another role's fact is adopted like any other (#450 (d)); a refusal stops it, saying which and why; those before
+    it stand. Taking out stays by the step."""
     asked = W.plan(branch["branch_of"]) if branch else None
     if not (branch and asked):
         return [{"check": "a branch of a plan of yours", "ok": False, "says": "no branch of a plan of yours"}], False
@@ -467,21 +484,12 @@ def adopt_all(who: str, branch: dict | None, question: dict | None) -> tuple[lis
     if not todo:
         return [{"check": "a step not yet adopted", "ok": False, "says": f"every step of {branch['name']} is adopted and standing"}], False
     together = f"T-{W._now()}"
-    out, n, k, left_src = [], 0, 0, set()
+    out, n, k = [], 0, 0
     for st in todo:
         k += 1
         checks, done = adopt(who, branch, st["id"], question, together)
         if not done:
             bad = [c for c in checks if not c["ok"]]
-            # refused for whose it is alone — or for a source a step left before it kept — left in the option, not a failure (#449 (f))
-            follows = lambda c: c["check"] == "a source the plan buys from" and c.get("wants") and {w[0] for w in c["wants"]} <= left_src
-            if bad and any(c.get("whose") for c in bad) and all(c.get("whose") or follows(c) for c in bad):
-                left_src |= {ch["key"][0] for ch in st.get("changes") or [] if ch.get("file") == "sources.csv" and ch.get("key")}
-                said = "; ".join(f"{o['fact'].replace('_', ' ')}{' at ' + o['place'] if o.get('place') else ''} — {o['role']}" + (f" ({o['people']})" if o.get("people") else "")
-                                 for o in st.get("others") or []) or "; ".join(c["says"] for c in bad)
-                out.append({"check": f"step {k} of {len(todo)} left in the option", "ok": True, "left": True,
-                            "says": f"{W.said(st)}: another role's to push — {said}"})
-                continue
             out.append({"check": f"step {k} of {len(todo)} refused", "ok": False,
                         "says": f"{W.said(st)}: " + "; ".join(c["says"] for c in bad) + (f" — the {n} before it stand" if n else "")})
             return out, n > 0
@@ -494,7 +502,8 @@ def take_out(who: str, p: dict | None, sid: str) -> tuple[list[dict], bool, list
     """A step taken out of a plan of the person's own, from wherever it sits (#430 (h)): each row it changed put back to what it
     held before, where the row still holds what the step left; a row changed since is left and said. Taking out is a step at
     the head, in words, naming the step it took out. Asked: a plan of the person's own, and of each fact it puts back, who
-    prepares it at the plant. A step that took a copy, and a taking-out, are not taken out."""
+    prepares it at the plant where the plan is not one of the person's own (#450 (a)). A step that took a copy, and a taking-out,
+    are not taken out."""
     st = next((x for x in W.history(p["id"])["steps"] if sid in (x["id"], x.get("was"))), None) if p else None
     rows = [c for c in (st or {}).get("changes") or [] if c["file"] in W.KEYS]
     from . import history as H
@@ -506,7 +515,7 @@ def take_out(who: str, p: dict | None, sid: str) -> tuple[list[dict], bool, list
                "says": "taking a copy is not taken out" if copy else "a taking-out is not taken out" if (st or {}).get("took_out")
                else f"{len(rows)} row{'s' if len(rows) != 1 else ''}" if rows else "it changed no row"}]
     barred = []
-    for c in rows:
+    for c in ([] if own_plan(who, p) else rows):             # in a plan of one's own, whoever prepares it (#450 (a))
         r = c["after"] or c["before"] or {}
         plants = [x for x in (r.get("plant_code"), r.get("to_plant"), r.get("from_plant")) if x] or [x for x in str(r.get("plants") or "").replace(",", ";").split(";") if x]
         for pl in plants or [None]:

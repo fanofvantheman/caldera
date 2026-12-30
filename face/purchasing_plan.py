@@ -1597,6 +1597,11 @@ def refresh(pid: str, who: str) -> list[dict]:
     return out
 
 
+def pushed_said(took: list[dict]) -> str:
+    """What a pull of other roles' pushed figures took, in a clause; empty where it took none."""
+    return "; ".join(t["says"] for t in took)
+
+
 def refresh_one(pid: str, what: str, who: str, plant: str | None = None) -> str:
     """One dependency taken again (ambiguity #311): a plant's consumption from the IBP plan it came from, or one part of
     the structures copy. A copy shared by request is changed only by asking again. Says what was taken."""
@@ -1622,6 +1627,128 @@ def refresh_one(pid: str, what: str, who: str, plant: str | None = None) -> str:
         raise ValueError("not a dependency of the plan")
     _save_plan(p)
     return said
+
+
+# ── another role's pushed figure, taken into a plan of one's own (ambiguity #450 (f), (g)) ─────────────────────────────
+
+PULLED_FACTS = ("purchases_under_contract", "purchases_open_market", "material_transfers", "bills_in_use", "supply_allocation")
+_PIECE_FILE = {"receipts": "receipts.csv", "transfers": "transfers.csv", "bills": "bills.csv", "allocations": "allocation.csv"}
+_NOT_COMPARED = ("entered_by", "entered_at", "source_file", "file_row_number", "act_id", "version_id", "freight")
+
+
+def _plan_rows(p: dict) -> dict:
+    return {"receipts": typed(p["id"]), "transfers": transfers(p["id"]), "bills": bills(p["id"]), "allocations": allocation(p["id"])}
+
+
+def _within(p: dict, what: str, r: dict) -> bool:
+    """A row the plan can hold: at its plants, in its periods."""
+    a, t, pls = p["actuals_to"], p["through"], set(p["plants"])
+    if what == "transfers":
+        return r.get("from_plant") in pls and r.get("to_plant") in pls and a < str(r.get("period") or "") <= t
+    if what == "bills":
+        return r.get("plant_code") in pls and str(r.get("to_period") or "") > a and str(r.get("from_period") or "") <= t
+    return r.get("plant_code") in pls and a < str(r.get("period") or "") <= t
+
+
+def _norm(r: dict) -> tuple:
+    def one(v):
+        if v in (None, ""):
+            return ""
+        try:
+            return repr(float(v))
+        except (TypeError, ValueError):
+            return str(v)
+    return tuple(sorted((k, one(v)) for k, v in r.items() if k not in _NOT_COMPARED))
+
+
+def _rows_differing(p: dict, fact: str, place: str, x: dict, cut: dict | None = None) -> tuple[int, dict]:
+    """How many of the plan's rows of a fact at a place differ from what stands pushed there — absent from it or other in a
+    figure — and the plan's rows of it, by list. `cut` — the plan's rows split already."""
+    held = (split(_plan_rows(p)) if cut is None else cut).get((fact, place)) or {}
+    n = 0
+    for what, fname in _PIECE_FILE.items():
+        come = {tuple(_key(fname, r)): _norm(r) for r in x.get(what) or [] if _within(p, what, r)}
+        n += sum(1 for r in held.get(what) or [] if come.get(tuple(_key(fname, r))) != _norm(r))
+    return n, held
+
+
+def _consumption_from(p: dict) -> dict[str, str]:
+    """Each plant's IBP plan the plan takes its consumption from."""
+    return {pl: c["source"] for pl, c in reads_of(p)["consumption"].items() if c and c.get("source")}
+
+
+def others_pushed(p: dict | None) -> list[dict]:
+    """Each fact at a place the plan covers that is another role's (the plan's push does not send it) and stands pushed in the
+    IBP plan the plan takes its consumption from (#450 (f)): its fact and place, whose it is, who pushed it and when, when the
+    plan last took it, whether it has changed since — its owner has pushed it since the plan last took it, or since the plan
+    was made where it never has — and how many of the plan's rows of it differ from what would come (#450 (g)). Where the owner
+    has pushed nothing of the fact there, there is no row. A branch has none: it is never pulled into."""
+    if not p or p.get("branch_of"):
+        return []
+    from . import plan_acts
+    mine, taken = sends(p), (p.get("reads") or {}).get("pieces") or {}
+    by_version: dict[str, list[str]] = {}
+    for pl, v in _consumption_from(p).items():
+        by_version.setdefault(v, []).append(pl)
+    out, seen, cut = [], set(), None
+    for version, pls in sorted(by_version.items()):
+        for x in pieces(version):
+            fact, place = x.get("fact"), x.get("place") or ""
+            if fact not in PULLED_FACTS or (place and place not in pls) or (fact, place) in seen or _sent_by(mine, fact, place):
+                continue
+            seen.add((fact, place))
+            t = taken.get(f"{fact}|{place}") or {}
+            since = t.get("pushed_at") if t.get("version") == version else None
+            cut = split(_plan_rows(p)) if cut is None else cut
+            n, _ = _rows_differing(p, fact, place, x, cut)
+            w = plan_acts.whose(p, fact, place or None)
+            out.append({"fact": fact, "place": place, "said": PIECE_SAID.get(fact, fact), "version": version, "whose": w["said"],
+                        "by": x.get("by") or "", "at": x.get("at") or "", "taken_at": t.get("taken_at"), "taken_by": t.get("taken_by"),
+                        "changed": (x.get("at") or "") > (since or ("" if t else p.get("made_at") or "")), "differs": n})
+    return sorted(out, key=lambda r: (PIECE_FACTS.index(r["fact"]), r["place"]))
+
+
+def take_pushed(p: dict, fact: str, place: str, who: str) -> dict:
+    """Another role's pushed figure taken into a plan of one's own (#450 (f)): the plan's rows of that fact at that place
+    replaced whole with what stands pushed in the IBP plan it takes its consumption from, the grain a push replaces at
+    (#377 (c)) — one step of the plan's History, saying what it replaced, so it can be undone (#444). Returns the row taken."""
+    if not may_open(who, p) or p.get("branch_of"):
+        raise ValueError("not a plan of yours")
+    row = next((r for r in others_pushed(p) if r["fact"] == fact and r["place"] == (place or "")), None)
+    if not row:
+        raise ValueError("nothing of another role's stands pushed for that fact there")
+    x = next((y for y in pieces(row["version"]) if y.get("fact") == fact and (y.get("place") or "") == (place or "")), None) or {}
+    n, held = _rows_differing(p, fact, place or "", x)
+    now = _now()
+    where = f" at {place}" if place else ""
+    says = (f"took {row['said']}{where} as {row['by']} pushed it {row['at'][:16].replace('T', ' ')}: "
+            + (f"{n} row{'s' if n != 1 else ''} of this plan replaced" if n else "no row of this plan differed"))
+    rows = _plan_rows(p)
+    with step(p["id"], who, "take_pushed", says, {"fact": fact, "place": place or "", "version": row["version"], "pushed_at": row["at"]}):
+        for what, fname in _PIECE_FILE.items():
+            gone = {tuple(_key(fname, r)) for r in held.get(what) or []}
+            come = [{**r, "entered_by": who, "entered_at": now} for r in x.get(what) or [] if _within(p, what, r)]
+            if not gone and not come:
+                continue
+            kept = [r for r in rows[what] if tuple(_key(fname, r)) not in gone]
+            if what == "receipts":
+                _save_receipts(p["id"], kept + come)
+            elif what == "transfers":
+                _save_transfers(p["id"], kept + come)
+            elif what == "bills":
+                _save_bills(p["id"], kept + come)
+            else:
+                _write_csv(_plans_dir() / p["id"] / "allocation.csv", kept + come, ALLOCATION_COLUMNS)
+        p = plan(p["id"])
+        p.setdefault("reads", {}).setdefault("pieces", {})[f"{fact}|{place or ''}"] = {
+            "version": row["version"], "pushed_at": row["at"], "by": row["by"], "taken_at": now, "taken_by": who}
+        _save_plan(p)
+    return {**row, "replaced": n, "says": says}
+
+
+def take_pushed_changed(p: dict, who: str) -> list[dict]:
+    """Every other role's pushed figure that reads changed, taken; one unchanged is left, and the entry with it (#450 (f))."""
+    return [take_pushed(plan(p["id"]), r["fact"], r["place"], who) for r in others_pushed(p) if r["changed"]]
 
 
 # ── changed since: has a dependency's source moved on from the copy the plan holds (ambiguity #309) ─────────────────────
@@ -2740,14 +2867,55 @@ def against(pid: str) -> dict | None:
     return sent(pid)
 
 
+def sends(p: dict | None) -> set[tuple[str, str]]:
+    """The facts and places a push from the plan sends: its role's (#445 (b)); a plan of no role, its keeper's."""
+    if not p:
+        return set()
+    role = role_of(p)[0]
+    return set(role_pieces(role)) if role else set(held_by(p.get("owner") or ""))
+
+
+def _sent_by(pieces: set[tuple[str, str]], fact: str, place: str) -> bool:
+    return (fact, place or "") in pieces or (fact, "") in pieces
+
+
+OTHERS_FILES = {"receipts.csv": "receipts", "transfers.csv": "transfers", "bills.csv": "bills", "allocation.csv": "allocations"}
+
+
+def _others_rows(p: dict) -> dict[str, list[dict]]:
+    """A plan's rows on facts at places its push does not send — another role's, entered in a plan of one's own (#450 (e)):
+    {file: those rows}; empty where it holds none."""
+    rows = {"receipts": typed(p["id"]), "transfers": transfers(p["id"]), "bills": bills(p["id"]), "allocations": allocation(p["id"])}
+    if not any(rows.values()):
+        return {}
+    mine = sends(p)
+    out: dict[str, list[dict]] = {}
+    for k, piece in split(rows).items():
+        if _sent_by(mine, *k):
+            continue
+        for fname, what in OTHERS_FILES.items():
+            if piece.get(what):
+                out.setdefault(fname, []).extend(piece[what])
+    return out
+
+
 def digest(pid: str) -> str:
     """The plan's own files as they stand, as one digest — what *unchanged since its last push* is read against at a cut
-    (ambiguity #442 (e))."""
+    (ambiguity #442 (e)) — leaving out the rows its push does not send (#450 (e)): an entry on another role's fact is never
+    waiting to be pushed. A plan holding none reads as its files do."""
     import hashlib
     h = hashlib.sha256()
     root = _plans_dir() / pid
+    p = plan(pid)
+    others = _others_rows(p) if p else {}
     for f in sorted(x for x in root.rglob("*") if x.is_file() and x.relative_to(root).parts[0] != "at") if root.is_dir() else []:
-        h.update(str(f.relative_to(root)).encode()); h.update(f.read_bytes())
+        h.update(str(f.relative_to(root)).encode())
+        name = str(f.relative_to(root))
+        if name in others:
+            drop = {tuple(_key(name, r)) for r in others[name]}
+            h.update(json.dumps([r for r in _read_csv(f) if tuple(_key(name, r)) not in drop], sort_keys=True).encode())
+        else:
+            h.update(f.read_bytes())
     return h.hexdigest()
 
 
@@ -2776,9 +2944,11 @@ def _cell(r: dict) -> tuple:
 
 
 def changed(pid: str) -> list[dict]:
-    """The plan's receipts new or different since the push they are counted against (`against`; every one, if none)."""
+    """The plan's receipts new or different since the push they are counted against (`against`; every one, if none) — of the
+    facts its push sends, at the places it sends them (#450 (e)): an entry on another role's fact is never counted."""
     last = {_cell(r): (r["quantity"], r["price"]) for r in (against(pid) or {}).get("receipts", [])}
-    return [r for r in typed(pid) if last.get(_cell(r)) != (r["quantity"], r["price"])]
+    mine, reg = sends(plan(pid)), register_sources()
+    return [r for r in typed(pid) if last.get(_cell(r)) != (r["quantity"], r["price"]) and _sent_by(mine, _receipt_fact(r, reg), r["plant_code"])]
 
 
 def checked(p: dict | None, rows: list[dict], version: str, fill_: bool = False) -> dict:

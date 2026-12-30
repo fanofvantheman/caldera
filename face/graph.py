@@ -2384,8 +2384,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     continue
                 rows.setdefault((r["input_code"], r["plant_code"]), {})[r["period"]] = r
             have = {(t["input_code"], t["plant_code"], t.get("source_code") or "", t["period"]): (_f(t.get("quantity")) or 0.0) for t in (W.typed(p["id"]) if p else [])}
+            from . import plan_acts
+            shut = plan_acts.lead_shut()                      # the act's own lead-time test, so the act would take what is placed
             for (mat, plant), by in rows.items():
-                may = reads.entering(who, "purchases_open_market", plant)      # a proposal is placed on the open market (#320, #372 (e))
+                may = plan_acts.entering(who, p, "purchases_open_market", (plant,))      # on the open market (#320), as the act would take it (#450 (b))
                 order, carry = sorted(by), 0.0
                 for i, per in enumerate(pers):
                     r = by.get(per)
@@ -2396,7 +2398,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         continue
                     if not may["ok"]:
                         barred[plant] = may["says"]; left += 1; continue
-                    src = next((x for x in r.get("sources") or [] if x.get("state") == "market" and not x.get("closed") and order.index(per) >= int(_f(x.get("lead_periods")) or 0)), None)
+                    src = next((x for x in r.get("sources") or [] if x.get("state") == "market" and not x.get("closed") and not shut(per, int(_f(x.get("lead_periods")) or 0), order.index(per))), None)
                     if src is None:
                         left += 1; continue
                     carry += add

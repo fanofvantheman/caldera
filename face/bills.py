@@ -129,8 +129,9 @@ def panel(p: dict, who: str, plant: str | None = None) -> str:
     from . import reads
     st = purchasing_plan.structures(p, "dims.ref_bill")
     ready = bool(st) and all(purchasing_plan.worked(p, purchasing_plan._plans_dir() / p["id"] / "copies" / c) for c in p["reads"]["consumption"].values() if c)
-    scope = reads.prepares(who, FACT)
-    covers = lambda pl: bool(scope) and ("ALL" in scope or pl in scope)
+    from . import plan_acts
+    scope = reads.prepares(who, FACT)                                     # said in the hint where the panel is read only
+    covers = lambda pl: plan_acts.opens(who, p, FACT, pl)                  # as the act would take it (#450 (b))
     names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_material")}
     plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
     alts = [a for a in (purchasing_plan.alternates(p) if ready else []) if plant is None or a["plant_code"] == plant]
@@ -236,11 +237,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         who = who_fn()
         try:
             p = _plan(who)
-            scope = reads.prepares(who, FACT)
         except Busy as e:
             return busy("Material balance", e)
         k = tuple((request.form.get("bill") or "").split("|"))
-        if p and len(k) == 4 and scope and ("ALL" in scope or k[1] in scope):
+        from . import plan_acts
+        if p and len(k) == 4 and plan_acts.opens(who, p, FACT, k[1]):     # as the act would take it (#450 (b))
             purchasing_plan.drop_bill(p["id"], k)
             session.say(f"back on the primary bill in {p['name']} — the balance has moved", True)
         return redirect(_back("#bills"))

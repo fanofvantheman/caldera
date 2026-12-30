@@ -239,7 +239,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         return None, "", ""
 
     def behind(row: str, p: dict, rows: list[dict], mat: str, plant: str, who: str, unit: str, names: dict, plants: dict, periods: list[str], life) -> str:
-        may_of = {f_: reads.may_enter(who, f_, plant) for f_ in (CFACT, MFACT)}      # a cell opens to whoever prepares its source's fact here (#372 (g))
+        may_of = {f_: plan_acts.opens(who, p, f_, plant) for f_ in (CFACT, MFACT)}      # a cell opens as the act would take it (#450 (b))
         may_q = any(may_of.values())
         back = request.full_path.rstrip("?")
         hidden = (f'<input type="hidden" name="back" value="{escape(back)}"><input type="hidden" name="material" value="{escape(mat)}">'
@@ -388,8 +388,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if row == "transfers":
             hold = W.holds(p).get(mat, [])
             other = [x for x in hold if x != plant]
-            scope = reads.prepares(who, TFACT)
-            ok = len(other) == 1 and bool(scope) and ("ALL" in scope or {plant, other[0]} <= scope) and W.applies(p, {"input_code": mat, "from_plant": other[0], "to_plant": plant})
+            both = len(other) == 1 and plan_acts.opens(who, p, TFACT, plant) and plan_acts.opens(who, p, TFACT, other[0])     # as the act would take it (#450 (b))
+            ok = both and W.applies(p, {"input_code": mat, "from_plant": other[0], "to_plant": plant})
             vals = [_f(r.get("transfer_quantity")) for r in rows]
             if ok:
                 cells = "".join(f'<td class="n"><input class="cell" name="t|{r["period"]}" value="{(q0(v).replace("−", "-").replace(",", "")) if v else ""}" inputmode="decimal"></td>' for r, v in zip(rows, vals))
@@ -399,7 +399,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         f'<table class="bal">{_thead(["Net with " + plants.get(other[0], other[0])], periods)}<tbody><tr><td></td>{cells}</tr></tbody></table>'
                         f'<div class="barrow"><button class="act">Save in this plan</button><a href="{url_for("plan.transfers")}">Freight and the lane, on Transfers</a></div></form>')
             why = ("no other plant of this plan holds it" if not other else "more than one other plant holds it") if len(other) != 1 else \
-                  "transfers are typed by someone whose roles prepare them at both plants" if not (scope and ("ALL" in scope or {plant, other[0]} <= scope)) else "both plants' consumption must be received"
+                  "transfers are typed in a plan of yours, or by someone whose roles prepare them at both plants" if not both else "both plants' consumption must be received"
             return (f'<h2>Behind: transfers</h2><p class="hint">Read only here: {escape(why)}.</p>'
                     f'<table class="bal">{_thead([""], periods)}<tbody><tr><td>Net</td>{_cells(vals)}</tr></tbody></table>')
         if row == "usage":
@@ -771,9 +771,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     continue
                 if r is None or l is None:
                     bad.append(f"{code} in {per(period)}: not a source of this material at this plant"); continue
-                asked.add(fact_of(l))
-                if not reads.may_enter(who, fact_of(l), plant):          # a cell of the other owner's: the form shows it as a figure (#372 (g))
-                    bad.append(f"{l.get('contract_name') or code} in {per(period)}: typed by whoever prepares {'the open market' if fact_of(l) == MFACT else 'purchases under contract'} at this plant"); continue
+                asked.add(fact_of(l))                                     # who may enter it is the act's to ask (#450 (b))
                 if raw == "":
                     cells[(mat, plant, code, period)] = None; continue
                 try:
@@ -869,7 +867,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if p and f.get("code") and not f.get("drop"):  # a price changed: the fact of the source it is changed on
             fct = fact_of(next((x for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant
                                 for x in r.get("sources") or [] if x["contract_code"] == f["code"]), None))
-        if p and reads.may_enter(who, fct, plant):
+        if p and plan_acts.opens(who, p, fct, plant):              # as the act would take it (#450 (b))
             try:
                 if f.get("drop"):
                     W.drop_source(p["id"], f["drop"]); ok, says = True, "taken out of your plan"
@@ -899,8 +897,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         """Transfers typed behind their row: this plant's net with the one other plant, a period at a time (#281)."""
         f = request.form; who = who_fn(); p = _mine(who)
         mat, plant, other = f.get("material") or "", f.get("plant") or "", f.get("other") or ""
-        scope = reads.prepares(who, TFACT)
-        ok_both = bool(scope) and ("ALL" in scope or {plant, other} <= scope)      # what the form reads; the act asks it again (#426 (d))
+        ok_both = plan_acts.opens(who, p, TFACT, plant) and plan_acts.opens(who, p, TFACT, other)      # what the form reads; the act asks it again (#426 (d), #450 (b))
         moved, bad = {}, []
         if p and ok_both and W.applies(p, {"input_code": mat, "from_plant": other, "to_plant": plant}):
             now = {r["period"]: r for r in W.balance(p) if r["input_code"] == mat and r["plant_code"] == plant}
@@ -1025,7 +1022,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 was = sum(v for (k_, _, pr_), v in have.items() if k_ == "share" and pr_ == period)
                 if x > max(there, was) + 1e-6:
                     bad.append(f"{per(period)}: shares of {x:,.0f} where there is {there:,.0f}")
-        checks = [reads.entering(who, AFACT, plant),
+        checks = [plan_acts.entering(who, p, AFACT, (plant,)),                # the act's check (#450 (a))
                   {"check": "a plan of yours", "ok": bool(p), "says": p["name"] if p else "no plan of yours is chosen"},
                   {"check": "the allocation of supply", "ok": bool(cells) and not bad, "says": "; ".join(bad) if bad else (f"{len(cells)} figure{'s' if len(cells) != 1 else ''} — in this plan; the main plan reads it once it is pushed" if cells else "nothing differs")}]
         kept = receipts.judge(checks)

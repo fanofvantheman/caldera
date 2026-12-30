@@ -214,11 +214,12 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 <tr><td>Materials, plants, calendar</td><td>The structures as loaded<div class="small muted">the key materials, their plants and how each is bought</div></td><td>master data</td><td>{{ got_mark(cur.reads.structures) }}</td><td>{{ when((cur.reads.structures.parts or {}).get('structures') or cur.reads.structures.taken_at) if cur.reads.structures else '' }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.structures) }}</td><td class="acts">{% if cur.reads.structures %}{{ again('structures') }}{% endif %}</td></tr>
 <tr><td>Opening stock</td><td>Actuals<div class="small muted">volume and value on hand</div></td><td>the record</td><td>{{ got_mark(cur.reads.structures) }}</td><td>close of {{ per(chosen.actuals_to) }}</td><td>{{ moved_mark(cur.reads.structures, cur.moved.opening) }}</td><td class="acts">{% if cur.reads.structures %}{{ again('opening') }}{% endif %}</td></tr>
 <tr><td>Contracted receipts<div class="small muted">{% if orders_kept %}{{ pn(orders_kept, ', ') }}{% else %}taken from the main plan, with consumption{% endif %}</div></td><td>{% if orders_kept %}The ERP<div class="small muted">orders placed and not yet received — pulled when you choose{% if orders_other %}; {{ pn(orders_other, ', ') }} from the main plan, with consumption{% endif %}</div>{% else %}The main plan<div class="small muted">as pushed by whoever plans with them at each plant</div>{% endif %}</td><td>{{ 'the record' if orders_kept else 'with consumption' }}</td><td>{{ got_mark(cur.reads.structures) }}</td><td>{{ when((cur.reads.structures.parts or {}).get('contracted') or cur.reads.structures.taken_at) if cur.reads.structures and orders_kept else '' }}</td><td>{% if orders_kept %}{{ moved_mark(cur.reads.structures, cur.moved.contracted) }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="acts">{% if cur.reads.structures and orders_kept %}{{ again('contracted') }}{% endif %}</td></tr>
+{% for x in cur.pushed %}<tr><td>{{ x.said[:1]|upper }}{{ x.said[1:] }}<div class="small muted">{{ plants.get(x.place, x.place) if x.place else 'every plant' }}</div></td><td>{{ x.version|planfull }}<div class="small muted">pushed by {{ x.by }}, {{ when(x.at) }}</div></td><td>another role's: {{ x.whose }}</td><td><span class="ok">● received</span></td><td>{% if x.taken_at %}{{ when(x.taken_at) }}{% else %}as the plan was made{% endif %}</td><td>{% if x.changed %}<span class="moved">↓ changed</span><div class="small muted">pushed again since</div>{% else %}<span class="latest">the latest</span>{% endif %}{% if x.differs %}<div class="small">pulling it replaces {{ x.differs }} row{{ 's' if x.differs != 1 }} of yours here that differ{{ 's' if x.differs == 1 }} from what was pushed</div>{% endif %}</td><td class="acts">{% if may %}<form method="post" action="{{ url_for('plan.purchasing_refresh_one') }}" style="display:inline"><input type="hidden" name="plan" value="{{ chosen.id }}"><input type="hidden" name="what" value="pushed"><input type="hidden" name="fact" value="{{ x.fact }}"><input type="hidden" name="plant" value="{{ x.place }}"><button class="act">Pull</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 <script>function depOpen(b, pl, k) { ['sel', 'req'].forEach(function (x) { var r = document.getElementById('dep-' + x + '-' + pl); if (!r) return; r.hidden = x !== k || !r.hidden; });
   var r = document.getElementById('dep-' + k + '-' + pl); b.parentNode.querySelectorAll('button[aria-expanded]').forEach(function (o) { o.setAttribute('aria-expanded', String(o === b && !r.hidden)); });
-  if (!r.hidden) { var f = r.querySelector('select, input:not([type=hidden])'); if (f) f.focus({preventScroll: true}); } }</script>{% if may %}<form class="row" style="margin-top:.9rem" method="post" action="{{ url_for('plan.purchasing_refresh') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Pull from the sources</button><span class="hint">takes a new copy of every dependency at once; <b>Pull</b> on a row takes that one alone, <b>Select new</b> and <b>Request</b> open on the line itself</span></form>{% endif %}
-<p class="hint">● received · ○ not received.{% if cur.missing %} {{ pn(cur.missing, ', ') }} waits on its consumption; the rest can be worked now.{% endif %} <b>Changed since</b> says the source has changed since this plan took its copy; the plan goes on using its copy until you pull, and a copy shared by request is changed only by asking again.</p>
+  if (!r.hidden) { var f = r.querySelector('select, input:not([type=hidden])'); if (f) f.focus({preventScroll: true}); } }</script>{% if may %}<form class="row" style="margin-top:.9rem" method="post" action="{{ url_for('plan.purchasing_refresh') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Pull from the sources</button><span class="hint">takes a new copy of every dependency at once, and of another role's figures those pushed again since you took them; <b>Pull</b> on a row takes that one alone, <b>Select new</b> and <b>Request</b> open on the line itself</span></form>{% endif %}
+<p class="hint">● received · ○ not received.{% if cur.missing %} {{ pn(cur.missing, ', ') }} waits on its consumption; the rest can be worked now.{% endif %} <b>Changed since</b> says the source has changed since this plan took its copy; the plan goes on using its copy until you pull, and a copy shared by request is changed only by asking again. <b>Another role's</b> figures are those this plan's push does not send, as their owner last pushed them into the main plan: what you entered of them stands in your plan until you pull, and pulling replaces it with theirs.</p>
 <p class="hint"><b>Endorsed</b> — taken from an IBP plan itself, not one of its scenarios: what stands in it has been submitted and accepted, and that is the endorsement, so no one is asked. <b>By request</b> — a copy its owner chose to share when you asked. <b>The record</b> — closed periods, read at the close the plan was made at.</p>
 <p class="hint">One material plan can buy for several plants, and each plant’s consumption has its own source. This plan holds a copy of each of its dependencies; a source changing changes nothing here until you pull.</p>
 {% if mine_asked %}<h3 style="margin-top:1.2rem">Asked for</h3><table><thead><tr><th>Consumption</th><th>Asked</th><th>Answer</th><th></th></tr></thead><tbody>
@@ -645,6 +646,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             kind = W.kind_of(p)
             of = ((W.plan(p["branch_of"]) or {}).get("name") or "") if kind == W.BRANCH else (p.get("made_from") or "nothing copied")
             role, role_how = W.role_of(p)                      # the plan's role, a column and a filter (#445 (a), (c))
+            pushed = W.others_pushed(p) if kind != W.BRANCH else []      # another role's pushed figures, each a dependency (#450 (f))
             rs = W.role_side(role) if kind == W.MY_PLAN else {}
             return {"p": p, "kind": kind, "of": of, "until": W.until(side, p["id"]), "remove_says": _remove_says(p, kind) if kind != W.MY_PLAN else "",
                     "role": role, "role_said": W.role_name(role) if role else "no role", "role_how": role_how, "since": rs.get("since"), "how": rs.get("how") or "",
@@ -653,8 +655,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     "health": (levers.option_held(p) or {"state": None}) if kind == W.BRANCH else None,   # where a review has read it against the question's point (#447 (d), #448 (b))
                     "reads": rd, "sources": sorted({c["source"] for c in got}), "taken": sorted({c["taken_at"] for c in got}),
                     "received": len(got) + (3 if rd["structures"] else 0), "inputs": len(cons) + 3, "missing": [pl for pl, c in cons.items() if not c],
-                    "typed": len(W.typed(p["id"])), "changed": len(W.changed(p["id"])), "sent": s, "moved": moved,
-                    "n_moved": sum(1 for x in moved["consumption"].values() if x) + sum(1 for k in ("structures", "opening", "contracted") if moved[k]),
+                    "typed": len(W.typed(p["id"])), "changed": len(W.changed(p["id"])), "sent": s, "moved": moved, "pushed": pushed,
+                    "n_moved": sum(1 for x in moved["consumption"].values() if x) + sum(1 for k in ("structures", "opening", "contracted") if moved[k]) + sum(1 for x in pushed if x["changed"]),
                     "standing_here": bool(there and there.get("plan") == p["id"]),
                     "replaced_by": (there or {}).get("source") or "another", "closed": bool(s) and (state.get(s["version"]) or {}).get("status") != "open"}
         qs = questions.read(who, mine)                        # the person's own questions, and what answered each (ambiguity #428)
@@ -1065,7 +1067,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if _refused(who) or not p:
                 raise ValueError(_refused(who) or "no plan of yours is chosen")
             n = len(W.refresh(p["id"], who)) - 1
-            session.say(f"{p['name']}: a new copy of the structures and of {n} plant{'s' if n != 1 else ''}' consumption", True)
+            took = W.take_pushed_changed(p, who)            # another role's figures pushed again since they were taken (#450 (f))
+            session.say(f"{p['name']}: a new copy of the structures and of {n} plant{'s' if n != 1 else ''}' consumption" + (f"; {W.pushed_said(took)}" if took else ""), True)
         except ValueError as e:
             session.say(f"refused: {e}", False)
         return redirect(url_for("plan.purchasing_plans") + "#chosen")
@@ -1077,6 +1080,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         try:
             if _refused(who) or not p:
                 raise ValueError(_refused(who) or "no plan of yours is chosen")
+            if f.get("what") == "pushed":                    # another role's pushed figure, a fact at a place (#450 (f))
+                session.say(f"{p['name']}: " + W.take_pushed(p, f.get("fact") or "", f.get("plant") or "", who)["says"], True)
+                return redirect(url_for("plan.purchasing_plans") + "#dependencies")
             said = W.refresh_one(p["id"], f.get("what") or "", who, f.get("plant") or None)
             session.say(f"{p['name']}: a new copy of {said}", True)
         except ValueError as e:
