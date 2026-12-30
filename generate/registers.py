@@ -313,11 +313,12 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
 PLANNING_ASSIGNMENTS = [
     ("head.demand@caldera", "1000"), ("planner.carters@caldera", "1001"), ("planner.horeca@caldera", "1002"), ("planner.independents@caldera", "1003"),
     ("planner.merritt@caldera", "1004"), ("planner.westbrook@caldera", "1005"),
-    # two materials planners — one central and at Echuca, one at Loxton only — and procurement its own person (charter §4, 4)
+    # two materials planners — one at Echuca only, one central and at Loxton (CH, 2026-12-30: the story's short crop is
+    # Loxton's, and its planner holds every fact its answers enter) — and procurement its own person (world.md, The organisation)
     ("supply.planner@caldera", "1010"), ("procurement@caldera", "1015"),
     ("supply.planner@caldera", "1045"),
     ("procurement@caldera", "1016"),        # grower services: held by the procurement manager's person (ambiguity #299 (i); CH, 2026-12-08)     # logistics: the person who holds the network's lanes, until CH says who (ambiguity #288, #292)
-    ("materials.planner@caldera", "1018"), ("materials.planner@caldera", "1020"), ("materials.loxton@caldera", "1021"),
+    ("materials.planner@caldera", "1020"), ("materials.loxton@caldera", "1018"), ("materials.loxton@caldera", "1021"),
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"), ("ibp.manager@caldera", "1070"),
     ("product.development@caldera", "1080"),        # who writes what each product is made of (ambiguity #392 (i))
