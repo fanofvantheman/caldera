@@ -348,7 +348,8 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     `own_estimates`: the plan's own estimates of expected supply, {element: {"quantity", "shift_periods"}}, read over the
     standing ones (ambiguity #299, #304 (d)). `demand`: the requirement read at that many times itself in every period, the
     calculated and the planned alike — a reading of the balance at another demand, nothing else moved and no production walked
-    again (ambiguity #438 (g))."""
+    again (ambiguity #438 (g)). The opening and what is in transit are on hand at the cut, so they are read off the requirement
+    at plan and do not move with `demand`."""
     where = f" and version_id = '{version}'" if version else ""
     versions = fetch(f"select version_id, from_period, plan_through from {T('dims.ctl_version')} where version_kind <> 'actual' and from_period is not null{where}")
     keys = fetch(f"""select k.*, i.campaign_window from {T('dims.ref_key_material')} k
@@ -361,6 +362,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     for r in _maybe(fetch, f"select version_id, input_code, plant_code, period, quantity from {T('plan.planned_requirement')}{' where ' + where[5:] if version else ''}"):
         planned_req[(r["version_id"], r["input_code"], r["plant_code"], r["period"])] = r["quantity"]
         planned_at.add((r["version_id"], r["plant_code"]))
+    on_hand_req = req                                  # the opening and what is in transit are stock at the cut: read at plan, never at demand
     if demand != 1.0:
         req = {k: float(v or 0.0) * demand for k, v in req.items()}
         planned_req = {k: float(v or 0.0) * demand for k, v in planned_req.items()}
@@ -434,6 +436,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                 x = price.get((v["version_id"], k["input_code"], p))
                 return None if x is None else float(x)
             at_policy = {p: float(req.get((v["version_id"], k["input_code"], k["plant_code"], p)) or 0.0) for p in periods}
+            at_plan = {p: float(on_hand_req.get((v["version_id"], k["input_code"], k["plant_code"], p)) or 0.0) for p in periods}
             rq = ({p: float(planned_req.get((v["version_id"], k["input_code"], k["plant_code"], p)) or 0.0) for p in periods}
                   if (v["version_id"], k["plant_code"]) in planned_at else dict(at_policy))
             season = window_periods(k["campaign_window"], fp)       # the material's season: every source closed outside it (#298 (f))
@@ -443,14 +446,14 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
                 oq = 0.0
             elif window:                                       # last season's intake: what is needed until the window opens, and a margin
                 until = next((i for i, p in enumerate(periods) if p in window), len(periods))
-                oq = sum(at_policy[p] for p in periods[:until]) * (1.0 + OPENING_MARGIN)
+                oq = sum(at_plan[p] for p in periods[:until]) * (1.0 + OPENING_MARGIN)
             elif k.get("opening_quantity") not in (None, ""):   # declared as a quantity (ambiguity #293)
                 oq = float(k["opening_quantity"])
             else:                                            # periods of requirement on hand
-                head = [at_policy[p] for p in periods[:3]]
+                head = [at_plan[p] for p in periods[:3]]
                 oq = float(k["opening_periods"] or 0.0) * (sum(head) / len(head) if head else 0.0)
             # the opening's stand-ins are the stock at the cut, read off the calculation: an adjustment to the planned amount moves none
-            xq = float(k.get("transit_periods") or 0.0) * (sum(at_policy[p] for p in periods[:3]) / len(periods[:3]))
+            xq = float(k.get("transit_periods") or 0.0) * (sum(at_plan[p] for p in periods[:3]) / len(periods[:3]))
             lands = periods[min(max(int(k.get("transit_arrives") or 1), 1), len(periods)) - 1]
             oc = float(price.get((v["version_id"], k["input_code"], periods[0])) or 0.0) * float(k["opening_cost_factor"] or 1.0)
             mine = [a for a in typed if a["version_id"] == v["version_id"] and a["input_code"] == k["input_code"] and a["plant_code"] == k["plant_code"]]
