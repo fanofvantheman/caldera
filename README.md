@@ -12,11 +12,15 @@ uv sync
 uv run python -m generate            # the synthetic client, from its recipe, under data/generated/
 uv run python -m ingest.pipeline     # load the landing into bronze (DuckDB file at data/caldera.duckdb)
 uv run sqlmesh plan prod --auto-apply --no-prompts   # every model, every check
+uv run python -m face.graph          # the plan as built read into its facts (data/facts) — the face's own run does this itself
 uv run python -m face                # the planning face → http://localhost:8010 (--no-reload for the room)
 uv run python -m face --skin         # the same face in a specimen client's colours
 ```
 
 GitHub Actions runs the same three steps on every push and prints what the room would read.
+
+Opening a page writes nothing. The planning graph reads the plan's inputs from its facts as the last run read them in; after
+a rebuild made at the command line, and before `python -m face.graph`, the graph says so and opens on nothing.
 
 With the warehouse built, `uv run python -m tests.measure_register` checks that the measure register and the finance
 calculation agree (read only), and `uv run python -m tests.finance_working_copy` types into the finance grid through the

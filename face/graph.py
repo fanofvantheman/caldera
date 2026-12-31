@@ -1974,26 +1974,81 @@ def _safe(x) -> str:
     return re.sub(r"[^A-Za-z0-9@._-]+", "_", str(x or "none"))[:120] or "none"
 
 
+class NotRead(Busy):
+    """The plan has been rebuilt since its inputs were last read into the store, and a page reads only: the read is the run's.
+    A Busy, so every page and every act that already says a run holds the warehouse says this in its place."""
+
+
+def _read_mark(st, name: str):
+    return st.root / "read" / (name.replace("/", "__") + ".json")
+
+
+def _is_read(st, name: str, stamp: float) -> bool:
+    try:
+        return json.loads(_read_mark(st, name).read_text(encoding="utf-8")) == {"stamp": stamp, "cut": _CUT} and bool(st.ref(name))
+    except (OSError, ValueError):
+        return False
+
+
 def _committed(plan_code: str, version: str) -> str:
-    """The committed state of the plan's inputs. Read into the store whenever the plan has been rebuilt since: a fact whose
-    content is unchanged keeps its version, so a rebuild versions only what it changed — and every earlier version stays."""
-    import json
+    """The committed state of the plan's inputs, as the run last read it into the store. Read only: where the plan has been
+    rebuilt since — a run outside the face, a `sqlmesh plan` at the command line — the page is refused, saying how the read
+    is made, and nothing is written (backlog 2026-12-30, opening a page writes to the facts store)."""
+    from chassis import CONFIG
+    st, name = _store(), f"committed/{_safe(plan_code)}/{_safe(version)}"
+    stamp = CONFIG.db.stat().st_mtime
+    if _FACTS.get(name) == stamp and st.ref(name):
+        return st.ref(name)
+    if not _is_read(st, name, stamp):
+        raise NotRead(f"The plan has been rebuilt since {version} was last read into the plan's facts, and opening a page reads "
+                      "nothing in. Run the plan from Run and health — the run reads it — or, where the plan was rebuilt at the "
+                      "command line, read it there: uv run python -m face.graph")
+    _FACTS[name] = stamp
+    return st.ref(name)
+
+
+def read_committed(plan_code: str, version: str) -> list[str]:
+    """Read the plan as built into the store, as the committed state of its inputs: a fact whose content is unchanged keeps
+    its version, so a rebuild versions only what it changed — and every earlier version stays. The run's step, never a
+    page's. Returns the keys that changed."""
     from chassis import CONFIG
     from facts import inputs as FI
     st, name = _store(), f"committed/{_safe(plan_code)}/{_safe(version)}"
     stamp = CONFIG.db.stat().st_mtime
-    if _FACTS.get(name) != stamp or not st.ref(name):
-        seen = st.root / "read" / (name.replace("/", "__") + ".json")
+    if _is_read(st, name, stamp):
+        return []
+    _, changed = st.commit(name, FI.split(_scen_take(version)), "the plan", note="read from the plan as built")
+    mark = _read_mark(st, name)
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text(json.dumps({"stamp": stamp, "cut": _CUT}), encoding="utf-8")
+    _FACTS[name] = stamp
+    return changed
+
+
+def read_into_store() -> str:
+    """The run's last step: every version a page may open the graph on read into the store — each open version, the plan
+    each is measured from (its Reference), and every version the store already holds. A line a version, for the run's log;
+    a version that cannot be read is said and the others are read."""
+    st = _store()
+    _rule(keep=True)                              # the calculation in force, kept, so what a page names by it is in the store
+    held = {p.stem for p in (st.root / "refs" / "committed").glob("*/*.ref")}
+    want = []
+    for v in reads.versions():
+        if v.get("status") == "open" or v["version_id"] in held:
+            want.append(v["version_id"])
+            if v.get("reference_plan"):
+                want.append(v["reference_plan"])
+    out = []
+    for version in dict.fromkeys(want):
+        v = reads.version(version)
+        if not v:
+            continue
         try:
-            done = json.loads(seen.read_text(encoding="utf-8")) == {"stamp": stamp, "cut": _CUT}
-        except (OSError, ValueError):
-            done = False
-        if not done or not st.ref(name):
-            st.commit(name, FI.split(_scen_take(version)), "the plan", note="read from the plan as built")
-            seen.parent.mkdir(parents=True, exist_ok=True)
-            seen.write_text(json.dumps({"stamp": stamp, "cut": _CUT}), encoding="utf-8")
-        _FACTS[name] = stamp
-    return st.ref(name)
+            changed = read_committed(v.get("plan_code") or version, version)
+            out.append(f"✓ {version} read into the plan's facts" + (f": {len(changed)} changed" if changed else ": nothing changed"))
+        except Exception as e:                  # noqa: BLE001 — one version that cannot be read does not stop the others
+            out.append(f"✗ {version} not read into the plan's facts: {e}")
+    return "\n".join(out)
 
 
 def _own(plan_code: str, version: str, who: str, state: str, start: str | None = None, by: str | None = None) -> tuple[str, str | None, str]:
@@ -2258,25 +2313,28 @@ def _order_seen(a: dict, by: str) -> None:
     purchasing_plan.SEEN.place([{"act_id": f"{DEMO_AMEND}{a['key']}-{at.strftime('%Y%m%d-%H%M%S-%f')}", **row}], by)
 
 
-def _rule() -> str:
-    """The version of the distribution calculation in force: its own text, kept in the store and named by it."""
-    if "rule" not in _FACTS:
+def _rule(keep: bool = False) -> str:
+    """The version of the distribution calculation in force: named by its own text. A reading only names it; it is kept in
+    the store by what places a figure worked by it (`keep`) and by the run's read, so opening a page writes nothing."""
+    if "rule_text" not in _FACTS:
         import inspect
         import sys
         from calc import inventory as I
         src = inspect.getsource(sys.modules[__name__])
         rates = src[src.index("DIST_RES = ["):src.index("# what each location can do in a week")]
-        _FACTS["rule"] = _store().rule("distribution", {"calc.inventory": inspect.getsource(I), "face.graph._derive": inspect.getsource(_derive),
-                                                        "face.graph._flow_live": inspect.getsource(_flow_live), "face.graph.rates": rates,
-                                                        "face.graph._dside": inspect.getsource(_dside), "facts.inputs.assemble": inspect.getsource(__import__("facts.inputs", fromlist=["assemble"]).assemble)})
-    return _FACTS["rule"]
+        _FACTS["rule_text"] = {"calc.inventory": inspect.getsource(I), "face.graph._derive": inspect.getsource(_derive),
+                               "face.graph._flow_live": inspect.getsource(_flow_live), "face.graph.rates": rates,
+                               "face.graph._dside": inspect.getsource(_dside), "facts.inputs.assemble": inspect.getsource(__import__("facts.inputs", fromlist=["assemble"]).assemble)}
+    if keep:
+        return _store().rule("distribution", _FACTS["rule_text"])
+    return _store().name_of({"t": "rule", "name": "distribution", "text": dict(_FACTS["rule_text"])})
 
 
 def _worked_now(sid: str, pers: list[str]) -> dict:
     """The calculation run on a state's own inputs, over these periods. Nothing is placed in the state: that is `FI.work`."""
     from facts import inputs as FI
     st = _store()
-    key = (st.put({"t": "inputs", "facts": st.inputs(sid)}), tuple(pers), _rule())
+    key = (st.name_of({"t": "inputs", "facts": st.inputs(sid)}), tuple(pers), _rule())
     hit = _FACTS.setdefault("worked", {})
     if key not in hit:
         if len(hit) > 6:
@@ -2509,7 +2567,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             moved_already = False
             lab = {n["key"]: n["label"] for n in NODES}
             say, kept = "", None
-            pers, rule = [str(x) for x in (body.get("periods") or [])][:80], _rule()
+            pers, rule = [str(x) for x in (body.get("periods") or [])][:80], _rule(keep=act != "none")
 
             def hold(s):                          # before anything it is worked from changes, what is calculated is placed in the state as it stands
                 missing = [o for o in FI.CALC if o not in FI.worked(st, s, rule, pers)[1]]
@@ -2927,3 +2985,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         plan_code=(v or {}).get("plan_code") or version or "no plan")
         except Busy as e:
             return busy("Planning graph", e)
+
+
+if __name__ == "__main__":                        # the read after a rebuild made outside the face: uv run python -m face.graph
+    print(read_into_store() or "no version to read")

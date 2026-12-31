@@ -332,6 +332,8 @@ def run_waiting() -> str:
     if has_request_context():
         _close_warehouse(None)
     log = Runner(cmds).run()
+    if "✗" not in log:                  # the run's last step: the plan as built read into the store, which no page does
+        log += "\n" + graph.read_into_store()
     return log
 
 
@@ -2979,6 +2981,8 @@ def _run_plan(who: str, scope: str = "") -> bool:
     scoped = bool(sc) and cmds is not run_scope.EVERYTHING
     _close_warehouse(None)              # the run writes the file: this request lets go of its read first
     log = Runner(cmds).run()
+    if "✗" not in log:                  # the run's last step: the plan as built read into the store, which no page does
+        log += "\n" + graph.read_into_store()
     session.run_log = log
     ok = "✗" not in log
     what = sc["what"] if scoped else "plan"

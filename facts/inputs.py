@@ -81,7 +81,7 @@ def split(sc: dict) -> dict[str, list[list]]:
 
 def assemble(st: Store, sid: str) -> dict:
     """A state put back together as the calculation reads it: {"inp", "cat", "cls", "upp", "plants"}."""
-    sid0, sid = sid, st.put({"t": "inputs", "facts": st.inputs(sid)})      # what is calculated in a state does not change what it is worked from
+    sid0, sid = sid, st.name_of({"t": "inputs", "facts": st.inputs(sid)})      # a key in memory, never a write: what is calculated in a state does not change what it is worked from
     if sid in _WHOLE:
         return _WHOLE[sid]
     ins = st.inputs(sid0)

@@ -374,6 +374,10 @@ def _run_once() -> tuple[bool, str]:
 def _apply() -> None:
     while True:
         ok, log = _run_once()
+        if ok:                                            # the run's last step: the plan as built read into the store (face/graph.py)
+            from . import graph as _g
+            read = _g.read_into_store()
+            ok, log = "✗" not in read, log + "\n" + read
         log = log[-1500:]
         receipts.act("run", APPLY["who"], "planning roles", ok, "run completed — the planning roles apply across the plan" if ok else "run stopped — see the log")
         if not ok:

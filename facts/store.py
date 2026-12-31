@@ -57,6 +57,10 @@ class Store:
         self._seen.setdefault(oid, obj)
         return oid
 
+    def name_of(self, obj) -> str:
+        """The name an object has, whether or not it is written: for a key held in memory, so a reading writes nothing."""
+        return hashlib.sha256(_canon(obj)).hexdigest()
+
     def get(self, oid: str):
         if oid in self._seen:
             return self._seen[oid]
