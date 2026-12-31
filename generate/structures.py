@@ -151,6 +151,7 @@ FORMATS = {
 }
 FOODSERVICE_FORMATS = {"CAN_3KG", "CUP_FS_120", "PORT_FS", "POUCH_2KG"}
 CLUB_FORMATS = {"CUP_12x120", "CAN_825", "CAN_800T", "MP_4x220", "MP_4x410", "MP_4x400T"}
+ROUTE_FORMATS = {"CAN_130", "CAN_220", "CUP_4x120", "CUP_2x170", "TUBE_140", "JAR_250"}      # the small packs a convenience outlet takes
 
 # product → (volume weight, formats it is made in, most important first). The weight orders the catalogue for the
 # volume rule; the format order sets each format's share within its product.
@@ -609,7 +610,14 @@ ACCOUNTS = [
     ("CRS",   "Crestway Wholesale",          "wholesale",   "club",          "regional",    "direct",       "VIC", "PL_GROCERY",     30, 0.0, "N", "N"),
     ("BRD",   "Bradfield Foodservice",       "foodservice", "distributor",   "national",    "via distributor","VIC","PL_FOODSERVICE", 30, 0.0, "N", "N"),
     ("EXPJ",  "Nihon Foods Import Co.",    "export",      "importer",      "regional",    "via importer", "JP",  "PL_EXPORT",      60, 0.0, "N", "N"),
+    # the route trade (CH, 2026-12-31): a distributor we invoice, which takes our brands in their small packs to convenience
+    # and route outlets we never see — the outlets are no members; its demand is the distributor's (customer_structure.md,
+    # Indirect accounts)
+    ("HLM",   "Hallam Distributors",         "wholesale",   "route trade",   "national",    "via distributor","NSW","PL_WHOLESALE",   30, 0.0, "N", "N"),
 ]
+# accounts added to the world after it was first drawn: each adds its volume beside the others' and draws from a stream of
+# its own (generate/history.py), so no figure of another account moves when one is added
+ADDED_ACCOUNTS = ("HLM",)
 
 # where each account's promotions are mastered: the two majors negotiate their calendars in the trade promotion system,
 # which sends them in its own codes; every other account's events are typed in the plan. One master per account, so
@@ -633,7 +641,7 @@ PLANNING_UNITS = [
     ("PU_WES", "Westbrook",          ["WES"]),
     ("PU_CAR", "Carters",            ["CAR"]),
     ("PU_MER", "Merritt",            ["MER"]),
-    ("PU_IND", "Other independents", ["ALS", "CRS", "EXPJ"]),
+    ("PU_IND", "Other independents", ["ALS", "CRS", "EXPJ", "HLM"]),
     ("PU_HOR", "Horeca",             ["BRD"]),
 ]
 UNIT_OF = {a: (u, n) for u, n, accts in PLANNING_UNITS for a in accts}
@@ -685,11 +693,17 @@ SHIP_TOS = [
     ("BRD-WA",   "BRD", "Bradfield Perth",            "WA",  "ADL", 0, 10),
     ("BRD-TAS",  "BRD", "Bradfield Hobart",           "TAS", "MEL", 0, 10),
     ("EXPJ-POR","EXPJ","Port of Yokohama (FOB Melbourne)", "JP", "MEL", 0),
+    # the route distributor's depots: no stores of its own to count, so a declared share — beside the others' weights, not out of them
+    ("HLM-NSW",  "HLM", "Hallam Sydney depot",        "NSW", "SYD", 0, 35),
+    ("HLM-VIC",  "HLM", "Hallam Melbourne depot",     "VIC", "MEL", 0, 30),
+    ("HLM-QLD",  "HLM", "Hallam Brisbane depot",      "QLD", "BNE", 0, 20),
+    ("HLM-SA",   "HLM", "Hallam Adelaide depot",      "SA",  "ADL", 0, 15),
 ]
 
 # Ranging: which materials an account lists. Not every account ranges every material — the listing is part of the
 # realism. Own label only at its owner; the discounter takes only its own label; the importer a short list of cups and
-# fruit; foodservice its foodservice packs and the larger cans of the lines that sell; the club its club packs. The
+# fruit; foodservice its foodservice packs and the larger cans of the lines that sell; the club its club packs; the route
+# distributor our own brands in the small packs, and the 410 g cans of the few lines that sell everywhere. The
 # three grocery accounts range by the material's volume rank: the head of the catalogue at all three, the middle at
 # two, the long tail at one — chosen deterministically per material.
 GROCERY = ("WES", "CAR", "MER")
@@ -713,6 +727,8 @@ def account_ranges(acct: str, m: Material) -> bool:
                (m.product_code in ("PEACH_SL", "FRUIT_SAL") and m.format_code == "CAN_410")
     if acct == "CRS":
         return m.format_code in CLUB_FORMATS and rank < 0.75
+    if acct == "HLM":
+        return (m.format_code in ROUTE_FORMATS and rank < 0.60) or (m.format_code == "CAN_410" and rank < 0.15)
     if (acct, m.material_code) in NOT_YET_LISTED:
         return False
     # the grocery accounts

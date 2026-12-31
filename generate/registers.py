@@ -675,7 +675,7 @@ SUPPLIER_STANDARD = [("in_full_tolerance_pct", 0.0), ("expected_level_pct", 90.0
 # for each fact a gap is judged on, up to how much its owner settles alone and up to how much its review does (ambiguity
 # #383 (a), (e): the outcomes of the Material balance and the freight a transfer answering a gap commits, each carried
 # across from the measure it is valued in); the cover above which stock is held above cover, in periods of use.
-CUSTOMER_CLASS = {"WES": "A", "CAR": "A", "MER": "B", "CRS": "B", "BRD": "C", "ALS": "C", "EXPJ": "D"}
+CUSTOMER_CLASS = {"WES": "A", "CAR": "A", "MER": "B", "CRS": "B", "BRD": "C", "ALS": "C", "HLM": "C", "EXPJ": "D"}
 # brand and priority first (ambiguity #456 (e2)): private label before own brand, the second statement's "the brands come first";
 # margin before share, where share is the priority the volume being what is protected — that share is cut last is a reading,
 # not the business's word, and both rows' places are placeholders, the business's to reorder

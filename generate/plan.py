@@ -223,6 +223,9 @@ def terms_register() -> list[dict]:
                      t(acct, "ST", "settlement_discount", "pct_of_invoice", 0.015, "off_invoice", "payment", "in_period")]
         elif acct == "CRS":
             rows += [t(acct, "SD", "standing_discount", "pct_of_list", 0.020, "on_invoice", "unconditional", "in_period")]
+        elif acct == "HLM":                              # the distributor's margin, on the invoice, and a small rebate for the range it carries
+            rows += [t(acct, "SD", "standing_discount", "pct_of_list", 0.050, "on_invoice", "unconditional", "in_period"),
+                     t(acct, "RR", "retro_rebate", "pct_of_invoice", 0.010, "off_invoice", "unconditional", "quarterly")]
         elif acct == "BRD":
             rows += [t(acct, "SD", "standing_discount", "pct_of_list", 0.040, "on_invoice", "unconditional", "in_period"),
                      t(acct, "RR", "retro_rebate", "pct_of_invoice", 0.010, "off_invoice", "unconditional", "quarterly")]

@@ -18,7 +18,7 @@ import random
 from collections import defaultdict
 
 from .calendar import Week
-from .structures import Material, ACCOUNTS, SHIP_TOS, account_ranges, CATEGORIES
+from .structures import Material, ACCOUNTS, ADDED_ACCOUNTS, SHIP_TOS, account_ranges, CATEGORIES
 
 TREND = {"declining": -0.045, "growing": 0.09, "flat": 0.005}          # per year, compounding
 
@@ -39,13 +39,21 @@ def _season(cat: str, fiscal_week: int) -> float:
     return 1.0 + 0.05 * math.cos(x - math.pi / 2)
 
 
+def _own_stream(*key: str) -> random.Random:
+    """The stream of an account added after the world was first drawn (structures.ADDED_ACCOUNTS): seeded by what it is drawn
+    for, so it is the same every run and takes no draw from the stream every other account shares."""
+    return random.Random("|".join(key))
+
+
 def generate_demand(materials: list[Material], weeks: list[Week], rng: random.Random, first_fy: int) -> list[dict]:
     acct_of = {s[0]: s[1] for s in SHIP_TOS}
     weight = {s[0]: (s[6] if len(s) > 6 else max(s[5], 60)) for s in SHIP_TOS}      # a declared share where a ship-to serves no stores
     rows: list[dict] = []
     for m in materials:
-        eligible = [s for s in SHIP_TOS if account_ranges(acct_of[s[0]], m)]
-        total_w = sum(weight[s[0]] for s in eligible) or 1
+        ranged = [s for s in SHIP_TOS if account_ranges(acct_of[s[0]], m)]
+        # an added account's ship-tos come after the others', their weight beside the others' total and not in it
+        eligible = [s for s in ranged if acct_of[s[0]] not in ADDED_ACCOUNTS] + [s for s in ranged if acct_of[s[0]] in ADDED_ACCOUNTS]
+        total_w = sum(weight[s[0]] for s in eligible if acct_of[s[0]] not in ADDED_ACCOUNTS) or sum(weight[s[0]] for s in eligible) or 1
         trend = TREND[CATEGORIES[m.category_code][1]]
         # a promotion schedule per material: roughly every 8–12 weeks at the majors
         promo_weeks = set()
@@ -56,6 +64,7 @@ def generate_demand(materials: list[Material], weeks: list[Week], rng: random.Ra
         for s in eligible:
             share = weight[s[0]] / total_w
             noise_sd = 0.12 if acct_of[s[0]] in ("WES", "CAR") else 0.22
+            draw = _own_stream("demand", m.material_code, s[0]) if acct_of[s[0]] in ADDED_ACCOUNTS else rng
             for w in weeks:
                 years = (w.fiscal_year - first_fy) + (w.fiscal_week - 1) / 52
                 lifecycle = 1.0
@@ -70,7 +79,7 @@ def generate_demand(materials: list[Material], weeks: list[Week], rng: random.Ra
                 elif (seq - 1) in promo_weeks and acct_of[s[0]] in ("WES", "CAR", "MER"):
                     promo = 0.85                                                  # post-promotion dip
                 base = m.base_cases_per_week * share * ((1 + trend) ** years) * _season(m.category_code, w.fiscal_week)
-                cases = base * lifecycle * promo * max(0.0, rng.gauss(1.0, noise_sd))
+                cases = base * lifecycle * promo * max(0.0, draw.gauss(1.0, noise_sd))
                 cases = round(cases / 5) * 5
                 if cases <= 0:
                     continue
@@ -135,6 +144,7 @@ def value_shipments(shipments: list[dict], prices: list[dict], terms: list[dict]
         if t["driver_basis"] not in ("pct_of_list", "pct_of_invoice"):
             continue   # an amount, not a rate (the co-op envelope): it is money at the events that draw on it, never a share of the invoice
         (on_inv if t["instrument_kind"] == "standing_discount" else off_inv)[t["account_code"]] += t["rate"]
+    own = {a: _own_stream("value", a) for a in ADDED_ACCOUNTS}
     for r in shipments:
         d = start_of[r["week_id"]].isoformat()
         hit = next(((p, cur) for vf, vt, p, cur in windows.get((pl_of[r["account_code"]], r["material_code"]), []) if vf <= d <= vt), None)
@@ -147,7 +157,7 @@ def value_shipments(shipments: list[dict], prices: list[dict], terms: list[dict]
         invoice = gross * (1 - on_inv[r["account_code"]]) - (r["cases"] * list_price * 0.20 if promo else 0.0)
         net = invoice * (1 - off_inv[r["account_code"]] - returns_rate - claims_rate) - (r["cases"] * 1.50 if promo and r["account_code"] in scan else 0.0)
         r["gross_sales"] = round(gross, 2)
-        r["net_sales"] = round(net * rng.gauss(1.0, 0.01), 2)
+        r["net_sales"] = round(net * own.get(r["account_code"], rng).gauss(1.0, 0.01), 2)
 
 
 # What earlier cycles said: the latest view each IBP cycle produced, kept at the plan's grain for the periods it looked
@@ -169,13 +179,14 @@ def forecast_snapshots(shipments: list[dict], materials: list[Material], period_
     idx = period_order.index(latest_closed)
     targets = period_order[idx - months + 1: idx + 1]
     rows: list[dict] = []
+    own = {a: _own_stream("snapshot", a) for a in ADDED_ACCOUNTS}
     for (mat, acct, per), cases in sorted(actual.items()):
         if per not in targets:
             continue
         p = period_order.index(per)
         for lag, sd in LAG_SD.items():
             cycle = period_order[p - lag]
-            f = cases * (1 + CATEGORY_BIAS[cat_of[mat]] + rng.gauss(0.0, sd * acct_sd[acct]))
+            f = cases * (1 + CATEGORY_BIAS[cat_of[mat]] + own.get(acct, rng).gauss(0.0, sd * acct_sd[acct]))
             rows.append({"forecast_version": lv_id(cycle), "cycle_period": cycle, "lag": lag, "period": per,
                          "material_code": mat, "account_code": acct, "cases": max(0, round(f / 5) * 5)})
     return rows
