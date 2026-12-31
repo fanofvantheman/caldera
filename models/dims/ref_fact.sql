@@ -43,7 +43,7 @@ MODEL (name dims.ref_fact, kind FULL, grain (fact), depends_on (dims.ref_review)
 WITH t AS (SELECT * FROM (VALUES
   -- the demand plan's layer 1, beneath the forecast (ambiguity #406)
   ('baseline_volume',          'Baseline volume',       'calculated', NULL, 1, 'ibp', 'Demand'),
-  ('demand_forecast',          'Sales demand forecast', 'calculated', NULL, 1, 'ibp', 'Demand'),
+  ('demand_forecast',          'Sales volume',          'calculated', NULL, 1, 'ibp', 'Demand'),
   -- the commentary a review page brings (ambiguity #409 (d)): words, written on the page's screen at each copy, pushed as any fact
   ('demand_summary_commentary','Demand summary commentary', 'calculated', NULL, 1, 'ibp', 'Demand'),
   ('production_quantities',    'Production quantities',    'calculated', NULL, 7, 'ibp', 'Supply'),

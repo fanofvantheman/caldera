@@ -158,7 +158,7 @@ WITH r AS (SELECT * FROM (VALUES
   ('bills_in_use',                'valued_at',       NULL,                   'purchase_prices'),
   -- finished stock passing its life, at what a case is expected to cost (ambiguity #384 (e))
   ('finished_stock_past_life',    'valued_at',       NULL,                   'standard_cost'),
-  -- the demand forecast's value is its cases at the price (ambiguity #395 (g))
+  -- sales volume's value is its cases at the price (ambiguity #395 (g))
   ('demand_forecast',             'valued_at',       NULL,                   'sales_prices')
 ) AS t (fact, relation, way, other_fact)),
 -- what a fact reads until its owner first pushes it, a use at a time

@@ -18,9 +18,11 @@
    acts (plan/reg_fact_grain) — an act a fact's whole grain, a row a part. A fact's latest act stands in place of the rows below
    for it; `grain_act`, `grain_set_by`, `grain_set_on` say which act stands, empty where the build's rows do. A change of grain
    writes nothing (#417): the figures stay at the grain they were written at (dims.ref_fact_written) and are conformed to the
-   grain set when read (face/conform.py). */
+   grain set when read (face/conform.py).
+   The build's row for a fact held beneath the level it is entered at is the level entered, unless the grain written says it is
+   set at the level held (dims.ref_fact_written.set_at_held; ambiguity #457 (c)): sales volume, at the ship-to. */
 MODEL (name dims.ref_fact_dimension, kind FULL, grain (fact, dimension, level, role), audits (fact_dimension_known, fact_dimension_role_known));
-WITH b AS (SELECT fact, dimension, level, column_name, combine, role, ord FROM dims.ref_fact_written),      -- the grain written (ambiguity #417)
+WITH b AS (SELECT fact, dimension, level, column_name, combine, role, ord, held_level, held_column, set_at_held FROM dims.ref_fact_written),      -- the grain written (ambiguity #417)
 -- a grain set under Admin (ambiguity #414 (f), #415): the fact's latest act stands in place of the build's rows for it, whole
 acts AS (
   SELECT act_id::TEXT AS act_id, fact::TEXT AS fact, dimension::TEXT AS dimension, level::TEXT AS level, NULLIF(role::TEXT, '') AS role,
@@ -30,7 +32,11 @@ acts AS (
 ),
 latest AS (SELECT fact, act_id, set_by, set_on FROM acts QUALIFY ROW_NUMBER() OVER (PARTITION BY fact ORDER BY set_on DESC, source_file DESC, file_row_number DESC) = 1),
 n AS (
-  SELECT b.fact, b.dimension, b.level, b.role, b.column_name, b.combine, b.ord::DOUBLE AS ord, NULL::TEXT AS grain_act, NULL::TEXT AS grain_set_by, NULL::TEXT AS grain_set_on
+  -- the build's rows: the level written — or, for a fact set at the level held (ambiguity #457 (c)), the level the plan holds it
+  -- at beneath the one entered, and the column that carries that
+  SELECT b.fact, b.dimension, CASE WHEN b.set_at_held THEN b.held_level ELSE b.level END AS level, b.role,
+         CASE WHEN b.set_at_held THEN b.held_column ELSE b.column_name END AS column_name, b.combine, b.ord::DOUBLE AS ord,
+         NULL::TEXT AS grain_act, NULL::TEXT AS grain_set_by, NULL::TEXT AS grain_set_on
   FROM b WHERE b.fact NOT IN (SELECT fact FROM latest)
   UNION ALL
   -- the column that carries a part is the build's where the build writes the fact the same way, empty otherwise; how its

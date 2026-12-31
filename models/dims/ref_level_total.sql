@@ -15,9 +15,14 @@ FROM (VALUES
   -- the customer structure (ambiguity #408 (b)): a ship-to belongs to one account, an account to one planning unit
   ('customer', 'ship-to', 'customer', 'account',       'the customer structure'),
   ('customer', 'account', 'customer', 'planning unit', 'the customer structure'),
+  -- an account trades in one channel (ambiguity #457 (b)): a roll-up beside the planning unit, neither over the other
+  ('customer', 'account', 'customer', 'channel',       'the customer structure'),
   -- the finished structure (ambiguity #417): a material belongs to one product and one format, a product to one category; an
   -- input has none of them, and reads in the level's no member when a fact is read at one (a format spans categories)
   ('material', 'material', 'material', 'product',     'the finished structure'),
   ('material', 'material', 'material', 'format',      'the finished structure'),
-  ('material', 'product',  'material', 'category',    'the finished structure')
+  ('material', 'product',  'material', 'category',    'the finished structure'),
+  -- a material is sold under one brand (ambiguity #457 (b)) — the material, not the product: one product is made under our brand
+  -- and as private label; a brand spans categories, as a format does
+  ('material', 'material', 'material', 'brand',       'the finished structure')
 ) AS t (dimension, level, to_dimension, to_level, through)

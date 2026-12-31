@@ -43,10 +43,12 @@ GRAIN = LogLanding("plan", "reg_fact_grain", ["act_id", "fact", "dimension", "le
 MAPS = {
     ("customer", "ship-to", "customer", "account"): "select ship_to_code::text f, account_code::text t from dims.dim_ship_to",
     ("customer", "account", "customer", "planning unit"): "select account_code::text f, planning_unit::text t from dims.dim_account",
+    ("customer", "account", "customer", "channel"): "select account_code::text f, channel::text t from dims.dim_account",
     ("period", "period", "period", "fiscal year"): "select period::text f, fiscal_year::text t from dims.dim_period",
     ("site", "plant", "entity", "entity"): "select plant_code::text f, entity_code::text t from dims.ref_plant_entity",
     ("material", "material", "material", "product"): "select material_code::text f, product_code::text t from dims.dim_material",
     ("material", "material", "material", "format"): "select material_code::text f, format_code::text t from dims.dim_material",
+    ("material", "material", "material", "brand"): "select material_code::text f, brand::text t from dims.dim_material",
     ("material", "product", "material", "category"): "select distinct product_code::text f, category_code::text t from dims.dim_material",
 }
 # the members of a level, where the build lists them: what a no member with no parent may be spread across
@@ -54,6 +56,7 @@ MEMBERS = {
     ("customer", "ship-to"): "select ship_to_code::text m from dims.dim_ship_to",
     ("customer", "account"): "select account_code::text m from dims.dim_account",
     ("customer", "planning unit"): "select distinct planning_unit::text m from dims.dim_account where planning_unit is not null",
+    ("customer", "channel"): "select distinct channel::text m from dims.dim_account where channel is not null",
     ("period", "period"): "select period::text m from dims.dim_period",
     ("period", "fiscal year"): "select distinct fiscal_year::text m from dims.dim_period",
     ("site", "plant"): "select plant_code::text m from dims.ref_plant_entity",
@@ -61,6 +64,7 @@ MEMBERS = {
     ("material", "material"): "select material_code::text m from dims.dim_material union select material_code::text from dims.dim_input_material",
     ("material", "product"): "select distinct product_code::text m from dims.dim_material",
     ("material", "format"): "select distinct format_code::text m from dims.dim_material",
+    ("material", "brand"): "select distinct brand::text m from dims.dim_material where brand is not null",
     ("material", "category"): "select distinct category_code::text m from dims.dim_material",
 }
 SPLITS = ("add", "balance")                     # the combines whose figures a share can split: a quantity or a balance, not a rate

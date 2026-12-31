@@ -6,8 +6,10 @@
    beside it, so neither list is rewritten (#408 (a)). `level_words` — a part of a grain in words: 'Dimension: level', the
    level left out where it is named as its dimension; the one place the grain's words are worked (#408 (f)), read by
    dims.ref_fact and dims.fact_in_plan, a role added after it in brackets where a fact holds the level twice.
-   Material is one dimension, a finished good and an input alike (#408 (c)): `material` is every member; category, product and
+   Material is one dimension, a finished good and an input alike (#408 (c)): `material` is every member; category, brand, product and
    format are the finished structure's, which an input has none of. Customer has its structure's levels (#408 (b)).
+   Channel and brand are levels (ambiguity #457 (b)): the budget holds sales volume by them, so a fact keys on each without going
+   through the account or the material — the test that makes a level of an attribute (#419 (a)).
    The build's list, not the business's: a new dimension is a capability.
    GL account (ambiguity #420 (δ)): the company's own chart as loaded, dimension and level one word so that it is never
    *account*, which is a level of customer. No fact of the library is held by it yet, as none is by cost centre: the ledgers'
@@ -31,32 +33,34 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('site',             'Site',             'plant',             1,  'site',        'plant'),
   ('site',             'Site',             'node',              2,  'site',        'site'),
   ('customer',         'Customer',         'planning unit',     3,  'customer',    'planning_unit'),
-  ('customer',         'Customer',         'account',           4,  'customer',    'account'),
-  ('customer',         'Customer',         'ship-to',           5,  'customer',    NULL),
-  ('material',         'Material',         'category',          6,  NULL,          NULL),
-  ('material',         'Material',         'product',           7,  NULL,          NULL),
-  ('material',         'Material',         'format',            8,  NULL,          NULL),
-  ('material',         'Material',         'material',          9,  NULL,          NULL),
-  ('period',           'Period',           'period',            10, NULL,          NULL),
-  ('period',           'Period',           'fiscal year',       11, NULL,          NULL),
-  ('period',           'Period',           'day',               12, NULL,          NULL),
-  ('cost_centre',      'Cost centre',      'function',          13, 'cost_centre', 'function'),
-  ('cost_centre',      'Cost centre',      'cost centre',       14, 'cost_centre', 'cost_centre'),
-  ('gl_account',       'GL account',       'GL account',        15, NULL,          NULL),
-  ('source',           'Source',           'contract',          16, NULL,          NULL),
-  ('source',           'Source',           'source',            17, NULL,          NULL),
+  ('customer',         'Customer',         'channel',           4,  'customer',    NULL),
+  ('customer',         'Customer',         'account',           5,  'customer',    'account'),
+  ('customer',         'Customer',         'ship-to',           6,  'customer',    NULL),
+  ('material',         'Material',         'category',          7,  NULL,          NULL),
+  ('material',         'Material',         'brand',             8,  NULL,          NULL),
+  ('material',         'Material',         'product',           9,  NULL,          NULL),
+  ('material',         'Material',         'format',            10, NULL,          NULL),
+  ('material',         'Material',         'material',          11, NULL,          NULL),
+  ('period',           'Period',           'period',            12, NULL,          NULL),
+  ('period',           'Period',           'fiscal year',       13, NULL,          NULL),
+  ('period',           'Period',           'day',               14, NULL,          NULL),
+  ('cost_centre',      'Cost centre',      'function',          15, 'cost_centre', 'function'),
+  ('cost_centre',      'Cost centre',      'cost centre',       16, 'cost_centre', 'cost_centre'),
+  ('gl_account',       'GL account',       'GL account',        17, NULL,          NULL),
+  ('source',           'Source',           'contract',          18, NULL,          NULL),
+  ('source',           'Source',           'source',            19, NULL,          NULL),
   -- the few one fact alone has
-  ('entity',           'Entity',           'entity',            18, NULL,          NULL),
-  ('storage_class',    'Storage class',    'storage class',     19, NULL,          NULL),
-  ('role',             'Role',             'role',              20, NULL,          NULL),
-  ('agreement',        'Agreement',        'agreement',         21, NULL,          NULL),
-  ('line',             'Line',             'line',              22, NULL,          NULL),
-  ('bill',             'Bill',             'bill',              23, NULL,          NULL),
-  ('contract_element', 'Contract element', 'contract element',  24, NULL,          NULL),
-  ('item',             'Capital item',     'capital item',      28, NULL,          NULL),
-  ('reason',           'Reason',           'reason',            25, NULL,          NULL),
-  ('fact',             'Fact',             'fact',              26, NULL,          NULL),
-  ('process',          'Planning process', 'planning process',  27, NULL,          NULL)
+  ('entity',           'Entity',           'entity',            20, NULL,          NULL),
+  ('storage_class',    'Storage class',    'storage class',     21, NULL,          NULL),
+  ('role',             'Role',             'role',              22, NULL,          NULL),
+  ('agreement',        'Agreement',        'agreement',         23, NULL,          NULL),
+  ('line',             'Line',             'line',              24, NULL,          NULL),
+  ('bill',             'Bill',             'bill',              25, NULL,          NULL),
+  ('contract_element', 'Contract element', 'contract element',  26, NULL,          NULL),
+  ('item',             'Capital item',     'capital item',      27, NULL,          NULL),
+  ('reason',           'Reason',           'reason',            28, NULL,          NULL),
+  ('fact',             'Fact',             'fact',              29, NULL,          NULL),
+  ('process',          'Planning process', 'planning process',  30, NULL,          NULL)
 ) AS t (dimension, dimension_word, level, ord, role_type, role_level)),
 m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own sentence
   ('site',             '',                 'Where we make, hold and ship from: a physical point of our own network.'),
@@ -64,10 +68,12 @@ m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own se
   ('site',             'node',             'Any stocking point of our network — a plant, our own distribution centre or a third party''s; a customer''s distribution centre is never one.'),
   ('customer',         '',                 'Who we sell to: one party answering who we plan demand for, who we agree terms with, and where the product goes.'),
   ('customer',         'planning unit',    'The group of accounts one demand planner plans and submits for, through which submissions roll to the head of demand.'),
+  ('customer',         'channel',          'One of our channels to market — grocery, discount, foodservice and the rest; each account trades in one, and rarely changes it.'),
   ('customer',         'account',          'Who orders from us, is invoiced and holds the terms, and whom demand is planned for — not a banner over stores we never invoice.'),
   ('customer',         'ship-to',          'The customer''s receiving point — their distribution centre, a store, a port — where the product goes; not one of our stocking points.'),
   ('material',         '',                 'What we make, sell and buy: every item once, a finished good and an input alike.'),
   ('material',         'category',         'The market definition at which share is read and category growth is planned, in our terms; an input has none.'),
+  ('material',         'brand',            'The consumer-facing brand a finished good is sold under — one of ours, or private label; it crosses categories, and an input has none.'),
   ('material',         'product',          'The concept the demand planner thinks in — one recipe or variant across its pack formats; an input has none.'),
   ('material',         'format',           'The pack format and size — container, size and units per pack; an input has none.'),
   ('material',         'material',         'The item itself — a product in a format, or a physically distinct variant of one, or an input we buy or make — held in one master.'),

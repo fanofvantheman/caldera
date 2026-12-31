@@ -259,9 +259,10 @@ WHERE NOT part_known OR NOT share_known OR NOT shares_within
 AUDIT (name fact_written_spread_known);
 /* blocking: a fact said to be held at a level beneath the one it is entered at (ambiguity #418 (b)) where no structure the build
    holds takes that level up to the level entered — a spread with nothing to spread from; or a level held at said without the
-   column that carries it and the rule that spreads it */
+   column that carries it and the rule that spreads it; or a fact said to be set at the level held that has none (ambiguity #457 (c)) */
 SELECT fact, dimension, level, held_level FROM @this_model
 WHERE NOT held_beneath
+   OR (set_at_held AND held_level IS NULL)
    OR ((held_level IS NOT NULL OR held_column IS NOT NULL OR spread_by IS NOT NULL)
        AND (held_level IS NULL OR held_column IS NULL OR spread_by IS NULL OR role IS NOT NULL));
 

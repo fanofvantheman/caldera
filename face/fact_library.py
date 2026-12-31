@@ -473,7 +473,7 @@ def _groups(f: dict, d: dict, version: str | None = None, split: bool = False) -
                    + ("A change of grain writes nothing: they stay here and are read at the grain it is held at."
                       if d["written"].get(fact) and [x["words"] for x in d["written"][fact]] != [x["words"] for x in dims] else "") or None),
         _attr("Grain history", [_item(f"{x['on'][:10]}, {x['by']}: from {x['from']} to {x['to']}") for x in conform.grain_history(fact)] if split else None,
-              optional=True, none="never changed — held at the grain the build writes" if split else "on the fact's own page",
+              optional=True, none="never changed — held at the grain the build sets" if split else "on the fact's own page",
               says="Each change of the grain it is held at, oldest first. A record only: how a figure reads is never decided from it." if split else None),
         _attr("Grain against what it is calculated from", [_item(f"In {d['plans'].get(p, p)}: {x['grain']} — " + (
                   "the finest of what it is calculated from" if x["grain_against"] == "same" else "the levels of what it is calculated from, one held twice" if x["grain_against"] == "twice"

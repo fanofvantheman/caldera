@@ -1612,10 +1612,10 @@ def _cell_refusal(who: str, version: str, v: dict, fc: str, node: str, period: s
 
 
 FIN_MAX = {"volume": 100_000_000, "price": 100_000}       # one figure: cases at a node in a period; net per case
-# what a figure typed on Finance's grid pushes, in financial planning (ambiguity #424 (d)): a volume the demand forecast, a price the
+# what a figure typed on Finance's grid pushes, in financial planning (ambiguity #424 (d)): a volume the sales volume, a price the
 # prices — each owned there by financial planning's owner of the fact, and refused while the finance review is closed in the plan
 FIN_FACT = {"volume": "demand_forecast", "price": "sales_prices"}
-FIN_FACT_NAME = {"volume": "the sales demand forecast", "price": "the sales prices"}
+FIN_FACT_NAME = {"volume": "the sales volume", "price": "the sales prices"}
 
 
 def _fin_owns(who: str, measure: str, version: str | None = None) -> bool:
