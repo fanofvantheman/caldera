@@ -82,8 +82,8 @@ def _grain_dims(levels: list[dict]) -> list[dict]:
         g["levels"].append({"level": x["level"], "name": dim(x["dimension"], x["level"]), "says": x.get("says") or ""})    # its sentence (#419 (e))
     return list(out.values())
 
-STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:8rem;max-width:10rem;overflow-wrap:anywhere}table.lib td:nth-child(2){min-width:13rem}table.lib td:nth-child(3){min-width:26rem}
-.libwrap{overflow:auto;max-height:78vh}table.lib{overflow:visible;width:max-content;min-width:100%}
+STYLE = """<style>table.lib td{vertical-align:top}table.lib td:first-child{min-width:8rem;max-width:10rem;overflow-wrap:anywhere}table.lib td:nth-child(2){min-width:13rem}table.lib td:nth-child(3){min-width:26rem;max-width:34rem}
+main:has(table.lib){max-width:none}main:has(table.lib) form.toolbar{flex-wrap:wrap}.libwrap{overflow:auto;max-height:78vh}table.lib{overflow:visible;width:max-content;min-width:100%}
 table.lib thead th{position:sticky;top:0;z-index:2;background:var(--soft);vertical-align:bottom}
 table.lib td:nth-child(-n+2){position:sticky;left:0;z-index:1;background:var(--panel)}table.lib thead th:nth-child(-n+2){left:0;z-index:3}
 table.lib td:nth-child(2),table.lib thead th:nth-child(2){box-shadow:inset -1px 0 0 var(--line,#ccc)}
