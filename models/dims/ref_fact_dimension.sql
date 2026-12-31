@@ -20,7 +20,7 @@
    writes nothing (#417): the figures stay at the grain they were written at (dims.ref_fact_written) and are conformed to the
    grain set when read (face/conform.py).
    The build's row for a fact held beneath the level it is entered at is the level entered, unless the grain written says it is
-   set at the level held (dims.ref_fact_written.set_at_held; ambiguity #457 (c)): sales volume, at the ship-to. */
+   set at the level held (dims.ref_fact_written.set_at_held; ambiguity #457 (c)): sales volume and baseline volume, at the ship-to. */
 MODEL (name dims.ref_fact_dimension, kind FULL, grain (fact, dimension, level, role), audits (fact_dimension_known, fact_dimension_role_known));
 WITH b AS (SELECT fact, dimension, level, column_name, combine, role, ord, held_level, held_column, set_at_held FROM dims.ref_fact_written),      -- the grain written (ambiguity #417)
 -- a grain set under Admin (ambiguity #414 (f), #415): the fact's latest act stands in place of the build's rows for it, whole

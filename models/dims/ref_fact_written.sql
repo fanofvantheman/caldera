@@ -13,8 +13,8 @@
    structure the build holds, or one said without its column and its rule; that the column is in every table of the fact's
    figures is asked after the run (macros/facts.py).
    Set at the level held (ambiguity #457 (c)): a fact held beneath the level it is entered at is set, by default, at the level
-   entered — where it is owned and reviewed (#418 (b)) — unless it is listed here as set at the level held (`set_at_held`): sales
-   volume, which the IBP plan holds by ship-to (CH, 2026-12-31). dims.ref_fact_dimension reads it. Refused: one listed with no
+   entered — where it is owned and reviewed (#418 (b)) — unless it is listed here as set at the level held (`set_at_held`): demand —
+   sales volume and the baseline beneath it — which the IBP plan holds by ship-to (CH, 2026-12-31). dims.ref_fact_dimension reads it. Refused: one listed with no
    level held beneath. */
 MODEL (name dims.ref_fact_written, kind FULL, grain (fact, dimension, level, role), audits (fact_written_spread_known));
 -- the demand stack's declared spread: entered at the account, held at the ship-to by the history shape (plan.baseline_in_force;
@@ -29,10 +29,10 @@ spread (fact, dimension, level, held_level, held_column, spread_by) AS (VALUES
   ('revenue',         'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
   ('gross_revenue',   'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape')
 ),
-at_held (fact, dimension) AS (VALUES ('demand_forecast', 'customer')),      -- set at the level held, not the level entered (#457 (c))
+at_held (fact, dimension) AS (VALUES ('baseline_volume', 'customer'), ('demand_forecast', 'customer')),      -- set at the level held, not the level entered (#457 (c))
 w AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
-  ('baseline_volume',           'material',          'material',          'material_code',  'add', NULL),
   ('baseline_volume',           'customer',         'account',         'account_code',   'add', NULL),
+  ('baseline_volume',           'material',          'material',          'material_code',  'add', NULL),
   ('baseline_volume',           'period',           'period',           'period',         'add', NULL),
   ('demand_forecast',           'customer',         'account',         'account_code',   'add', NULL),
   ('demand_forecast',           'material',          'material',          'material_code',  'add', NULL),
