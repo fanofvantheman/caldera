@@ -29,7 +29,14 @@ STEP_SAID = {"buy": "buy elsewhere", "transfer": "a transfer", "bill": "another 
 # The models the build has been tested with (#434 (l)): a model goes on this list when a pass has run the test — the story's
 # question on the short crop answered inside the ceiling, every act through the checked acts, its responses read beside the
 # script's on the profile — and not otherwise. A model off the list is the business's own risk (brief 4.4).
-TESTED: tuple[str, ...] = ("claude-opus-5-6",)
+# A model is tested under a wording of the model's part (face/wordings.py): a new wording earns the list again (#455 (l)).
+TESTED: dict[str, str] = {"claude-opus-5-6": "2026-12-29b"}
+
+
+def tested(model: str | None, wording: str | None = None) -> bool:
+    """Whether a model is on the tested list under a wording — the one in force where none is named."""
+    from . import wordings
+    return bool(model) and TESTED.get(model) == (wording or wordings.in_force()["name"])
 RUNS = Behind()                 # the runs going on behind the page, one a person
 LOCK = threading.RLock()        # a run's act and a page reading the plans it writes take turns, so a page never reads half a write
 CLIENT = None                   # the provider's client is made with no arguments (the sign-in on the machine); a stand-in may be set here
@@ -48,7 +55,9 @@ def script() -> dict | None:
     if rec and rec.get("answers"):
         d = {**d, "answer": "script" if rec["answers"] == "script" else "model"}
     return {"principal": str(d["principal"]), "name": str(d.get("name") or d["principal"]),
-            "question": str(d.get("question") or "").strip(),      # the words offered as the line's starting text (#428 (a))
+            "question": str(d.get("question") or "").strip(),      # the words offered as the ask's starting text (#428 (a), #455 (h))
+            "gaps": [{"material": str(g.get("material") or ""), "plant": str(g.get("plant") or ""), "kind": str(g.get("kind") or "")}
+                     for g in (d.get("gaps") or []) if isinstance(g, dict)],      # the gaps its script answers (#455 (h))
             "answer": str(d.get("answer") or "").strip().lower(),  # "script": the script answers whatever the register supplies (#434 (b))
             "responses": [r for r in (d.get("responses") or []) if isinstance(r, dict) and r.get("name")]}
 
@@ -89,22 +98,91 @@ def offered(who: str) -> dict | None:
         if not model and not scripted:
             continue
         return {"principal": a, "name": scripted["name"] if scripted else (row.get("agent_name") or a),
-                "question": s["question"] if s and s["principal"] == a else "", "model": model or None, "tested": bool(model) and model in TESTED,
+                "question": s["question"] if s and s["principal"] == a else "", "model": model or None, "tested": tested(model),
+                "script_gaps": scripted["gaps"] if scripted and not model else None,      # a script answers only its own gaps (#455 (h))
                 "ceiling": ceiling_of(row) if model else None, "responses": scripted["responses"] if scripted and not model else []}
     return None
 
 
-def ask(who: str, asked: dict | None, words: str) -> tuple[list[dict], str | None]:
-    """The ask: checked, the question recorded at once as being answered, the run started behind the page. The checks, and
-    the question's id where it started."""
+SAYS = {"short": "short of requirement", "excess": "more than can be used, written off", "above_cover": "held above cover"}
+
+
+def gap_key(material: str, plant: str, kind: str) -> str:
+    """A gap as a form names it: its material, plant and kind."""
+    return f"{material}|{plant}|{kind}"
+
+
+def _kept(gz: dict, g: dict, p: dict) -> dict:
+    """A gap as the build read it at the ask, kept with the question as asked (#455 (a)): the fact it is a figure of, the
+    material, plant and kind, its first and last period, its size by period, its amount over the horizon in each measure,
+    whose decision it is and on which fact, and each response registered for its kind — its lever family, whose it is to push
+    at the plant, and whether one stands planned."""
+    from . import plan_acts
+    periods = gz["periods"]
+    judged = gz["judged"]
+    mname = {m["measure"]: m["name"] for m in gz["measures"]}
+    meas = (judged.get(g["fact"]) or {}).get("measure")
+    fam = {r["response"]: r["family_name"] for r in q("""select r.response, coalesce(f.family_name, r.family) family_name from dims.ref_response r
+                                                          left join dims.ref_lever_family f on f.family = r.family""")}
+    behind = g.get("behind")
+    resp = []
+    for r in g.get("responses") or []:
+        w = plan_acts.whose(p, r["fact"], g["plant"])
+        resp.append({"response": r["name"], "lever": fam.get(r["response"], ""), "fact": r["fact"].replace("_", " "),
+                     "whose_to_push": w["said"], "planned": bool(r.get("planned"))})
+    return {"fact": g["fact"], "fact_name": (judged.get(g["fact"]) or {}).get("name") or g["fact"], "material": g["material"], "material_name": g["label"],
+            "plant": g["plant"], "plant_name": g["plant_name"], "kind": g["kind"], "says": g["says"], "first": g["first"], "last": g.get("last") or g["first"],
+            "unit": g.get("unit") or "", "size": {per: x for per, x in zip(periods, g.get("size") or []) if abs(x) > 1e-9}, "size_total": g.get("size_total"),
+            "amount": {mname.get(m, m): x for m, x in (g.get("total") or {}).items() if x}, "valued_in": mname.get(meas, meas or ""),
+            "amount_valued": (g.get("total") or {}).get(meas) if meas else None, "whose_decision": g.get("level_name") or "",
+            "on": judged[behind]["name"] if behind and behind != g["fact"] and behind in judged else None, "responses": resp}
+
+
+def asked_gaps(who: str, asked: dict, picks: list[str], script_gaps: list[dict] | None) -> tuple[list[dict], list[dict]]:
+    """The checks a question's gaps meet at the ask (#455 (b)) — named, found in the plan now by the one calculation, the
+    asker's to address by the one rule (#454 (a)), and, where the story's script answers, its own — and the gaps as kept."""
+    from . import gaps as GA
+    from . import levers
+    picks = list(dict.fromkeys(x for x in picks if x))
+    gz = (levers.worked(asked).get("gaps") or {"gaps": [], "periods": [], "judged": {}, "measures": []}) if picks else None
+    have = {gap_key(g["material"], g["plant"], g["kind"]): g for g in (gz or {}).get("gaps", []) if not g.get("gone")}
+    if gz:
+        GA.yours(who, list(have.values()))
+    said = lambda k: (lambda m, pl, kd: f"{m} at {pl}, {SAYS.get(kd, kd)}")(*(k.split("|") + ["", "", ""])[:3])
+    lost = [k for k in picks if k not in have]
+    theirs = [k for k in picks if k in have and not have[k].get("mine")]
+    checks = [{"check": "a gap named", "ok": bool(picks), "says": f"{len(picks)} gap{'s' if len(picks) != 1 else ''}" if picks else "a question starts from a gap of your plan — tick one"},
+              {"check": "found", "ok": bool(picks) and not lost, "says": "each stands in the plan now" if picks and not lost
+               else "; ".join(said(k) for k in lost) + " — not a gap of the plan now" if lost else "no gap named"},
+              {"check": "yours to address", "ok": bool(picks) and not lost and not theirs, "says": "a response to each enters a fact you prepare at its plant" if picks and not lost and not theirs
+               else "; ".join(f"{have[k]['label']} at {have[k]['plant_name']}, {have[k]['says']}" for k in theirs) + " — no response to it enters a fact you prepare there" if theirs else "no gap of yours named"}]
+    if script_gaps is not None:                         # a script answers only the gaps it was written for (#455 (h))
+        own = {gap_key(g["material"], g["plant"], g["kind"]) for g in script_gaps}
+        off = [k for k in picks if k not in own]
+        names = "; ".join(said(k) for k in sorted(own)) or "no gap"
+        checks.append({"check": "the script's gap", "ok": bool(picks) and not off, "says": f"the story's script answers {names}" if not off and picks
+                       else f"the story's script answers {names} and nothing else"})
+    kept = [_kept(gz, have[k], asked) for k in picks if k in have] if all(c["ok"] for c in checks) else []
+    return checks, kept
+
+
+def ask(who: str, asked: dict | None, picks: list[str], words: str) -> tuple[list[dict], str | None]:
+    """The ask: checked, the question recorded at once as being answered, the run started behind the page. A question names
+    one or more gaps of the asker's My plan (#455 (a)–(e)); the words are what a gap cannot say, and may be left out. The
+    checks, and the question's id where it started."""
     a = offered(who)
     words = " ".join((words or "").split())
+    held = {r["role"] for r in W.mat_roles(who)}
+    mine = bool(asked) and W.may_open(who, asked) and not asked.get("branch_of") and W.kind_of(asked) == W.MY_PLAN and W.role_of(asked)[0] in held
     checks = [{"check": "an agent offered", "ok": bool(a), "says": a["name"] if a else "no agent shares a role of yours with a model or a script to answer"},
-              {"check": "a plan of yours", "ok": W.may_open(who, asked) and not asked.get("branch_of"),       # a role's My plan, by any holder (#445 (g))
-               "says": asked["name"] if W.may_open(who, asked) and not asked.get("branch_of") else "an agent is invoked on a plan of your own"},
-              {"check": "a question", "ok": bool(words), "says": words or "an ask says what you want answered"},
-              {"check": "one run at a time", "ok": not RUNS.running(who), "says": "nothing of yours is being answered" if not RUNS.running(who)
-               else "a question of yours is being answered — stop it, or wait for it to end"}]
+              {"check": "My plan", "ok": mine,                  # the My plan of a role the asker holds (#455 (b)): no question on a scenario
+               "says": asked["name"] if mine else "a question is asked on the My plan of a role you hold"}]
+    kept: list[dict] = []
+    if mine:
+        more, kept = asked_gaps(who, asked, picks, (a or {}).get("script_gaps"))
+        checks += more
+    checks.append({"check": "one run at a time", "ok": not RUNS.running(who), "says": "nothing of yours is being answered" if not RUNS.running(who)
+                   else "a question of yours is being answered — stop it, or wait for it to end"})
     if not all(c["ok"] for c in checks):
         return checks, None
     run_id = f"AG-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
@@ -113,8 +191,8 @@ def ask(who: str, asked: dict | None, words: str) -> tuple[list[dict], str | Non
         from . import agent_ops
         told = agent_ops.instructions(a["ceiling"])             # what the model is sent before the person's words, kept as sent (#436 (c))
         wording = agent_ops.wording()                           # and the wording it was sent in, named (#440 (d))
-    questions.begin(run_id, who, a["principal"], a["name"], asked, words, W._now(), a["model"] or "script", a["ceiling"], instructions=told, wording=wording)
-    fn = (lambda stop: _model_run(stop, a, who, asked, words, run_id)) if a["model"] else (lambda stop: _script_run(stop, a, who, asked, run_id))
+    questions.begin(run_id, who, a["principal"], a["name"], asked, words, W._now(), a["model"] or "script", a["ceiling"], instructions=told, wording=wording, gaps=kept)
+    fn = (lambda stop: _model_run(stop, a, who, asked, words, run_id, kept)) if a["model"] else (lambda stop: _script_run(stop, a, who, asked, run_id))
     if not RUNS.start(who, fn, tag=run_id):                     # another ask got in first
         questions.end(run_id, "failed", "another question of yours was being answered")
         return checks + [{"check": "started", "ok": False, "says": "another question of yours was being answered"}], None
@@ -170,7 +248,7 @@ def _script_run(stop_set: threading.Event, a: dict, who: str, asked: dict, run_i
     _receipt(who, agent, asked, run_id)
 
 
-def _model_run(stop_set: threading.Event, a: dict, who: str, asked: dict, words: str, run_id: str) -> None:
+def _model_run(stop_set: threading.Event, a: dict, who: str, asked: dict, words: str, run_id: str, gaps: list[dict] | None = None) -> None:
     """The model answering, over the readings and acts of face/agent_ops.py, driven by the chassis's loop."""
     from chassis.agent import Ceiling, Loop
     from . import agent_ops
@@ -184,7 +262,7 @@ def _model_run(stop_set: threading.Event, a: dict, who: str, asked: dict, words:
             import anthropic
             client = anthropic.Anthropic()                     # the sign-in on the machine; no key is held by the build
         loop = Loop(client, model=a["model"], effort=c["effort"], system=agent_ops.instructions(c),
-                    opening=agent_ops.opening(words, asked), operations=work.operations(),
+                    opening=agent_ops.opening(words, asked, gaps), operations=work.operations(),
                     ceiling=Ceiling(minutes=c["minutes"], cost=c["cost"], price_in=c["price_in"], price_out=c["price_out"],
                                     price_cache_write=c.get("price_cache_write"), price_cache_read=c.get("price_cache_read")),
                     fallback=FALLBACK_BETA if c["may_fall_back"] else None, cache=bool(c.get("cache")), stop=stop_set,

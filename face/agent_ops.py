@@ -85,8 +85,14 @@ def wording() -> str:
     return wordings.in_force()["name"]
 
 
-def opening(words: str, asked: dict) -> str:
-    return f"The person's question, as they asked it: \"{words}\"\n\nThey asked it on their plan \"{asked['name']}\"."
+def opening(words: str, asked: dict, gaps: list[dict] | None = None) -> str:
+    """The first message (#455 (g)): the gaps the person asks to be closed, as the build read them at the ask, then their words."""
+    import json
+    if not gaps:                                         # a question asked before a question named a gap
+        return f"The person's question, as they asked it: \"{words}\"\n\nThey asked it on their plan \"{asked['name']}\"."
+    said = f"The person's own words, added to the gaps: \"{words}\"" if words else "The person added no words."
+    return (f"The person asks you to close these gaps of their plan \"{asked['name']}\", as the build read them when they asked:\n"
+            + json.dumps(gaps, indent=1, ensure_ascii=False) + f"\n\n{said}")
 
 
 def _when() -> str:
@@ -114,7 +120,7 @@ class Answering:
         self.agent, self.who, self.asked, self.run, self.ceiling = agent, who, asked, run, ceiling
         self.responses: list[dict] = []
         self.loop = None
-        self.n_read = 0
+        self.n_read = len((questions.one(run) or {}).get("readings") or [])      # the gaps asked from are the first reading (#455 (g))
 
     def said(self) -> dict:
         return _said(self.ceiling)

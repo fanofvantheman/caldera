@@ -45,10 +45,10 @@ PAGE = STYLE + """<h1>Demonstration<small>{{ in_force.story_name }} · {{ in_for
 {% if answering %}<p class="hint">Refused while a question is being answered: {{ answering|join(', ') }}.</p>{% else %}<div class="actions"><button class="primary" onclick="this.textContent='Starting — running the plan…'">Start the showing</button></div>{% endif %}
 </form>
 
-<h2 id="offer">What the story has on offer<span class="count">{{ offer|length }} arrival{{ 's' if offer|length != 1 }} · {{ in_force.story_name }}</span></h2>
+<h2 id="offer">What the story has on offer{% set n_arr = offer|selectattr('key')|list|length %}<span class="count">{{ n_arr }} arrival{{ 's' if n_arr != 1 }}{% if offer|length > n_arr %} · the gap its agent's script answers{% endif %} · {{ in_force.story_name }}</span></h2>
 <table class="offer"><thead><tr><th>Arrival</th><th>From</th><th>Waits at the start</th><th>Applied in this showing</th><th></th></tr></thead><tbody>
 {% for a in offer %}<tr><td class="says">{{ a.label }}</td><td class="small">{{ a.from }}</td><td class="small">{{ 'waiting' if a.waiting else '' }}</td><td class="small">{{ a.applied|shown if a.applied else '' }}</td>
-<td class="acts"><form method="post" action="{{ url_for('plan.demonstration_arrive') }}"><input type="hidden" name="key" value="{{ a.key }}"><button class="act">Apply</button></form></td></tr>
+<td class="acts">{% if a.key %}<form method="post" action="{{ url_for('plan.demonstration_arrive') }}"><input type="hidden" name="key" value="{{ a.key }}"><button class="act">Apply</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">The story has nothing arriving.</td></tr>{% endfor %}</tbody></table>
 
 <h2 id="figures">The story’s figures<span class="count">{{ figs|length }} figure{{ 's' if figs|length != 1 }} · {{ figures_word }} · as the file has them, read only</span></h2>
@@ -145,6 +145,23 @@ def _figures(st: dict) -> list[dict]:
             if isinstance(s, dict):
                 put("the agent's script", str(r.get("name")), i, s)
     return out
+
+
+def _script_gaps(st: dict) -> list[dict]:
+    """The gaps the story's agent script answers, each a row of what the story has on offer — asked from on My plans, not applied here."""
+    from .agent import SAYS
+    ag = st.get("agent") if isinstance(st.get("agent"), dict) else {}
+    gs = [g for g in ag.get("gaps") or [] if isinstance(g, dict)]
+    if not gs or not ag.get("responses"):
+        return []
+    try:
+        names = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_input_material")}
+        plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
+    except Busy:
+        names, plants = {}, {}
+    return [{"key": None, "label": f"A question asked from {names.get(str(g.get('material')), g.get('material'))} at {plants.get(str(g.get('plant')), g.get('plant'))}, "
+                                   f"{SAYS.get(str(g.get('kind')), g.get('kind'))} — the one the agent's script answers; asked on My plan",
+             "from": str(ag.get("name") or ag.get("principal") or ""), "waiting": False, "applied": None} for g in gs]
 
 
 def _plans_said(st: dict) -> list[str]:
@@ -295,6 +312,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan) -> None:
             applied = (rec or {}).get("applied") or {}
             offer = [{"key": str(a["key"]), "label": str(a.get("label") or a["key"]), "from": str(a.get("from") or ""), "waiting": bool(a.get("waiting")),
                       "applied": applied.get(str(a["key"]))} for a in (st.get("arrivals") or []) if isinstance(a, dict) and a.get("key")]
+            offer += _script_gaps(st)                     # the gap the agent's script answers: a question from another is refused (ambiguity #455 (h))
             aside = [{"id": s["id"], "when": s["record"].get("set_aside_at") or s["id"],
                       "story": FIRST if s["record"].get("first") else str(showing.story(root, s["record"]["story"]).get("name") or s["record"].get("story")) if s["record"].get("story") else "",
                       "day": _fmt_day(s["record"].get("day")) if s["record"].get("day") else "", "counts": s["counts"]} for s in showing.aside(root)]

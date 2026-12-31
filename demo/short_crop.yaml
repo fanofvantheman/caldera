@@ -29,13 +29,16 @@ arrivals:
 #   buy       a source of the plan's own at a spot price, and the tonnes bought on it a period (material, plant, source, price, periods)
 #   transfer  the net in at one plant from the other, a period (material, from, to, periods)
 #   bill      another bill in use for products at a plant, from one period to another (plant, bill, products, from, to, reason)
-# question: the words the script answers, offered as the starting text of the line the planner asks in (ambiguity #428 (a)).
+# gaps: the gaps of the asker's My plan the script answers, each a material, a plant and a kind — asked from another, the ask is
+# refused, naming these (ambiguity #455 (h)); question: the asker's words beside them, offered as the ask's starting text (#428 (a)).
 # lever: the lever the response pulls, in the words of the kinds of lever, shown beside it on the question's review (ambiguity
 # #438 (c)); none where it pulls none. A response with no steps is a plan started and left as it is (do nothing). The figures are placeholders, declared, as the
 # crop's estimate is: the story holds them open, to be typed by the presenter in rehearsal (short_crop.md).
 agent:
   principal: agent.materials@caldera
   name: the materials planning agent
+  gaps:
+    - {material: PEACH, plant: LOX, kind: short}
   question: How do we cover the peach we are short of at Loxton?
   responses:
     - name: buy elsewhere

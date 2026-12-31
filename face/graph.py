@@ -288,7 +288,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg .n.g1 .shape:not(.lay){stroke:var(--ink);stroke-width:2.4}.pg .n.g2 .shape:not(.lay){stroke:var(--ink);stroke-width:4.5}.pg .n.g2 .badge .fig{font-weight:700}.pg .n.g2 .badge .lvl{font-weight:700}
 .pg-gaps[hidden]{display:none}.pg-gaps{position:absolute;right:calc(var(--inl,0px) + 1.4rem);top:calc(var(--int,0px) + 2.6rem);z-index:5;width:17rem;max-height:calc(100% - 6rem);overflow-y:auto;background:var(--panel);border:1px solid var(--rule);border-radius:var(--radius-s);padding:.5rem .6rem;font-size:.8rem}
 .pg-gaps .mh{font-size:.62rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 .3rem}.pg-gaps .ob{margin:.2rem 0;font-weight:600}.pg-gaps .ob span{font-weight:400;color:var(--muted);font-size:.7rem}
-.pg-gaps a{display:block;padding:.18rem .3rem;line-height:1.25;border-radius:6px;color:var(--ink);text-decoration:none}.pg-gaps a:hover,.pg-gaps a.on{background:var(--hover)}.pg-gaps a small{display:block;color:var(--muted);font-size:.7rem}
+.pg-gaps a{display:block;padding:.18rem .3rem;line-height:1.25;border-radius:6px;color:var(--ink);text-decoration:none}.pg-gaps a:hover,.pg-gaps a.on{background:var(--hover)}.pg-gaps a small{display:block;color:var(--muted);font-size:.7rem}.pg-gaps a.ask{display:inline-block;margin:0 0 .25rem .3rem;padding:0 .3rem;font-size:.68rem;color:var(--muted);text-decoration:underline}
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
@@ -864,7 +864,8 @@ function gapList(){ const box = document.getElementById("pg-gaps"); if (!box) re
   box.hidden = false;
   box.innerHTML = "<p class='mh'>Your gaps · " + esc((WINS.find(w => w[0] === GW) || WINS[2])[1]) + "</p><p class='ob'>Material balance <span>local</span></p>" +
     mine.map(g => { const i = GZ.gaps.indexOf(g); return "<a href='#' data-gap='" + i + "' class='" + (GF === i ? "on" : "") + "'>" + esc(g.label + " · " + g.plant_name) + "<small>" + esc(g.says) +
-      (g.level > 0 ? " · " + esc(g.level_name || GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + " · " + esc(gresp([g])) + "</small></a>"; }).join(""); }
+      (g.level > 0 ? " · " + esc(g.level_name || GZ.levels[g.level]) : "") + (GZ.reference ? " · " + esc(gimp([g])) : "") + " · " + esc(gresp([g])) + "</small></a>" +
+      (GZ.ask ? "<a class='ask' href='" + esc(GZ.ask + "&tick=" + encodeURIComponent(g.material + "|" + g.plant + "|" + g.kind) + "#gaps") + "' title='open My plan at Your gaps with this gap ticked'>ask</a>" : ""); }).join(""); }
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-gk],[data-gw]"); if (a){ e.preventDefault(); if (a.dataset.gk) GFK.balance = a.dataset.gk; else GW = a.dataset.gw; menu.hidden = true; gaddr(); draw(); return; }
   const f = e.target.closest("[data-gap]"); if (f){ e.preventDefault(); const i = +f.dataset.gap, g = GZ.gaps[i]; GF = GF === i ? null : i;
@@ -2954,6 +2955,10 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             gz.pop("detail", None)                              # the figures by product and customer stay off the page
             gz["reference_name"] = (reads.version(gz["reference"]) or {}).get("plan_code") if gz.get("reference") else None
             gz["prepares"] = GA.yours(who_fn(), gz["gaps"])    # whose each is, by the one rule (#454 (a)); who prepares nothing gets no list
+            # a gap of the person's My plan presenting leads to the ask, on My plans (#455 (f)); nothing is asked from the graph itself
+            from . import agent as AG
+            gz["ask"] = (url_for("plan.purchasing_plans", purchasing=mplan["id"]) if mplan and bal and W.kind_of(mplan) == W.MY_PLAN
+                         and W.may_open(who_fn(), mplan) and AG.offered(who_fn()) else None)
             gz["fact"] = request.args.get("fact") or ""          # each object's fact in front, its own from the list (#382 (a))
             gz["window"] = request.args.get("window") if request.args.get("window") in gz["windows"] else "year"
             d["gaps"] = gz

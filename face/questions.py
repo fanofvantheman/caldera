@@ -52,9 +52,10 @@ def one(run: str) -> dict | None:
 
 
 def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: str, asked_at: str, answered_by: str, ceiling: dict | None,
-          instructions: str | None = None, wording: str | None = None) -> dict:
+          instructions: str | None = None, wording: str | None = None, gaps: list[dict] | None = None) -> dict:
     """The question, recorded at the ask as being answered (#434 (h)), with the standing instructions a model is sent, word
-    for word (#436 (c)); a script is sent none. A second beginning of the same run is refused."""
+    for word (#436 (c)); a script is sent none. The gaps it is asked from, as the build read them at the ask (#455 (a)), are
+    kept with it and are its first reading, *the gaps asked from* (#455 (g)). A second beginning of the same run is refused."""
     if _file(run).exists():
         raise FileExistsError(run)
     r = {"id": run, "asked_by": who, "asked_at": asked_at, "ended_at": None, "agent": agent, "agent_name": agent_name,
@@ -62,7 +63,10 @@ def begin(run: str, who: str, agent: str, agent_name: str, asked: dict, words: s
          "answered_by": answered_by, "served_by": [], "ceiling": ceiling, "readings": [], "calls": [], "tokens_in": 0, "tokens_out": 0,
          "cost": 0.0, "ended": None, "ended_says": "", "ended_part": None, "instructions": instructions,
          "wording": wording,                               # the wording of the model's part it is answered under (#440 (d))
-         "point": W.point(asked["id"])}                    # the state the plan stood at when asked: a point on its chain (#444 (h))
+         "point": W.point(asked["id"]),                    # the state the plan stood at when asked: a point on its chain (#444 (h))
+         "gaps": gaps or []}                               # the gaps asked from, as read at the ask (#455 (a)); none before a question named one
+    if gaps:
+        r["readings"].append({"n": 1, "at": asked_at, "reading": "the gaps asked from", "asked": {}, "ok": True, "returned": gaps})
     _write(r)
     return r
 
@@ -319,6 +323,31 @@ def review(r: dict) -> list[dict]:
     return out
 
 
+def gaps_left(r: dict, cols: list[dict], worked: dict) -> list[dict]:
+    """The gaps asked from, read in the plan asked on and in each option (#455 (i)): a row a gap a plan — as asked (kept at the
+    ask, the point options are measured from, #446) and left (read from the plan's own gaps, which the review works already)
+    — and what the plan does to it: closed, eased, unchanged or larger, by its size in the material's unit. `worked`: each
+    plan's `levers.worked` as planned, by plan id; a plan whose gaps are not worked (a run going on) is left out."""
+    out = []
+    for c in cols:
+        gz = (worked.get(c["key"]) or {}).get("gaps")
+        if not gz:
+            continue
+        by = {(g["material"], g["plant"], g["kind"]): g for g in gz["gaps"] if not g.get("gone")}
+        meas = {m["name"]: m["measure"] for m in gz["measures"]}
+        for k in r.get("gaps") or []:
+            g = by.get((k["material"], k["plant"], k["kind"]))
+            was, now = float(k.get("size_total") or 0.0), float((g or {}).get("size_total") or 0.0)
+            m = meas.get(k.get("valued_in") or "")
+            left = float(((g or {}).get("total") or {}).get(m) or 0.0) if m else None
+            tol = max(abs(was) * 0.005, 1e-6)
+            reads = "closed" if now <= tol else "eased" if now < was - tol else "larger" if now > was + tol else "unchanged"
+            out.append({"ga_option": "your plan as it stands" if c["kind"] == "asked on" else c["name"], "ga_material": k["material_name"],
+                        "ga_plant": k["plant_name"], "ga_kind": k["says"], "size_asked": was, "size_left": now, "unit": k.get("unit") or "",
+                        "amount_asked": k.get("amount_valued"), "amount_left": left, "valued_in": k.get("valued_in") or "", "reads": reads})
+    return out
+
+
 MEASURES = (("short", "Tonnes short"), ("closing", "Closing stock"), ("spend", "Spent on material"))
 
 
@@ -367,7 +396,9 @@ def profile(r: dict, material: str | None = None, plant: str | None = None, bala
     pairs = sorted({(x["input_code"], x["plant_code"]) for rows in bal.values() if rows for x in rows})
     mats = sorted({m for m, _ in pairs})
     plants = sorted({pl for _, pl in pairs})
-    first = max(touched, key=lambda k: (touched[k], k)) if touched else (pairs[0] if pairs else ("", ""))
+    # opening on the first gap asked from (#455 (i)); the pair most steps touched only for a question asked before one named a gap
+    first = ((r["gaps"][0]["material"], r["gaps"][0]["plant"]) if r.get("gaps") else
+             max(touched, key=lambda k: (touched[k], k)) if touched else (pairs[0] if pairs else ("", "")))
     mat = material if material in mats else first[0]
     pl = plant if plant in plants else first[1]
     periods = W.periods(cols[0]["p"])["plan"] if cols else []
