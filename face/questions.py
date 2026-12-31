@@ -97,7 +97,7 @@ def note(run: str, line: dict | None = None, reading: dict | None = None, call: 
     _write(r)
 
 
-SAID = ("restated", "lever_lines", "recommended", "unseen", "guide")
+SAID = ("restated", "lever_lines", "recommended", "unseen", "guide", "strategy")
 
 
 def say(run: str, kind: str, value: dict, key: str | None = None) -> None:
@@ -109,7 +109,7 @@ def say(run: str, kind: str, value: dict, key: str | None = None) -> None:
     r = one(run)
     if not r or not r.get("answering"):
         raise ValueError(f"{run} is not being answered")
-    if kind in ("recommended", "guide"):                 # the guide as it stood when read (#440 (d)): the last reading stands
+    if kind in ("recommended", "guide", "strategy"):     # the guide, and the strategy, as it stood when read (#440 (d), #456 (f)): the last reading stands
         r[kind] = value
     elif kind == "unseen":
         r["unseen"] = (r.get("unseen") or []) + [value]
@@ -345,6 +345,22 @@ def gaps_left(r: dict, cols: list[dict], worked: dict) -> list[dict]:
             out.append({"ga_option": "your plan as it stands" if c["kind"] == "asked on" else c["name"], "ga_material": k["material_name"],
                         "ga_plant": k["plant_name"], "ga_kind": k["says"], "size_asked": was, "size_left": now, "unit": k.get("unit") or "",
                         "amount_asked": k.get("amount_valued"), "amount_left": left, "valued_in": k.get("valued_in") or "", "reads": reads})
+    return out
+
+
+def lost_by_priority(r: dict, cols: list[dict], worked: dict) -> list[dict]:
+    """The sales the gaps asked from lose, by the business's priority for their cell (#456 (e1)): a row a priority for the plan
+    asked on and for each option — cases, net sales and profit lost, each reading beside the others and never added. `worked`:
+    each plan's `levers.worked` as planned, by plan id; a plan whose gaps are not worked is left out."""
+    from . import gaps as GA
+    keys = {(g["material"], g["plant"]) for g in r.get("gaps") or [] if g.get("kind") == "short"}
+    out = []
+    for c in cols:
+        gz = (worked.get(c["key"]) or {}).get("gaps")
+        if not gz or not keys:
+            continue
+        for x in GA.lost_by_priority(gz, keys):
+            out.append({"sl_option": "your plan as it stands" if c["kind"] == "asked on" else c["name"], "sl_priority": x["reads"], **x})
     return out
 
 

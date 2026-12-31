@@ -13,6 +13,8 @@ MODEL (name dims.ref_attribute, kind FULL, grain (dimension, level, attribute), 
 WITH a AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('customer',    'account',     'channel',      'dims.dim_account.channel',
    'Our channel the account trades in — grocery, discount, foodservice and the rest; an account rarely changes channel.'),
+  ('customer',    'account',     'sub-channel',  'dims.dim_account.sub_channel',
+   'The part of its channel the account trades in — for grocery, the major chains or the independents; the business''s strategy says its priority by it.'),
   ('customer',    'ship-to',     'stores served', 'dims.dim_ship_to.stores_served',
    'How many stores the ship-to serves — its catchment; what a new listing with no history reaches each ship-to by.'),
   ('customer',    'ship-to',     'serving node', 'dims.dim_ship_to.serving_node',

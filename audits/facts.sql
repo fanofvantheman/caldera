@@ -342,3 +342,13 @@ WHERE NOT of_the_business OR own_sentence = (behaviour IS NOT NULL) OR (behaviou
 AUDIT (name response_guide_known);
 /* blocking: a statement of the guide for a response with no words, or acted on and never added (ambiguity #440 (b)) */
 SELECT process, statement_id FROM @this_model WHERE NOT statement_known;
+
+AUDIT (name strategy_statement_known);
+/* blocking: a statement of the business's strategy with no words, or acted on and never added (ambiguity #456 (a)) */
+SELECT statement_id FROM @this_model WHERE NOT statement_known;
+
+AUDIT (name strategy_cell_known);
+/* blocking: a cell of the business's priority naming a channel, a sub-channel or a category that no member has, or a priority
+   other than share or margin (ambiguity #456 (b)) */
+SELECT channel, sub_channel, category_code FROM @this_model
+WHERE NOT channel_known OR NOT sub_channel_known OR NOT category_known OR priority NOT IN ('share', 'margin');

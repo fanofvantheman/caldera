@@ -45,13 +45,22 @@ def shortfall(rows: list[dict]) -> list[float]:
 
 def cut(short: float, lines: list[dict], order: list[dict]) -> list[tuple[dict, float]]:
     """The default cut of one period's shortfall (#343 (b)): the demand lines drawing on the material — each {cases, per_case
-    (the material a case draws), gp_case, customer_class, product_class} — taken in the business's order until what is left fits
-    the supply; the last line taken in part. Returns each line cut and the cases cut of it."""
+    (the material a case draws), gp_case, customer_class, product_class, brand, priority} — taken in the business's order until
+    what is left fits the supply; the last line taken in part. Returns each line cut and the cases cut of it. Brand reads own
+    brand or private label, private label first unless the direction says own first; priority reads the business's strategy
+    for the line's cell, margin first unless it says share first, a cell not said sorting with margin (ambiguity #456 (e2))."""
     def key(l: dict) -> tuple:
         k = []
         for o in order:
             a = o["attribute"]
-            if a in ("customer_class", "product_class"):
+            d = (o.get("direction") or "").lower()
+            if a == "brand":
+                v = 0 if l.get("brand") == "private_label" else 1
+                k.append(-v if d.startswith("own") else v)
+            elif a == "priority":
+                v = 1 if l.get("priority") == "share" else 0
+                k.append(-v if d.startswith("share") else v)
+            elif a in ("customer_class", "product_class"):
                 v = CLASS_RANK.get(l.get(a) or "", -1)
                 k.append(v if (o.get("direction") or "").startswith("D") else -v)
             elif a == "margin_per_unit":
@@ -158,9 +167,25 @@ def world(read, version: str) -> dict:
         a = avg.setdefault(m, {})
         for acc, c, ns, k in xs:
             e = a.setdefault(acc, [0.0, 0.0, 0.0]); e[0] += c; e[1] += ns; e[2] += k
+    try:                                       # the business's priority by cell (ambiguity #456 (b)); none where the register is not built
+        cells = read("select channel, sub_channel, category_code, priority from dims.strategy_priority")
+    except Exception:                          # noqa: BLE001
+        cells = []
     return {"bom": bom, "fin": fin, "avg": avg,
             "ccls": {r["account_code"]: r["customer_class"] for r in read("select account_code, customer_class from dims.ref_customer_class")},
-            "pcls": {r["material_code"]: r["product_class"] for r in read("select material_code, product_class from dims.ref_product_class")}}
+            "pcls": {r["material_code"]: r["product_class"] for r in read("select material_code, product_class from dims.ref_product_class")},
+            "mat": {r["material_code"]: (r["branded"], r["category_code"]) for r in read("select material_code, branded, category_code from dims.dim_material")},
+            "acc": {r["account_code"]: (r["channel"], r["sub_channel"]) for r in read("select account_code, channel, sub_channel from dims.dim_account")},
+            "cells": {(c["channel"], c["sub_channel"] or "", c["category_code"]): c["priority"] for c in cells}}
+
+
+def priority_of(cells: dict, channel: str | None, sub_channel: str | None, category: str | None) -> str | None:
+    """The business's priority for a sale (ambiguity #456 (b)): the cell of its account's channel and sub-channel in its
+    product's category, else its channel's; None where none is said. A cell selects; nothing is keyed on it."""
+    ch, sc = (channel or "").lower(), (sub_channel or "").lower()
+    if sc and (ch, sc, category) in cells:
+        return cells[(ch, sc, category)]
+    return cells.get((ch, "", category))
 
 
 def demand_lines(w: dict, plant: str, material: str, periods: list[str], production: dict, bills_in_use: list[dict]) -> dict[str, list[dict]]:
@@ -195,7 +220,10 @@ def demand_lines(w: dict, plant: str, material: str, periods: list[str], product
                 if tot > 0 and c > 0:
                     out.setdefault(p, []).append({"product": m, "account": acc, "cases": made * c / tot, "per_case": per_case, "gp_case": (ns - k) / c,
                                                   "ns_case": ns / c, "cost_case": k / c,
-                                                  "customer_class": w["ccls"].get(acc), "product_class": w["pcls"].get(m)})
+                                                  "customer_class": w["ccls"].get(acc), "product_class": w["pcls"].get(m),
+                                                  "brand": (w.get("mat", {}).get(m) or (None, None))[0],
+                                                  "priority": priority_of(w.get("cells") or {}, *(w.get("acc", {}).get(acc) or (None, None)),
+                                                                          (w.get("mat", {}).get(m) or (None, None))[1])})
     return out
 
 

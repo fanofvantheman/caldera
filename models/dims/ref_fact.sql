@@ -125,6 +125,9 @@ WITH t AS (SELECT * FROM (VALUES
   ('profit_steered_by',        'Profit steered by',                     'administrative', NULL, 97, 'financial', NULL),
   -- administrative (ambiguity #440 (b)): the business's guide for a response, read by an agent and held loosely
   ('ibp_response_guide',       'Guide for a response',                  'administrative', NULL, 98, 'ibp', NULL),
+  -- administrative (ambiguity #456 (a)): the business's strategy, its statements and its priority by channel and category
+  ('strategy_statements',      'Strategy: statements',                  'administrative', NULL, 100, 'ibp', NULL),
+  ('strategy_priority',        'Strategy: priority by channel and category', 'administrative', NULL, 101, 'ibp', NULL),
   -- administrative (ambiguity #442 (a)): who calls a cut of the IBP plan, announces it and takes it
   ('ibp_cut',                  'Calling a cut',                         'administrative', NULL, 99, 'ibp', NULL)
 ) AS t (fact, fact_name, kind, right_verb, ord, process, function)),
@@ -186,6 +189,8 @@ s AS (SELECT * FROM (VALUES
   ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.'),
   ('profit_steered_by',        'set_up', 'none', 'none', NULL, NULL, 'The definitions of profit the business declares — each the statement lines it takes in — and the one it steers by.'),
   ('ibp_response_guide',       'set_up', 'none', 'none', NULL, NULL, 'The business''s standing preference among responses to a gap: short statements in its own words, in an order — a guide an agent reads and follows or departs from, never a rule.'),
+  ('strategy_statements',      'set_up', 'none', 'none', NULL, NULL, 'The business''s strategy in its own words: short statements of where it is going, read by an agent and by anyone, never a rule.'),
+  ('strategy_priority',        'set_up', 'none', 'none', NULL, NULL, 'Whether market share or margin is the priority, by channel and category: it says how the sales a shortage loses are read and who goes short first.'),
   ('ibp_cut',                  'set_up', 'none', 'none', NULL, NULL, 'Who calls a cut of an IBP plan: announces its moment, moves or withdraws it, and takes it — every holder''s plan pushed as it stands then.')
 ) AS s (fact, category, physical, financial, valued_in, gap_kind, says)),
 -- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,

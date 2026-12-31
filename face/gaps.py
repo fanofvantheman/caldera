@@ -359,3 +359,43 @@ def _planned(world: dict, mat: str, pl: str, rs: list[dict], bills_in_use: list[
     if any(float(r.get("sold_quantity") or 0) > 1e-9 for r in rs):
         out.add("sell")
     return out
+
+
+PRIORITY_READ = {"share": "share — read in cases and net sales", "margin": "margin — read in profit", None: "not said — read in profit"}
+
+
+def lost_by_priority(gz: dict | None, keys) -> list[dict]:
+    """The sales a shortage loses, by the business's priority for their cell (ambiguity #456 (e1)): for the gaps of `keys` —
+    (material, plant) — the lines lost, each in the cell of its account's channel and sub-channel and its product's category,
+    summed by priority: cases, net sales and the profit steered by, each lost. Where share is the priority the reading is cases
+    and net sales, where margin is it is profit, where none is said it is profit and says so; the three stand side by side and
+    are never added. Nothing new is worked: the lines are the gap's own figures (plan.gap, or as the page works them)."""
+    from calc.gaps import priority_of
+    if not gz:
+        return []
+    keys = set(keys)
+    lines = [d for d in gz.get("detail") or [] if (d.get("kind") or "") == "short" and (d["input_code"], d["plant_code"]) in keys and d.get("account_code")]
+    if not lines:
+        return []
+    dd = definitions(gz.get("version"))
+    steered = next((m["measure"] for m in gz.get("measures") or [] if m.get("steered")), None)
+    cells = {(c["channel"], c["sub_channel"] or "", c["category_code"]): c["priority"] for c in _cells()}
+    acc = {r["account_code"]: (r["channel"], r["sub_channel"]) for r in q("select account_code, channel, sub_channel from dims.dim_account")}
+    cat = {r["material_code"]: r["category_code"] for r in q("select material_code, category_code from dims.dim_material")}
+    out: dict = {}
+    for d in lines:
+        p = priority_of(cells, *(acc.get(d["account_code"]) or (None, None)), cat.get(d["material_code"]))
+        got, _ = counted(dd["defs"], dd["amounts"], parts_of(d, dd["amounts"]))
+        e = out.setdefault(p, {"priority": p, "reads": PRIORITY_READ[p], "cases": 0.0, "net_sales": 0.0, "profit": 0.0})
+        e["cases"] += float(d.get("quantity") or 0.0)
+        e["net_sales"] -= float(d.get("net_sales") or 0.0)
+        e["profit"] -= float(got.get(steered) or 0.0) if steered else 0.0
+    return [{**e, "cases": round(e["cases"]), "net_sales": round(e["net_sales"]), "profit": round(e["profit"])}
+            for e in (out[k] for k in ("share", "margin", None) if k in out)]
+
+
+def _cells() -> list[dict]:
+    try:
+        return q("select channel, sub_channel, category_code, priority from dims.strategy_priority")
+    except Exception:                          # noqa: BLE001 — a warehouse not yet built with the register
+        return []

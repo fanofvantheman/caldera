@@ -128,7 +128,7 @@ def _declared(model: str) -> list[str]:
     return re.findall(r"^\s*\('([a-z_]+)',", (BUILD / "models" / "dims" / f"{model}.sql").read_text(), flags=re.M)
 
 
-CUT_ATTRIBUTES = ("customer_class", "product_class", "margin_per_unit")      # what the default cut can read (face/gaps.py)
+CUT_ATTRIBUTES = ("brand", "priority", "customer_class", "product_class", "margin_per_unit")      # what the default cut can read (face/gaps.py)
 
 
 def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]:

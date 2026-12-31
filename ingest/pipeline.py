@@ -138,6 +138,8 @@ PLAN = {
     "reg_cost_pool_rule": (),
     "reg_profit_definition": (),                                     # the definitions of profit and the one steered by (ambiguity #425)
     "reg_response_guide": ("position",),                             # the business's guide for a response (ambiguity #440 (b))
+    "reg_strategy_statement": ("position",),                         # the business's strategy (ambiguity #456 (a))
+    "reg_strategy_priority": (),
     "reg_agent": ("most_responses", "most_acts", "most_minutes", "most_cost", "price_in_per_million", "price_out_per_million", "demand_share",
                   "price_cache_write_per_million", "price_cache_read_per_million"),   # the agents and what answers for each (ambiguity #426 (a), #434 (a))
     "reg_agent_setting": (),                                         # what an agent may do on each act (ambiguity #426 (c))
@@ -208,6 +210,8 @@ READ_BY = {
     "reg_cost_pool_rule": ("plan.cost_pool_map",),
     "reg_profit_definition": ("dims.profit_definition",),
     "reg_response_guide": ("dims.response_guide",),
+    "reg_strategy_statement": ("dims.strategy_statement",),
+    "reg_strategy_priority": ("dims.strategy_priority",),
     "reg_agent": ("dims.agent",),
     "reg_agent_setting": ("dims.agent_setting",),
     "reg_the_day": ("dims.the_day",),

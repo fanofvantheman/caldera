@@ -51,6 +51,7 @@ NAME_MOST, LINE_MOST, REASON_MOST = 40, 240, 160
 LEVER_MOST, WHOSE_MOST, UNSEEN_MOST = 40, 60, 6
 SAY_LEVER = ("ruled out", "another role's", "could not be read")
 GUIDE_SAID = ("follows the guide", "departs from it")
+STRATEGY_SAID = ("follows the strategy", "departs from it")        # the recommendation's field on the business's strategy (ambiguity #456 (f))
 # which reading shows the room of each act the build has (ambiguity #439 (b))
 ROOM = {"alternate_bill": "read_bills", "call_off": "read_sources", "buy": "read_sources", "transfer_in": "read_lanes, and read_balance at the other plant",
         "transfer_out": "read_lanes, and read_balance at the other plant", "shares": "read_balance", "make": "read_storage", "pack": "read_storage", "sell": "read_balance"}
@@ -392,7 +393,13 @@ class Answering:
             return Refused(f"guide is one of: {', '.join(GUIDE_SAID)}")
         if not why or len(why) > REASON_MOST:
             return Refused(f"why it follows or departs from the guide is needed, at most {REASON_MOST} characters")
-        return {"guide": g, "guide_why": why}
+        st = " ".join(str(asked.get("strategy") or "").split())
+        st_why = " ".join(str(asked.get("strategy_why") or "").split())
+        if st not in STRATEGY_SAID:              # #456 (f): said, never judged — nothing else is refused by the strategy
+            return Refused(f"strategy is one of: {', '.join(STRATEGY_SAID)}")
+        if not st_why or len(st_why) > REASON_MOST:
+            return Refused(f"why it follows or departs from the strategy is needed, at most {REASON_MOST} characters")
+        return {"guide": g, "guide_why": why, "strategy": st, "strategy_why": st_why}
 
     def read_guide(self, asked: dict) -> object:
         """The business's guide for an option (#440 (c)): read, not sent — kept with the question as every reading is, and the
@@ -406,6 +413,39 @@ class Answering:
                     "note": "the business's standing preference among options, held loosely: follow it, or depart from it and say why"
                             if rows else "the business has set no guide"}
         return self._read("the guide", asked, "plan.purchasing_plans", go)
+
+    def read_strategy(self, asked: dict) -> object:
+        """The business's strategy (ambiguity #456 (f)): its statements, and its priority for the cells the sales of the gaps
+        asked from fall in — the scope narrows, it does not move. Kept with the question, the strategy as it stood named on it."""
+        def go():
+            from calc.gaps import priority_of
+            from . import strategy as ST
+            rec = questions.one(self.run) or {}
+            keys = {(g["material"], g["plant"]) for g in rec.get("gaps") or []}
+            cells = ST.priority()
+            by = {(c["channel"], c["sub_channel"] or "", c["category_code"]): c["priority"] for c in cells}
+            seen = {}
+            gz = levers.worked(self._plan(None)).get("gaps") if keys else None
+            acc = {r["account_code"]: (r["channel"], r["sub_channel"]) for r in q("select account_code, channel, sub_channel from dims.dim_account")}
+            cat = {r["material_code"]: (r["category_code"], r["category_name"]) for r in q("select material_code, category_code, category_name from dims.dim_material")}
+            for d in (gz or {}).get("detail") or []:
+                if d.get("kind") == "short" and (d["input_code"], d["plant_code"]) in keys and d.get("account_code"):
+                    ch, sc = acc.get(d["account_code"]) or (None, None)
+                    cc, cn = cat.get(d["material_code"]) or (None, None)
+                    seen[(ch, sc, cn)] = priority_of(by, ch, sc, cc)
+            sts = ST.statements()
+            v = ST.version()
+            questions.say(self.run, "strategy", {"version": v, "statements": [r["statement"] for r in sts],
+                                                 "cells": [{"channel": k[0], "sub_channel": k[1] or "", "category": k[2], "priority": p or "not said"} for k, p in sorted(seen.items(), key=str)],
+                                                 "at": _when()})
+            return {"statements": [r["statement"] for r in sts], "as_it_stands_since": v or None,
+                    "priority_of_the_cells_the_gaps_sales_fall_in": [{"channel": k[0], "sub_channel": k[1], "category": k[2], "priority": p or "not said"}
+                                                                     for k, p in sorted(seen.items(), key=str)],
+                    "note": "the business's, held loosely: say with your recommendation whether it follows the strategy or departs from it, and why. "
+                            "Where share is a cell's priority the sales an option would lose there are read in cases and net sales, where margin is in profit; "
+                            "the plan holds no market size, so share itself is not worked. The statements' order is the order they are read in, nothing more"
+                            if sts or cells else "the business has set no strategy"}
+        return self._read("the strategy", asked, "plan.purchasing_plans", go)
 
     def say_unseen(self, asked: dict) -> object:
         """A limit it could not see (ambiguity #439 (f) (iv)), six at most: the limit, what it saw, the two ends the truth lies
@@ -514,7 +554,10 @@ class Answering:
             rec.update(made={x["plan"]: W.plan(x["plan"]) for x in self.responses if W.plan(x["plan"])}, own_there=True, running=False)
             t = levers.table(rec, mat, plant, ms[0]["measure"] if ms else "", (mat, plant), "planned", self.who)
             row = next((x for x in t["rows"] if x["key"] == b["id"]), {})
+            from . import gaps as GA
             return {"response": r["n"], "material": mat, "plant": plant,
+                    "sales_lost_by_the_business_priority": {"this_option": GA.lost_by_priority(w["gaps"], {(mat, plant)}),
+                                                            "the_plan_asked_on": GA.lost_by_priority(base["gaps"], {(mat, plant)})},
                     "against_accept": {m["name"]: round((levers.against(w["gaps"], mat, plant, m["measure"]) or 0) - (levers.against(base["gaps"], mat, plant, m["measure"]) or 0))
                                        for m in ms},
                     "first_short_here": row.get("first_short"), "must_be_pulled_by": row.get("pulled"), "too_late": row.get("too_late"), "the_plan_closes": t.get("close"),
@@ -532,7 +575,9 @@ class Answering:
                     "note": "against accept is this option's gaps at the material and plant less the plan asked on's, in each measure money is read in; figures are not added across materials. "
                             "Health is told fact by fact, each by its own test, the worst first: would be refused, over a limit, carries a gap, holds, nothing of it here. "
                             "An option answers for what it changes: its health is the worst of its issues new or worse against the plan asked on - a balance, a store, a lane or a row - "
-                            "and an issue standing already there is said once, with whose it is, and held against no option. Storage is read with every shortage made good as it falls"}
+                            "and an issue standing already there is said once, with whose it is, and held against no option. Storage is read with every shortage made good as it falls. "
+                            "Sales lost by the business's priority: the sales a shortage loses here, by the priority of their cell - share read in cases and net sales, margin and not said in profit; "
+                            "the readings stand side by side and are never added"}
         return self._read("an option's figures", asked, "plan.purchasing_plans", go)
 
     def keep_source(self, asked: dict) -> object:
@@ -587,7 +632,9 @@ class Answering:
 
     def _recommend_asks(self) -> dict:
         return {"guide": {"type": "string", "enum": list(GUIDE_SAID), "description": "Whether the recommendation follows the business's guide or departs from it."},
-                "guide_why": {"type": "string", "description": f"Why, in a few words, at most {REASON_MOST} characters."}}
+                "guide_why": {"type": "string", "description": f"Why, in a few words, at most {REASON_MOST} characters."},
+                "strategy": {"type": "string", "enum": list(STRATEGY_SAID), "description": "Whether the recommendation follows the business's strategy or departs from it."},
+                "strategy_why": {"type": "string", "description": f"Why, in a few words, at most {REASON_MOST} characters."}}
 
     def operations(self) -> list[Operation]:
         s = {"type": "string"}
@@ -617,8 +664,10 @@ class Answering:
                       {"response": RESPONSE, "plant": plant}, self.read_lanes),
             Operation("read_storage", "Read storage at a plant: by class its own space, the working limit, the overflow and its rate, what the main plan takes at the peak each period and what this plan or option takes with its own balance, and how much of each key material goes to a position.",
                       {"response": RESPONSE, "plant": plant}, self.read_storage),
-            Operation("read_guide", "Read the business's guide for an option: short statements of which options it prefers, in an order. Held loosely - follow it, or depart from it and say why with your recommendation.",
+            Operation("read_guide", "Read the business's guide for an option: short statements of which options it prefers. Held loosely - follow it, or depart from it and say why with your recommendation.",
                       {}, self.read_guide),
+            Operation("read_strategy", "Read the business's strategy: its statements, and whether market share or margin is its priority in the cells the sales of the gaps asked from fall in. Held loosely - say with your recommendation whether it follows the strategy or departs from it, and why.",
+                      {}, self.read_strategy),
             Operation("read_response", "Read the build's own figures for an option of this run at a material and plant: against accepting in each measure money is read in, what it leaves to another role - planned in the option, or not planned - and whose, its health by what it makes new or worse, the other owners who must agree, when it must be pulled.",
                       {"response": n_, "material": mat, "plant": plant}, self.read_response),
             Operation("say_lever", "Say a line on a kind of lever, or on one act inside a kind, that no option of yours pulls: ruled out and why, another role's and whose, or could not be read and what was missing. A kind for which the business holds no act is the build's limit: say could not be read, never ruled out. Not an act.",

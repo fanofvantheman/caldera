@@ -272,6 +272,7 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
     ("GROWER_SERVICES", "Grower services", "Keeps what each grower's ground is expected to deliver.", "single", "", "", ""),
     ("PEOPLE", "People and culture", "Keeps what labour costs.", "single", "", "", ""),
     ("PRODUCT_DEVELOPMENT", "Product development", "Writes what each product is made of and answers for the bill being right.", "single", "", "", ""),      # ambiguity #389
+    ("BUSINESS_REVIEW", "Business review", "Sets the business's strategy: its statements, and market share or margin by channel and category.", "single", "", "", ""),   # ambiguity #456 (c); no domain said
     # financial planning (DEC-20261124-08): its own types, not reconciled with those above
     ("FINANCIAL_PLANNER", "Financial planner", "Values the plan: stock, overhead and shrinkage.", "single", "", "", "", "financial"),
     # the budget holder of the method's notes (ambiguity #424 (f), #429 (a)): told apart by cost centre, at the cost centre —
@@ -297,6 +298,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1040", "COMMERCIAL_FINANCE", "Commercial finance", "", "", ""), ("1045", "LOGISTICS_PLANNER", "Logistics planner", "", "", ""), ("1050", "PEOPLE", "People and culture", "", "", ""),
     ("1060", "FINANCIAL_PLANNER", "Financial planner", "", "", ""), ("1070", "IBP_MANAGER", "IBP manager", "", "", ""),
     ("1080", "PRODUCT_DEVELOPMENT", "Product development", "", "", ""),      # the storyline's person (ambiguity #389, #392 (i))
+    ("1090", "BUSINESS_REVIEW", "Business review", "", "", ""),              # held by the general manager (ambiguity #456 (c); CH, 2026-12-06)
     # a cost centre owner for each cost centre a line is entered at (ambiguity #429 (a)): the story's twenty; the four held at a
     # function (#424 (f)) are gone, their numbers not used again
     ("1100", "COST_CENTRE_OWNER", "Cost centre owner, Echuca fruit hall", "", "", "CC_E_FRUIT"), ("1101", "COST_CENTRE_OWNER", "Cost centre owner, Echuca tomato hall", "", "", "CC_E_TOM"),
@@ -322,6 +324,7 @@ PLANNING_ASSIGNMENTS = [
     ("plant.manager@caldera", "1030"), ("plant.manager@caldera", "1031"), ("finance.manager@caldera", "1040"), ("finance.manager@caldera", "1050"),
     ("finance.manager@caldera", "1060"), ("ibp.manager@caldera", "1070"),
     ("product.development@caldera", "1080"),        # who writes what each product is made of (ambiguity #392 (i))
+    ("gm@caldera", "1090"),                         # the business review: the general manager (ambiguity #456 (c))
     # who holds each cost centre (ambiguity #429 (d)): the plant manager the eleven of Operations, the finance manager the other
     # nine for every plan, and the sales director Sales and key accounts for the budget alone, beside the finance manager
     ("plant.manager@caldera", "1100"), ("plant.manager@caldera", "1101"), ("plant.manager@caldera", "1102"), ("plant.manager@caldera", "1103"),
@@ -407,6 +410,8 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "financial_review_close": {"FINANCIAL_PLANNER": "prepare"}, "financial_review_reopen": {"FINANCIAL_PLANNER": "prepare"},
     # who sets the business's guide for a response (ambiguity #440 (b)): the IBP manager, who sets up the process's roles — a placeholder
     "ibp_response_guide": {"IBP_MANAGER": "prepare"},
+    "strategy_statements": {"BUSINESS_REVIEW": "prepare"},    # the business's strategy, the business review's (ambiguity #456 (c))
+    "strategy_priority": {"BUSINESS_REVIEW": "prepare"},
     "ibp_cut": {"IBP_MANAGER": "prepare"},          # who calls a cut of the IBP plan (ambiguity #442 (a)): the IBP manager, with the closing of reviews — a placeholder
     "profit_steered_by": {"FINANCIAL_PLANNER": "prepare"},      # who prepares the definitions of profit (ambiguity #425 (h)): the story's
 
@@ -465,6 +470,34 @@ def response_guides() -> list[dict]:
     """The register of acts on the entry *Guide for a response*, as set up: each statement added, in order."""
     return [{"act_id": f"RG-SETUP-{i:02d}", "act": "add", "process": "ibp", "statement_id": k, "statement": t, "position": i, "reason": "as set up",
              "set_by": "ibp.manager@caldera", "set_at": "2026-06-29T09:00:00"} for i, (k, t) in enumerate(RESPONSE_GUIDE, 1)]
+
+
+# the business's strategy, as supplied with the story (ambiguity #456 (a)): the world's four statements, as worded there, and
+# market share or margin by channel and category — each cell a channel, its sub-channel or every one of it (''), and a
+# category; the twelve the world says, the other four categories not said. Set by the business review (world.md, The strategy).
+STRATEGY_STATEMENTS = [
+    ("S1", "Caldera is moving its fruit from cans to cups. Cups are the growth, and the premium cup launch is this year's bet."),
+    ("S2", "Its own brands earn the margin. Private label fills the plants and keeps the two majors close. When fruit is short, the brands come first."),
+    ("S3", "It takes its growers' whole crop every year and means to keep them."),
+    ("S4", "Last season was thin, so stock carried in is low and cash is tight until this season's pack is sold. It pays for certainty on the launch and stays lean elsewhere."),
+]
+STRATEGY_PRIORITY = [  # channel, sub-channel ('' every one), category, priority
+    ("grocery", "major chains", "CANNED_FRUIT", "margin"), ("grocery", "major chains", "SNACK_CUPS", "share"),
+    ("grocery", "independents", "CANNED_FRUIT", "margin"), ("grocery", "independents", "SNACK_CUPS", "share"),
+    ("discount", "", "CANNED_FRUIT", "margin"), ("discount", "", "SNACK_CUPS", "margin"),
+    ("wholesale", "club", "CANNED_FRUIT", "margin"), ("wholesale", "club", "SNACK_CUPS", "margin"),
+    ("foodservice", "", "CANNED_FRUIT", "margin"), ("foodservice", "", "SNACK_CUPS", "margin"),
+    ("export", "", "CANNED_FRUIT", "margin"), ("export", "", "SNACK_CUPS", "margin"),
+]
+
+
+def strategies() -> dict[str, list[dict]]:
+    """The two registers of acts on the business's strategy, as set up: each statement added in turn, each cell said."""
+    at, by = "2026-06-29T09:00:00", "gm@caldera"
+    return {"reg_strategy_statement": [{"act_id": f"SS-SETUP-{i:02d}", "act": "add", "statement_id": k, "statement": t, "position": i, "reason": "as set up",
+                                        "set_by": by, "set_at": at} for i, (k, t) in enumerate(STRATEGY_STATEMENTS, 1)],
+            "reg_strategy_priority": [{"act_id": f"SP-SETUP-{i:02d}", "channel": c, "sub_channel": sc, "category_code": cat, "priority": v, "reason": "as set up",
+                                       "set_by": by, "set_at": at} for i, (c, sc, cat, v) in enumerate(STRATEGY_PRIORITY, 1)]}
 
 
 def planning_roles() -> dict[str, list[dict]]:
@@ -643,7 +676,11 @@ SUPPLIER_STANDARD = [("in_full_tolerance_pct", 0.0), ("expected_level_pct", 90.0
 # #383 (a), (e): the outcomes of the Material balance and the freight a transfer answering a gap commits, each carried
 # across from the measure it is valued in); the cover above which stock is held above cover, in periods of use.
 CUSTOMER_CLASS = {"WES": "A", "CAR": "A", "MER": "B", "CRS": "B", "BRD": "C", "ALS": "C", "EXPJ": "D"}
-CUT_ORDER = [("customer_class", "D to A"), ("product_class", "D to A"), ("margin_per_unit", "least first")]
+# brand and priority first (ambiguity #456 (e2)): private label before own brand, the second statement's "the brands come first";
+# margin before share, where share is the priority the volume being what is protected — that share is cut last is a reading,
+# not the business's word, and both rows' places are placeholders, the business's to reorder
+CUT_ORDER = [("brand", "private label first"), ("priority", "margin first"), ("customer_class", "D to A"), ("product_class", "D to A"),
+             ("margin_per_unit", "least first")]
 DELEGATION_LIMITS = [  # fact, its owner alone up to, its review up to — dollars over the horizon, in the measure the fact is valued in
     ("lost_sales_material", 50_000, 250_000), ("excess_material_write_off", 50_000, 250_000),
     ("stock_above_cover", 250_000, 1_000_000), ("transfer_freight", 25_000, 100_000)]
