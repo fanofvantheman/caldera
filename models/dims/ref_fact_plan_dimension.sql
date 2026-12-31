@@ -6,8 +6,11 @@
    totalling reaches is an allocation. Both are refused where they do not hold, in dims.fact_in_plan. */
 MODEL (name dims.ref_fact_plan_dimension, kind FULL, grain (fact, plan, dimension, level), audits (fact_plan_dimension_known));
 WITH t AS (SELECT * FROM (VALUES
-  -- sales volume as the budget holds it (CH, 2026-12-31; ambiguity #457 (d)): the IBP plan's ship-to × material × period totalled
-  -- to channel × brand × period, and adjusted there
+  -- sales volume as financial planning holds it, in the forecast and the budget alike (CH, 2026-12-31; ambiguity #457 (d)): the IBP
+  -- plan's ship-to × material × period totalled to channel × brand × period, and adjusted there
+  ('demand_forecast',          'forecast', 'customer', 'channel'),
+  ('demand_forecast',          'forecast', 'material', 'brand'),
+  ('demand_forecast',          'forecast', 'period',   'period'),
   ('demand_forecast',          'budget',   'customer', 'channel'),
   ('demand_forecast',          'budget',   'material', 'brand'),
   ('demand_forecast',          'budget',   'period',   'period'),
