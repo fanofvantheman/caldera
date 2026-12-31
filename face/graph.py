@@ -2946,17 +2946,14 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 d["reqmark"] = f"requirements as copied on {when}; your production has moved since"
             # everyone has the way through (ambiguity #318): to the plan presenting — a material plan of the person's, beside what
             # stands in the IBP plan; otherwise what stands in the IBP plan, read only (#339)
-            # the gaps of the plan presenting (ambiguity #343, #344): one calculation; each the person's own where they prepare a
-            # fact the Material balance's responses enter, at the gap's plant (#343 (k)). Measure and window in the address (#343 (i))
+            # the gaps of the plan presenting (ambiguity #343, #344): one calculation; each the person's own where a response
+            # registered for its kind enters a fact they prepare, at the gap's plant (#454 (a)). Measure and window in the address (#343 (i))
             from . import gaps as GA
             # impact against the Reference of the plan presenting — a plan of one's own takes its IBP plan's (ambiguity #382 (c))
             gz = GA.of_plan(version, [r for rs in bal.values() for r in rs] if bal else None, mplan if bal else None, reference=(v or {}).get("reference_plan"))
             gz.pop("detail", None)                              # the figures by product and customer stay off the page
             gz["reference_name"] = (reads.version(gz["reference"]) or {}).get("plan_code") if gz.get("reference") else None
-            sites = {f: reads.prepares(who_fn(), f) for f in GA.object_facts()}
-            for g in gz["gaps"]:
-                g["mine"] = any(sc and ("ALL" in sc or g["plant"] in sc) for sc in sites.values())
-            gz["prepares"] = any(sites.values())                # who prepares nothing on the graph gets no list
+            gz["prepares"] = GA.yours(who_fn(), gz["gaps"])    # whose each is, by the one rule (#454 (a)); who prepares nothing gets no list
             gz["fact"] = request.args.get("fact") or ""          # each object's fact in front, its own from the list (#382 (a))
             gz["window"] = request.args.get("window") if request.args.get("window") in gz["windows"] else "year"
             d["gaps"] = gz

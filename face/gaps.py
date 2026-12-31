@@ -3,7 +3,8 @@ for a material plan of a person's own the same calculation (`calc/gaps.py`) work
 (#319); then, as asked, the freight on the transfers answering each, the limits, and the responses planned in the plan.
 A page never works a gap itself: it asks `of_plan`.
 
-Each gap: {object, material, label, plant, plant_name, kind, fact, says, periods, by: {measure: [a figure a period]},
+Each gap: {object, material, label, plant, plant_name, kind, fact, says, first, last, size: [a figure a period, in the material's
+unit], size_total, unit, by: {measure: [a figure a period]},
 level, level_name, behind, responses: [{response, name, fact, planned, screen}], moved: {up, down} | None, gone}. Only the Material
 balance has gaps in this build.
 
@@ -136,10 +137,22 @@ def judges(version: str | None = None) -> dict[str, dict]:
                                    r.get("review_name") or G.LEVELS[1], G.LEVELS[2]]} for r in rows}
 
 
-def object_facts() -> list[str]:
-    """The facts the Material balance holds, as far as a gap goes: those its responses enter. A person who prepares one at a
-    plant has that plant's gaps as their own (#343 (k))."""
-    return sorted({r["fact"] for r in responses()})
+def yours(who: str | None, gaps: list[dict]) -> bool:
+    """Whose a gap is, by one rule in one place (#454 (a)): a person's where a response registered for its kind enters a fact
+    they prepare, through any role they hold, at the gap's plant (CH, 2026-12-30: gaps related to facts they own). Marks each
+    gap `mine`; returns whether the person prepares any fact a response enters — who prepares none is shown no list. The
+    graph's mark, its Your gaps, My plans and the ask all read this."""
+    from . import reads
+    resp = responses()
+    seen: dict = {}
+
+    def enters(fact: str, plant: str) -> bool:
+        if (fact, plant) not in seen:
+            seen[(fact, plant)] = bool(who) and reads.may_enter(who, fact, plant)
+        return seen[(fact, plant)]
+    for g in gaps:
+        g["mine"] = any(g["kind"] in (r["answers"] or "").split(",") and enters(r["fact"], g["plant"]) for r in resp)
+    return bool(who) and any(reads.may_enter(who, f) for f in {r["fact"] for r in resp})
 
 
 def _kind_fact() -> dict[str, str]:
@@ -225,7 +238,9 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
         detail = [{**r, "kind": kinds[r["fact"]]} for r in q("select * from plan.gap where version_id = ?", version) if r["fact"] in kinds]
     world = {"bom": q("""select b.plant_code, b.component_material, b.parent_material from dims.ref_bom b
                          where b.component_material in (select input_code from dims.ref_key_material)""")}
-    labels = {r["material_code"]: r["material_name"] for r in q("select material_code, material_name from dims.dim_input_material")}
+    labels, units = {}, {}
+    for r in q("select material_code, material_name, base_uom from dims.dim_input_material"):
+        labels[r["material_code"]], units[r["material_code"]] = r["material_name"], r["base_uom"] or ""
     plants = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
     found_all: dict[tuple, dict] = {}
     for d in detail:
@@ -261,7 +276,16 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
                         got, coarse = counted(defs, amounts, [(("transfer_freight", "amount"), x)])
                         for m, y in got.items():
                             by[m][idx[f["period"]]] += y
-            first = min(d["period"] for d in ds)
+            first, last = min(d["period"] for d in ds), max(d["period"] for d in ds)
+            # its size, a period each, in the material's own unit (#454 (h)): the new shortfall of the balance for a shortage,
+            # what is written off, what is held above cover — figures the calculation has already; nothing new is worked
+            size = [0.0] * len(periods)
+            if kind == "short":
+                for r, x in zip(rs, G.shortfall(rs)):
+                    size[periods.index(r["period"])] += x
+            else:
+                for d in ds:
+                    size[periods.index(d["period"])] += float(d.get("quantity") or 0.0)
             # to a common period axis: a plant's balance can start later than the plan's first period
             full = {m: [0.0] * len(periods) for m in by}
             for m, xs in by.items():
@@ -278,7 +302,8 @@ def of_plan(version: str, rows: list[dict] | None = None, plan: dict | None = No
             lv, behind = G.level(readings, lim)
             planned = _planned(world, mat, pl, rs, bills_in_use, alloc)
             gaps.append({"object": OBJECT, "material": mat, "label": labels.get(mat, mat), "plant": pl, "plant_name": plants.get(pl, pl),
-                         "kind": kind, "says": SAYS[kind], "first": first, "by": {m: [round(x) for x in full[m]] for m in names},
+                         "kind": kind, "says": SAYS[kind], "first": first, "last": last, "size": [round(x, 3) for x in size],
+                         "size_total": round(max(size) if kind == "above_cover" else sum(size), 3), "unit": units.get(mat, ""), "by": {m: [round(x) for x in full[m]] for m in names},
                          "total": {m: round(tot[m]) for m in names}, "level": lv, "behind": behind,
                          "level_name": judge.get(behind or of, {}).get("levels", list(G.LEVELS))[lv],
                          "responses": [{"response": r["response"], "name": r["response_name"], "fact": r["fact"], "measure": r["measure"],

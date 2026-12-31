@@ -159,6 +159,14 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 </tbody></table>{% else %}<p class="lede">You keep no material plan yet. Make one below — it is your My plan — and it opens on its material balance.</p>{% endif %}
 <p class="hint"><b>My plan</b> is the one plan of a role that is pushed to the main plan — one for each role you hold, the same for everyone who holds it; whoever holds the role opens it, types in it and pushes from it, and each step says who made it. A <b>scenario</b> is a course of your own beside it: worked as My plan is, it may read other copies and another close, and it is never pushed — <b>Swap in</b> makes it My plan, and the plan it replaces becomes a scenario, so the two can still be compared. <b>Fork</b> makes a scenario that is a whole copy of the plan, its rows and the same copies, free from then on. A <b>branch</b> is the plan that holds an option an agent offered on a question you asked on a plan, listed under that plan while the question is open; you adopt from it by the step on its review. <b>Remove</b> takes a scenario or a branch away whole — its entries, its copies, its History, and a scenario's branches with it — and nothing brings it back; what you adopted from a branch stays in your plan, and your questions and pushes stay on record. My plan is not removed: swap another in first. Dependencies is how many of what the plan depends on it holds a copy of, and how many of those have changed at their source since the copy was taken. Typed is the receipts typed in the plan; changed since pushed is how many are new or different since your last push. Pushing puts a copy of My plan into the main plan, and the plan stays here to go on working.</p>
 
+{% if gap_all is not none %}<h2 id="gaps">Your gaps<span class="count">of My plan · those a response to which enters a fact you prepare, at the gap's plant · largest first</span></h2>
+{% if gap_all %}<form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}#gaps">{{ context_fields() }}{% for f in gap_filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ gap_rows|length }} of {{ gap_all|length }}</span></form>
+<table class="gaps"><thead><tr>{% if gap_roles %}<th>Role</th>{% endif %}<th>Material</th><th>Plant</th><th>Kind</th><th>From</th><th>To</th><th class="n">Size</th><th>Unit</th><th class="n">Amount</th><th>Valued in</th><th>Whose decision</th></tr></thead><tbody>
+{% for g in gap_rows %}<tr>{% if gap_roles %}<td class="small">{{ g.gap_role }}</td>{% endif %}<td><a href="{{ url_for('plan.material_purchases', purchasing=g.plan, material=g.material, plant=g.plant) }}">{{ g.gap_material }}</a></td><td>{{ g.gap_plant }}</td><td>{{ g.gap_kind }}</td><td class="small">{{ per(g.first) }}</td><td class="small">{{ per(g.last) }}</td><td class="n">{{ '{:,.0f}'.format(g.size) if g.size >= 10 else '{:,.1f}'.format(g.size) }}</td><td class="small">{{ g.unit }}</td><td class="n">{{ '{:+,.0f}'.format(g.amount) if g.amount is not none else '' }}</td><td class="small">{{ g.valued_in }}</td><td class="small">{{ g.whose }}</td></tr>{% else %}<tr><td colspan="{{ 11 if gap_roles else 10 }}" class="muted">No gap matches.</td></tr>{% endfor %}
+</tbody></table>
+<p class="hint">A gap of My plan is yours where a response registered for its kind enters a fact you prepare, through any role you hold, at the gap's plant — the same test the planning graph's <i>Your gaps</i> asks. <b>Size</b> is in the material's own unit: a shortage and a write-off summed over the horizon, stock above cover at its largest. <b>Amount</b> is the gap's own figure over the horizon in the measure its outcome is valued in; amounts in different measures are compared by size and never added. <b>Whose decision</b> is judged on the same horizon. The material opens My plan's material balance at the material and plant.</p>
+{% else %}<p class="muted">My plan has no gap of yours: none whose responses enter a fact you prepare at its plant.</p>{% endif %}{% endif %}
+
 {% if questions %}<h2 id="questions">Questions asked<span class="count">of an agent, on your plans · read by you alone</span></h2>
 <form class="toolbar" method="get" action="{{ url_for('plan.purchasing_plans') }}#questions">{{ context_fields() }}{% if q_of %}<input type="hidden" name="q_of" value="{{ q_of }}">{% endif %}{% for f in q_filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}<span class="small muted">{{ q_rows|length }} of {{ questions|length }}</span></form>
 <table class="questions"><thead><tr><th>Asked</th><th>Question</th><th>Plan asked on</th><th>Agent</th><th>Answered by</th><th>Wording</th><th class="n">Options made</th><th class="n">Branches left</th><th class="n">Refused</th><th class="n">Steps adopted</th><th>How it stands</th><th>Option sent</th><th>Into</th><th>Sent</th><th></th></tr></thead><tbody>
@@ -295,6 +303,35 @@ table.dep{width:100%} table.dep tr.sub td{border-left:3px solid var(--ink);paddi
 a.drill{display:inline-block;text-decoration:none;color:inherit;border:1px solid var(--ink);border-radius:4px;padding:0 .3rem;font-size:.8rem;font-weight:700;line-height:1.35} a.drill:hover{background:var(--ink);color:#fff} .moved{display:inline-block;border:1px solid var(--ink);border-radius:999px;padding:0 .55rem;font-size:.8rem;font-weight:700;white-space:nowrap} .latest{color:var(--muted);font-size:.85rem}
 table.plans tr.branch td:nth-child(2){padding-left:1.4rem} table.plans tr.sub td{border-left:3px solid var(--ink);background:rgba(0,0,0,.03)} table.plans tr.sub form{margin:0;align-items:center} table.plans td:nth-child(2){min-width:13rem} table.plans td:nth-last-child(2){min-width:10rem} table.plans td.says{min-width:12rem} table.questions td.says{min-width:20rem} table.plans td.acts{white-space:normal} table.plans .button.act{margin-bottom:.2rem} table.plans th,table.questions th{white-space:normal;vertical-align:bottom} table.questions td{vertical-align:top}</style>
 {% if questions %}<style>html main,html.side-closed main{max-width:none}main>p.hint{max-width:62rem}</style>{% endif %}"""
+
+
+def _your_gaps(who: str, tops: list[dict]) -> list[dict] | None:
+    """The gaps of each My plan the person holds that are theirs (#454 (a), (c)): worked as the page is drawn, from the plan's
+    own balance by the one calculation, nothing held. None where the person prepares no fact a response enters."""
+    from . import gaps as GA
+    out, prepares = [], False
+    for t in tops:
+        gz = levers.worked(t["p"]).get("gaps")
+        if not gz:
+            continue
+        prepares = GA.yours(who, gz["gaps"]) or prepares
+        mname = {m["measure"]: m["name"] for m in gz["measures"]}
+        judged = gz["judged"]
+        for g in gz["gaps"]:
+            if not g.get("mine") or g.get("gone"):
+                continue
+            meas = (judged.get(g["fact"]) or {}).get("measure")
+            behind = g.get("behind")
+            on = f" on {judged[behind]['name'].lower()}" if behind and behind != g["fact"] and behind in judged else ""
+            out.append({"plan": t["p"]["id"], "gap_role": t["role_said"], "material": g["material"], "plant": g["plant"],
+                        "gap_material": g["label"], "gap_plant": g["plant_name"], "gap_kind": g["says"], "kind": g["kind"],
+                        "first": g["first"], "last": g.get("last") or g["first"], "size": float(g.get("size_total") or 0.0), "unit": g.get("unit") or "",
+                        "amount": (g["total"] or {}).get(meas) if meas else None, "valued_in": mname.get(meas, meas or ""),
+                        "level": g["level"], "whose": (g.get("level_name") or "") + on})
+    if not prepares and not out:
+        return None
+    out.sort(key=lambda r: (-abs(r["amount"] or 0.0), -r["level"]))
+    return out
 
 
 def _remove_says(p: dict, kind: str) -> str:
@@ -679,6 +716,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if not q_of:                                          # each My plan always among the first rows, whatever the table is filtered by
             plan_rows = [r for r in tops if r not in plan_rows] + plan_rows
         cur = next((r for r in rows if chosen and r["p"]["id"] == chosen["id"]), None)
+        gap_all = _your_gaps(who, tops)
+        gap_pick = one_table.pick(gap_all or [], ([("gap_role", "Role")] if len(tops) > 1 else []) + [("gap_material", "Material"), ("gap_plant", "Plant"), ("gap_kind", "Kind")], request.args)
         ctx: dict = {}
         if chosen:
             open_ids = [v["version_id"] for v in targets if v["status"] == "open"]
@@ -752,6 +791,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     asked=asked, asked_of_me=asked_of_me, answerable=lambda r: W.sources(r["actuals_to"]),
                     pn=lambda codes, sep: sep.join(plants.get(c, c) for c in codes), key_plants=W.key_plants(), sheet_columns=W.sheet_columns(), per=per, when=when,
                     agent=agent.offered(who), questions=qs, words_of={x["id"]: x["words"] for x in qs}, q_of=q_of, q_rows=q_pick["rows"], q_filters=q_pick["filters"],
+                    gap_all=gap_all, gap_rows=gap_pick["rows"], gap_filters=gap_pick["filters"], gap_roles=len(tops) > 1,
                     plan_rows=plan_rows, cut_card=_cut_card(who, top["p"] if top else None), roles_held=W.mat_roles(who), **ctx)
 
     @bp.get("/purchasing")
