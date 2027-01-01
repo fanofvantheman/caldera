@@ -91,7 +91,7 @@ def generate_demand(materials: list[Material], weeks: list[Week], rng: random.Ra
 
 # Price lists: list price per case by material, dated, with one increase event
 PRICE_LISTS = ["PL_GROCERY", "PL_WHOLESALE", "PL_CONTRACT", "PL_FOODSERVICE", "PL_EXPORT"]
-LIST_FACTOR = {"PL_GROCERY": 1.00, "PL_WHOLESALE": 1.04, "PL_CONTRACT": 0.82, "PL_FOODSERVICE": 0.96, "PL_EXPORT": 0.90}
+LIST_FACTOR = {"PL_GROCERY": 1.00, "PL_WHOLESALE": 0.95, "PL_CONTRACT": 0.82, "PL_FOODSERVICE": 0.96, "PL_EXPORT": 0.90}
 
 
 # A legible list price per case: a per-kg price by category, scaled by tier and by format (a small can or a portion
@@ -99,7 +99,7 @@ LIST_FACTOR = {"PL_GROCERY": 1.00, "PL_WHOLESALE": 1.04, "PL_CONTRACT": 0.82, "P
 PER_KG = {"CANNED_FRUIT": 5.2, "SNACK_CUPS": 9.8, "TOMATOES": 3.6, "BEANS_SPAG": 4.4, "SPREADS": 7.5, "PASTA_SAUCE": 6.4}
 TIER_FACTOR = {"premium": 1.25, "mainstream": 1.0, "value": 0.78}
 FORMAT_FACTOR = {"CAN_130": 1.35, "CAN_220": 1.20, "MP_4x220": 1.25, "MP_4x410": 1.04, "MP_4x400T": 1.04, "CAN_3KG": 0.72,
-                 "CUP_6x120": 0.97, "CUP_12x120": 0.92, "CUP_FS_120": 0.88, "JAR_250": 1.20, "BTL_700": 0.85,
+                 "CUP_6x120": 0.97, "CUP_12x120": 0.92, "CUP_FS_120": 0.88, "CUP_1x120": 1.30, "JAR_250": 1.20, "BTL_700": 0.85,
                  "PORT_FS": 1.60, "POUCH_2KG": 0.75, "CAN_800T": 0.92, "CAN_825": 0.95}
 
 

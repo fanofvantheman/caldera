@@ -141,6 +141,7 @@ FORMATS = {
     "CUP_4x120":  _fmt("4 x 120 g cups",                  "plastic cup",   120, 4, 6),
     "CUP_6x120":  _fmt("6 x 120 g cups",                  "plastic cup",   120, 6, 4),
     "CUP_12x120": _fmt("12 x 120 g cups club pack",       "plastic cup",   120, 12, 4),
+    "CUP_1x120":  _fmt("120 g single cup, counter tray",  "plastic cup",   120, 1, 24),
     "CUP_FS_120": _fmt("120 g single cups, foodservice",  "plastic cup",   120, 1, 48),
     "CUP_2x170":  _fmt("2 x 170 g cups",                  "plastic cup",   170, 2, 8),
     "JAR_250":    _fmt("250 g jar",                       "glass jar",     250, 1, 12),
@@ -151,7 +152,11 @@ FORMATS = {
 }
 FOODSERVICE_FORMATS = {"CAN_3KG", "CUP_FS_120", "PORT_FS", "POUCH_2KG"}
 CLUB_FORMATS = {"CUP_12x120", "CAN_825", "CAN_800T", "MP_4x220", "MP_4x410", "MP_4x400T"}
-ROUTE_FORMATS = {"CAN_130", "CAN_220", "CUP_4x120", "CUP_2x170", "TUBE_140", "JAR_250"}      # the small packs a convenience outlet takes
+ROUTE_FORMATS = {"CAN_220", "TUBE_140", "JAR_250"}              # the grocers' small packs a convenience outlet also takes
+# A pack made for one channel and ranged nowhere else — the price set apart by the pack, not by the list or the terms
+# (ambiguity #459 (c)); format → the one account that takes it. The foodservice packs are the same thing at Bradfield.
+CHANNEL_ONLY = {"CAN_130": "HLM", "CUP_1x120": "HLM", "CUP_12x120": "CRS"}
+ROUTE_ONLY_FORMATS = {f for f, a in CHANNEL_ONLY.items() if a == "HLM"}
 
 # product → (volume weight, formats it is made in, most important first). The weight orders the catalogue for the
 # volume rule; the format order sets each format's share within its product.
@@ -171,11 +176,11 @@ PRODUCT_RANGE = {
     "APRICOT_JC":   (2.0,  ["CAN_410", "CAN_825", "CAN_3KG"]),
     "FRUIT_COCKTAIL": (2.5, ["CAN_410", "CAN_825", "CAN_220", "CAN_3KG"]),
     "PEAR_QTR":     (1.2,  ["CAN_825", "CAN_410"]),
-    "CUP_PEACH":    (8.0,  ["CUP_4x120", "CUP_6x120", "CUP_12x120", "CUP_FS_120"]),
-    "CUP_PEAR":     (4.0,  ["CUP_4x120", "CUP_6x120", "CUP_12x120"]),
-    "CUP_MIXED":    (7.0,  ["CUP_4x120", "CUP_6x120", "CUP_12x120", "CUP_FS_120"]),
-    "CUP_JELLY":    (3.5,  ["CUP_4x120", "CUP_6x120", "CUP_12x120"]),
-    "CUP_TROPICAL": (3.0,  ["CUP_4x120", "CUP_12x120"]),
+    "CUP_PEACH":    (8.0,  ["CUP_4x120", "CUP_6x120", "CUP_12x120", "CUP_FS_120", "CUP_1x120"]),
+    "CUP_PEAR":     (4.0,  ["CUP_4x120", "CUP_6x120", "CUP_12x120", "CUP_1x120"]),
+    "CUP_MIXED":    (7.0,  ["CUP_4x120", "CUP_6x120", "CUP_12x120", "CUP_FS_120", "CUP_1x120"]),
+    "CUP_JELLY":    (3.5,  ["CUP_4x120", "CUP_6x120", "CUP_12x120", "CUP_1x120"]),
+    "CUP_TROPICAL": (3.0,  ["CUP_4x120", "CUP_12x120", "CUP_1x120"]),
     "CUP_SALAD":    (2.5,  ["CUP_4x120", "CUP_FS_120"]),
     "CUP_NAS":      (1.5,  ["CUP_4x120"]),
     "CUP_PEACH_PEAR": (2.0, ["CUP_4x120", "CUP_12x120"]),
@@ -231,6 +236,7 @@ PRODUCT_RANGE = {
 PRODUCT_FORMATS = {pc: fmts for pc, (_, fmts) in PRODUCT_RANGE.items()}
 FORMAT_SHARE = [1.0, 0.50, 0.32, 0.22, 0.15, 0.10]              # a product's formats, most important first
 FOODSERVICE_SHARE = 0.18                                         # a foodservice pack against its product's lead format
+ROUTE_SHARE = 0.10                                               # a single-serve route pack against its product's lead format
 
 # Lifecycle: a handful launching (no history yet; the plan's launch layer carries them) and a handful delisting (history
 # runs down through FY2027; the plan's exit layer has somewhere to land).
@@ -244,7 +250,7 @@ PRIVATE_LABEL_OWNERS = {"WES": "Westbrook", "CAR": "Carters", "ALS": "Alders"}
 PRIVATE_LABEL_RANGE = {
     "PEACH_SL": ["CAN_410", "CAN_825", "CAN_220", "MP_4x410"], "PEACH_DICED": ["CAN_410", "CAN_220"], "PEAR_HV": ["CAN_410", "CAN_825"],
     "PEAR_DICED": ["CAN_410"], "APRICOT_JC": ["CAN_410"], "FRUIT_COCKTAIL": ["CAN_410", "CAN_825"], "FRUIT_SAL": ["CAN_410", "CAN_220"], "TROPICAL": ["CAN_410"], "CUP_TROPICAL": ["CUP_4x120"], "CUP_PEACH_PEAR": ["CUP_4x120"],
-    "CUP_PEACH": ["CUP_4x120", "CUP_12x120"], "CUP_MIXED": ["CUP_4x120", "CUP_12x120"],
+    "CUP_PEACH": ["CUP_4x120"], "CUP_MIXED": ["CUP_4x120"],
     "CUP_JELLY": ["CUP_4x120"], "TOM_DICED": ["CAN_400T", "CAN_800T", "MP_4x400T"], "TOM_WHOLE": ["CAN_400T", "CAN_800T"], "TOM_PUREE": ["CAN_400T"], "TOM_ITALIAN": ["CAN_400T"],
     "TOM_CRUSHED": ["CAN_400T", "CAN_800T"], "TOM_PASTE": ["TUBE_140"], "BEANS": ["CAN_410", "CAN_220", "MP_4x220"],
     "SPAG": ["CAN_410", "CAN_220", "MP_4x220"], "BEANS_RS": ["CAN_410"], "BEAN_MIX": ["CAN_410"], "SPAG_LOOPS": ["CAN_220"], "JAM_STRAW": ["JAR_500"], "JAM_APR": ["JAR_500"], "MARMALADE": ["JAR_500"], "JAM_RASP": ["JAR_500"],
@@ -312,6 +318,8 @@ def build_materials() -> list[Material]:
             code = f"{pc}-{fc}"
             if fc in FOODSERVICE_FORMATS:
                 share = FOODSERVICE_SHARE
+            elif fc == "CUP_1x120":
+                share = ROUTE_SHARE
             else:
                 share = FORMAT_SHARE[retail_i]; retail_i += 1
             status = "launching" if code in LAUNCHING else "delisting" if code in DELISTING else "active"
@@ -717,6 +725,8 @@ def account_ranges(acct: str, m: Material) -> bool:
         return m.material_code.endswith(f"-PL{acct}")
     if acct == "ALS":
         return False
+    if m.format_code in CHANNEL_ONLY:                   # one channel's pack: ranged whole at its account, whatever its rank
+        return acct == CHANNEL_ONLY[m.format_code]
     fs = m.format_code in FOODSERVICE_FORMATS
     if acct == "BRD":
         return fs or (m.format_code in ("CAN_825", "CAN_800T", "CAN_410", "CAN_400T", "JAR_500") and rank < 0.45)
