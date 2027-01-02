@@ -42,6 +42,7 @@ REFERENCE = {
     "ref_key_material_buying": ("cover_periods", "opening_periods", "opening_cost_factor", "opening_quantity", "transit_periods", "transit_arrives"),
     "ref_input_storage": ("units_per_pallet",),
     "ref_open_order": ("quantity", "delivered_quantity"),            # the ERP's open orders, each due date as seen (ambiguity #303 (e))
+    "ref_opening_stock": ("quantity",),                              # what a plan opens with of a product or a material, where the world says it (ambiguity #471 (o))
     "ref_stock_layer": ("days_left", "share"),                       # the opening's days of life left, as layers (ambiguity #303 (g), #336 (b))
     "ref_life_band": ("ord", "upper_days"),                          # the bands of days of life left (ambiguity #336 (e))
     "ref_variety": (),                                               # each crop's varieties and their windows (ambiguity #299 (c))
@@ -86,6 +87,7 @@ REFERENCE = {
     "reg_assumption": ("value",),
     "ref_reason_code": (),
     "ref_mechanic": ("default_uplift_pct", "default_dip_pct"),
+    "ref_term": ("ord",),                                            # the business's own terms, each on one basis (ambiguity #476 (b))
     "ref_funding_type": (),
     "ref_promo_status": (),
     "ctl_role_definition": (),
@@ -99,7 +101,7 @@ REFERENCE = {
     "prior_ref_lane": ("transit_days", "cost_per_pallet"),
 }
 HISTORY = {
-    "shipments": ("cases", "tonnes", "gross_sales", "net_sales"),
+    "shipments": ("cases", "tonnes", "gross_sales", "net_sales", "fixed_fee", "media_fee", "envelope_drawdown"),
     "price_list": ("price_per_case",),
     "forecast_snapshot": ("lag", "cases"),
     "cost_actual": ("amount",),
@@ -171,7 +173,7 @@ PLAN = {
     "reg_planned_requirement": ("quantity", "calculated"),           # the planned requirement standing in an IBP plan (ambiguity #387 (f))
     "reg_open_order": ("quantity", "delivered_quantity"),            # the ERP's orders seen during the cycle (ambiguity #388 (d))
     "reg_scheduled_receipt": ("quantity", "delivered_quantity"),     # the orders standing in an IBP plan, pushed by their owner (#388 (e))
-    "version_shipments": ("cases", "tonnes", "gross_sales", "net_sales"),   # a plan's own actuals, copied at its naming (ambiguity #417 (xiv))
+    "version_shipments": ("cases", "tonnes", "gross_sales", "net_sales", "fixed_fee", "media_fee", "envelope_drawdown"),   # a plan's own actuals, copied at its naming (ambiguity #417 (xiv))
     "version_cost_actual": ("amount",),
 }
 # The models that first read each register the face writes — the one map every run's scope is read from
@@ -223,7 +225,7 @@ READ_BY = {
     "reg_stage_setting": ("plan.stage_setting",),
     "reg_recalc_setting": ("plan.recalc_setting",),
     "reg_supersession": ("plan.supersession_link",),
-    "reg_supply_contract": ("dims.supply_contract", "dims.supply_contract_line"),
+    "reg_supply_contract": ("dims.dim_input_material", "dims.supply_contract", "dims.supply_contract_line"),
     "reg_provisional": ("dims.provisional_succession",),
     "reg_bill": ("dims.ref_bill",),
     "reg_bill_line": ("dims.ref_bom",),

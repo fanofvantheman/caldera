@@ -10,6 +10,7 @@ MODEL (name dims.ref_cost_pool, kind FULL, grain pool_code);
 SELECT * FROM (VALUES
   ('INGREDIENTS',     'Ingredients',                  'material',          'ingredient', 'the bill × the price of each ingredient',                          10),
   ('PACKAGING',       'Packaging',                    'material',          'packaging',  'the bill × the price of each pack component',                       11),
+  ('BOUGHT_IN',       'Finished goods bought in',     'material',          'bought-in good', 'what a case cost to buy: its average cost in the plant''s stock',  12),
   ('DIRECT_LABOUR',   'Direct labour',                'labour',            NULL,         'the route''s crew hours × the loaded rate',                          20),
   ('PROCESS_ENERGY',  'Process energy and utilities', 'variable_overhead', NULL,         'a rate per case made at the plant — power, gas and steam on the lines, water and effluent', 30),
   ('CONSUMABLES',     'Production consumables',       'variable_overhead', NULL,         'a rate per case made at the plant',                                  31),

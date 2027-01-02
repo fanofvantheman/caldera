@@ -11,7 +11,7 @@ WITH bp AS (
   WHERE version_kind = 'business_plan' AND base_version IS NULL
   QUALIFY ROW_NUMBER() OVER (PARTITION BY fiscal_year ORDER BY named_on, version_id) = 1
 ),
-cases AS (SELECT version_id, material_code, period, SUM(cases) AS cases FROM plan.demand_financialised GROUP BY ALL),
+cases AS (SELECT version_id, material_code, period, weight AS cases FROM plan.cases_made),    -- as the standard's other averages: on the cases made (ambiguity #475)
 w AS (                                                -- the weight of each of the business plan's periods: the material's hours on its cases
   SELECT l.material_code, l.plant_code, b.fiscal_year, b.bp_version, l.version_id, l.period, l.crew_hours * c.cases AS w
   FROM plan.planned_labour l JOIN dims.dim_period p ON p.period = l.period

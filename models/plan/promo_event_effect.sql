@@ -1,6 +1,6 @@
 /* Each event in the calendar read the way a commercial audience reads it: the gross uplift (its own range in the
    window), the dip after it, what it takes from (or lends to) the neighbours it declares, and the net incremental —
-   in cases and in net sales at the list and terms in force. Its return is on the net: the net incremental net sales,
+   in cases and in net sales at the list and terms in force, before any amount is taken: an event's own is taken once, whole, below. Its return is on the net: the net incremental net sales,
    less the price reduction and scan funding it gives on every other case sold in its window at the promoted scope (the
    baseline cases sell at the reduced price too), less its lump sums — fixed fee, retail media, co-op drawdown. An event
    with no neighbour line reads none declared, not none. */
@@ -10,14 +10,14 @@ WITH lines AS (
          SUM(CASE WHEN effect_type = 'primary' THEN cases ELSE 0 END) AS uplift_cases,
          SUM(CASE WHEN effect_type = 'timing_shift' THEN cases ELSE 0 END) AS dip_cases,
          SUM(CASE WHEN effect_type IN ('cannibalisation', 'halo') THEN cases ELSE 0 END) AS neighbour_cases,
-         SUM(CASE WHEN effect_type = 'primary' THEN net_sales ELSE 0 END) AS uplift_net_sales,
-         SUM(CASE WHEN effect_type = 'timing_shift' THEN net_sales ELSE 0 END) AS dip_net_sales,
-         SUM(CASE WHEN effect_type IN ('cannibalisation', 'halo') THEN net_sales ELSE 0 END) AS neighbour_net_sales
+         SUM(CASE WHEN effect_type = 'primary' THEN net_before_amounts ELSE 0 END) AS uplift_net_sales,
+         SUM(CASE WHEN effect_type = 'timing_shift' THEN net_before_amounts ELSE 0 END) AS dip_net_sales,
+         SUM(CASE WHEN effect_type IN ('cannibalisation', 'halo') THEN net_before_amounts ELSE 0 END) AS neighbour_net_sales
   FROM plan.demand_financialised WHERE layer_no = 6 GROUP BY ALL
 ),
 given AS (
   SELECT r.version_id, r.event_id,
-         SUM(f.cases * r.in_window * (r.tpr_per_case * COALESCE((f.net_sales + f.scan_funding) / NULLIF(f.gross_invoice, 0), 0)
+         SUM(f.cases * r.in_window * (r.tpr_per_case * COALESCE((f.net_before_amounts + f.scan_funding) / NULLIF(f.gross_invoice, 0), 0)
                                       + r.scan_funding_per_case * a.supplies_scan_data::INT)) AS given_on_other_cases
   FROM plan.promo_rate_in_window r
   JOIN plan.demand_financialised f ON f.version_id = r.version_id AND f.material_code = r.material_code AND f.account_code = r.account_code AND f.week_id = r.week_id

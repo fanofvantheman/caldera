@@ -163,7 +163,7 @@ CONSUMPTION = {
 NEEDS = {"plan.assumption_in_force": "supply_contract", "plan.production_requirement": "ref_bill", "plan.plant_demand": "plant_demand",
          "dims.ref_bill": "ref_bill", "dims.ref_bom": "ref_bill", "dims.ref_route": "ref_bill",
          "dims.supply_contract": "provisional_succession", "dims.supply_contract_line": "provisional_succession", "dims.provisional_succession": "provisional_succession",
-         "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer",
+         "dims.ref_open_order": "ref_open_order", "dims.ref_stock_layer": "ref_stock_layer", "dims.ref_opening_stock": "ref_opening_stock",
          "dims.contract_element": "contract_element", "dims.ref_variety": "ref_variety", "dims.ref_label": "ref_label", "plan.supply_estimate": "supply_estimate", "dims.ref_making_bill": "ref_making_bill",
          "plan.planned_requirement": "planned_requirement", "plan.scheduled_receipt": "scheduled_receipt"}
 # what the structures copy holds — master data, the same whichever IBP plan a plant's consumption comes from
@@ -181,6 +181,7 @@ STRUCTURES = {
     "dims.supply_contract_line": "select * from dims.supply_contract_line order by contract_code, plant_code",
     "dims.provisional_succession": "select * from dims.provisional_succession order by kind, provisional_id, successor_id",
     "dims.ref_open_order": "select * from dims.ref_open_order order by order_no, line_no, seen_on",
+    "dims.ref_opening_stock": "select * from dims.ref_opening_stock order by item_code, node_code, period",
     "dims.ref_stock_layer": "select * from dims.ref_stock_layer order by input_code, plant_code, days_left",
     # a crop's fields, their varieties, the world's words and every estimate recorded on them (ambiguity #299, #304)
     "dims.contract_element": "select * from dims.contract_element order by contract_code, element_code",
@@ -1440,12 +1441,30 @@ def _acts(sql: str, *params) -> list[dict]:
         return [{**r, "source_code": ""} for r in q(sql.format(src=""), *params)]
 
 
+def unpushed(version: str) -> dict[str, list[dict]]:
+    """What an IBP plan holds of the purchases, the bills in use and the allocation at a fact and plant no push stands at: what it
+    arrived holding (ambiguity #453 (a), #471) — the season as its owners had settled it. Read from the run, as the run reads it;
+    a push of the fact at the plant stands in its place."""
+    at = {(x["fact"], x["place"] or "") for x in (standing(version) or {}).get("pieces") or []}
+
+    def free(fact: str, plant: str) -> bool:
+        return not {(fact, plant), (fact, "")} & at
+    reg = register_sources()
+    acts = _acts("select input_code, plant_code, {src} period, quantity, price, reason from plan.purchase_act where version_id = ? and act_id not like 'STD-%' order by 1, 2, 3", version)
+    return {"receipts": [{**r, "reason": r.get("reason") or ""} for r in acts if free(_receipt_fact(r, reg), r["plant_code"])],
+            "bills": [b for b in q("select material_code, plant_code, from_period, to_period, bill_code, reason, entered_by, entered_at from plan.bill_in_use_act "
+                                   "where version_id = ? order by 2, 1, 3", version) if free("bills_in_use", b["plant_code"])],
+            "allocations": [a for a in q("select input_code, plant_code, period, use_kind, \"use\", quantity, cases, entered_by, entered_at from plan.allocation_act "
+                                         "where version_id = ? order by 2, 1, 3, 4, 5", version) if free("supply_allocation", a["plant_code"])]}
+
+
 def stands(version: str) -> list[dict]:
     """Purchasing's receipts as they stand in an IBP plan: the copy standing there with what was typed there since over
-    it, or with none, what is typed on it."""
+    it, and at a fact and plant with none, what is typed on it."""
     s = standing(version)
     if s:
-        cells = {_cell(r): r for r in s.get("receipts", [])}
+        cells = {_cell(r): r for r in unpushed(version)["receipts"]} if s.get("pieces") else {}
+        cells.update({_cell(r): r for r in s.get("receipts", [])})
         cells.update({_cell(r): r for r in typed_since(version)})
         return [cells[k] for k in sorted(cells)]
     return [{**r, "reason": r.get("reason") or ""} for r in
@@ -1488,14 +1507,15 @@ def _make(who: str, name: str, source: str, plants: list[str], start_from: str |
         p["role"] = role
     _save_plan(p)
     if start_from == SEED:
+        held = unpushed(source)
         p["made_from"] = f"what stands in {reads.plan_codes().get(source, (source, source))[1]}"
         _save_receipts(p["id"], [{**r, "reason": r.get("reason") or "", "entered_by": who, "entered_at": _now()}
                                  for r in stands(source) if r["plant_code"] in plants and p["actuals_to"] < r["period"] <= p["through"]])
         _save_transfers(p["id"], [{**t, "entered_by": who, "entered_at": _now()} for t in (standing(source) or {}).get("transfers", [])
                                   if t["from_plant"] in plants and t["to_plant"] in plants and p["actuals_to"] < t["period"] <= p["through"]])
         _save_bills(p["id"], [{**b, "entered_by": who, "entered_at": _now()} for b in (standing(source) or {}).get("bills", [])
-                              if b["plant_code"] in plants and b["to_period"] > p["actuals_to"] and b["from_period"] <= p["through"]])
-        al = [{**a, "entered_by": who, "entered_at": _now()} for a in (standing(source) or {}).get("allocations", [])
+                              + held["bills"] if b["plant_code"] in plants and b["to_period"] > p["actuals_to"] and b["from_period"] <= p["through"]])
+        al = [{**a, "entered_by": who, "entered_at": _now()} for a in (standing(source) or {}).get("allocations", []) + held["allocations"]
               if a["plant_code"] in plants and p["actuals_to"] < a["period"] <= p["through"]]
         if al:                                          # the allocation standing there, as the plan's own (#302 (e))
             (_plans_dir() / p["id"]).mkdir(parents=True, exist_ok=True)
@@ -3407,7 +3427,9 @@ def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stam
                    + [{"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-{i:05d}", "version_id": version, **r, "entered_by": who, "entered_at": at}
                       for i, r in enumerate(copy.get("requirements") or [], start=1)], REQUIREMENT_REGISTER)
     elif fact == "bills_in_use":
-        _write_csv(folder / f"{tag}{stamp}.csv", [{"act_id": f"STD-{stamp}-{fact[:3]}{place}-B{i:03d}", "version_id": version, **b}
+        _write_csv(folder / f"{tag}{stamp}.csv", [{"act_id": f"STD-{stamp}-{fact[:3]}{place}-B000", "version_id": version, "plant_code": place,
+                                                   "entered_by": who, "entered_at": at}]          # a marker row, so an empty piece still stands
+                                              + [{"act_id": f"STD-{stamp}-{fact[:3]}{place}-B{i:03d}", "version_id": version, **b}
                                                for i, b in enumerate(copy.get("bills") or [], start=1)], BILL_REGISTER)
     elif fact == "supply_allocation":                    # a marker row naming the version, so an empty piece still stands (#302 (e))
         _write_csv(folder / f"{tag}{stamp}.csv", [{"act_id": f"STD-{stamp}-{fact}-{place or 'all'}-000", "version_id": version, "plant_code": place,
@@ -3468,13 +3490,14 @@ def carried(base: str, actuals_to: str, plan_periods: list[str]) -> dict | None:
     left = [{**r, "why": "now the record" if r["period"] <= actuals_to else "past where this plan runs"}
             for r in held if r["period"] not in ps]
     from . import reads
+    more = unpushed(base)
     same_close = (reads.version(base) or {}).get("from_period") == actuals_to
     return {"from": base, "was": was, "receipts": keep, "left_behind": left,
             "requirements": [r for r in was.get("requirements", []) if r["period"] in ps] if same_close else [],
             "orders": was.get("orders", []) if same_close else [],         # a later plan takes the orders with its own cut
             "transfers": [{k: t.get(k) for k in TRANSFER_SHEET} for t in was.get("transfers", []) if t["period"] in ps],
-            "bills": [b for b in was.get("bills", []) if any(b["from_period"] <= x <= b["to_period"] for x in ps)],
-            "allocations": [a for a in was.get("allocations", []) if a["period"] in ps]}
+            "bills": [b for b in was.get("bills", []) + more["bills"] if any(b["from_period"] <= x <= b["to_period"] for x in ps)],
+            "allocations": [a for a in was.get("allocations", []) + more["allocations"] if a["period"] in ps]}
 
 
 def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: str) -> dict | None:

@@ -20,12 +20,12 @@ cells AS (
   SELECT t.*, b.material_code, b.ship_to_code, b.cases AS baseline_cases,
          b.cases * t.uplift_pct * t.in_window AS primary_cases, -b.cases * t.dip_pct * t.in_dip AS dip_cases
   FROM touch t
-  JOIN dims.ref_promo_group g ON g.promo_group_code = t.promo_group_code
+  JOIN dims.promo_scope g ON g.scope_code = t.promo_group_code
   JOIN plan.layer1_lines b ON b.version_id = t.version_id AND b.material_code = g.material_code AND b.account_code = t.account_code AND b.week_id = t.week_id
 ),
 rate AS (   -- at each cell, what a baseline case nets and how much of an invoice dollar survives the off-invoice terms
-  SELECT version_id, material_code, ship_to_code, week_id, SUM(net_sales) / NULLIF(SUM(cases), 0) AS net_per_case,
-         SUM(net_sales + scan_funding) / NULLIF(SUM(gross_invoice), 0) AS kept_of_invoice, BOOL_OR(event_ids IS NULL) AS clean
+  SELECT version_id, material_code, ship_to_code, week_id, SUM(net_before_amounts) / NULLIF(SUM(cases), 0) AS net_per_case,
+         SUM(net_before_amounts + scan_funding) / NULLIF(SUM(gross_invoice), 0) AS kept_of_invoice, BOOL_OR(event_ids IS NULL) AS clean
   FROM plan.demand_financialised WHERE layer_no = 1 GROUP BY ALL
 ),
 money AS (

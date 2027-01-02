@@ -43,6 +43,8 @@ transit AS (                                          -- owned stock on its way 
 drawn AS (                                            -- every key material at every plant whose bill uses it
   SELECT DISTINCT b.component_material AS input_code, b.plant_code
   FROM dims.ref_bom b JOIN dims.dim_input_material i ON i.material_code = b.component_material AND i.is_key_material
+  UNION                                                -- and a finished good bought in, at the plant that receives it (ambiguity #474)
+  SELECT material_code, plant_code FROM dims.product_source WHERE source = 'bought'
 )
 SELECT w.input_code::TEXT AS input_code, w.plant_code::TEXT AS plant_code, COALESCE(d.source, 'spot')::TEXT AS source,
        COALESCE(d.cover_periods, 1.0)::DOUBLE AS cover_periods, c.contract_code::TEXT AS contract_code, c.price::DOUBLE AS contract_price, c.price_index::TEXT AS contract_index,

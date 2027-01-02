@@ -2,7 +2,7 @@
    accounts it masters, resolved through the mapping, and the events typed in the plan for every other account; each
    carries its source and, for a sender's event, the sender's codes beside the mapped ones. Only events in the calendar
    are here: held, refused and cancelled events are on their own lists. Downstream reads it as one: a dated window at an
-   account over a promo group, the mechanic and its family, the uplift and dip, the price reduction and scan funding per
+   account over a promo group or one product (`promo_group_code` holds either; `scope_level` says which, ambiguity #478 (b)), the mechanic and its family, the uplift and dip, the price reduction and scan funding per
    case, and the lump sums — a fixed fee, retail-media money, a drawdown on the account's co-op envelope — with any
    funding the financialisation does not yet price, carried and shown.
    The account's promotional week rides on the event: an event whose window does not start on the account's week day,
@@ -24,7 +24,7 @@ WITH both AS (
          owner, baseline_version, NULL, NULL, note
   FROM plan.promo_typed_event WHERE state = 'in'
 )
-SELECT b.event_id, b.version_id, b.source, b.sender, b.account_code, b.promo_group_code, b.window_start, b.window_end,
+SELECT b.event_id, b.version_id, b.source, b.sender, b.account_code, b.promo_group_code, g.scope_level, g.scope_name, b.window_start, b.window_end,
        b.mechanic, m.family AS mechanic_family, b.uplift_pct, b.dip_pct, b.response_source, b.tpr_per_case, b.scan_funding_per_case,
        b.fixed_fee, b.media_fee, b.envelope_drawdown, b.fixed_fee + b.media_fee + b.envelope_drawdown AS lump_sums,
        b.status, b.owner, b.baseline_version, b.unpriced_funding, b.local_codes, b.note, a.promotions_master,
@@ -34,10 +34,10 @@ SELECT b.event_id, b.version_id, b.source, b.sender, b.account_code, b.promo_gro
               THEN 'starts on a ' || DAYNAME(b.window_start) || '; ' || b.account_code || ' promotional weeks start on a ' || a.promo_week_start
             WHEN a.promo_week_start IS NOT NULL AND (DATE_DIFF('day', b.window_start, b.window_end) + 1) % 7 <> 0
               THEN (DATE_DIFF('day', b.window_start, b.window_end) + 1) || ' days — not whole promotional weeks' END AS off_week_says,
-       v.version_id IS NOT NULL AND a.account_code IS NOT NULL AND g.promo_group_code IS NOT NULL AND m.mechanic IS NOT NULL
+       v.version_id IS NOT NULL AND a.account_code IS NOT NULL AND g.scope_code IS NOT NULL AND m.mechanic IS NOT NULL
          AND b.window_end >= b.window_start AS event_known
 FROM both b
 LEFT JOIN dims.ctl_version v ON v.version_id = b.version_id
 LEFT JOIN dims.dim_account a ON a.account_code = b.account_code
 LEFT JOIN dims.ref_mechanic m ON m.mechanic = b.mechanic
-LEFT JOIN (SELECT DISTINCT promo_group_code FROM dims.ref_promo_group) g ON g.promo_group_code = b.promo_group_code
+LEFT JOIN (SELECT DISTINCT scope_code, scope_level, scope_name FROM dims.promo_scope) g ON g.scope_code = b.promo_group_code

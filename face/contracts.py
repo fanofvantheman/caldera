@@ -567,7 +567,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         figs = {pl: _num((f.get(f"line_{pl}") or "").strip()) for pl in sorted(held.get(inp, set()))}
         given = {pl: v for pl, v in figs.items() if v is not None}
         checks += [{"check": "what it is for", "ok": inp in held and kind in KINDS and bool(row["contract_name"]),
-                    "says": f"{row['contract_name'] or 'no name'} — {KINDS.get(kind, 'no kind')} of {inp}" if inp in held else f"{inp or 'no material'} is not a key raw material a plant holds"},
+                    "says": f"{row['contract_name'] or 'no name'} — {KINDS.get(kind, 'no kind')} of {inp}" if inp in held else f"{inp or 'no material'} is not a material a plant holds"},
                    {"check": "its figures", "ok": "bad" not in list(n.values()) + list(figs.values()) and all(v is None or v >= 0 for v in list(n.values()) + list(given.values()) if v != "bad"),
                     "says": "every figure is a number, none below zero"}]
         if kind == "continuous":

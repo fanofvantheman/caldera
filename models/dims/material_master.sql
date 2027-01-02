@@ -11,4 +11,5 @@ FROM (
   SELECT material_code, material_name, 'finished' AS material_type, 'case' AS unit, 'dims.dim_material' AS master FROM dims.dim_material
   UNION ALL
   SELECT material_code, material_name, material_type, base_uom, 'dims.dim_input_material' FROM dims.dim_input_material
+  WHERE material_type <> 'bought-in good'                -- a finished good bought in is the finished master's
 )

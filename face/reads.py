@@ -400,9 +400,9 @@ def mapping_structure() -> dict[str, list[dict]]:
     ours = {
         "customer": {r["code"]: r for r in q("""select account_code as code, account_name as name, planning_unit_name, promotions_master, promo_week_start, channel
                                                 from dims.dim_account""")},
-        "material": {r["code"]: r for r in q("""select g.promo_group_code as code, any_value(g.promo_group_name) as name, count(*) materials,
+        "material": {r["code"]: r for r in q("""select g.scope_code as code, any_value(g.scope_name) as name, count(*) materials,
                                                        string_agg(m.material_name, '; ' order by m.material_name) material_names
-                                                from dims.ref_promo_group g left join dims.dim_material m on m.material_code = g.material_code group by 1""")},
+                                                from dims.promo_scope g left join dims.dim_material m on m.material_code = g.material_code group by 1""")},
         "mechanic": {r["code"]: r for r in q("select mechanic as code, mechanic_name as name, family, default_uplift_pct, default_dip_pct from dims.ref_mechanic")},
         "funding_type": {r["code"]: r for r in q("select funding_type as code, funding_type_name as name, driver_basis, priced, event_column from dims.ref_funding_type")},
         "status": {r["code"]: r for r in q("select status as code, status_name as name, enters_calendar from dims.ref_promo_status")},
@@ -437,6 +437,11 @@ def promo_groups() -> list[dict]:
     return q("select promo_group_code, any_value(promo_group_name) promo_group_name, count(*) materials from dims.ref_promo_group group by 1 order by 1")
 
 
+def promo_scopes() -> list[dict]:
+    """What a promotion or a neighbour of one may be on: every promo group, then every product of ours (ambiguity #478 (b))."""
+    return q("select scope_code code, any_value(scope_name) as name, any_value(scope_level) as lvl from dims.promo_scope group by 1 order by 3 desc, 1")
+
+
 def mechanics() -> list[dict]:
     return q("select * from dims.ref_mechanic order by family, mechanic")
 
@@ -451,7 +456,7 @@ def mapping_targets(subject: str) -> list[dict]:
            "funding_type": "select funding_type code, funding_type_name description from dims.ref_funding_type order by 1",
            "status": "select status code, status_name description from dims.ref_promo_status order by 1",
            "customer": "select account_code code, account_name description from dims.dim_account order by 1",
-           "material": "select promo_group_code code, any_value(promo_group_name) description from dims.ref_promo_group group by 1 order by 1"}[subject]
+           "material": "select scope_code code, any_value(scope_name) description from dims.promo_scope group by 1 order by any_value(scope_level) desc, 1"}[subject]
     return q(sql)
 
 
@@ -883,7 +888,8 @@ def finance_actuals(version_id: str, periods: list[str]) -> list[dict]:
     shipped and the net revenue invoiced, as the plan's own copy of the actuals holds them (ambiguity #417 (xiv))."""
     if not periods:
         return []
-    return q(f"""select s.account_code, m.standard_material material_code, s.period, sum(s.cases) cases, sum(s.net_sales) net_sales, sum(s.gross_sales) gross_sales
+    return q(f"""select s.account_code, m.standard_material material_code, s.period, sum(s.cases) cases, sum(s.net_sales) net_sales, sum(s.gross_sales) gross_sales, sum(s.invoiced_net) invoiced_net,
+                        sum(s.fixed_fee) fixed_fee, sum(s.media_fee) media_fee, sum(s.envelope_drawdown) envelope_drawdown
                  from plan.version_shipments s join dims.dim_material m on m.material_code = s.material_code
                  where s.version_id = ? and s.period in ({','.join('?' * len(periods))}) group by all""", version_id, *periods)
 

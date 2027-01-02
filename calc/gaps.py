@@ -155,11 +155,14 @@ def world(read, version: str) -> dict:
     bom = read("""select b.plant_code, b.component_material, b.parent_material, b.bill_code, b.quantity_per_case, h.is_primary from dims.ref_bom b
                   join dims.ref_bill h using (plant_code, parent_material, bill_code)
                   where b.component_material in (select input_code from dims.ref_key_material)""")
+    # a finished good bought in draws on itself, a case a case: short of it, it is the sale that is lost (ambiguity #474 (d))
+    bought = {r["material_code"]: r["plant_code"] for r in read("select material_code, plant_code from dims.product_source where source = 'bought'")}
+    bom += [{"plant_code": pl, "component_material": m, "parent_material": m, "bill_code": None, "quantity_per_case": 1.0, "is_primary": True} for m, pl in bought.items()]
     fin = {}
     if bom:
         for r in read("""select material_code, account_code, period, sum(cases) c, sum(net_sales) s, sum(coalesce(cogs_std, cogs)) k
                          from plan.finance_plan where version_id = ? and material_code in (select parent_material from dims.ref_bom
-                         where component_material in (select input_code from dims.ref_key_material)) group by 1, 2, 3""", version):
+                         where component_material in (select input_code from dims.ref_key_material) union select input_code from dims.ref_key_material) group by 1, 2, 3""", version):
             if r["c"]:
                 fin.setdefault((r["material_code"], r["period"]), []).append((r["account_code"], float(r["c"]), float(r["s"] or 0), float(r["k"] or 0)))
     avg = {}
@@ -236,6 +239,9 @@ def own_of_ibp(read, version: str) -> dict:
         k = (r["plant_code"], r["material_code"], r["period"])
         production[k] = float(r["quantity"] or 0)
         original[k] = float(r["without_allocation"] if r.get("without_allocation") is not None else r["quantity"] or 0)
+    for r in read("""select d.plant_code, d.material_code, d.period, sum(d.demand) asked from plan.plant_demand d join dims.product_source s
+                     on s.material_code = d.material_code and s.plant_code = d.plant_code and s.source = 'bought' where d.version_id = ? group by all""", version):
+        production[(r["plant_code"], r["material_code"], r["period"])] = original[(r["plant_code"], r["material_code"], r["period"])] = float(r["asked"] or 0)
     return {"bills_in_use": read("select * from plan.bill_in_use_act where version_id = ?", version),
             "alloc": read("select * from plan.allocation_act where version_id = ?", version),
             "production": production, "original": original}

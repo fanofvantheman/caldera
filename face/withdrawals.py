@@ -107,7 +107,9 @@ def effect(grid: str, version: str, subject: str) -> dict:
 
 
 FIN_FACT = {"volume": ("demand_forecast", "the sales volume in financial planning"), "list_price": ("sales_prices", "the list prices in financial planning"),
-            "promo_rate": ("promotions", "the promotions in financial planning"), "terms_rate": ("terms", "the terms in financial planning")}
+            "terms_list_rate": ("terms_on_list", "the terms on list price in financial planning"), "funding_case": ("promo_funding_per_case", "the promotional funding a case in financial planning"),
+            "terms_invoice_rate": ("terms_on_invoice", "the terms on invoiced value in financial planning"), "terms_as_amounts": ("terms_as_amounts", "the terms as amounts in financial planning"),
+            "funding_amounts": ("promo_funding_amounts", "the promotional funding as amounts in financial planning")}
 
 
 def pushes_of(grid: str, subject: str) -> list[tuple[str, str, str]]:

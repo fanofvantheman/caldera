@@ -51,6 +51,12 @@ MAPS = {
     ("material", "material", "material", "product"): "select material_code::text f, product_code::text t from dims.dim_material",
     ("material", "material", "material", "format"): "select material_code::text f, format_code::text t from dims.dim_material",
     ("material", "material", "material", "brand"): "select material_code::text f, brand::text t from dims.dim_material",
+    ("material", "material", "material", "promo group"): "select material_code::text f, promo_group_code::text t from dims.ref_promo_group",
+    ("material", "promo group", "material", "brand"): "select g.promo_group_code::text f, any_value(m.brand)::text t from dims.ref_promo_group g join dims.dim_material m using (material_code) group by 1",
+    # a promotion's mechanic, customer and scope are its header's; where two plans hold one promotion differently, the later plan's
+    ("promotion", "promotion", "promotion", "mechanic"): "select event_id::text f, arg_max(mechanic, version_id)::text t from plan.promo_event group by 1",
+    ("promotion", "promotion", "customer", "account"): "select event_id::text f, arg_max(account_code, version_id)::text t from plan.promo_event group by 1",
+    ("promotion", "promotion", "material", "promo group"): "select e.event_id::text f, arg_max(s.promo_group_code, e.version_id)::text t from plan.promo_event e join dims.promo_scope s on s.scope_code = e.promo_group_code group by 1",
     ("material", "product", "material", "category"): "select distinct product_code::text f, category_code::text t from dims.dim_material",
 }
 # the members of a level, where the build lists them: what a no member with no parent may be spread across
@@ -60,7 +66,7 @@ MEMBERS = {
     ("customer", "planning unit"): "select distinct planning_unit::text m from dims.dim_account where planning_unit is not null",
     ("customer", "channel"): "select distinct channel::text m from dims.dim_account where channel is not null",
     ("customer", "price list"): "select distinct price_list::text m from dims.dim_account where price_list is not null",
-    ("term", "term"): "select distinct instrument_kind::text m from plan.terms",
+    ("term", "term"): "select term::text m from dims.ref_term",
     ("cost_component", "cost component"): "select distinct component::text m from dims.ref_cost_pool where component is not null",
     ("cost_component", "cost pool"): "select pool_code::text m from dims.ref_cost_pool where component is not null",
     ("period", "period"): "select period::text m from dims.dim_period",
@@ -71,6 +77,10 @@ MEMBERS = {
     ("material", "product"): "select distinct product_code::text m from dims.dim_material",
     ("material", "format"): "select distinct format_code::text m from dims.dim_material",
     ("material", "brand"): "select distinct brand::text m from dims.dim_material where brand is not null",
+    ("material", "promo group"): "select distinct promo_group_code::text m from dims.ref_promo_group",
+    ("promotion", "promotion"): "select distinct event_id::text m from plan.promo_event",
+    ("promotion", "mechanic"): "select mechanic::text m from dims.ref_mechanic",
+    ("funding_type", "funding type"): "select funding_type::text m from dims.ref_funding_type where priced",
     ("material", "category"): "select distinct category_code::text m from dims.dim_material",
 }
 SPLITS = ("add", "balance")                     # the combines whose figures a share can split: a quantity or a balance, not a rate

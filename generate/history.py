@@ -127,7 +127,7 @@ def generate_prices(materials: list[Material], rng: random.Random) -> list[dict]
     return rows
 
 
-def value_shipments(shipments: list[dict], prices: list[dict], terms: list[dict], weeks: list[Week], rng: random.Random,
+def value_shipments(shipments: list[dict], prices: list[dict], terms: list[dict], basis: dict[str, str], weeks: list[Week], rng: random.Random,
                     aud_usd: float = 0.66, returns_rate: float = 0.004, claims_rate: float = 0.003) -> None:
     """Give every shipment row its gross sales at list and its net sales, in AUD: the list in force on the account's
     price list that week; on a promotion week the list less a price reduction of a fifth and the scan funding at scan
@@ -141,9 +141,8 @@ def value_shipments(shipments: list[dict], prices: list[dict], terms: list[dict]
         windows[(r["price_list"], r["material_code"])].append((r["valid_from"], r["valid_to"] or "9999-12-31", r["price_per_case"], r["currency"]))
     on_inv: dict[str, float] = defaultdict(float); off_inv: dict[str, float] = defaultdict(float)
     for t in terms:
-        if t["driver_basis"] not in ("pct_of_list", "pct_of_invoice"):
-            continue   # an amount, not a rate (the co-op envelope): it is money at the events that draw on it, never a share of the invoice
-        (on_inv if t["instrument_kind"] == "standing_discount" else off_inv)[t["account_code"]] += t["rate"]
+        if basis[t["term"]] in ("pct_of_list", "pct_of_invoice"):     # an amount is money at the events that draw on it, never a share of the invoice
+            (on_inv if basis[t["term"]] == "pct_of_list" else off_inv)[t["account_code"]] += t["rate"]
     own = {a: _own_stream("value", a) for a in ADDED_ACCOUNTS}
     for r in shipments:
         d = start_of[r["week_id"]].isoformat()
@@ -158,6 +157,44 @@ def value_shipments(shipments: list[dict], prices: list[dict], terms: list[dict]
         net = invoice * (1 - off_inv[r["account_code"]] - returns_rate - claims_rate) - (r["cases"] * 1.50 if promo and r["account_code"] in scan else 0.0)
         r["gross_sales"] = round(gross, 2)
         r["net_sales"] = round(net * own.get(r["account_code"], rng).gauss(1.0, 0.01), 2)
+
+
+# What past promotions were paid as amounts (ambiguity #479 (d)): an invoice carries none, so the world says it beside what was
+# invoiced — (account, every so many periods, starting at, kind, amount, the promo groups it went to in turn)
+PAID = [
+    ("WES", 3, 1, "fixed_fee", 15000.0), ("CAR", 3, 2, "fixed_fee", 15000.0), ("MER", 12, 8, "fixed_fee", 15000.0),
+    ("WES", 12, 6, "fixed_fee", 12000.0), ("CAR", 12, 6, "fixed_fee", 10000.0),
+    ("WES", 12, 3, "media_fee", 12000.0), ("WES", 12, 9, "envelope_drawdown", 10000.0), ("CAR", 12, 3, "envelope_drawdown", 10000.0),
+]
+PAID_ON = ["PG_VALLEY_410", "PG_BEANS_SPAG", "PG_CUPS_4PK", "PG_REDGUM", "PG_ROSSO_JARS", "PG_VALLEY_825"]
+PAID_KINDS = ("fixed_fee", "media_fee", "envelope_drawdown")
+
+
+def paid_as_amounts(shipments: list[dict], groups: dict[str, tuple[str, list[str]]]) -> None:
+    """Give every shipment row its share of the amounts past promotions were paid — fees, media money, draws on a co-op envelope —
+    by its cases among the promoted products at the account in the promotion's week, as a plan's own are (plan.lump_sum_share). The week is
+    the period's best promoted one for the group. A row none fell on says nothing was paid on it: nought, not blank. Draws nothing."""
+    at: dict[tuple, list[dict]] = defaultdict(list)
+    group_of = {m: g for g in PAID_ON for m in groups[g][1]}
+    for r in shipments:
+        r.update({k: 0.0 for k in PAID_KINDS})
+        if r["is_promo_week"] == "Y" and r["material_code"] in group_of:
+            at[(r["account_code"], r["period"], group_of[r["material_code"]], r["week_id"])].append(r)
+    periods = sorted({r["period"] for r in shipments})
+    turn = 0
+    for period in periods:
+        n = int(period[-2:])
+        for acct, every, first, kind, amount in PAID:
+            if n < first or (n - first) % every:
+                continue
+            turn += 1
+            for g in PAID_ON[turn % len(PAID_ON):] + PAID_ON[:turn % len(PAID_ON)]:       # the next in turn that was promoted in the period
+                weeks = [(sum(r["cases"] for r in rows), k) for k, rows in at.items() if k[:3] == (acct, period, g)]
+                if weeks:
+                    total, k = max(weeks)
+                    for r in at[k]:
+                        r[kind] = round(r[kind] + amount * r["cases"] / total, 6)
+                    break
 
 
 # What earlier cycles said: the latest view each IBP cycle produced, kept at the plan's grain for the periods it looked

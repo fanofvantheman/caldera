@@ -90,7 +90,13 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             cat_of = _categories(q)
             is_plant = next(n["kind"] for n in nodes if n["code"] == node) == "plant"
             rows: dict = {}
-            for r in q("select * from plan.inventory_flow where version_id = ? and node_code = ? order by material_code, period", version, node):
+            # a good bought in is stock of the plant that receives it, held in the material balance and read here from it (ambiguity #474 (d))
+            bought = q("""select s.input_code material_code, s.period, s.requirement demand, s.opening_quantity opening, s.closing_quantity closing,
+                                 s.closing_quantity - s.opening_quantity + s.requirement + coalesce(s.excess_quantity, 0) receipt, s.cover_target target, null safety_stock,
+                                 0.0 in_transit, null peak, false typed, s.excess_quantity past_life, null proposed
+                          from plan.material_stock s join dims.product_source p on p.material_code = s.input_code and p.plant_code = s.plant_code and p.source = 'bought'
+                          where s.version_id = ? and s.plant_code = ? order by 1, 2""", version, node) if is_plant else []
+            for r in q("select * from plan.inventory_flow where version_id = ? and node_code = ? order by material_code, period", version, node) + bought:
                 if mat and r["material_code"] != mat:
                     continue
                 m = r["material_code"]; k = cls.get(m) or {}; v = var.get(m) or {}
@@ -103,7 +109,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             cats = sorted({r["attrs"]["category"] for r in rows.values() if r["attrs"]["category"]})
             filters = [Filter("class", "class", tuple((x, x) for x in sorted({r["attrs"]["class"] for r in rows.values() if r["attrs"]["class"]}))),
                        Filter("category", "category", tuple((x, reads.node_label("material", x) or x) for x in cats))]
-            measures = [m if m.key != "receipt" else Measure("receipt", "production" if is_plant else "receipts", typed="typed") for m in INV_MEASURES
+            measures = [m if m.key != "receipt" else Measure("receipt", "made or bought in" if is_plant else "receipts", typed="typed") for m in INV_MEASURES
                         if not (is_plant and m.key == "in_transit")]            # nothing is on the road to the plant that makes it
             vp = reads.version_periods(version)
             node_name = next(n["name"] for n in nodes if n["code"] == node)

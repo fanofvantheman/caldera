@@ -20,7 +20,7 @@ from calc.gaps import figures, past_life
 
 COLUMNS = {"version_id": "TEXT", "fact": "TEXT", "input_code": "TEXT", "plant_code": "TEXT", "material_code": "TEXT", "account_code": "TEXT",
            "period": "TEXT", "quantity": "DOUBLE", "measure": "TEXT", "amount": "DOUBLE", "amount_kind": "TEXT", "net_sales": "DOUBLE", "cost": "DOUBLE"}
-READS = ["plan.material_stock", "plan.finance_plan", "plan.production_requirement", "plan.bill_in_use_act", "plan.allocation_act", "dims.ref_bom", "dims.ref_bill",
+READS = ["plan.plant_demand", "dims.product_source", "plan.material_stock", "plan.finance_plan", "plan.production_requirement", "plan.bill_in_use_act", "plan.allocation_act", "dims.ref_bom", "dims.ref_bill",
          "dims.ref_key_material", "dims.ref_customer_class", "dims.ref_product_class", "dims.ref_cut_order", "dims.ref_cover_held", "dims.ref_fact",
          "plan.inventory_flow", "plan.standard_cost", "dims.ref_route", "dims.dim_material", "dims.dim_account", "dims.strategy_priority"]
 

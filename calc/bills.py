@@ -11,6 +11,7 @@ mapping onto the copies it holds — and nothing else differs between the two.
                   (ambiguity #390, #392 (h)). A bill in use naming a bill planning held that has since been matched to the
                   ERP's reads the ERP's (#392 (e)). Where two are held for the same period, the one entered last stands. A
                   bill not the product's at the plant is never in use
+  a good bought in what is asked of the plant for the good itself, no bill between (ambiguity #474 (d))
   requirement     the cases made at the plant × the bill in use's quantity a case × the plant's usage assumption (% of
                   the bill; 100 until someone moves it), for each key material at the plant
   effects         each bill in use with its cases, the line it runs on, the line's hours for those cases and the hours
@@ -48,7 +49,11 @@ SELECT p.version_id, b.component_material AS input_code, p.plant_code, p.period,
 FROM pick p
 JOIN {T('dims.ref_bom')} b ON b.plant_code = p.plant_code AND b.parent_material = p.material_code AND b.bill_code = p.bill_code
 JOIN {T('dims.ref_key_material')} k ON k.input_code = b.component_material AND k.plant_code = p.plant_code
-LEFT JOIN {T('plan.assumption_in_force')} u ON u.version_id = p.version_id AND u.period = p.period AND u.assumption_code = 'USAGE_' || p.plant_code"""
+LEFT JOIN {T('plan.assumption_in_force')} u ON u.version_id = p.version_id AND u.period = p.period AND u.assumption_code = 'USAGE_' || p.plant_code
+UNION ALL
+SELECT d.version_id, d.material_code, d.plant_code, d.period, d.material_code, NULL, SUM(d.demand), 100
+FROM {T('plan.plant_demand')} d JOIN {T('dims.ref_key_material')} k ON k.input_code = d.material_code AND k.plant_code = d.plant_code
+GROUP BY ALL"""
 
 
 def requirement_sql(T) -> str:

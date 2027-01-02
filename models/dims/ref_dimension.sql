@@ -41,6 +41,7 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('material',         'Material',         'brand',             8,  NULL,          NULL),
   ('material',         'Material',         'product',           9,  NULL,          NULL),
   ('material',         'Material',         'format',            10, NULL,          NULL),
+  ('material',         'Material',         'promo group',       10.5, NULL,        NULL),      -- what a promotion is on (ambiguity #478)
   ('material',         'Material',         'material',          11, NULL,          NULL),
   ('period',           'Period',           'period',            12, NULL,          NULL),
   ('period',           'Period',           'fiscal year',       13, NULL,          NULL),
@@ -60,7 +61,10 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('contract_element', 'Contract element', 'contract element',  26, NULL,          NULL),
   ('item',             'Capital item',     'capital item',      27, NULL,          NULL),
   ('reason',           'Reason',           'reason',            28, NULL,          NULL),
-  ('term',             'Term',             'term',              28.5, NULL,        NULL),      -- the kinds of instrument the terms register holds (ambiguity #462 (a))
+  ('term',             'Term',             'term',              28.5, NULL,        NULL),      -- the business's own terms, each on one basis (ambiguity #476 (b))
+  ('promotion',        'Promotion',        'mechanic',          28.51, NULL,       NULL),      -- the promotion itself, and the mechanic it totals to (ambiguity #477)
+  ('promotion',        'Promotion',        'promotion',         28.52, NULL,       NULL),
+  ('funding_type',     'Funding type',     'funding type',      28.53, NULL,       NULL),
   ('cost_component',   'Cost component',   'cost component',    28.6, NULL,        NULL),      -- what a case's cost is made of, and the pools beneath (ambiguity #464)
   ('cost_component',   'Cost component',   'cost pool',         28.7, NULL,        NULL),
   ('fact',             'Fact',             'fact',              29, NULL,          NULL),
@@ -81,6 +85,7 @@ m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own se
   ('material',         'brand',            'The consumer-facing brand a finished good is sold under — one of ours, or private label; it crosses categories, and an input has none.'),
   ('material',         'product',          'The concept the demand planner thinks in — one recipe or variant across its pack formats; an input has none.'),
   ('material',         'format',           'The pack format and size — container, size and units per pack; an input has none.'),
+  ('material',         'promo group',      'The products promoted together as one range; every finished product is in exactly one, and an input has none.'),
   ('material',         'material',         'The item itself — a product in a format, or a physically distinct variant of one, or an input we buy or make — held in one master.'),
   ('period',           '',                 'When: one trading calendar of days, weeks and periods, declared once, every week in exactly one period.'),
   ('period',           'period',           'A fiscal period of the trading calendar — four or five whole weeks, never a calendar month.'),
@@ -112,8 +117,13 @@ m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own se
   ('item',             'capital item',     'One item of the capital plan — a project, a sustaining rate or a lease, or an asset as loaded — as it is entered.'),
   ('reason',           '',                 'Why a sale was lost.'),
   ('reason',           'reason',           'One constraint a sale was lost to — material, production and the rest, each a fact of its own.'),
-  ('term',             '',                 'What is agreed with a customer to be taken off the list price or off the invoice, by kind.'),
-  ('term',             'term',             'One kind of agreement with a customer — a standing discount, a retro rebate, a volume rebate, a warehouse allowance, a settlement discount or a co-op envelope; a promotion is never one.'),
+  ('term',             '',                 'What is agreed with a customer to be taken off the list price or off the invoice, by the terms the business has named.'),
+  ('term',             'term',             'One of the business''s own named terms, each on one basis — a share of the list price, a share of what is invoiced, or an amount; a promotion is never one.'),
+  ('promotion',        '',                 'What is run with a customer for a time to sell more: one promotion at a time, each on one mechanic.'),
+  ('promotion',        'mechanic',         'What the shopper sees — a price cut, a multi-buy, a display — as the business names it; each promotion is one.'),
+  ('promotion',        'promotion',        'One promotion, by its identifier: one customer, one promo group or product, one mechanic and a window.'),
+  ('funding_type',     '',                 'How a promotion is paid for.'),
+  ('funding_type',     'funding type',     'One of the business''s kinds of promotional funding, each paid a case or as an amount; one promotion may carry several.'),
   ('cost_component',   '',                 'What the cost of a case is made of: material, labour, variable overhead and fixed overhead — the same four for the standard, the planned unit cost and the variance between them.'),
   ('cost_component',   'cost component',   'One of the four parts a case''s cost is made of; they add to the cost. Not a component of a bill of materials, which is an input.'),
   ('cost_component',   'cost pool',        'A named kind of factory cost within one cost component — ingredients, direct labour, maintenance — whose costs add to the component''s.'),

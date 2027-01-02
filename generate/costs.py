@@ -61,6 +61,7 @@ LEDGER_COST_CENTRES = [
 GL_ACCOUNTS = [
     ("5100", "Ingredients consumed",          "material",                 False),
     ("5200", "Packaging consumed",            "material",                 False),
+    ("5300", "Finished goods bought in",      "material",                 False),
     ("6100", "Wages and salaries",            "labour",                   True),
     ("6150", "Labour on-costs",               "labour",                   True),
     ("6200", "Electricity",                   "energy",                   False),
@@ -83,8 +84,8 @@ ON_COST = 0.185            # super, payroll tax and workers' compensation over w
 # the drivers a line may declare (the schedule's list) — what each multiplies
 DRIVERS = [
     # code, label, unit, what its plan quantity is
-    ("cases_made_ech", "Cases made at Echuca", "cases",     "the demand plan's cases of the materials whose primary route is at Echuca"),
-    ("cases_made_lox", "Cases made at Loxton", "cases",     "the demand plan's cases of the materials whose primary route is at Loxton"),
+    ("cases_made_ech", "Cases made at Echuca", "cases",     "the cases the plan makes at Echuca; for a closed period, the cases shipped of what is made there"),
+    ("cases_made_lox", "Cases made at Loxton", "cases",     "the cases the plan makes at Loxton; for a closed period, the cases shipped of what is made there"),
     ("cases_shipped",  "Cases shipped",        "cases",     "the demand plan's cases"),
     ("net_sales",      "Net revenue",            "$",         "the demand plan valued through the gross-to-net"),
     ("none",           "None — a flat amount", "period",    "one per period: the rate is the amount"),
@@ -284,7 +285,8 @@ def pool_rules() -> list[dict]:
     rows += [("", cc, "6200", "PROCESS_ENERGY", "", "a production hall's power runs with its lines") for cc in _HALL_CCS]
     rows += [("", cc, "6400", "CONSUMABLES", "", "a production hall's consumables run with its lines") for cc in _HALL_CCS]
     # material consumed, in the ledgers' actuals only: a plan reads material from the bill (DEC-20261117-01 point 6)
-    rows += [("", "", "5100", "INGREDIENTS", "", "material consumed, as the ledger books it"), ("", "", "5200", "PACKAGING", "", "material consumed, as the ledger books it")]
+    rows += [("", "", "5100", "INGREDIENTS", "", "material consumed, as the ledger books it"), ("", "", "5200", "PACKAGING", "", "material consumed, as the ledger books it"),
+             ("", "", "5300", "BOUGHT_IN", "", "finished goods bought in and sold, at what they cost")]
     # the line alone, where the account has no pool of its own: the cost centre's rule says whether it is in cost of goods
     rows += [("", "", acct, "", line, "by account: its statement line outside cost of goods") for acct, line in _LINE_BY_ACCOUNT.items() if acct not in _BY_ACCOUNT]
     return [{"act_id": f"POOL-{i:03d}", "action": "set", "entity_code": e, "cost_centre_code": cc, "account_code": a, "pool_code": pool,
@@ -550,6 +552,24 @@ def material_actuals(shipments: list[dict], routes: list[dict], bom: list[dict],
     return rows
 
 
+def bought_in_actuals(shipments: list[dict], materials: list, periods: list[dict], latest_closed: str) -> list[dict]:
+    """The finished goods bought in and sold, at what they cost (ambiguity #474 (f)): the cases shipped at their agreement's price,
+    3% a year lower before FY2027, booked where they are received, by period. Draws nothing."""
+    from .registers import BOUGHT_IN_PRICE
+    from .structures import bought_at
+    at = {m.material_code: bought_at(m) for m in materials if bought_at(m)}
+    where = {"ECH": "1160", "LOX": "LX-WHS"}                                # the plant's warehouse, in its company's ledger
+    entity, joined = {cc: e for e, cc, _, _ in LEDGER_COST_CENTRES}, {e[0]: e[4] for e in ENTITIES}
+    fy_of = {p["period"]: int(p["fiscal_year"]) for p in periods}
+    cost: dict = defaultdict(float)
+    for s in shipments:
+        per, pl = s["period"], at.get(s["material_code"])
+        if pl and per <= latest_closed and per >= joined[entity[where[pl]]]:
+            cost[(where[pl], per)] += float(s["cases"]) * BOUGHT_IN_PRICE[0] * 1.03 ** min(0, fy_of[per] - 2027)
+    return [{"entity_code": entity[cc], "ledger_cost_centre": cc, "account_code": "5300", "period": per, "amount": round(x, 2)}
+            for (cc, per), x in sorted(cost.items(), key=lambda kv: (kv[0][1], kv[0][0]))]
+
+
 def capex_actuals(shipments: list[dict], routes: list[dict], periods: list[dict], latest_closed: str, items: list[dict]) -> list[dict]:
     """The ledgers' depreciation and lease charges over the closed periods — the assets as loaded and the leases running,
     by the same charge the plan walks forward (calc.capex). At each entity's ledger cost centre. Draws nothing."""
@@ -578,7 +598,7 @@ def capex_actuals(shipments: list[dict], routes: list[dict], periods: list[dict]
 # materials (energy, GJ) is the consumption basis of the schedule's energy lines and is not priced here — it is variable
 # overhead, read from the schedule, never counted twice.
 INPUT_PRICES = {
-    "PEACH": 650, "PEAR": 600, "APRICOT": 900, "TOMATO": 180, "SUGAR": 900, "PEAR_JUICE_CONC": 2_100, "BEANS_DRY": 1_400, "PASTA_DRY": 1_300, "STRAW_FROZ": 2_600, "PEACH_FROZ": 1_750, "PEACH_PUREE_FROZ": 1_350, "PEAR_FROZ": 1_650,
+    "PEACH": 650, "PEAR": 600, "APRICOT": 900, "TOMATO": 180, "SUGAR": 900, "PEAR_JUICE_CONC": 2_100, "BEANS_DRY": 1_400, "PASTA_DRY": 1_300, "STRAW_FROZ": 2_600, "PEACH_FROZ": 1_750, "PEACH_PUREE_FROZ": 1_350, "PEAR_FROZ": 1_650, "PEACH_BULK": 1_450, "PEAR_BULK": 1_400, "TOMATO_PASTE": 1_600,
     "BERRY_FROZ": 3_000, "CITRUS": 1_100, "TROP_PULP": 1_800, "FRUIT_PULP": 900, "SAUSAGE": 6_000, "SEASONING": 8_000, "OLIVE_OIL": 9_000,
     "TINPLATE": 1_700, "CAN_130_E": 0.035, "CAN_220_E": 0.040, "CAN_400_E": 0.050, "CAN_410_E": 0.050, "CAN_800_E": 0.080, "CAN_825_E": 0.080,
     "CAN_3KG_E": 0.120, "MP_SLEEVE": 0.050, "CUP_120": 0.060, "CUP_170": 0.080, "JAR_250_U": 0.350, "JAR_500_U": 0.500, "BTL_700_U": 0.550,

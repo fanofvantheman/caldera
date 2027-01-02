@@ -32,7 +32,7 @@ SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('cost_centres', 'The plan''s own cost centres', 'Dimensions', 'business', 'supplied', NULL, 'dims.dim_cost_centre;dims.dim_organisation_hierarchy', 'One set of cost centres over every company''s ledger, with the functions above them.'),
   ('calendar', 'The trading calendar', 'Dimensions', 'business', 'supplied', NULL, 'dims.dim_period;dims.dim_week', 'The weeks and periods the business trades by, and which period is open.'),
   ('the_day', 'The day it is', 'Dimensions', 'business', 'supplied', NULL, 'dims.the_day', 'The one day the plan is worked on: who holds a role, what has arrived, what is late and what is due are read from it, never from the clock.'),
-  ('promo_group', 'A promotion group', 'Dimensions', 'business', 'supplied', NULL, 'dims.ref_promo_group', 'A set of materials promoted together, that a promotion names in place of each.'),
+  ('promo_group', 'A promotion group', 'Dimensions', 'business', 'supplied', NULL, 'dims.ref_promo_group', 'The products promoted together as one range: every finished product is in exactly one. A promotion is on a group, or on one product.'),
   -- Facts: what a figure means, and how it is held
   ('fact', 'A fact', 'Facts', 'model', NULL, NULL, 'dims.ref_fact;dims.ref_fact_retired;dims.ref_fact_figure', 'A figure or a decision the plan has: what it means, its unit, and where its figures are held. A new one is a capability asked for.'),
   ('fact_written', 'The grain a fact''s figures are written at', 'Facts', 'model', NULL, NULL, 'dims.ref_fact_written', 'The level of each dimension a figure is stored at. It stays as written whatever grain the business sets.'),
@@ -66,6 +66,7 @@ SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('cost_driver', 'What a cost line can be driven by', 'Rules', 'model', NULL, NULL, 'dims.ref_cost_driver', 'The quantities a line of the cost schedule may follow.'),
   ('entitlement_kind', 'A kind of pay entitlement', 'Rules', 'model', NULL, NULL, 'dims.ref_entitlement_kind', 'The kinds an agreement''s clauses are read as; the labour cost is worked from them.'),
   ('promotion_words', 'What a promotion can be paid by and stand at', 'Rules', 'model', NULL, NULL, 'dims.ref_funding_type;dims.ref_promo_status', 'The kinds of funding a promotion can carry, and the states it can be in.'),
+  ('term', 'A term agreed with customers', 'Rules', 'business', 'supplied', NULL, 'dims.ref_term', 'A name of the business''s own for something agreed with customers, on one basis: a share of the list price, a share of what is invoiced, or an amount.'),
   ('mechanic', 'A promotion mechanic', 'Rules', 'business', 'supplied', NULL, 'dims.ref_mechanic', 'What the shopper sees, and the uplift and dip assumed where a promotion says nothing else.'),
   ('assumption', 'A planning assumption', 'Rules', 'business', 'page', 'right:register.assumptions.maintain', 'dims.reg_assumption;plan.assumption_in_force', 'The rates and indices every plan is valued with, from a period.'),
   ('price_list', 'A price on a price list', 'Rules', 'business', 'page', 'right:register.price_list.maintain', 'history.price_list', 'The list price of a material from a day.'),
@@ -115,6 +116,6 @@ SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('provisional_match', 'What a record planning held first turned out to be', 'Integrations', 'business', 'page', 'fact:supply_contracts;fact:bills_of_materials', 'dims.provisional_succession', 'The ERP''s record that takes the place of one planning held before it.'),
   ('erp_bill', 'The bills and routes the ERP holds', 'Integrations', 'business', 'loaded', NULL, 'dims.ref_bill;dims.ref_bom;dims.ref_route', 'What each product is made of at each plant, and the line it runs on.'),
   ('lane', 'The lanes to sites and customers', 'Integrations', 'business', 'loaded', NULL, 'dims.ref_lane', 'How goods move from each site: the mode, the days and the cost a pallet.'),
-  ('open_order', 'The orders and stock the ERP holds', 'Integrations', 'business', 'loaded', NULL, 'dims.ref_open_order;dims.ref_stock_layer;dims.ref_crop_intake', 'Orders placed and not yet received, the days of life left in stock on hand, and what each field delivered.'),
+  ('open_order', 'The orders and stock the ERP holds', 'Integrations', 'business', 'loaded', NULL, 'dims.ref_open_order;dims.ref_stock_layer;dims.ref_opening_stock;dims.ref_crop_intake', 'Orders placed and not yet received, what stands of last season''s pack when a plan opens, the days of life left in stock on hand, and what each field delivered.'),
   ('asset', 'The assets on the ledgers', 'Integrations', 'business', 'loaded', NULL, 'dims.reg_asset', 'Each asset''s class, cost and depreciation to date.')
 ) AS t (thing, thing_name, kind, whose, how, entry, held_in, says)

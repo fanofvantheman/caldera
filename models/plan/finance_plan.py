@@ -1,12 +1,12 @@
 """Finance's plan at its grain — account × material × period: volume, list price, what
-promotions and terms take, and the two revenues, each apart with the demand plan beneath (caldera ambiguity #462 (e));
+each kind of terms and of promotional funding takes, and the two revenues, each apart with the demand plan beneath (caldera ambiguity #462 (e), #476 (g));
 cost of goods and margin from the planned unit cost per case by plant (plan.planned_unit_cost).
 
 Fed cells start as the demand plan valued; built cells exist only where Finance has typed at the grain and have no
 source. Every figure in force is then replayed in the order it was typed: the cells it wrote when it was typed are put
 back — the mix fixed as at typing — and a figure saved before spreads were recorded is spread now. A volume on a fed
 cell is put back as Finance's adjustment to the demand plan: the demand plan now plus the difference it was typed at
-(`cases_adjustment`), so the total moves when the demand plan does; a list price, a share and a built cell, as typed. The
+(`cases_adjustment`), so the total moves when the demand plan does; a list price, a rate, an amount and a built cell, as typed. The
 arithmetic is `calc.finance`, the same function the face calls as a person types, so the grid before a save and this
 model after it agree to the cent; both hand it the rules of `plan.ref_grid_measure`. Ordered, iterative arithmetic,
 which is why it is Python (charter, scope default 2).
@@ -33,16 +33,16 @@ TYPES = {c: "INT" if c == "fiscal_year" else "TEXT" if c in ("version_id", "acco
     depends_on=["plan.demand_financialised", "plan.planned_unit_cost", "plan.cost_variance", "plan.finance_edit", "plan.finance_edit_cell", "plan.finance_source", "plan.ref_grid_measure",
                 "dims.dim_customer_hierarchy", "dims.dim_material_hierarchy", "dims.dim_period", "dims.ctl_version"],
     columns={c: TYPES[c] for c in COLUMNS},
-    description="Finance's plan: volume, list price, promotions, terms, gross and net revenue at account × material × period, fed by the demand plan or built by Finance.",
+    description="Finance's plan: volume, list price, terms, promotional funding, gross and net revenue at account × material × period, fed by the demand plan or built by Finance.",
 )
 def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> pd.DataFrame:
     T = context.resolve_table
     # rounded below a millionth: a parallel sum adds in no fixed order, and a run-out's cancelling lines otherwise leave
     # ±1e-14 cases that flip a price between none and -0 from one run to the next
-    # an event's lump sums have no quantity and are in no line here, as they are in no net revenue (caldera ambiguity #462 (k))
     demand = context.fetchdf(f"""select version_id, account_code, material_code, period, round(sum(cases), 6) cases, round(sum(gross_at_list), 6) gross_sales,
-                                        round(sum(temporary_price_reduction + scan_funding), 6) promotions,
-                                        round(sum(standing_discount + retro_rebate + volume_rebate_accrual + warehouse_allowance + settlement_discount), 6) terms,
+                                        round(sum(terms_on_list), 6) terms_on_list, round(sum(temporary_price_reduction + scan_funding), 6) funding_per_case,
+                                        round(sum(gross_invoice), 6) invoiced, round(sum(terms_on_invoice), 6) terms_on_invoice,
+                                        round(sum(terms_as_amounts), 6) terms_as_amounts, round(sum(promo_funding_amounts), 6) funding_amounts,
                                         round(sum(returns_and_ullage + claims), 6) returns_claims, round(sum(net_sales), 6) net_sales
                                  from {T('plan.demand_financialised')} group by all""")[["version_id", "account_code", "material_code", "period", *DEMAND]]
     edits = context.fetchdf(f"""select edit_id, version_id, scope_customer, scope_material, period, measure, value, source_at_entry

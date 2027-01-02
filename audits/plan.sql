@@ -39,12 +39,31 @@ SELECT event_id FROM @this_model WHERE NOT event_known;
 AUDIT (name terms_vocabulary);
 SELECT instrument_code FROM @this_model
 WHERE NOT account_known
-   OR instrument_kind NOT IN ('standing_discount', 'retro_rebate', 'volume_rebate', 'growth_incentive', 'warehouse_allowance', 'settlement_discount', 'range_bonus', 'coop_envelope')
-   OR NOT window_ordered
-   OR driver_basis NOT IN ('pct_of_list', 'pct_of_invoice', 'per_case', 'lump_sum', 'tiered')
-   OR flow_position NOT IN ('on_invoice', 'off_invoice')
+   OR fact IS NULL      -- a term the business has not named, or one on a basis no fact holds (ambiguity #476 (a))
+   OR NOT window_ordered;
+
+AUDIT (name term_basis_has_fact);
+/* blocking: a term is an instance of one fact, by its basis; and it says where it lands, what it hangs on and when it settles in the platform's words */
+SELECT term, driver_basis FROM @this_model
+WHERE fact IS NULL OR flow_position NOT IN ('on_invoice', 'off_invoice') OR (flow_position = 'on_invoice') <> (driver_basis = 'pct_of_list')
    OR conditionality NOT IN ('unconditional', 'volume', 'growth', 'event', 'compliance', 'payment')
    OR settlement_timing NOT IN ('in_period', 'quarterly', 'annual_retro');
+
+AUDIT (name promo_group_every_product_once);
+/* blocking: every finished product is in exactly one promo group, and a group is of one brand — what makes it a level (ambiguity #478 (a)) */
+SELECT m.material_code AS item, COUNT(g.promo_group_code) AS n FROM dims.dim_material m LEFT JOIN @this_model g ON g.material_code = m.material_code
+GROUP BY 1 HAVING COUNT(g.promo_group_code) <> 1
+UNION ALL
+SELECT g.promo_group_code, COUNT(DISTINCT m.brand) FROM @this_model g LEFT JOIN dims.dim_material m ON m.material_code = g.material_code
+GROUP BY 1 HAVING COUNT(DISTINCT m.brand) <> 1 OR COUNT(*) FILTER (WHERE m.material_code IS NULL) > 0;
+
+AUDIT (name trade_lines_come_to_the_plan);
+/* blocking: gross revenue less the money of the five facts, less returns and claims, is net revenue (ambiguity #479 (c)) — the lines by fact
+   and the valued plan are one figure, by plan, period and account. A plan closed before the facts were split is not asked */
+WITH l AS (SELECT version_id, period, account_code, SUM(amount) AS taken FROM @this_model GROUP BY ALL),
+f AS (SELECT version_id, period, account_code, SUM(gross_at_list - returns_and_ullage - claims - net_sales) AS taken, BOOL_OR(net_before_amounts IS NOT NULL) AS split FROM plan.demand_financialised GROUP BY ALL)
+SELECT f.version_id, f.period, f.account_code, f.taken, l.taken AS by_fact FROM f LEFT JOIN l USING (version_id, period, account_code)
+WHERE f.split AND ABS(f.taken - COALESCE(l.taken, 0)) > 0.05;
 
 AUDIT (name stack_cells_non_negative, blocking false);
 /* warn: a cell whose layers sum below zero — an exit or dip larger than what was there */
@@ -58,11 +77,11 @@ SELECT DISTINCT version_id, material_code, account_code, price_list FROM @this_m
 AUDIT (name gross_to_net_identity);
 /* blocking: gross at list less every deduction is net sales, to the cent, on every line */
 SELECT version_id, line_source, material_code, ship_to_code, week_id FROM @this_model
-WHERE ABS(gross_at_list - standing_discount - temporary_price_reduction - retro_rebate - volume_rebate_accrual - warehouse_allowance
-          - scan_funding - settlement_discount - returns_and_ullage - claims - net_sales) > 0.005;
+WHERE ABS(gross_at_list - terms_on_list - temporary_price_reduction - terms_on_invoice - scan_funding - returns_and_ullage - claims
+          - terms_as_amounts - promo_funding_amounts - net_sales) > 0.005;
 
 AUDIT (name long_form_ties_to_wide);
-/* blocking: the long form carries exactly the wide form's money plus the fixed fees */
+/* blocking: the long form carries exactly the wide form's money */
 WITH long AS (
   SELECT version_id, SUM(CASE WHEN measure = 'gross_at_list' THEN amount END) AS gross, SUM(CASE WHEN measure = 'net_sales' THEN amount END) AS net
   FROM @this_model GROUP BY version_id
@@ -151,11 +170,11 @@ WHERE p.source = 'fed'
 
 AUDIT (name finance_revenue_is_its_components);
 /* blocking: in Finance's plan gross revenue is volume × the list price at the grain, and net revenue is gross revenue less what
-   promotions, terms, and returns and claims take — no net price anywhere (ambiguity #462 (e)). A plan closed before its
+   the three kinds of terms, the two of promotional funding, and returns and claims take — no net price anywhere (ambiguity #462 (e)). A plan closed before its
    components were listed apart holds none, and is not asked */
 SELECT version_id, account_code, material_code, period, cases, list_price, gross_sales, net_sales FROM plan.finance_plan
 WHERE (list_price IS NOT NULL AND ABS(gross_sales - cases * list_price) > 0.01)
-   OR (gross_sales IS NOT NULL AND ABS(net_sales - (gross_sales - promotions - terms - returns_claims)) > 0.01);
+   OR (gross_sales IS NOT NULL AND ABS(net_sales - (gross_sales - terms_on_list - funding_per_case - terms_on_invoice - terms_as_amounts - funding_amounts - returns_claims)) > 0.01);
 
 AUDIT (name cost_centre_map_one_target);
 /* blocking: a ledger cost centre maps to one planning cost centre at a time (many to one, never one to many), and a
@@ -216,3 +235,23 @@ AUDIT (name cost_pool_rule_known);
    says neither (ambiguity #420 (β)) */
 SELECT entity_code, cost_centre_code, account_code, pool_code, statement_line FROM @this_model
 WHERE NOT pool_known OR NOT line_known OR (pool_code IS NULL AND statement_line IS NULL);
+
+-- a finished good planned at a plant has one way to come there: a bill it is made on, or a source it is bought from — never
+-- neither, never both (ambiguity #474 (e)). A good made and bought is two plants in a stocking point's rule
+AUDIT (name product_made_or_bought);
+SELECT d.version_id, d.plant_code, d.material_code, b.parent_material IS NOT NULL AS made, s.material_code IS NOT NULL AS bought
+FROM (SELECT DISTINCT version_id, plant_code, material_code FROM @this_model) d
+LEFT JOIN (SELECT DISTINCT plant_code, parent_material FROM dims.ref_bill) b ON b.plant_code = d.plant_code AND b.parent_material = d.material_code
+LEFT JOIN (SELECT DISTINCT l.plant_code, c.input_code AS material_code FROM dims.supply_contract c JOIN dims.supply_contract_line l USING (contract_code)) s
+  ON s.plant_code = d.plant_code AND s.material_code = d.material_code
+WHERE (b.parent_material IS NULL) = (s.material_code IS NULL);
+
+-- a finished good's stock said two ways agrees: its value at the weighted average, and its cases at the standard with what is retained
+-- beside (ambiguity #475 (b))
+AUDIT (name finished_stock_agrees);
+SELECT version_id, plant_code, material_code, period, closing_value, closing_at_standard + retained AS held FROM @this_model
+WHERE std_cost IS NOT NULL AND ABS(closing_value - closing_at_standard - retained) > 0.01 + 1e-6 * ABS(closing_value);
+
+-- the reconciliation's lines come to what is reported: what the cases sold cost out of stock, and the fixed overhead not absorbed
+AUDIT (name reconciliation_sums);
+SELECT version_id, plant_code, period, lines_sum, as_reported FROM @this_model WHERE ABS(lines_sum - as_reported) > 1 + 1e-6 * ABS(as_reported);

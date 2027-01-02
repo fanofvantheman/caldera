@@ -385,6 +385,7 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
     layered: dict[tuple, list] = {}
     for r in _maybe(fetch, f"select input_code, plant_code, days_left, share from {T('dims.ref_stock_layer')}"):
         layered.setdefault((r["input_code"], r["plant_code"]), []).append((int(r["days_left"] or 0), float(r["share"] or 0.0)))
+    opens = {(r["item_code"], r["node_code"], r["period"]): float(r["quantity"]) for r in _maybe(fetch, f"select item_code, node_code, period, quantity from {T('dims.ref_opening_stock')}")}
     life = {r["material_code"]: r["life_days"] for r in _maybe(fetch, f"select material_code, life_days from {T('dims.dim_input_material')}")}
     span = {r["period"]: (_day(r["period_end"]) - _day(r["period_start"])).days + 1
             for r in _maybe(fetch, f"select period, period_start, period_end from {T('dims.dim_period')}")}
@@ -444,6 +445,8 @@ def prepare(fetch, T, version: str | None = None, acts: list[dict] | None = None
             lf0 = life.get(k["input_code"])
             if lf0 not in (None, "") and int(lf0) == 0:      # used in the period it arrives: nothing is held when the plan opens (#308 (a))
                 oq = 0.0
+            elif (k["input_code"], k["plant_code"], v["from_period"]) in opens:       # the world says what stands at the plan's close (#471 (o))
+                oq = opens[(k["input_code"], k["plant_code"], v["from_period"])]
             elif window:                                       # last season's intake: what is needed until the window opens, and a margin
                 until = next((i for i, p in enumerate(periods) if p in window), len(periods))
                 oq = sum(at_plan[p] for p in periods[:until]) * (1.0 + OPENING_MARGIN)

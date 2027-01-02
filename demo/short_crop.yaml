@@ -44,15 +44,15 @@ agent:
     - name: buy elsewhere
       lever: step the tier
       steps:
-        - {act: buy, material: PEACH, plant: LOX, source: Spot peach, supplier: on the open market, price: 900, periods: {2027P08: 200, 2027P09: 200}}
+        - {act: buy, material: PEACH, plant: LOX, source: Spot peach, supplier: on the open market, price: 900, periods: {2027P08: 300, 2027P09: 300, 2027P10: 300}}
     - name: from Echuca
       lever: change the recipe or route
       steps:
-        - {act: transfer, material: PEACH, from: ECH, to: LOX, periods: {2027P08: 100, 2027P09: 100}}
+        - {act: transfer, material: PEACH, from: ECH, to: LOX, periods: {2027P08: 300, 2027P09: 300, 2027P10: 300}}
     - name: frozen-fruit bill
       lever: change the recipe or route
       steps:
         - {act: bill, plant: LOX, bill: FROZEN, products: [CUP_PEACH-CUP_4x120, CUP_PEACH-CUP_6x120, CUP_PEACH-CUP_12x120, CUP_PEACH-CUP_FS_120],
-           from: 2027P08, to: 2027P10, reason: the fresh peach runs short}
+           from: 2027P11, to: 2028P06, reason: the fruit canned in bulk runs short}      # the cups not packed in season, made after the campaign
     - name: do nothing
       steps: []

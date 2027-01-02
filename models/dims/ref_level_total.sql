@@ -27,6 +27,13 @@ FROM (VALUES
   -- a material is sold under one brand (ambiguity #457 (b)) — the material, not the product: one product is made under our brand
   -- and as private label; a brand spans categories, as a format does
   ('material', 'material', 'material', 'brand',       'the finished structure'),
+  -- a product is in one promo group, and a group is of one brand (ambiguity #478; refused by dims.ref_promo_group)
+  ('material', 'material',    'material', 'promo group', 'the promo groups'),
+  ('material', 'promo group', 'material', 'brand',       'the promo groups'),
+  -- a promotion is one mechanic at one customer, on a promo group or a product of one (ambiguity #477 (b), #478 (b))
+  ('promotion', 'promotion',  'promotion', 'mechanic',   'the promotions calendar'),
+  ('promotion', 'promotion',  'customer', 'account',     'the promotions calendar'),
+  ('promotion', 'promotion',  'material', 'promo group', 'the promotions calendar'),
   -- a cost pool is in exactly one cost component (ambiguity #464 (b))
   ('cost_component', 'cost pool', 'cost_component', 'cost component', 'the cost pools')
 ) AS t (dimension, level, to_dimension, to_level, through)

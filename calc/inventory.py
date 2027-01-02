@@ -21,7 +21,11 @@ A direct ship-to passes no DC: its cases are demand on the plant that makes the 
                       received, the lane's transit time of the DC's demand by the sourcing share, landing in the weeks that
                       time reaches — and on hand, the target at the first week less it. Caldera loads no stock position:
                       both are declared stand-ins. What is in transit is fixed by the opening, so a stress on demand does
-                      not move it; an order placed in the plan lands no sooner than the lane's transit
+                      not move it; an order placed in the plan lands no sooner than the lane's transit. Where the world says
+                      what stands of a product at a point at the plan's close (dims.ref_opening_stock, #471 (o)), that is what
+                      is on hand there and the stand-in is not read — last season's pack, of what is packed once a year
+  a good bought in    what the centres ask of its plant is what the plant's stock of it gives, a purchase in place of production:
+                      the material balance holds that stock (#474 (d)), so the flow gives the centres' side and no plant's row
 
 The allocation of supply is a term of the plant's walk (ambiguity #384 (a)). *A pack* adds its cases to what the plant makes
 in its period, spread over the period's weeks as a typed figure is (by the proposal's shape, evenly where it is nil): what
@@ -151,7 +155,7 @@ def plant(dem: list[float], ss: float, review_weeks: int, weeks: list[str], peri
 def flow(weeks: list[str], period_of: dict[str, str], demand: dict[tuple, float], sourcing: dict[tuple, list[tuple]], lead: dict[tuple, int],
          sigma: dict[tuple, float], fill: dict[str, float], review_weeks: int = 1, typed: dict[tuple, float] | None = None,
          hold: dict[tuple, float] | None = None, direct: dict[tuple, float] | None = None, transit: dict[tuple, dict] | None = None,
-         alloc: dict[tuple, dict] | None = None) -> dict:
+         alloc: dict[tuple, dict] | None = None, opening: dict[tuple, float] | None = None) -> dict:
     """The whole network on one plan.
     demand      (dc, material, week) → cases
     sourcing    (dc, material) → [(plant, share)]
@@ -163,9 +167,10 @@ def flow(weeks: list[str], period_of: dict[str, str], demand: dict[tuple, float]
     direct      (plant, material, week) → cases shipped from the plant straight to a customer
     transit     (dc, material) → {week index: cases} landing from the stock in transit at the opening (`in_transit`)
     alloc       (material, plant, period) → {"pack": cases, "share": cases}: the allocation of supply standing in the plan
+    opening     (node, material) → cases on hand when the plan opens, where the world says it
     Returns {"nodes": {(node, material): [weekly rows]}, "production": {(material, plant): [weekly]}, "sources": {(material, plant, week): {dc: cases}},
     "orders": {(plant, material): weekly demand on the plant}, "plant_ss": {(plant, material): its safety stock}}."""
-    typed, hold, transit, alloc = typed or {}, hold or {}, transit or {}, alloc or {}
+    typed, hold, transit, alloc, opening = typed or {}, hold or {}, transit or {}, alloc or {}, opening or {}
     idx = {w: i for i, w in enumerate(weeks)}
     n = len(weeks)
     dcs = sorted({(d, m) for d, m, _ in demand})
@@ -179,7 +184,7 @@ def flow(weeks: list[str], period_of: dict[str, str], demand: dict[tuple, float]
         mean = sum(dem) / n if n else 0.0
         ss = safety_stock(sigma.get((d, m), 0.0), mean, lmax, review_weeks, fill.get(m))
         # nothing ordered in the plan lands before the lane's transit: those weeks receive what is on the road and no more
-        rows = walk(dem, ss, lmax + review_weeks, fixed={w: 0.0 for w in range(min(lmax, n))}, transit=transit.get((d, m)))
+        rows = walk(dem, ss, lmax + review_weeks, fixed={w: 0.0 for w in range(min(lmax, n))}, transit=transit.get((d, m)), opening=opening.get((d, m)))
         nodes[(d, m)] = rows
         for p, share in rules:
             L = lead.get((p, d), 0)
@@ -208,7 +213,8 @@ def flow(weeks: list[str], period_of: dict[str, str], demand: dict[tuple, float]
         ss = safety_stock(sigma.get((p, m), 0.0), mean, 0, review_weeks, fill.get(m))
         plant_ss[(p, m)] = ss
         x = by_mp.get((m, p)) or {}
-        rows = plant(dem, ss, review_weeks, weeks, period_of, typed=x.get("typed"), hold=x.get("hold"), pack=x.get("pack"), share=x.get("share"))
+        rows = plant(dem, ss, review_weeks, weeks, period_of, typed=x.get("typed"), hold=x.get("hold"), pack=x.get("pack"), share=x.get("share"),
+                     opening=opening.get((p, m)))
         production[(m, p)] = rows
         nodes[(p, m)] = rows
     return {"nodes": nodes, "production": production, "sources": sources, "weeks": weeks, "period_of": period_of, "orders": dict(orders), "plant_ss": plant_ss}
@@ -366,7 +372,7 @@ def read_inputs(fetch, T, version: str) -> dict:
             join {T('dims.ref_serving_node')} n using (ship_to_code) where d.version_id = '{v}' and not n.direct group by all""")}
     direct = {(r["plant_code"], r["material_code"], r["week_id"]): float(r["cases"] or 0) for r in fetch(
         f"""select r.plant_code, d.material_code, d.week_id, sum(d.cases) cases from {T('plan.unconstrained_demand')} d
-            join {T('dims.ref_serving_node')} n using (ship_to_code) join {T('dims.ref_route')} r on r.material_code = d.material_code and r.is_primary
+            join {T('dims.ref_serving_node')} n using (ship_to_code) join {T('dims.product_source')} r on r.material_code = d.material_code
             where d.version_id = '{v}' and n.direct group by all""")}
     sourcing: dict[tuple, list] = defaultdict(list)
     for r in fetch(f"select node_code, material_code, plant_code, share from {T('plan.sourcing_rule')}"):
@@ -388,6 +394,9 @@ def read_inputs(fetch, T, version: str) -> dict:
     return {"weeks": weeks, "period_of": period_of, "fy_of": fy_of, "demand": demand, "sourcing": dict(sourcing), "lead": lead, "sigma": sigma,
             "fill": fill, "review_weeks": int(review[0]["review_weeks"]) if review else 1, "typed": typed, "kinds": kinds, "direct": direct,
             "alloc": alloc, "life": life,
+            "opening": {(r["node_code"], r["item_code"]): float(r["quantity"]) for r in fetch(
+                f"select node_code, item_code, quantity from {T('dims.ref_opening_stock')} where period = '{ver['from_period']}'")},
+            "bought": {(r["plant_code"], r["material_code"]) for r in fetch(f"select plant_code, material_code from {T('dims.product_source')} where source = 'bought'")},
             "transit": in_transit(weeks, demand, sourcing, {(r["from_node"], r["to_code"]): r["transit_days"] for r in lanes})}
 
 
@@ -397,10 +406,12 @@ def compute(inp: dict, version: str, demand: dict | None = None, hold: dict | No
     if not inp:
         return {}, []
     f = flow(inp["weeks"], inp["period_of"], demand if demand is not None else inp["demand"], inp["sourcing"], inp["lead"], inp["sigma"],
-             inp["fill"], inp["review_weeks"], inp["typed"], hold, inp.get("direct"), inp.get("transit"), inp.get("alloc"))
+             inp["fill"], inp["review_weeks"], inp["typed"], hold, inp.get("direct"), inp.get("transit"), inp.get("alloc"), inp.get("opening"))
     past = aged(f, inp) if age else {}
     rows = []
     for (node, m), weekly in f["nodes"].items():
+        if (node, m) in (inp.get("bought") or ()):          # its stock is the material balance's, never a second (#474 (d))
+            continue
         for r in by_period(weekly, inp["weeks"], inp["period_of"]):
             rows.append({**r, "version_id": version, "node_code": node, "node_kind": inp["kinds"].get(node, ""), "material_code": m,
                          "fiscal_year": inp["fy_of"][r["period"]], "past_life": past.get((node, m, r["period"]), 0.0)})

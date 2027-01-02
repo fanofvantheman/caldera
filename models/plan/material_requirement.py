@@ -19,7 +19,7 @@ from calc.bills import REQUIREMENT_COLUMNS, requirement_sql
     "plan.material_requirement",
     kind="FULL",
     grain=["version_id", "input_code", "plant_code", "period"],
-    depends_on=["plan.production_requirement", "dims.ref_bill", "dims.ref_bom", "dims.ref_key_material", "plan.assumption_in_force",
+    depends_on=["plan.production_requirement", "plan.plant_demand", "dims.ref_bill", "dims.ref_bom", "dims.ref_key_material", "plan.assumption_in_force",
                 "plan.bill_in_use_act", "dims.dim_period", "dims.provisional_succession"],
     columns=REQUIREMENT_COLUMNS,
     description="Key raw materials: what production draws through the bill in use, by version, plant and period.",

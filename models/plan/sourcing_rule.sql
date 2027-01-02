@@ -1,5 +1,6 @@
 /* The second sourcing rule (DEC-20261117-02 point 3): stocking node × material → the plant that supplies it, with a share.
-   The default is the material's primary route — where the plant is the stocking point the step is nil. A declared rule
+   The default is the plant the material is made or received at (dims.product_source: its primary route, or its source of supply for
+   a good bought in, ambiguity #474 (a)) — where the plant is the stocking point the step is nil. A declared rule
    (reg_sourcing: the latest act per node × material × plant; a share of 0 takes a plant out) replaces the default for its
    node × material whole; its shares are scaled to sum to one. */
 MODEL (name plan.sourcing_rule, kind FULL, grain (node_code, material_code, plant_code));
@@ -13,9 +14,9 @@ declared AS (
   QUALIFY ROW_NUMBER() OVER (PARTITION BY node_code, material_code, plant_code ORDER BY entered_at DESC, source_file DESC, file_row_number DESC) = 1
 ),
 dc AS (SELECT node_code FROM dims.dim_node WHERE node_kind <> 'plant'),
-routed AS (SELECT material_code, plant_code FROM dims.ref_route WHERE is_primary),
+routed AS (SELECT material_code, plant_code, source FROM dims.product_source),
 defaults AS (
-  SELECT d.node_code, r.material_code, r.plant_code, 1.0 AS share, 'primary route' AS basis, NULL::TEXT AS act_id, NULL::TEXT AS reason
+  SELECT d.node_code, r.material_code, r.plant_code, 1.0 AS share, CASE WHEN r.source = 'bought' THEN 'bought in there' ELSE 'primary route' END AS basis, NULL::TEXT AS act_id, NULL::TEXT AS reason
   FROM dc d CROSS JOIN routed r
   WHERE NOT EXISTS (SELECT 1 FROM declared x WHERE x.node_code = d.node_code AND x.material_code = r.material_code)
 ),

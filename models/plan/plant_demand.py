@@ -24,9 +24,10 @@ def _records(df: pd.DataFrame) -> list[dict]:
     kind="FULL",
     grain=["version_id", "plant_code", "material_code", "week_id"],
     depends_on=["plan.unconstrained_demand", "dims.ref_serving_node", "plan.sourcing_rule", "dims.ref_lane", "plan.demand_variability",
-                "plan.service_class", "dims.ref_replenishment", "plan.production_act", "dims.dim_node", "dims.dim_week", "dims.ctl_version", "dims.ref_route",
+                "plan.service_class", "dims.ref_replenishment", "plan.production_act", "dims.dim_node", "dims.dim_week", "dims.ctl_version", "dims.product_source", "dims.ref_opening_stock",
                 "plan.allocation_act", "dims.dim_material"],
     columns={c: DEMAND_TYPES[c] for c in DEMAND_COLUMNS},
+    audits=["product_made_or_bought"],
     description="What each plant's walk is made from, by week: what the centres and the customers it ships to direct ask of it, its safety stock and opening.",
 )
 def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> pd.DataFrame:

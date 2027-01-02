@@ -372,8 +372,26 @@ PROMO_GROUPS = {
     "PG_ROSSO_JARS": ("Rosso Vale pasta sauces", _group(lambda m: m.category_code == "PASTA_SAUCE" and m.format_code == "JAR_500")),
     "PG_ORCHARD":    ("Orchard House jams",      _group(lambda m: m.category_code == "SPREADS" and m.format_code == "JAR_500")),
     "PG_VALLEY_825": ("Valley Gold 825 g range", _group(lambda m: m.brand == "Valley Gold" and m.format_code == "CAN_825")),
-    "PG_FRUITSAL_825": ("Fruit salad 825 g",     _group(lambda m: m.material_code == "FRUIT_SAL-CAN_825")),
 }
+
+
+def _every_product_grouped() -> None:
+    """A promo group is a level of the product dimension: every finished product is in exactly one (ambiguity #478). The ranges
+    above are the ones promoted together; each product none of them takes is given one the same way, by brand, category and
+    format — `, other packs` where a range above already takes part of that set. No group is made to say what one promotion is on:
+    a promotion names a product where it is on one."""
+    taken = {c for _, ms in PROMO_GROUPS.values() for c in ms}
+    part = {(m.brand, m.category_code, m.format_code) for m in build_materials() if m.material_code in taken}
+    for m in build_materials():
+        if m.material_code in taken:
+            continue
+        key = (m.brand, m.category_code, m.format_code)
+        slug = "".join(ch for ch in m.brand.upper() if ch.isalnum())
+        name = f"{m.brand} {CATEGORIES[m.category_code][0].lower()}, {FORMATS[m.format_code][0]}" + (", other packs" if key in part else "")
+        PROMO_GROUPS.setdefault(f"PG_{slug}_{m.category_code}_{m.format_code}", (name, []))[1].append(m.material_code)
+
+
+_every_product_grouped()
 
 # ---------------------------------------------------------------------------------------------
 # Non-finished materials and the abbreviated bill of materials (key materials only)
@@ -384,7 +402,7 @@ PROMO_GROUPS = {
 # other input is valued at its price in force. perishable: Y where the material is taken in fresh and does not keep —
 # the material's own property, declared, not read from when it is bought
 INPUT_MATERIALS = [
-    ("PEACH",      "Peaches, clingstone, processing grade", "ingredient", "t",   "Jan-Mar", "", "AU", "Y", "Y"),
+    ("PEACH",      "Peaches, clingstone, processing grade", "ingredient", "t",   "Jan-Apr", "", "AU", "Y", "Y"),
     ("PEAR",       "Pears, processing grade",               "ingredient", "t",   "Feb-Apr", "", "AU", "Y", "Y"),
     ("APRICOT",    "Apricots, processing grade",            "ingredient", "t",   "Dec-Jan", "", "AU", "", "Y"),
     ("TOMATO",     "Tomatoes, processing",                  "ingredient", "t",   "Feb-Apr", "", "AU", "Y", "Y"),
@@ -401,6 +419,9 @@ INPUT_MATERIALS = [
     ("PEACH_FROZ", "Peach cubes, frozen",                   "ingredient", "t",   "",        "", "AU", "Y", ""),
     ("PEACH_PUREE_FROZ", "Peach puree, frozen",             "ingredient", "t",   "",        "", "AU", "Y", ""),
     ("PEAR_FROZ",  "Pears, diced, frozen",                  "ingredient", "t",   "",        "", "AU", "Y", ""),
+    ("PEACH_BULK", "Peaches, canned in bulk",              "ingredient", "t",   "",        "", "AU", "Y", ""),
+    ("PEAR_BULK",  "Pears, canned in bulk",                "ingredient", "t",   "",        "", "AU", "Y", ""),
+    ("TOMATO_PASTE", "Tomato paste",                       "ingredient", "t",   "",        "", "AU", "Y", ""),
     ("SEASONING",  "Herbs, spices, onion and garlic",       "ingredient", "t",   "",        "", "AU", "", ""),
     ("OLIVE_OIL",  "Olive oil",                             "ingredient", "t",   "",        "", "IMPORT", "", ""),
     ("TINPLATE",   "Tinplate coil",                         "packaging",  "t",   "",        "TINPLATE_IDX", "IMPORT", "", ""),
@@ -430,7 +451,7 @@ INPUT_MATERIALS = [
 USEFUL_LIFE = {   # days of life when received (ambiguity #336 (a), (f)): 0, used in the period it arrives; "unlimited", never passes it
     "PEACH": 0, "PEAR": 0, "APRICOT": 0, "TOMATO": 0,
     "SUGAR": "unlimited", "PEAR_JUICE_CONC": 360, "BEANS_DRY": 730, "PASTA_DRY": 730, "STRAW_FROZ": 540, "BERRY_FROZ": 540, "CITRUS": 365, "TROP_PULP": 365, "FRUIT_PULP": 365,
-    "SAUSAGE": 365, "PEACH_FROZ": 540, "PEACH_PUREE_FROZ": 540, "PEAR_FROZ": 540, "SEASONING": 730, "OLIVE_OIL": 730,
+    "SAUSAGE": 365, "PEACH_BULK": 730, "PEAR_BULK": 730, "TOMATO_PASTE": 730, "PEACH_FROZ": 540, "PEACH_PUREE_FROZ": 540, "PEAR_FROZ": 540, "SEASONING": 730, "OLIVE_OIL": 730,
     "CUP_120": 1095, "CUP_170": 1095, "PORTION_U": 1095, "POUCH_2KG_U": 1095, "LABEL": 1095, "CARTON": 1095,
 }
 UNLIMITED = ("TINPLATE", "CAN_130_E", "CAN_220_E", "CAN_400_E", "CAN_410_E", "CAN_800_E", "CAN_825_E", "CAN_3KG_E", "MP_SLEEVE", "JAR_250_U", "JAR_500_U",
@@ -439,7 +460,22 @@ USEFUL_LIFE.update({m: "unlimited" for m in UNLIMITED})
 # The bills that make an intermediate from another material (ambiguity #302, #308 (b)): bill, name, plant, material taken,
 # material made, yield (% of what is taken that is made), conversion cost a unit made
 MAKING_BILLS = [("MAKE-CUBES", "Freezing bill, peach cubes", "LOX", "PEACH", "PEACH_FROZ", 90.0, 120.0),
-                ("MAKE-PUREE", "Freezing bill, peach puree", "LOX", "PEACH", "PEACH_PUREE_FROZ", 85.0, 90.0)]
+                ("MAKE-PUREE", "Freezing bill, peach puree", "LOX", "PEACH", "PEACH_PUREE_FROZ", 85.0, 90.0),
+                # the season's fruit canned in bulk, opened and filled into cups through the year, at the fruit line's yield; the
+                # tomato made into paste at six tonnes to one (ambiguity #470 (d), (m)). A making takes no line hours and the bulk
+                # fruit's can is in its conversion cost: the story's simplifications
+                ("MAKE-PEACH-BULK", "Bulk canning bill, peaches", "LOX", "PEACH", "PEACH_BULK", round(100 / 1.35, 2), 180.0),
+                ("MAKE-PEAR-BULK", "Bulk canning bill, pears", "LOX", "PEAR", "PEAR_BULK", round(100 / 1.35, 2), 180.0),
+                ("MAKE-PASTE", "Paste bill, tomatoes", "ECH", "TOMATO", "TOMATO_PASTE", 17.0, 140.0)]
+PASTE_PER_FRESH = 0.17             # the paste that stands in place of a tonne of fresh tomato, in what is made through the year
+# The finished goods bought in and never made (DEC-20270101-02; ambiguity #465 (g), #474): product and format, and the plant they
+# are received at. Every material of the pack, the grocers' own labels among them. A stand-in until the business names its own
+BOUGHT_IN = {("PASSATA_BASIL", "BTL_700"): "ECH"}
+
+
+def bought_at(m: "Material") -> str | None:
+    """The plant a finished good is received at, where it is bought and not made."""
+    return BOUGHT_IN.get((m.product_code, m.format_code))
 
 TINPLATE_KG = {130: 0.025, 220: 0.040, 400: 0.057, 410: 0.058, 800: 0.092, 825: 0.095, 3000: 0.300}   # per can
 CAN_ENDS = {130: "CAN_130_E", 220: "CAN_220_E", 400: "CAN_400_E", 410: "CAN_410_E", 800: "CAN_800_E", 825: "CAN_825_E", 3000: "CAN_3KG_E"}
@@ -461,6 +497,8 @@ FRUIT_IN_PER_OUT = 1.35          # tonnes of fresh fruit in per tonne of fruit o
 ALTERNATE_BILLS = [
     ("FROZEN", "Frozen fruit", "LOX", "SNACK_CUPS", "PEACH", "PEACH_FROZ", 92.0, 0.015, "supply.planner@caldera", "2026-06-29"),
     ("FROZEN", "Frozen fruit", "LOX", "SNACK_CUPS", "PEAR",  "PEAR_FROZ",  92.0, 0.015, "supply.planner@caldera", "2026-06-29"),
+    ("BULK", "Fruit canned in bulk", "LOX", "SNACK_CUPS", "PEACH", "PEACH_BULK", 97.0, 0.010, "supply.planner@caldera", "2026-06-29"),
+    ("BULK", "Fruit canned in bulk", "LOX", "SNACK_CUPS", "PEAR",  "PEAR_BULK",  97.0, 0.010, "supply.planner@caldera", "2026-06-29"),
     ("PUREE", "Peach puree", "LOX", "SNACK_CUPS", "PEACH", "PEACH_PUREE_FROZ", 95.0, 0.010, "supply.planner@caldera", "2026-06-29"),
 ]
 PRIMARY_BILL = ("STD", "Primary")
@@ -495,17 +533,18 @@ def _components(m: Material) -> list[tuple[str, float, str, float | None]]:
         if "in juice" in m.material_name:                          # the packing juice, made up from concentrate
             comps.append(("PEAR_JUICE_CONC", t(0.04), "t"))
     elif cat == "TOMATOES":
-        comps.append(("TOMATO", t(1.0, 6.0) if pc == "TOM_PASTE" else t(1.0, 2.5) if pc == "TOM_PUREE" else t(0.95, 1.15), "t"))
+        comps.append(("TOMATO_PASTE", t(1.0, 6.0 * PASTE_PER_FRESH), "t") if pc == "TOM_PASTE"            # packed through the year, from paste
+                     else ("TOMATO", t(1.0, 2.5) if pc == "TOM_PUREE" else t(0.95, 1.15), "t"))
         if pc in ("TOM_BASIL", "TOM_ONION", "TOM_CHILLI", "TOM_ITALIAN", "TOM_OLIVE"):
             comps.append(("SEASONING", t(0.02), "t"))
     elif cat == "PASTA_SAUCE":
         passata = pc.startswith("PASSATA")
-        comps.append(("TOMATO", t(0.90 if passata else 0.70, 1.4), "t"))
+        comps.append(("TOMATO_PASTE", t(0.90 if passata else 0.70, 1.4 * PASTE_PER_FRESH), "t"))
         if not passata:
             comps += [("SEASONING", t(0.04), "t"), ("OLIVE_OIL", t(0.02), "t"), ("SUGAR", t(0.02), "t")]
     elif cat == "BEANS_SPAG":
         comps.append(("BEANS_DRY" if m.segment == "Beans" else "PASTA_DRY", t(0.20 if m.segment == "Beans" else 0.15), "t"))
-        comps.append(("TOMATO", t(0.25), "t"))
+        comps.append(("TOMATO_PASTE", t(0.25, PASTE_PER_FRESH), "t"))
         if pc == "BEANS_SAUS":
             comps.append(("SAUSAGE", t(0.12), "t"))
         comps.append(("SUGAR", t(0.02 if pc == "BEANS_RS" else 0.04), "t"))
@@ -548,7 +587,7 @@ def build_bom(materials: list[Material]) -> list[dict]:
     rows: list[dict] = []
     routed = _routed(materials)
     for m in materials:
-        for plant in sorted(routed[m.material_code]):
+        for plant in sorted(routed.get(m.material_code, ())):
             comps = [(c[0], c[1], c[2], c[3] if len(c) > 3 else None) for c in _components(m)]
             bills = {PRIMARY_BILL[0]: {}} | {b: {a[4]: a for a in alts} for b, alts in _alternates(m, plant).items()}
             for bill, swap in bills.items():
@@ -568,7 +607,7 @@ def build_bills(materials: list[Material]) -> list[dict]:
     rows: list[dict] = []
     routed = _routed(materials)
     for m in materials:
-        for plant in sorted(routed[m.material_code]):
+        for plant in sorted(routed.get(m.material_code, ())):
             rows.append({"plant_code": plant, "parent_material": m.material_code, "bill_code": PRIMARY_BILL[0], "bill_name": PRIMARY_BILL[1],
                          "is_primary": "Y", "approved": "Y", "approved_by": "", "approved_on": "2026-06-29", "added_hours_per_k": 0.0})
             for bill, alts in _alternates(m, plant).items():
@@ -765,14 +804,17 @@ PLANTS = ("ECH", "LOX")
 # What a stored input takes (ambiguity #295): its storage class and how many of its unit go to a pallet position. A campaign
 # fruit's season is held processed (paste, bright stock), so it takes ambient positions at its fresh-fruit equivalent.
 INPUT_STORAGE = [  # input, class, units a position, the unit
-    ("TOMATO",     "ambient", 6.00,    "t fresh — held after intake as paste in drums, about six tonnes of fruit a position"),
-    ("PEACH",      "ambient", 1.00,    "t fresh — held after intake as bright stock, about a tonne of fruit a position"),
-    ("PEAR",       "ambient", 1.00,    "t fresh — held after intake as bright stock, about a tonne of fruit a position"),
+    ("TOMATO",     "ambient", 10.00,    "t fresh — used in the period it arrives; about a tenth of it stands at once before it is packed or made into paste"),
+    ("PEACH",      "ambient", 10.00,    "t fresh — used in the period it arrives; about a tenth of it stands at once before it is packed or canned in bulk"),
+    ("PEAR",       "ambient", 10.00,    "t fresh — used in the period it arrives; about a tenth of it stands at once before it is packed or canned in bulk"),
     ("SUGAR",      "ambient", 1.00,    "t — bulk bags"),
     ("PEAR_JUICE_CONC", "ambient", 1.00, "t — drums"),
     ("BEANS_DRY",  "ambient", 1.00,    "t — bulk bags"),
     ("CAN_410_E",  "ambient", 9000.0,  "cans and ends"),
     ("CUP_120",    "ambient", 24000.0, "cups with lidding"),
+    ("PEACH_BULK", "ambient", 1.00,    "t — fruit in bulk cans, about a tonne a position"),
+    ("PEAR_BULK",  "ambient", 1.00,    "t — fruit in bulk cans, about a tonne a position"),
+    ("TOMATO_PASTE", "ambient", 1.00,  "t — paste in lined drums, about a tonne a position"),
     ("PEACH_FROZ", "frozen",  0.80,    "t — diced frozen fruit in lined bins"),
     ("PEAR_FROZ",  "frozen",  0.80,    "t — diced frozen fruit in lined bins"),
     ("PEACH_PUREE_FROZ", "frozen", 0.80, "t — frozen puree in lined drums"),
@@ -780,10 +822,10 @@ INPUT_STORAGE = [  # input, class, units a position, the unit
 # The stores' pallet positions by node × class × tier — own, then overflow at a rate a pallet a week — and the share of its
 # own positions past which a store is full enough to hurt (ambiguity #295; DEC-20261117-03). Specimen figures.
 STORAGE_CAPACITY = [  # node, class, tier, pallets, rate a pallet a week, working limit
-    ("ECH", "ambient", "own", 9000, "", 0.85), ("ECH", "ambient", "overflow", 4000, 3.20, 0.85),
+    ("ECH", "ambient", "own", 27000, "", 0.85), ("ECH", "ambient", "overflow", 4000, 3.20, 0.85),
     ("ECH", "chilled", "own", 600, "", 0.85), ("ECH", "chilled", "overflow", 1500, 6.50, 0.85),
     ("ECH", "frozen", "own", 150, "", 0.85),
-    ("LOX", "ambient", "own", 11000, "", 0.85), ("LOX", "ambient", "overflow", 3000, 3.20, 0.85),
+    ("LOX", "ambient", "own", 22500, "", 0.85), ("LOX", "ambient", "overflow", 3000, 3.20, 0.85),
     ("LOX", "chilled", "own", 400, "", 0.85), ("LOX", "chilled", "overflow", 1000, 6.50, 0.85),
     ("LOX", "frozen", "own", 250, "", 0.85), ("LOX", "frozen", "overflow", 400, 9.00, 0.85),
     ("MEL", "ambient", "own", 950, "", 0.90), ("MEL", "ambient", "overflow", 3000, 2.80, 0.90),
@@ -808,16 +850,16 @@ PLANT_AREAS = [
 ]
 # line_code, plant, area, name, rate_uom, pieces per hour at the design size, base shifts outside the campaign
 LINES = [
-    ("L_ECH_FRUIT",   "ECH", "ECH_FRUIT",  "Echuca fruit canning line",          "cases/hour",  8_000, 2),
-    ("L_ECH_TOM",     "ECH", "ECH_TOMATO", "Echuca tomato canning line",         "cases/hour",  8_800, 2),
+    ("L_ECH_FRUIT",   "ECH", "ECH_FRUIT",  "Echuca fruit canning line",          "cases/hour", 12_000, 2),
+    ("L_ECH_TOM",     "ECH", "ECH_TOMATO", "Echuca tomato canning line",         "cases/hour", 15_000, 2),
     ("L_ECH_PASTE",   "ECH", "ECH_TOMATO", "Echuca paste tube filler",           "cases/hour",  3_600, 1),
-    ("L_ECH_SAUCE",   "ECH", "ECH_TOMATO", "Echuca sauce and passata jar line",  "cases/hour",  4_800, 2),
+    ("L_ECH_SAUCE",   "ECH", "ECH_TOMATO", "Echuca sauce and passata jar line",  "cases/hour",  5_760, 2),
     ("L_ECH_BEANS",   "ECH", "ECH_BEANS",  "Echuca beans and spaghetti line",    "cases/hour", 15_600, 2),
     ("L_ECH_JAR",     "ECH", "ECH_SPREAD", "Echuca jam jar filler",              "cases/hour",  2_400, 1),
     ("L_ECH_PORTION", "ECH", "ECH_SPREAD", "Echuca portion filler",              "cases/hour",  6_000, 1),
-    ("L_LOX_FRUIT",   "LOX", "LOX_FRUIT",  "Loxton fruit canning line",          "cases/hour",  9_000, 2),
-    ("L_LOX_CUP_1",   "LOX", "LOX_CUPS",   "Loxton cup filler 1",                "cases/hour", 20_400, 2),
-    ("L_LOX_CUP_2",   "LOX", "LOX_CUPS",   "Loxton cup filler 2",                "cases/hour", 12_600, 1),
+    ("L_LOX_FRUIT",   "LOX", "LOX_FRUIT",  "Loxton fruit canning line",          "cases/hour", 12_000, 2),
+    ("L_LOX_CUP_1",   "LOX", "LOX_CUPS",   "Loxton cup filler 1",                "cases/hour", 24_000, 2),
+    ("L_LOX_CUP_2",   "LOX", "LOX_CUPS",   "Loxton cup filler 2",                "cases/hour", 15_000, 1),
 ]
 LINE_PLANT = {l[0]: l[1] for l in LINES}
 
@@ -924,6 +966,8 @@ def _rate(m: Material, line: str) -> float:
 def build_routes(materials: list[Material]) -> list[dict]:
     rows: list[dict] = []
     for m in materials:
+        if bought_at(m):
+            continue                                                # bought finished: no line makes it, and it has no bill
         if m.category_code == "CANNED_FRUIT":
             lead = "ECH" if m.product_code in FRUIT_LEAD_ECH else "LOX"
             plants = [(lead, "Y"), ("LOX" if lead == "ECH" else "ECH", "N")]

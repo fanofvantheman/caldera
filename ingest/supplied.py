@@ -191,8 +191,9 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
     inputs = {r["material_code"]: r for r in R("dim_input_material")}
     key = {c for c, r in inputs.items() if (r.get("key_material") or "") == "Y"}
     buy = R("ref_key_material_buying")
+    sold = {r["material_code"]: r for r in R("dim_material")}          # a finished good bought in is a bought material where it is received (ambiguity #474)
     say("how each key material is bought names an input, a plant and a known source", "required",
-        [f"{r['input_code']} at {r['plant_code']}" for r in buy if r["input_code"] not in inputs or r["plant_code"] not in plants or (r.get("source") or "") not in SOURCES],
+        [f"{r['input_code']} at {r['plant_code']}" for r in buy if r["input_code"] not in {**inputs, **sold} or r["plant_code"] not in plants or (r.get("source") or "") not in SOURCES],
         f"{len(buy)} rows")
     say("every material declares a useful life — a number of periods, 0 or unlimited", "required",
         sorted(c for c, r in inputs.items() if not ((r.get("useful_life") or "").strip().lower() == "unlimited"
@@ -293,12 +294,13 @@ def check(root: Path, landing: Path, arrivals: Path | None = None) -> list[dict]
          or _n(lim[f]["review_up_to"]) < _n(lim[f]["owner_up_to"])], f"{len(lim)} facts with limits")
     cov = {(r["input_code"], r["plant_code"]) for r in R("ref_cover_held") if _n(r.get("periods_of_use")) is not None}
     say("every key material held declares the cover above which it is held above cover", "expected",
-        sorted(f"{i} at {pl}" for i, pl in {(r["input_code"], r["plant_code"]) for r in buy} - cov), f"{len(cov)} declared")
+        sorted(f"{i} at {pl}" for i, pl in {(r["input_code"], r["plant_code"]) for r in buy} - cov
+               if i not in {b["output_code"] for b in making}), f"{len(cov)} declared")          # what a crop is made into for the year may declare none (ambiguity #470)
     codes_src = {c["contract_code"] for c in contracts}
     orders = R("ref_open_order")
     say("every open order names a key material at a plant and a source on file", "expected",
         sorted({f"{o['order_no']}: {o['input_code']} at {o['plant_code']} from {o.get('source_code') or 'none'}" for o in orders
-                if (o["input_code"], o["plant_code"]) not in held or (o.get("source_code") and o["source_code"] not in codes_src)}), f"{len({o['order_no'] for o in orders})} orders")
+                if (o["input_code"], o["plant_code"]) not in held | {(r["input_code"], r["plant_code"]) for r in buy if r["input_code"] in sold} or (o.get("source_code") and o["source_code"] not in codes_src)}), f"{len({o['order_no'] for o in orders})} orders")
 
     # ── the file of arrivals a demonstration reads ─────────────────────────────────────────────────────────────────────
     if arrivals and arrivals.exists():

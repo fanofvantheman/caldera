@@ -4,6 +4,8 @@
    marks the figure as apportioned. Summed over the materials at a plant it is the ledger's cost, to the dollar.
    Only where the period's year has a standard: the variance lines are whole by component — material, labour, variable
    overhead, fixed overhead — with nothing split into price and usage or rate and efficiency (point 5).
+   A finished good bought in has no standard: its actual cost is what the ledger booked for the goods bought in at the plant, by the
+   price each is bought at on its cases, whole in material and with no variance (ambiguity #474 (d)).
    By version, as plan.actual_cost_pool (ambiguity #417 (xiv)): ACTUAL from the actuals, each plan from its own copy. */
 MODEL (name plan.actual_unit_cost, kind FULL, grain (version_id, material_code, period));
 WITH route AS (SELECT material_code, plant_code FROM dims.ref_route WHERE is_primary),
@@ -40,3 +42,16 @@ SELECT version_id, material_code, ANY_VALUE(plant_code) AS plant_code, period, A
        SUM(CASE WHEN component = 'fixed_overhead' THEN actual_per_case - std_per_case END) AS fixed_oh,
        SUM(actual_per_case - std_per_case) AS var_total
 FROM pool GROUP BY version_id, material_code, period
+UNION ALL
+SELECT b.version_id, b.material_code, b.plant_code, b.period, b.fiscal_year, NULL, b.cases, b.per_case, NULL, NULL, NULL, b.per_case,
+       NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+FROM (
+  SELECT s.version_id, s.material_code, c.plant_code, s.period, p.fiscal_year::INT AS fiscal_year, s.cases,
+         a.actual * pr.price / NULLIF(SUM(s.cases * pr.price) OVER (PARTITION BY s.version_id, c.plant_code, s.period), 0) AS per_case
+  FROM (SELECT version_id, material_code, period, SUM(cases) AS cases FROM shipped GROUP BY ALL) s
+  JOIN dims.product_source c ON c.material_code = s.material_code AND c.source = 'bought'
+  JOIN (SELECT material_code, MIN_BY(price, price_from) AS price FROM dims.reg_input_price GROUP BY 1) pr ON pr.material_code = s.material_code
+  JOIN dims.dim_period p ON p.period = s.period
+  JOIN plan.actual_cost_pool a ON a.version_id = s.version_id AND a.plant_code = c.plant_code AND a.pool_code = 'BOUGHT_IN' AND a.period = s.period
+  WHERE s.cases > 0
+) b

@@ -138,7 +138,7 @@ def read_inputs(fetch: Callable[[str], list[dict]], T: Callable[[str], str], ver
     pinn = ",".join(f"'{p}'" for p in periods) or "''"
     dp = fetch(f"""select 'cases_shipped' driver, d.period, sum(d.cases) q from {T('plan.demand_financialised')} d where d.version_id = '{v}' and d.period in ({pinn}) group by all
                    union all select 'net_sales', d.period, sum(d.net_sales) from {T('plan.demand_financialised')} d where d.version_id = '{v}' and d.period in ({pinn}) group by all
-                   union all select 'cases_made_' || r.plant, d.period, sum(d.cases) from {T('plan.demand_financialised')} d join {plant} r using (material_code)
+                   union all select 'cases_made_' || lower(d.plant_code), d.period, sum(d.quantity) from {T('plan.production_requirement')} d
                              where d.version_id = '{v}' and d.period in ({pinn}) group by all""")
     driver_plan = {(d["driver"], d["period"]): float(d["q"] or 0) for d in dp}
     # CPI in force at the first period the schedule plans (amendments included) — one index for its twelve periods; the

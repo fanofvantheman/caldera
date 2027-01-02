@@ -6,7 +6,8 @@
    is a key raw material's consumption cost in the period — its opening cost basis — read as given from the material
    balance (plan.material_stock, DEC-20261116-04 point 5, DEC-20261120-02 point 7), and any other input's price in force (price × index ÷ 100); the utility
    in the bill is the schedule's energy, an overhead pool, and is not priced here. The bill is the one in use for the
-   material at its plant in the period — its primary bill, or another bill in use (plan.bill_in_use; ambiguity #289, #293, #392). */
+   material at its plant in the period — its primary bill, or another bill in use (plan.bill_in_use; ambiguity #289, #293, #392).    A finished good bought in has no bill: its one line is itself, a case, at what its stock leaves at — what it cost
+   (DEC-20270101-02 point 3; ambiguity #474 (d)). */
 MODEL (name plan.planned_material_input, kind FULL, grain (version_id, material_code, period, input_code));
 WITH mats AS (SELECT version_id, material_code, period, plant_code FROM plan.planned_labour),
 avg AS (                                              -- a key raw material: what its consumption is valued at in the period (DEC-20261120-02 point 7)
@@ -27,3 +28,11 @@ JOIN plan.input_price_in_force pr ON pr.version_id = m.version_id AND pr.period 
 LEFT JOIN avg a ON a.version_id = m.version_id AND a.input_code = b.component_material AND a.plant_code = m.plant_code AND a.period = m.period
 LEFT JOIN plan.assumption_in_force u ON u.version_id = m.version_id AND u.period = m.period AND u.assumption_code = 'USAGE_' || m.plant_code
 GROUP BY ALL
+UNION ALL
+SELECT d.version_id, d.material_code, d.period, b.plant_code, d.material_code, pl.pool_code, 1.0, 1.0, COALESCE(a.avg_cost, pr.price), a.avg_cost IS NOT NULL, pr.price,
+       COALESCE(a.avg_cost, pr.price)
+FROM (SELECT DISTINCT version_id, material_code, period FROM plan.demand_financialised) d
+JOIN dims.product_source b ON b.material_code = d.material_code AND b.source = 'bought'
+JOIN dims.ref_cost_pool pl ON pl.input_type = 'bought-in good'
+JOIN plan.input_price_in_force pr ON pr.version_id = d.version_id AND pr.period = d.period AND pr.input_code = d.material_code
+LEFT JOIN avg a ON a.version_id = d.version_id AND a.input_code = d.material_code AND a.plant_code = b.plant_code AND a.period = d.period

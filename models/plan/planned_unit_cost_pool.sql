@@ -4,9 +4,9 @@
                         from its type; the utility in the bill is the schedule's energy, an overhead pool, not priced here
      direct labour      plan.planned_labour: the route's crew hours × the loaded rate
      variable overhead  each variable pool's rate at the plant (plan.cost_pool_rate)
-     fixed overhead     each fixed pool's cost for the year ÷ the planned cases at the plant, both set on the business plan
+     fixed overhead     each fixed pool's cost for the year ÷ the cases planned to be made at the plant, both set on the business plan
                         of the period's fiscal year and held on every plan of that year (DEC-20261115-06); a year with no
-                        business plan takes the plan's own: its pool over the schedule's planned periods ÷ its own cases
+                        business plan takes the plan's own: its pool over the schedule's planned periods ÷ its own cases made
                         over the same periods */
 MODEL (name plan.planned_unit_cost_pool, kind FULL, grain (version_id, material_code, period, pool_code));
 WITH versions AS (SELECT version_id, from_period, plan_through FROM dims.ctl_version WHERE version_kind <> 'actual' AND from_period IS NOT NULL),
@@ -27,7 +27,7 @@ variable AS (
   FROM mats m JOIN var_line v ON v.version_id = m.version_id AND v.plant_code = m.plant_code
   LEFT JOIN plan.cost_pool_rate r ON r.version_id = m.version_id AND r.plant_code = m.plant_code AND r.pool_code = v.pool_code AND r.period = m.period
 ),
-cases AS (SELECT d.version_id, r.plant_code, d.period, SUM(d.cases) AS cases FROM plan.demand_financialised d JOIN route r USING (material_code) GROUP BY ALL),
+cases AS (SELECT version_id, plant_code, period, SUM(made) AS cases FROM plan.cases_made GROUP BY ALL),
 sched_periods AS (SELECT DISTINCT version_id, period FROM plan.cost_pool_rate),
 own_cases AS (
   SELECT c.version_id, c.plant_code, SUM(c.cases) AS cases FROM cases c JOIN sched_periods s USING (version_id, period) GROUP BY ALL

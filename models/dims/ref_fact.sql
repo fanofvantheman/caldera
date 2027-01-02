@@ -88,8 +88,12 @@ WITH t AS (SELECT * FROM (VALUES
   ('sales_prices',             'List prices', 'standing',   NULL, 33, 'ibp',       'Demand'),
   -- what takes gross revenue to net, each a fact with an owner of its own (ambiguity #462, #463): what is agreed with each customer,
   -- and the events planned there
-  ('terms',                    'Terms',       'standing',   NULL, 33, 'ibp',       'Demand'),
-  ('promotions',               'Promotions',  'calculated', NULL, 2,  'ibp',       'Demand'),
+  ('terms_on_list',            'Terms on list price',     'standing', NULL, 33, 'ibp',   'Demand'),
+  ('terms_on_invoice',         'Terms on invoiced value', 'standing', NULL, 33, 'ibp',   'Demand'),
+  ('terms_as_amounts',         'Terms as amounts',        'standing', NULL, 33, 'ibp',   'Demand'),
+  ('promo_volume',             'Promotional volume',             'calculated', NULL, 2, 'ibp', 'Demand'),
+  ('promo_funding_per_case',   'Promotional funding a case',     'calculated', NULL, 2, 'ibp', 'Demand'),
+  ('promo_funding_amounts',    'Promotional funding as amounts', 'calculated', NULL, 2, 'ibp', 'Demand'),
   ('revenue',                  'Net revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
   -- volume at the list price, before promotions and terms: the revenue line, net revenue's beside it (ambiguity #410 (1))
   ('gross_revenue',            'Gross revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
@@ -165,12 +169,16 @@ s AS (SELECT * FROM (VALUES
   ('manufacturing_overhead',   'consumption', 'none', '$', NULL, NULL, 'The overhead each plant is expected to carry in each period.'),
   ('raw_material_average_cost','calculated', 'none', NULL, NULL, NULL, 'What a unit of each key raw material in stock has cost, at each plant in each period: the value held at the opening and of what has been received since, over their quantity. Its standard, the price the standard cost holds for it, is what it came to over the year on the year''s business plan.'),
   ('standard_cost',            'atomic', 'none', NULL, NULL, NULL, 'What a case of each product is expected to cost at its plant in a fiscal year — its materials, labour and overhead — set on the year''s business plan and held through the year: what every plan of the year is read against.'),
-  ('inventory_valuation',      'consumption', 'none', NULL, NULL, NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
+  ('inventory_valuation',      'consumption', 'none', NULL, NULL, NULL, 'The value of the stock held of each material and each finished good at each plant at the end of each period: a finished good at the standard, with the variances of making it retained beside.'),
   ('sales_prices',             'atomic', 'none', '$ a case at list', NULL, NULL, 'What a case of each product sells for on each price list, from a date. Each customer buys on one list.'),
-  ('terms',                    'atomic', 'none', NULL, NULL, NULL, 'What is agreed with each customer to be taken off the list price or off the invoice: each instrument''s rate or amount, from a date. In money, what the terms take from gross revenue — what promotions draw on a co-op envelope among it, counted here and nowhere else.'),
-  ('promotions',               'atomic', NULL, NULL, NULL, NULL, 'The promotions planned at each customer: the window, the mechanic, the response expected and the funding. Its cases are those on top of the baseline — the uplift, the dip after, and what it takes from a neighbour; its money is the funding taken from gross revenue.'),
-  ('revenue',                  'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to after promotions and terms, by product and period: gross revenue less what each takes, and less returns and claims.'),
-  ('gross_revenue',            'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at the list price, before promotions and terms, by product and period. Promotions and terms take it to net revenue.'),
+  ('terms_on_list',            'atomic', 'none', NULL, NULL, NULL, 'What is agreed with each customer as a share of the list price, taken on the invoice: a rate on each of the business''s named terms of that kind, from a date. In money, what those terms take from gross revenue.'),
+  ('terms_on_invoice',         'atomic', 'none', NULL, NULL, NULL, 'What is agreed with each customer as a share of what is invoiced, given back after the invoice: a rate on each of the business''s named terms of that kind, from a date. In money, what those terms take from gross revenue.'),
+  ('terms_as_amounts',         'atomic', 'none', NULL, NULL, NULL, 'What is agreed with each customer as an amount over a span: dollars committed on each of the business''s named terms of that kind, from a date. In money, what promotions draw on it, counted here and nowhere else; what none has drawn is in no plan''s net revenue.'),
+  ('promo_volume',             'atomic', NULL, NULL, NULL, NULL, 'The cases each promotion puts on top of the baseline: the uplift, the dip after, and what it takes from a neighbour.'),
+  ('promo_funding_per_case',   'atomic', NULL, NULL, NULL, NULL, 'What each promotion gives the customer on every case sold in its window, by the kind of funding. In money, that times the cases.'),
+  ('promo_funding_amounts',    'atomic', NULL, NULL, NULL, NULL, 'What each promotion pays the customer as an amount — a fee for a placement, media money — by the kind of funding. A draw on a co-op envelope is the envelope''s, under the terms.'),
+  ('revenue',                  'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to after promotional funding and terms, by product and period: gross revenue less what each takes — the rates and the amounts alike — and less returns and claims.'),
+  ('gross_revenue',            'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at the list price, before promotional funding and terms, by product and period. They take it to net revenue.'),
   ('operating_expenses',       'atomic', 'none', NULL, NULL, NULL, 'What each cost centre is expected to spend on each account in each period: a line''s driver and rate, and a month following them until its owner adjusts or locks it. It reaches a line of the statement through the map of cost centres and accounts, and names none itself. The lines filled by the labour model, the capital plan and the freight on transfers are worked, and are not this.'),
   ('capital_plan',             'atomic', 'none', NULL, NULL, NULL, 'What is planned to be spent on each project, sustaining rate and lease, with the period it comes into service, its class and its life.'),
   ('material_transfers',       'atomic', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
@@ -207,14 +215,15 @@ s AS (SELECT * FROM (VALUES
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
 -- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes. The terms are one register, and what they take is worked in each plan from it (ambiguity #462 (h))
 n AS (SELECT * FROM (VALUES ('raw_material_cover'), ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
-  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices'), ('terms')) AS n (fact)),
+  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices'), ('terms_on_list'), ('terms_on_invoice'), ('terms_as_amounts')) AS n (fact)),
 -- the line of the statement each fact carries money into (ambiguity #410): one or none (dims.ref_pnl_line). A rate is on the line of
 -- what it prices; a quantity valued at a rate, on the line its money reaches. None: no reading in money, or money that is no
 -- trial-balance number — lost sales, a gap judged, a sale between the business's own companies, a transfer at cost (CH, 2026-12-20)
 m AS (SELECT * FROM (VALUES
   ('gross_revenue', 'revenue'),
   ('sales_prices', 'revenue'),
-  ('revenue', 'net_revenue'), ('terms', 'net_revenue'), ('promotions', 'net_revenue'),
+  ('revenue', 'net_revenue'), ('terms_on_list', 'net_revenue'), ('terms_on_invoice', 'net_revenue'), ('terms_as_amounts', 'net_revenue'),
+  ('promo_funding_per_case', 'net_revenue'), ('promo_funding_amounts', 'net_revenue'),
   ('standard_cost', 'cost_of_goods'), ('bills_in_use', 'cost_of_goods'), ('shrinkage_expense', 'cost_of_goods'), ('material_write_offs', 'cost_of_goods'),
   ('excess_material_write_off', 'cost_of_goods'), ('finished_stock_past_life', 'cost_of_goods'),
   ('purchase_prices', 'variance'), ('raw_material_average_cost', 'variance'), ('purchases_under_contract', 'variance'), ('purchases_open_market', 'variance'),

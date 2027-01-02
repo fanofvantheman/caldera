@@ -137,13 +137,13 @@ PROCESSES = [
                 Tab("forecast", "Statistical forecast", "plan.forecast", verbs=["layer.1.enter", "read.drill"]),
                 Tab("accuracy", "Forecast accuracy", "plan.accuracy", verbs=READ)]),
             Section("promotions", "Promotions", "plan.events", tabs=[
-                Tab("events", "Events", "plan.events", verbs=facts("promotions") + ["register.promo_calendar.maintain", "layer.6.enter", "read.drill"]),
-                Tab("calendar", "Calendar", "plan.calendar", verbs=facts("promotions") + ["register.promo_calendar.maintain", "layer.6.enter", "read.drill", "read.plan"], uses=("customer",)),
+                Tab("events", "Events", "plan.events", verbs=facts("promo_volume", "promo_funding_per_case", "promo_funding_amounts") + ["register.promo_calendar.maintain", "layer.6.enter", "read.drill"]),
+                Tab("calendar", "Calendar", "plan.calendar", verbs=facts("promo_volume", "promo_funding_per_case", "promo_funding_amounts") + ["register.promo_calendar.maintain", "layer.6.enter", "read.drill", "read.plan"], uses=("customer",)),
                 Tab("mapping", "Mapping review", "plan.mapping", verbs=["mapping.accept", "mapping.alter"]),
                 Tab("structure", "Their structure to ours", "plan.mapping_structure", verbs=["mapping.accept", "mapping.alter", "register.promo_calendar.maintain", "read.drill"])]),
             # the rate registers: every planner reads them; only Finance (the holders of the maintain verbs) amends them
             Section("prices", "Prices and terms", "plan.terms", uses=("customer",), tabs=[
-                Tab("terms", "Terms", "plan.terms", verbs=facts("terms") + ["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
+                Tab("terms", "Terms", "plan.terms", verbs=facts("terms_on_list", "terms_on_invoice", "terms_as_amounts") + ["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
                 Tab("pricelists", "Price lists", "plan.price_lists", verbs=facts("sales_prices") + ["register.price_list.maintain", "read.drill", "read.plan"])]),
             Section("money", "Revenue bridge", "plan.money", verbs=["read.drill", "read.proof", "register.terms.maintain"], uses=("version",)),
         ]),
@@ -210,14 +210,17 @@ PROCESSES = [
             Section("revenue", "Revenue", "plan.revenue", verbs=facts("gross_revenue", "revenue") + FIN_READ, uses=CONTEXT_ALL, tabs=[
                 Tab("fin_volume", "Volume", "plan.revenue", {"measure": "volume"}, verbs=FIN_READ),
                 Tab("fin_list_price", "List price", "plan.revenue", {"measure": "list_price"}, verbs=FIN_READ),
-                Tab("fin_promo_rate", "Promotions", "plan.revenue", {"measure": "promo_rate"}, verbs=FIN_READ),
-                Tab("fin_terms_rate", "Terms", "plan.revenue", {"measure": "terms_rate"}, verbs=FIN_READ),
+                Tab("fin_terms_list_rate", "Terms on list price", "plan.revenue", {"measure": "terms_list_rate"}, verbs=FIN_READ),
+                Tab("fin_funding_case", "Funding a case", "plan.revenue", {"measure": "funding_case"}, verbs=FIN_READ),
+                Tab("fin_terms_invoice_rate", "Terms on invoiced value", "plan.revenue", {"measure": "terms_invoice_rate"}, verbs=FIN_READ),
+                Tab("fin_terms_as_amounts", "Terms as amounts", "plan.revenue", {"measure": "terms_as_amounts"}, verbs=FIN_READ),
+                Tab("fin_funding_amounts", "Funding as amounts", "plan.revenue", {"measure": "funding_amounts"}, verbs=FIN_READ),
                 Tab("fin_revenue", "Net revenue", "plan.revenue", {"measure": "revenue"}, verbs=FIN_READ),
                 Tab("fin_versions", "Plans", "plan.revenue_versions", verbs=FIN_READ)]),
             # the same page as Demand's, listed here too: the menu stays in Financial planning (via), and whoever holds the
             # maintain right amends it from either process — nothing says where it lives
             Section("rev_prices", "Prices and terms", "plan.terms", {"via": "finplan"}, uses=("customer",), tabs=[
-                Tab("fin_terms", "Terms", "plan.terms", {"via": "finplan"}, verbs=facts("terms") + ["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
+                Tab("fin_terms", "Terms", "plan.terms", {"via": "finplan"}, verbs=facts("terms_on_list", "terms_on_invoice", "terms_as_amounts") + ["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
                 Tab("fin_pricelists", "Price lists", "plan.price_lists", {"via": "finplan"}, verbs=facts("sales_prices") + ["register.price_list.maintain", "read.drill", "read.plan"])]),
             # steps of the chain whose registers live under Demand, where the planners read them: shown here as links, not moved
             Section("rev_promotions", "Promotions · in Demand", "plan.events", verbs=["register.promo_calendar.maintain", "layer.6.enter", "read.drill"]),
@@ -677,8 +680,7 @@ PROMO_EVENT_COLUMNS = ["event_id", "version_id", "account_code", "promo_group_co
 NEIGHBOUR_COLUMNS = ["neighbour_id", "version_id", "event_id", "scope_material", "effect_type", "rate", "entered_by", "entered_at", "note"]
 # Finance's acts on the rate registers: an amendment is a new effective-dated row in the register's own layout, never an
 # edit of the row in force; who placed it is the file's name and the receipt
-TERMS_COLUMNS = ["account_code", "instrument_code", "instrument_kind", "driver_basis", "rate", "flow_position", "conditionality",
-                 "settlement_timing", "scope_material", "valid_from", "valid_to", "note"]
+TERMS_COLUMNS = ["account_code", "instrument_code", "term", "rate", "scope_material", "valid_from", "valid_to", "note"]
 # Finance's figures: one row per figure typed — a customer node at account or above × a material node × a period, volume
 # or price, and the demand plan at that node when typed; the figures of one save share its reason; a release names a save
 FINANCE_COLUMNS = ["edit_id", "action", "withdraws", "save_id", "version_id", "scope_customer", "scope_material", "period", "measure", "value",

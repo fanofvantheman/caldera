@@ -73,7 +73,7 @@ ACCOUNTS = {"PA-1001": ("Westbrook Supermarkets — national", "WES"), "PA-1002"
 GROUPS = {"PG-VG410": ("Valley Gold canned fruit 410g", "PG_VALLEY_410"), "PG-CUP4": ("Fruit snack cups 4 x 120g", "PG_CUPS_4PK"),
           "PG-BNSP": ("Baked beans & spaghetti cans", "PG_BEANS_SPAG"), "PG-RG400": ("Redgum tomatoes 400g", "PG_REDGUM"),
           "PG-RV500": ("Rosso Vale pasta sauce 500g jar", "PG_ROSSO_JARS"), "PG-VG825": ("Valley Gold canned fruit 825g", "PG_VALLEY_825"),
-          "PG-FS825": ("Valley Gold fruit salad 825g", "PG_FRUITSAL_825")}
+          "PG-FS825": ("Valley Gold fruit salad 825g", "FRUIT_SAL-CAN_825")}      # their group of one is our product
 TACTICS = {"T50": ("Half price on shelf", "half_price"), "TPR": ("Temporary price reduction", "price_cut"),
            "MB": ("Multibuy 2 for $X", "multi_buy"), "GE": ("Gondola end display", "gondola_end"),
            "XMAS": ("Christmas seasonal display", "seasonal_event"), "PTS": ("Loyalty points offer", "points_offer"),

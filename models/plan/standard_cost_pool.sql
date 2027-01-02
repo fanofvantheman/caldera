@@ -14,13 +14,15 @@ WITH bp AS (
   WHERE version_kind = 'business_plan' AND base_version IS NULL
   QUALIFY ROW_NUMBER() OVER (PARTITION BY fiscal_year ORDER BY named_on, version_id) = 1
 ),
-cases AS (SELECT version_id, material_code, period, SUM(cases) AS cases FROM plan.demand_financialised GROUP BY ALL),
+cases AS (                                            -- a year's average is taken on the cases made in it (ambiguity #475)
+  SELECT version_id, material_code, period, weight AS cases FROM plan.cases_made
+),
 bp_cells AS (                                          -- the business plan's own cells in its year, with their cases
   SELECT u.*, b.fiscal_year, c.cases FROM plan.planned_unit_cost_pool u
   JOIN dims.dim_period p ON p.period = u.period
   JOIN bp b ON b.bp_version = u.version_id AND b.fiscal_year = p.fiscal_year::INT
   JOIN cases c ON c.version_id = u.version_id AND c.material_code = u.material_code AND c.period = u.period
-  WHERE c.cases > 0
+  WHERE c.cases > 0 AND u.material_code NOT IN (SELECT material_code FROM dims.product_source WHERE source = 'bought')   -- a good bought in is costed at what it cost: no standard (ambiguity #474 (d))
 ),
 lab AS (
   SELECT l.material_code, l.plant_code, b.fiscal_year, SUM(l.crew_hours * c.cases) / NULLIF(SUM(c.cases), 0) AS std_hours,

@@ -66,10 +66,13 @@ WITH b AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('gl_account', 'cost family', TRUE,  'Every GL account is in one cost family of the plan''s short list; an account in another is refused when the chart is loaded.', 'refused', 'audit:gl_account_family_known'),
   ('gl_account', 'cost family', FALSE, 'A material account is never a line of the cost schedule: material is costed from the bill, and its actuals reach cost of goods through the cost pools.', 'done', 'code:calc/schedule.py:read_inputs'),
   ('gl_account', 'cost family', TRUE,  'A labour account in a cost centre planned by name is individual pay: it is shown only to those who may read pay, and left out of every total for everyone else.', 'done', 'code:face/costs.py:pay_withheld'),
-  -- term (ambiguity #462)
+  -- term (ambiguity #462, #476)
   ('cost_component', NULL, TRUE,  'The components add to the cost of a case, and the pools to their component; the hours, rates and quantities a pool is worked from are read beside it and never totalled.', 'done', 'model:plan.standard_cost'),
-  ('term', NULL, TRUE,  'The terms add: what each kind takes from gross revenue is counted once, a draw on a co-op envelope under the envelope and not under the promotion that draws it.', 'done', 'model:plan.trade_line'),
-  ('term', NULL, FALSE, 'A term that is none of the kinds the register holds is not taken in.', 'refused', 'audit:terms_vocabulary'),
+  ('term', NULL, TRUE,  'The terms add: what each takes from gross revenue is counted once, a draw on a co-op envelope under the envelope and not under the promotion that draws it.', 'done', 'model:plan.trade_line'),
+  ('term', NULL, FALSE, 'A term that is none of the business''s own named terms is not taken in, nor one on a basis no fact of the library holds.', 'refused', 'audit:terms_vocabulary'),
+  -- promotion and promo group (ambiguity #477, #478)
+  ('promotion', 'promotion', TRUE, 'A promotion is one mechanic at one customer, on a promo group or one product: its cases and its money read by each of them through it.', 'refused', 'audit:promo_event_valid'),
+  ('material', 'promo group', TRUE, 'Every finished product is in exactly one promo group, and a group is of one brand.', 'refused', 'audit:promo_group_every_product_once'),
   -- entity
   ('entity', NULL, FALSE, 'Nothing is consolidated: the companies are read alone and together, with no eliminations.', NULL, NULL)
 ) AS t (dimension, level, does, says, kept, kept_by))

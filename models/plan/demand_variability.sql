@@ -10,7 +10,7 @@ weekly AS (
   FROM history.shipments s JOIN last USING (week_id) JOIN dims.ref_serving_node n USING (ship_to_code) WHERE NOT n.direct GROUP BY ALL
   UNION ALL
   SELECT r.plant_code, s.material_code, s.week_id, SUM(s.cases)
-  FROM history.shipments s JOIN last USING (week_id) JOIN dims.ref_route r ON r.material_code = s.material_code AND r.is_primary GROUP BY ALL
+  FROM history.shipments s JOIN last USING (week_id) JOIN dims.product_source r ON r.material_code = s.material_code GROUP BY ALL
 ),
 filled AS (                                            -- a week with nothing shipped is a zero, not a gap
   SELECT k.node_code, k.material_code, l.week_id, COALESCE(w.cases, 0) AS cases

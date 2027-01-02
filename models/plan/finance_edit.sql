@@ -1,5 +1,5 @@
 /* Finance's figures as typed: one row per figure — a node of the customer structure at account or above × a node of the
-   material structure × a period, a volume, a list price, or the share of gross revenue promotions or terms take, the value, and the demand plan at that node when it was typed. A save
+   material structure × a period, a volume, a list price, a rate the terms or the promotional funding are on, or an amount, the value, and the demand plan at that node when it was typed. A save
    is the figures typed together under one reason; a later row naming a save releases it, and its figures return to the
    source; a later row naming one figure withdraws that figure alone, and the figures beneath it stand again where it
    had written over them. A figure stands when it is typed by a holder of Finance's verb on a known version, for a known reason, at nodes
@@ -31,9 +31,10 @@ SELECT e.edit_id::TEXT AS edit_id, e.save_id::TEXT AS save_id, e.version_id::TEX
             WHEN e.period > v.plan_through AND (COALESCE(json_extract_string(to_json(e), '$.span'), '') = '' OR e.period > COALESCE(v.quarters_through, v.plan_through))
                  THEN 'refused: past the version''s horizon'   -- a period past the months takes a figure only as its quarter's share (span; read through the row, absent until a quarter is saved)
             WHEN e.measure = 'price' THEN 'not carried over: a net price, which is no longer typed'
-            WHEN e.measure NOT IN ('volume', 'list_price', 'promo_rate', 'terms_rate') THEN 'refused: a figure is a volume, a list price, or what promotions or terms take'
-            WHEN e.value IS NULL OR e.value::DOUBLE < 0 OR (e.measure = 'list_price' AND e.value::DOUBLE = 0) OR (e.measure IN ('promo_rate', 'terms_rate') AND e.value::DOUBLE >= 1)
-                 THEN 'refused: a volume of zero or more, a list price above zero, a share from nothing to less than the whole'
+            WHEN e.measure IN ('promo_rate', 'terms_rate') THEN 'not carried over: promotions and terms are typed on their own bases now'
+            WHEN e.measure NOT IN ('volume', 'list_price', 'terms_list_rate', 'funding_case', 'terms_invoice_rate', 'terms_as_amounts', 'funding_amounts') THEN 'refused: a figure is a volume, a list price, or what terms or promotional funding are on their own basis'
+            WHEN e.value IS NULL OR e.value::DOUBLE < 0 OR (e.measure = 'list_price' AND e.value::DOUBLE = 0) OR (e.measure IN ('terms_list_rate', 'terms_invoice_rate') AND e.value::DOUBLE >= 1)
+                 THEN 'refused: a volume of zero or more, a list price above zero, a share from nothing to less than the whole, a figure a case or an amount of zero or more'
             ELSE 'in_force' END AS state
 FROM entered e
 LEFT JOIN released w ON w.named = e.save_id

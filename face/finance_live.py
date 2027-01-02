@@ -28,7 +28,7 @@ from chassis import CONFIG
 from chassis.warehouse import q
 from chassis.working import Copies, History
 
-from calc.finance import DEMAND, NEGLIGIBLE, PER_CASE_KEYS, TAKEN, Grid, aggregate, cost_sql, divided, rules_from
+from calc.finance import DEMAND, NEGLIGIBLE, PER_CASE_KEYS, AMOUNTS, RATES, Grid, aggregate, cost_sql, divided, rules_from
 
 COPIES = Copies()
 _BASE: dict[str, tuple[tuple, Grid]] = {}
@@ -357,7 +357,7 @@ def without(version: str, named: str) -> list[dict]:
     out = []
     for k in sorted(set(now) | set(g.cells)):
         a, b = now.get(k) or {}, g.cells.get(k) or {}
-        if any(not _same(a.get(f), b.get(f)) for f in ("cases", "list_price", *TAKEN.values(), "net_sales")):
+        if any(not _same(a.get(f), b.get(f)) for f in ("cases", "list_price", *RATES, *AMOUNTS, "net_sales")):
             out.append({"account_code": k[1], "material_code": k[2], "period": k[3], "cases_now": a.get("cases"), "cases_after": b.get("cases"),
                         "net_sales_now": a.get("net_sales"), "net_sales_after": b.get("net_sales")})
     return out

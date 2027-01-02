@@ -13,9 +13,9 @@ from pathlib import Path
 from . import calendar as cal
 from .structures import (USEFUL_LIFE, PRODUCT_LIFE, PLANT_LANES, MAKING_BILLS, INPUT_STORAGE, STORAGE_CAPACITY, build_materials, build_bom, build_bills, split_bills, build_routes, INPUT_MATERIALS, CATEGORIES, PRODUCTS, FORMATS,
                          PROMO_GROUPS, ACCOUNTS, PROMOTIONS_MASTER, BASELINE_SOURCE, PROMO_WEEK_START, SHIP_TOS, UNIT_OF, NODES, PLANT_AREAS, LINES, LANES, COST_CENTRES)
-from .history import forecast_snapshots, generate_demand, generate_prices, value_shipments
-from .registers import strategies, key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, profit_definitions, response_guides, agents, the_day, reports, capacity_register, assumptions, assumption_amendments, version_acts, PRIOR_CYCLE, strategic_plan, strategic_growth, version_kinds, step_horizons
-from .plan import business_plan_entries, latest_view_entries, prior_cycle_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
+from .history import forecast_snapshots, generate_demand, generate_prices, paid_as_amounts, value_shipments
+from .registers import declare_bought_in, CONTRACT_ELEMENTS, SUPPLY_CONTRACTS, SUPPLY_CONTRACT_LINES, VARIETIES, STRATEGIC_GROWTH, strategies, key_material_buying, supply_contracts, attribute_holders, supplier_standard, customer_classes, product_classes, cut_order, delegation_limits, cover_held, contract_elements, last_season, currencies, varieties, labels, open_orders, stock_layers, life_bands, lv_id, versions, period_control, roles, verbs, composed_roles, planning_roles, profit_definitions, response_guides, agents, the_day, reports, capacity_register, assumptions, assumption_amendments, version_acts, PRIOR_CYCLE, strategic_plan, strategic_growth, version_kinds, step_horizons
+from .plan import TERMS, term_names, business_plan_entries, latest_view_entries, prior_cycle_entries, promo_events, promo_neighbours, terms_register, reason_codes, submissions, finance_edits, finance_sources
 from .emit import emit_all, dataclass_rows, header_only
 from . import sender
 from . import forecaster
@@ -23,6 +23,8 @@ from . import loads
 from . import costs
 from . import documents
 from calc import actual_copy
+from calc.purchases import period_finder
+from . import season
 
 FIRST_FY, LAST_FY, PLAN_FY = 2024, 2030, 2027   # the latest view rolls 36 periods from the cycle
 LATEST_CLOSED = "2027P04"          # the last closed period: October 2026
@@ -45,6 +47,7 @@ def main() -> None:
     weeks = cal.build(FIRST_FY, LAST_FY)
     history_weeks = [w for w in weeks if w.period <= LATEST_CLOSED]
     materials = build_materials()
+    declare_bought_in(materials, season.asked_a_period())             # the finished goods bought in, each a bought material where it is received (ambiguity #474)
 
     tables = {
         "dim_week": [{**{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in w.__dict__.items()}} for w in weeks],
@@ -90,6 +93,7 @@ def main() -> None:
         "reg_assumption": assumptions(),
         "ref_reason_code": reason_codes(),
         **sender.reference(),
+        "ref_term": term_names(),                                             # the business's own terms, each on one basis (ambiguity #476 (b))
     }
     defs, acts, asg = roles()
     tables["ctl_role_definition"], tables["ctl_role_action"], tables["ctl_role_assignment"] = defs, acts, asg
@@ -100,7 +104,8 @@ def main() -> None:
     prices, terms = generate_prices(materials, rng), terms_register()
     history = {"shipments": shipments, "price_list": prices,
                "forecast_snapshot": forecast_snapshots(shipments, materials, period_order, LATEST_CLOSED, rng)}
-    value_shipments(shipments, prices, terms, weeks, rng)         # history is revenue and units; price is the derived figure
+    value_shipments(shipments, prices, terms, {t[0]: t[2] for t in TERMS}, weeks, rng)         # history is revenue and units; price is the derived figure
+    paid_as_amounts(shipments, PROMO_GROUPS)                       # and what past promotions were paid beside the invoice (ambiguity #479 (d)); draws nothing
     entries = business_plan_entries(materials, shipments, PLAN_FY) + latest_view_entries(PLAN_FY, LATEST_CLOSED) + prior_cycle_entries(PLAN_FY, LATEST_CLOSED)
     events = promo_events(weeks, PLAN_FY, LATEST_CLOSED, materials)       # one calendar, re-issued through its two doors
     doors = sender.through_the_doors(events, {a[0]: PROMOTIONS_MASTER.get(a[0], "PLAN") for a in ACCOUNTS})
@@ -161,6 +166,21 @@ def main() -> None:
     tables.update(costs.standard_inputs(INPUT_MATERIALS))   # each input's price and index; each line's crew
     plan["reg_capex"] = costs.capex_items(PLAN_FY, LATEST_CLOSED, PRIOR_CYCLE["closed_on"])      # the capital plan's items on each version; draws nothing
     plan["reg_purchase_act"] = costs.purchase_acts()                    # the buyer's acts on the purchase plan; draws nothing
+    # each season as its owners pushed it: the crop's allocation, the bills in use outside the campaign, the buying that follows,
+    # and what stands from the season before when a plan opens (ambiguity #470, #471); draws nothing
+    of = period_finder(periods)
+    closes = {p["period"]: p["period_end"] for p in periods}
+    plans = [v for v in tables["ctl_version"] if v["version_kind"] != "actual" and v["from_period"]]
+    yields = {c[0]: (c[3], float(c[10])) for c in SUPPLY_CONTRACTS if c[4] == "seasonal"}
+    seasons = season.rows(
+        sorted(plans, key=lambda v: (v["from_period"], v["version_id"])), periods, weeks, materials,
+        [{"plant_code": pl, "input_code": yields[c][0], "variety": v, "quantity": a * yields[c][1]} for c, _, _, a, v, _, pl in CONTRACT_ELEMENTS],
+        {v[0]: v[3] for v in VARIETIES}, {r[0]: r[4] for r in INPUT_MATERIALS}, tables["ref_bill"], tables["ref_bom"], MAKING_BILLS, STRATEGIC_GROWTH,
+        tables["ref_key_material_buying"], {(next(c[3] for c in SUPPLY_CONTRACTS if c[0] == l[0]), l[1]): (l[0], float(l[2])) for l in SUPPLY_CONTRACT_LINES if l[2] != ""},
+        season.on_order(plans, tables["ref_open_order"], closes, of))
+    plan["reg_allocation"], plan["reg_bill_in_use"] = seasons["reg_allocation"], seasons["reg_bill_in_use"]
+    plan["reg_purchase_act"] += [{**r, "copied_from": ""} if "copied_from" in plan["reg_purchase_act"][0] else r for r in seasons["reg_purchase_act"]]
+    tables["ref_opening_stock"] = seasons["ref_opening_stock"]
     plan["reg_unit_cost_act"] = costs.unit_cost_acts()                  # a component typed over its drivers; draws nothing
     plan["reg_cost_pool_rule"] = costs.pool_rules()                     # the map onto the cost pools, as set up; draws nothing
     plan["reg_profit_definition"] = profit_definitions()                # the definitions of profit and the one steered by (ambiguity #425)
@@ -169,6 +189,7 @@ def main() -> None:
     plan.update(agents())                                               # the agents, and what an agent may do on each act (ambiguity #426)
     plan["reg_the_day"] = the_day()                                     # the day it is in the world, never the machine's (ambiguity #451 (a))
     history["cost_actual"] += costs.capex_actuals(shipments, tables["ref_route"], periods, LATEST_CLOSED, plan["reg_capex"])   # draws nothing
+    history["cost_actual"] += costs.bought_in_actuals(shipments, materials, periods, LATEST_CLOSED)   # the finished goods bought in, at what they cost; draws nothing
     history["cost_actual"] += costs.material_actuals(shipments, tables["ref_route"], primary_lines(tables), INPUT_MATERIALS, periods, LATEST_CLOSED, args.seed)   # a stream of its own
     # each plan's own actuals (ambiguity #417 (xiv)): the actuals for its actual periods, copied into it as of its naming, at
     # the grain they are held — what naming writes for a plan named in the face, written here for the plans named before; draws nothing
@@ -207,10 +228,6 @@ def main() -> None:
     header_only(Path(args.out) / "plan" / "reg_supersession.csv", ["act_id", "link_id", "action", "version_id", "kind", "from_material", "to_material", "share",
                                                                    "uplift_pct", "uplift_reason", "switch", "switch_week", "end_week", "accounts", "reason",
                                                                    "entered_by", "entered_at"])
-    # the bills in use a purchasing plan's snapshot carries (ambiguity #289, #293): none until one is sent; and the bills a plan
-    # arrives holding — the business plan's expected in its year (#367): the storyline's to supply, and it supplies none
-    header_only(Path(args.out) / "plan" / "reg_bill_in_use.csv", ["act_id", "version_id", "material_code", "plant_code", "from_period", "to_period", "bill_code",
-                                                                  "reason", "entered_by", "entered_at"])
     # the workflow of the plan (ambiguity #377 (b), (f)): the acts on a fact — a push, so far — and the closing and reopening
     # of a review; none yet. And freight typed by logistics against the transfers standing in the main plan (#377 (c))
     header_only(Path(args.out) / "plan" / "reg_fact_act.csv", ["act_id", "version_id", "fact", "place", "act", "reason", "entered_by", "entered_at", "by_agent", "process"])
@@ -221,9 +238,6 @@ def main() -> None:
     header_only(Path(args.out) / "plan" / "reg_cut.csv", ["act_id", "act", "version_id", "moment", "note", "reason", "cut_no", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_transfer_freight.csv", ["act_id", "version_id", "input_code", "from_plant", "to_plant", "period", "amount",
                                                                        "entered_by", "entered_at"])
-    # the allocation of supply standing in an IBP plan, pushed from a purchasing plan (ambiguity #302 (e)): none until one is
-    header_only(Path(args.out) / "plan" / "reg_allocation.csv", ["act_id", "version_id", "input_code", "plant_code", "period", "use_kind", "use", "quantity",
-                                                                 "cases", "entered_by", "entered_at"])
     # the planned requirement standing in an IBP plan, pushed whole from a purchasing plan a plant at a time (ambiguity #387 (f)):
     # none until one is; until then the main plan reads the calculation
     header_only(Path(args.out) / "plan" / "reg_planned_requirement.csv", ["act_id", "version_id", "input_code", "plant_code", "period", "quantity", "calculated",

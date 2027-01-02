@@ -143,7 +143,7 @@ def promo_events(weeks: list[Week], plan_fy: int, latest_closed: str, materials:
     v = lv_id(latest_closed)
     mat = {m.material_code: m for m in materials}
     def avg_list(group: str) -> float:
-        ms = [mat[c] for c in PROMO_GROUPS[group][1]]
+        ms = [mat[c] for c in (PROMO_GROUPS[group][1] if group in PROMO_GROUPS else [group])]      # a promotion is on a group or on one product
         return sum(list_base(m) for m in ms) / len(ms)
     period_start = {p["period"]: p["period_start"] for p in periods(weeks)}
     plan = [  # (account, promo group, period, offset days into the period, length days, mechanic, uplift, tpr % of list, catalogue)
@@ -162,8 +162,8 @@ def promo_events(weeks: list[Week], plan_fy: int, latest_closed: str, materials:
         ("WES", "PG_ROSSO_JARS", f"{plan_fy}P09", 16, 7, "multi_buy",  0.50, 0.15, False),
         ("CAR", "PG_ROSSO_JARS", f"{plan_fy + 1}P01", 9, 14, "price_cut", 0.55, 0.18, True),
     ]
-    beyond_price = [  # the other families: (account, promo group, period, offset, days, mechanic, uplift, dip, tpr % of list, funding)
-        ("WES", "PG_FRUITSAL_825", f"{plan_fy}P06", 9, 14, "clearance",      0.40, 0.00, 0.30, {}),
+    beyond_price = [  # the other families: (account, promo group or product, period, offset, days, mechanic, uplift, dip, tpr % of list, funding)
+        ("WES", "FRUIT_SAL-CAN_825", f"{plan_fy}P06", 9, 14, "clearance",      0.40, 0.00, 0.30, {}),
         ("CAR", "PG_VALLEY_825",   f"{plan_fy}P06", 16, 14, "seasonal_event", 0.35, 0.10, 0.00, {"fixed_fee": 10000.0, "_fee_code": "GEF"}),
         ("WES", "PG_BEANS_SPAG",   f"{plan_fy}P08", 9, 14, "gondola_end",    0.30, 0.05, 0.00, {"fixed_fee": 12000.0, "_fee_code": "GEF"}),
         ("CAR", "PG_REDGUM",       f"{plan_fy}P09", 23, 14, "gondola_end",   0.30, 0.05, 0.00, {"envelope_drawdown": 10000.0}),
@@ -200,35 +200,46 @@ def promo_neighbours(events: list[dict]) -> list[dict]:
              "note": "half price on the 410 g cans takes family-size shoppers from the 825 g cans"}]
 
 
+# the business's own terms (ambiguity #476 (b)): each named once, with its basis — which of the terms' facts it is an instance of —
+# and what else the business says of it. Flow position, conditionality and settlement timing are independent; the band is presentation
+TERMS = [  # (term, name, basis, flow position, conditionality, settlement timing, band)
+    ("standing_discount",   "Standing discount",   "pct_of_list",    "on_invoice",  "unconditional", "in_period",    "on_invoice"),
+    ("retro_rebate",        "Retro rebate",        "pct_of_invoice", "off_invoice", "unconditional", "quarterly",    "volume_terms"),
+    ("volume_rebate",       "Volume rebate",       "pct_of_invoice", "off_invoice", "volume",        "annual_retro", "volume_terms"),
+    ("warehouse_allowance", "Warehouse allowance", "pct_of_invoice", "off_invoice", "unconditional", "in_period",    "service"),
+    ("settlement_discount", "Settlement discount", "pct_of_invoice", "off_invoice", "payment",       "in_period",    "payment"),
+    ("coop_envelope",       "Co-op envelope",      "lump_sum",       "off_invoice", "event",         "annual_retro", "promotion"),
+]
+
+
+def term_names() -> list[dict]:
+    return [{"term": t, "term_name": n, "driver_basis": b, "flow_position": f, "conditionality": c, "settlement_timing": s, "band": d, "ord": i}
+            for i, (t, n, b, f, c, s, d) in enumerate(TERMS, start=1)]
+
+
 def terms_register() -> list[dict]:
-    """Trading terms by account: each instrument with the attributes that decide its formula and where it lands.
-    Flow position, driver basis, conditionality and settlement timing are independent; the band is presentation."""
-    def t(acct, code, kind, basis, rate, flow, cond, timing, note=""):
-        return {"account_code": acct, "instrument_code": f"{acct}-{code}", "instrument_kind": kind, "driver_basis": basis, "rate": rate,
-                "flow_position": flow, "conditionality": cond, "settlement_timing": timing, "scope_material": "ALL",
-                "valid_from": "2026-06-29", "valid_to": "", "note": note}
+    """What is agreed with each account: a rate or an amount on one of the business's named terms, from a date. The term says its
+    basis and where it lands; the row says who, how much and when."""
+    def t(acct, code, term, rate, note="", valid_to=""):
+        return {"account_code": acct, "instrument_code": f"{acct}-{code}", "term": term, "rate": rate, "scope_material": "ALL",
+                "valid_from": "2026-06-29", "valid_to": valid_to, "note": note}
     rows = []
     for acct, *_ in ACCOUNTS:
         if acct in ("WES", "CAR"):
-            rows += [t(acct, "RR", "retro_rebate", "pct_of_invoice", 0.025, "off_invoice", "unconditional", "quarterly"),
-                     t(acct, "VR", "volume_rebate", "pct_of_invoice", 0.015, "off_invoice", "volume", "annual_retro", "accrual rate; tier reached is a true-up"),
-                     t(acct, "WA", "warehouse_allowance", "pct_of_invoice", 0.010, "off_invoice", "unconditional", "in_period")]
+            rows += [t(acct, "RR", "retro_rebate", 0.025), t(acct, "VR", "volume_rebate", 0.015, "accrual rate; tier reached is a true-up"),
+                     t(acct, "WA", "warehouse_allowance", 0.010)]
             # the annual co-op envelope: an amount committed for the year, spent by the events that draw on it — the money
             # is counted once, at the event; the agreement reads committed, drawn and remaining
-            rows.append({**t(acct, "COOP", "coop_envelope", "lump_sum", 120000.0 if acct == "WES" else 90000.0, "off_invoice", "event", "annual_retro",
-                             "annual co-op envelope; drawn by events, counted at the event"), "valid_to": "2027-06-27"})
+            rows.append(t(acct, "COOP", "coop_envelope", 120000.0 if acct == "WES" else 90000.0,
+                          "annual co-op envelope; drawn by events, counted at the event", "2027-06-27"))
         elif acct == "MER":
-            rows += [t(acct, "SD", "standing_discount", "pct_of_list", 0.030, "on_invoice", "unconditional", "in_period"),
-                     t(acct, "RR", "retro_rebate", "pct_of_invoice", 0.010, "off_invoice", "unconditional", "quarterly"),
-                     t(acct, "ST", "settlement_discount", "pct_of_invoice", 0.015, "off_invoice", "payment", "in_period")]
+            rows += [t(acct, "SD", "standing_discount", 0.030), t(acct, "RR", "retro_rebate", 0.010), t(acct, "ST", "settlement_discount", 0.015)]
         elif acct == "CRS":
-            rows += [t(acct, "SD", "standing_discount", "pct_of_list", 0.020, "on_invoice", "unconditional", "in_period")]
+            rows.append(t(acct, "SD", "standing_discount", 0.020))
         elif acct == "HLM":                              # the distributor's margin, on the invoice, and a small rebate for the range it carries
-            rows += [t(acct, "SD", "standing_discount", "pct_of_list", 0.050, "on_invoice", "unconditional", "in_period"),
-                     t(acct, "RR", "retro_rebate", "pct_of_invoice", 0.010, "off_invoice", "unconditional", "quarterly")]
+            rows += [t(acct, "SD", "standing_discount", 0.050), t(acct, "RR", "retro_rebate", 0.010)]
         elif acct == "BRD":
-            rows += [t(acct, "SD", "standing_discount", "pct_of_list", 0.040, "on_invoice", "unconditional", "in_period"),
-                     t(acct, "RR", "retro_rebate", "pct_of_invoice", 0.010, "off_invoice", "unconditional", "quarterly")]
+            rows += [t(acct, "SD", "standing_discount", 0.040), t(acct, "RR", "retro_rebate", 0.010)]
         # ALD: contract price, no instruments; EXPJ: FOB price, no instruments
     return rows
 
@@ -295,7 +306,7 @@ def finance_sources() -> list[dict]:
 
 def finance_edits(shipments: list[dict], materials: list[Material], plan_fy: int, latest_closed: str) -> list[dict]:
     """Finance's figures on the latest view. Built: Export, and the three Bradfield cans, for the year's open periods at the
-    grain — last year's same period, cases +4% and the list price +3% with promotions and terms at last year's share of it. Fed: one figure typed at Merritt × pear cups ×
+    grain — last year's same period, cases +4% and the list price +3%, with last year's promotional funding a case and the terms on invoiced value at last year's share. Fed: one figure typed at Merritt × pear cups ×
     P08 on 2 Nov, when the demand plan had nothing there; the listing entry of 3 Nov has since moved the source, so the
     figure is marked. A built figure is kept at the standard material: a variant's history (a bonus pack, a private
     label) is folded into the material it rolls to, since a figure there spans its variants. Each figure is typed at the
@@ -327,12 +338,12 @@ def finance_edits(shipments: list[dict], materials: list[Material], plan_fy: int
         on = "2026-11-04T09:30:00" if acct == BUILT_ACCOUNT else "2026-11-04T11:00:00"
         note = "Export built from last year's shipments, +4% cases, +3% price" if acct == BUILT_ACCOUNT else "Tender volume at last year's run-rate +4%, price +3%"
         add(save, acct, mat, f"{plan_fy}P{p:02d}", "volume", float(round(cases * 1.04 / 10) * 10), None, "BUILD", on, note)
-        # the list price and what promotions and terms take of it, in place of a net price (ambiguity #462 (n)): last year's, the
-        # terms what is left once the promotions are out, returns within them — so net revenue is last year's a case, +3%
+        # the list price and what comes off it, each on its own basis (ambiguity #462 (n), #476 (g)): last year's funding a case, +3%, and
+        # the rest as a share of what is then invoiced, returns within it — so net revenue is last year's a case, +3%
         per, listed = f"{plan_fy}P{p:02d}", round(gs / cases * 1.03, 2)
-        taken = round(1 - round(ns / cases * 1.03, 2) / listed, 10)        # all that stands between the list price and the net
-        share = max(min(round(promo / gs, 6), taken), 0.0)
+        net = round(ns / cases * 1.03, 2)
+        funding = round(max(min(promo / cases * 1.03, listed - net), 0.0), 4)
         add(save, acct, mat, per, "list_price", listed, None, "BUILD", on, note)
-        add(save, acct, mat, per, "promo_rate", share, None, "BUILD", on, note)
-        add(save, acct, mat, per, "terms_rate", round(max(taken - share, 0.0), 10), None, "BUILD", on, note)
+        add(save, acct, mat, per, "funding_case", funding, None, "BUILD", on, note)
+        add(save, acct, mat, per, "terms_invoice_rate", round(max(1 - net / (listed - funding), 0.0), 10), None, "BUILD", on, note)
     return rows

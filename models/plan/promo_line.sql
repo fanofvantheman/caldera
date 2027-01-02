@@ -20,7 +20,7 @@ own AS (
          CASE x.effect_type WHEN 'primary' THEN b.cases * t.uplift_pct * t.in_window ELSE -b.cases * t.dip_pct * t.in_dip END AS cases,
          t.in_window, t.in_dip
   FROM touch t
-  JOIN dims.ref_promo_group g ON g.promo_group_code = t.promo_group_code
+  JOIN dims.promo_scope g ON g.scope_code = t.promo_group_code
   JOIN plan.layer1_lines b ON b.version_id = t.version_id AND b.material_code = g.material_code AND b.account_code = t.account_code AND b.week_id = t.week_id
   CROSS JOIN (SELECT 'primary' AS effect_type UNION ALL SELECT 'timing_shift') x
   WHERE (x.effect_type = 'primary' AND t.in_window > 0) OR (x.effect_type = 'timing_shift' AND t.in_dip > 0)

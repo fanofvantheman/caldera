@@ -1006,7 +1006,7 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 {% if fin.can_add %}<form method="post" action="{{ url_for('plan.finance_start') }}" class="form-row">{% for k, val in fin.post_keep.items() %}<input type="hidden" name="{{ k }}" value="{{ val }}">{% endfor %}<b class="small">Start a material at {{ fin.customer_label }}</b>
 <label class="small">material <select name="add_material"><option value="">—</option>{% for a in fin.add_materials %}<option value="{{ a.code }}">{{ a.code }} · {{ a.label }}</option>{% endfor %}</select></label>
 <label class="small">period <select name="add_period">{% for p in fin.open_in_fy %}<option>{{ p }}</option>{% endfor %}</select></label>
-<label class="small">cases <input name="add_volume" inputmode="decimal" size="8"></label><label class="small">list price a case <input name="add_list_price" inputmode="decimal" size="8"></label><label class="small">promotions, % of gross <input name="add_promo_rate" inputmode="decimal" size="6" value="0"></label><label class="small">terms, % of gross <input name="add_terms_rate" inputmode="decimal" size="6"></label><button class="act">Add to the grid</button></form>{% endif %}
+<label class="small">cases <input name="add_volume" inputmode="decimal" size="8"></label><label class="small">list price a case <input name="add_list_price" inputmode="decimal" size="8"></label><label class="small">terms on list price, % <input name="add_terms_list_rate" inputmode="decimal" size="6" value="0"></label><label class="small">funding a case <input name="add_funding_case" inputmode="decimal" size="6" value="0"></label><label class="small">terms on invoiced value, % <input name="add_terms_invoice_rate" inputmode="decimal" size="6" value="0"></label><button class="act">Add to the grid</button></form>{% endif %}
 {% elif not fin.may %}<p class="hint">Finance's figures are typed by {{ fin.holders|join(', ') or 'nobody yet' }}.</p>{% elif not fin.open %}<p class="hint">{{ version|plan }} is {{ fin.status }} — nothing is typed on it.</p>{% endif %}
 </div>
 {% if last and last.act and last.act.startswith('finance') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
@@ -1014,13 +1014,18 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 {% if fin.pools %}<h2>By pool<span class="count">FY{{ fy }} · {{ version|plan }} against the standard set on {{ fin.pools.set_on or 'the business plan' }} · at each plant</span></h2>
 <table><thead><tr><th>{{ dim('site', 'plant') }}</th><th>Variable pool</th><th class="n">Planned a case</th><th class="n">Standard a case</th><th class="n">Against</th></tr></thead><tbody>
 {% for r in fin.pools.variable %}<tr><td>{{ r.plant_name }}</td><td>{{ r.pool_name }}</td><td class="n">{{ '%.4f'|format(r.planned) if r.planned is not none else '' }}</td><td class="n">{{ '%.4f'|format(r.standard) if r.standard is not none else '' }}</td><td class="n">{{ r.vs }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No standard here for FY{{ fy }}.</td></tr>{% endfor %}</tbody></table>
-<table><thead><tr><th>{{ dim('site', 'plant') }}</th><th>Fixed pool</th><th class="n">Incurred</th><th class="n">Business plan</th><th class="n">Spending</th><th class="n">Absorbed at the rate</th><th class="n">Volume</th></tr></thead><tbody>
-{% for r in fin.pools.fixed %}<tr class="{{ 'total' if r.total }}"><td>{{ r.plant_name }}</td><td>{{ r.pool_name }}</td><td class="n">{{ r.incurred|aud }}</td><td class="n">{{ r.budget|aud }}</td><td class="n">{{ r.spending_s }}</td><td class="n">{{ r.absorbed|aud }}</td><td class="n">{{ r.volume_s }}</td></tr>{% else %}<tr><td colspan="7" class="muted">The fixed rate is not held from a business plan here.</td></tr>{% endfor %}</tbody></table>
-<p class="hint">Fixed overhead is a plant's money, not a case's: <b>spending</b> is this plan's pool cost less the business plan's in the same periods; <b>volume</b> is the business plan's pool cost less what the standard rate absorbs on this plan's cases. They add to the fixed overhead not absorbed on <a href="{{ url_for('plan.standard') }}">Standard by plant</a>. Over the plan periods of FY{{ fy }}; every plant, whatever the material shown.</p>{% endif %}
+<table><thead><tr><th>{{ dim('site', 'plant') }}</th><th>Fixed pool</th><th class="n">Incurred</th><th class="n">Business plan</th><th class="n">Spending</th><th class="n">Absorbed at the rate</th><th class="n">As budgeted</th><th class="n">Volume</th></tr></thead><tbody>
+{% for r in fin.pools.fixed %}<tr class="{{ 'total' if r.total }}"><td>{{ r.plant_name }}</td><td>{{ r.pool_name }}</td><td class="n">{{ r.incurred|aud }}</td><td class="n">{{ r.budget|aud }}</td><td class="n">{{ r.spending_s }}</td><td class="n">{{ r.absorbed|aud }}</td><td class="n">{{ r.as_budgeted|aud }}</td><td class="n">{{ r.volume_s }}</td></tr>{% else %}<tr><td colspan="8" class="muted">The fixed rate is not held from a business plan here.</td></tr>{% endfor %}</tbody></table>
+<p class="hint">Fixed overhead is a plant's money, not a case's: <b>spending</b> is this plan's pool cost less the business plan's in the same periods; <b>as budgeted</b> is the business plan's pool cost less what the rate absorbs on the cases it makes itself — its own season, nil over a whole year and no variance; <b>volume</b> is the rate × the cases the business plan makes in the same periods and this plan does not. They add to the fixed overhead not absorbed on <a href="{{ url_for('plan.standard') }}">Standard by plant</a>. Over the plan periods of FY{{ fy }}; every plant, whatever the material shown.</p>{% endif %}
 {% if fin.recon %}<h2>At standard, each variance, as reported<span class="count">FY{{ fy }} · {{ version|plan }} · by plant — actual periods from the ledger, plan periods from the plan</span></h2>
-{% for pl in fin.recon.plants %}<div class="finwrap"><table class="fin recon"><thead><tr><th>{{ pl.plant_name }}</th>{% for p in fin.recon.periods %}<th class="n {{ 'actual' if p.actual }}">{{ p.label }}{% if p.actual %}<div class="small muted">actual</div>{% endif %}</th>{% endfor %}<th class="n tot">FY{{ fy }}</th></tr></thead><tbody>
-{% for l in pl.lines %}<tr class="{{ 'total' if l.total }}"><td class="small{{ '' if l.total else ' muted' }}">{{ l.label }}</td>{% for x in l.cells %}<td class="n small {{ x.cls }}">{{ x.show }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% endfor %}
-<p class="hint">Reported cost of goods = cases × the standard + the variances recognised in the period. <b>Plan periods</b>: cases made are cases sold, so every variance is recognised in the period it arises and none is retained in stock; material price variance is carried through the stock's weighted average and recognised as the stock is consumed. Fixed overhead's spending and volume are the plant's (as on Against standard); a year with no standard reads the planned cost and the fixed overhead not absorbed, unsplit. <b>Actual periods</b>: the ledger read through the cost pools — the standard absorbed on the cases made, each variance whole by component, fixed split into spending and volume — so <i>as reported</i> is the ledger's cost to the dollar. A dash: nothing to split. Positive is adverse. Finished goods and work in progress at a weighted average, with variances held in stock, wait on production being valued.</p>{% endif %}
+<form class="toolbar" method="get">{% for k, v in fin.recon.keep.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% for f in fin.recon.filters %}<label>{{ f.label }}<select name="f_{{ f.key }}" onchange="this.form.submit()"><option value="">all</option>{% for v in f.options %}<option value="{{ v }}" {{ 'selected' if f.on == v }}>{{ v }}</option>{% endfor %}</select></label>{% endfor %}</form>
+<div class="finwrap"><table class="fin recon"><thead><tr><th>{{ dim('site', 'plant') }}</th><th>Line</th>{% for p in fin.recon.periods %}<th class="n {{ 'actual' if p.actual }}">{{ p.label }}{% if p.actual %}<div class="small muted">actual</div>{% endif %}</th>{% endfor %}<th class="n tot">FY{{ fy }}</th></tr></thead><tbody>
+{% for l in fin.recon.rows %}<tr class="{{ 'total' if l.total }}"><td class="small">{{ l.plant_name }}</td><td class="small{{ '' if l.total else ' muted' }}">{{ l.label }}</td>{% for x in l.cells %}<td class="n small {{ x.cls }}">{{ x.show }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+<p class="hint">Reported cost of goods = cases sold × the standard + the variances recognised in the period. <b>Plan periods</b>: a variance of making — material, labour, variable overhead — rides in the finished stock and is recognised when the case is sold. Fixed overhead not absorbed is the period's own, in three parts: <b>as budgeted</b>, the business plan's own season — it makes more in some periods than others — which is nil over the year and is no variance; <b>spending</b>, this plan's fixed cost less the business plan's; <b>volume</b>, the rate × the cases the business plan makes in the period and this plan does not, so a shift of timing is a variance that reverses. Volume where it is adverse is <b>idle capacity</b>. A year with no standard reads each case at its average cost whole, and its fixed overhead not absorbed unsplit; so does a good bought in, in every year. <b>Actual periods</b>: the ledger read through the cost pools, each variance whole in the period it arose, fixed split into spending and volume — so <i>as reported</i> is the ledger's cost to the dollar. The two meet at the first plan period, where the stock opens at the standard with nothing retained. A dash: nothing to split. Positive is adverse.</p>
+{% if fin.recon.stock %}<h2>What the finished stock retains<span class="count">each variance of making: what arose on the cases made, what the cases sold released, what is still in stock at the close</span></h2>
+<div class="finwrap"><table class="fin recon"><thead><tr><th>{{ dim('site', 'plant') }}</th><th>Line</th><th>Movement</th>{% for p in fin.recon.periods %}<th class="n">{{ p.label }}</th>{% endfor %}</tr></thead><tbody>
+{% for l in fin.recon.stock %}<tr class="{{ 'total' if l.total }}"><td class="small">{{ l.plant_name }}</td><td class="small">{{ l.label }}</td><td class="small muted">{{ l.what }}</td>{% for x in l.cells %}<td class="n small">{{ x }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+<p class="hint">The stock is each plant's own, wherever its cases lie, at the weighted average of what they cost to make: cases at the standard, and the variances retained beside. Cases made at the planned unit cost of the period they are made in.</p>{% endif %}{% endif %}
 {{ fin_typed(fin) }}{{ fin_toast(fin) }}
 <h2>Saves<span class="count">{{ version|plan }} · each save is one reason; withdrawing it returns its figures to the demand plan — or withdraw one figure from the list above · <a href="{{ url_for('plan.change_history', version=version, record="Finance's plan") }}">change history</a></span></h2>
 <table><thead><tr><th>Save</th><th>When</th><th>By</th><th>Reason</th><th>{{ dim('customer', plural=True) }}</th><th>{{ dim('period', 'period', plural=True) }}</th><th class="n">Figures</th><th class="n">Held</th><th class="n">◆ moved</th><th>Note</th><th></th></tr></thead><tbody>
@@ -1054,9 +1059,12 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 """
 # the financial forecast's tabs, one per measure of the register — each a view of the same working copy, showing the
 # measure with the lines it is calculated from above it where that makes it readable (caldera ambiguity #20 f)
-# what makes net revenue is listed apart, each with its share of gross revenue beside it, and no net price (ambiguity #462 (e))
-FIN_TABS = {"volume": ["volume"], "list_price": ["list_price", "gross"], "promo_rate": ["promo_rate", "promotions"], "terms_rate": ["terms_rate", "terms"],
-            "revenue": ["gross", "promo_rate", "promotions", "terms_rate", "terms", "returns_claims", "undivided", "revenue"],
+# what makes net revenue is listed apart, each fact on its own basis — a rate with its money beside it, an amount as the dollars — and no net price (ambiguity #462 (e), #476 (g))
+FIN_TABS = {"volume": ["volume"], "list_price": ["list_price", "gross"], "terms_list_rate": ["terms_list_rate", "terms_on_list"],
+            "funding_case": ["funding_case", "funding_per_case", "invoiced"], "terms_invoice_rate": ["invoiced", "terms_invoice_rate", "terms_on_invoice"],
+            "terms_as_amounts": ["terms_as_amounts"], "funding_amounts": ["funding_amounts"],
+            "revenue": ["gross", "terms_list_rate", "terms_on_list", "funding_case", "funding_per_case", "invoiced", "terms_invoice_rate", "terms_on_invoice",
+                        "terms_as_amounts", "funding_amounts", "returns_claims", "undivided", "revenue"],
             # the cost of a case, then the money it makes (DEC-20261116-01): the standard, the variance, then the cost — each
             # opening to its four components (DEC-20261119-04; caldera ambiguity #94)
             "unit_cost": ["std_cost", "std_material", "std_labour", "std_variable", "std_fixed", "vs_total", "vs_material", "vs_labour", "vs_var_oh", "vs_fixed_oh",
@@ -1190,13 +1198,13 @@ def _against_pools(version: str, in_fy: list[dict], fm: str) -> dict:
                 from plan.planned_unit_cost_pool u join c using (material_code, period) join dims.dim_period p on p.period = u.period
                 join plan.standard_cost_pool s on s.material_code = u.material_code and s.plant_code = u.plant_code and s.fiscal_year = p.fiscal_year and s.pool_code = u.pool_code
                 where u.version_id = ? and u.component = 'variable_overhead' group by all order by 1, 2""", version, *plan, version)
-    fixed = q(f"""select plant_code, pool_code, any_value(set_on) set_on, sum(incurred) incurred, sum(budget_incurred) budget, sum(spending) spending, sum(absorbed) absorbed, sum(volume) volume
+    fixed = q(f"""select plant_code, pool_code, any_value(set_on) set_on, sum(incurred) incurred, sum(budget_incurred) budget, sum(as_budgeted) as_budgeted, sum(spending) spending, sum(absorbed) absorbed, sum(volume) volume
                   from plan.fixed_variance where version_id = ? and period in ({ph}) group by all order by 1, 2""", version, *plan)
     out_f = []
     for plant in sorted({r["plant_code"] for r in fixed}):
         rs = [r for r in fixed if r["plant_code"] == plant]
         out_f += [{**r, "plant_name": plants.get(plant, plant), "pool_name": names.get(r["pool_code"], r["pool_code"]), "spending_s": fam(r["spending"]), "volume_s": fam(r["volume"])} for r in rs]
-        tot = {k: sum(r[k] or 0 for r in rs) for k in ("incurred", "budget", "spending", "absorbed", "volume")}
+        tot = {k: sum(r[k] or 0 for r in rs) for k in ("incurred", "budget", "as_budgeted", "spending", "absorbed", "volume")}
         out_f.append({**tot, "plant_name": plants.get(plant, plant), "pool_name": "Fixed overhead", "total": True, "spending_s": fam(tot["spending"]), "volume_s": fam(tot["volume"])})
     return {"set_on": next((r["set_on"] for r in fixed), None),
             "variable": [{**r, "plant_name": plants.get(r["plant_code"], r["plant_code"]), "pool_name": names.get(r["pool_code"], r["pool_code"]),
@@ -1204,11 +1212,12 @@ def _against_pools(version: str, in_fy: list[dict], fm: str) -> dict:
             "fixed": out_f}
 
 
-RECON_LINES = [("at_standard", "At standard", False), ("mat_bill", "Material bill", False), ("mat_price", "Material price", False), ("mat_usage", "Material usage", False),
+RECON_LINES = [("cases", "Cases sold", False), ("cases_made", "Cases made", False), ("at_standard", "At standard", False), ("mat_bill", "Material bill", False), ("mat_price", "Material price", False), ("mat_usage", "Material usage", False),
                ("material_whole", "Material, whole", False), ("lab_bill", "Labour bill", False), ("lab_mix", "Labour mix", False),
                ("lab_rate", "Labour rate", False), ("lab_eff", "Labour efficiency", False),
-               ("labour_whole", "Labour, whole", False), ("var_oh", "Variable overhead", False), ("fixed_case", "Fixed overhead, a case", False),
-               ("fixed_spending", "Fixed spending", False), ("fixed_volume", "Fixed volume", False), ("not_absorbed", "Fixed not absorbed, unsplit", False),
+               ("labour_whole", "Labour, whole", False), ("var_oh", "Variable overhead", False), ("standard_moved", "Held over from another standard", False), ("fixed_case", "Fixed overhead, a case", False),
+               ("fixed_as_budgeted", "Fixed not absorbed, as budgeted", False),
+               ("fixed_spending", "Fixed spending", False), ("fixed_volume", "Fixed volume", False), ("idle", "of which idle capacity", False), ("not_absorbed", "Fixed not absorbed, unsplit", False),
                ("no_standard", "Cases with no standard, at cost", False), ("as_reported", "As reported", True)]
 
 
@@ -1223,27 +1232,40 @@ def _reconciliation(version: str, in_fy: list[dict], fy: int) -> dict | None:
     names = {r["node_code"]: r["node_name"] for r in q("select node_code, node_name from dims.dim_node")}
     def show(x):
         return "—" if x is None else (f"{x / 1e6:,.2f}M" if abs(x) >= 1e6 else f"{_z(x, 1e3) / 1e3 + 0.0:,.1f}k")
-    out = []
+    plain = ("at_standard", "as_reported", "no_standard", "cases", "cases_made", "fixed_as_budgeted")      # not a variance: never marked adverse
+    lines = []
     for plant in sorted({r["plant_code"] for r in rows}):
         by = {r["period"]: r for r in rows if r["plant_code"] == plant}
-        lines = []
         for key, label, total in RECON_LINES:
             vals = [by.get(p["period"], {}).get(key) for p in periods]
             if all(v is None for v in vals):
                 continue
             year = sum(v for v in vals if v is not None)
-            cells = [{"show": show(v), "cls": ("actual " if p["actual"] else "") + ("adverse" if (v or 0) > 0.5 and key not in ("at_standard", "as_reported", "no_standard") else "")}
+            cells = [{"show": show(v), "cls": ("actual " if p["actual"] else "") + ("adverse" if (v or 0) > 0.5 and key not in plain else "")}
                      for v, p in zip(vals, periods)] + [{"show": show(year), "cls": "tot"}]
-            lines.append({"label": label, "total": total, "cells": cells})
-        out.append({"plant_name": names.get(plant, plant), "lines": lines})
-    return {"plants": out, "periods": periods}
+            lines.append({"plant_name": names.get(plant, plant), "label": label, "total": total, "cells": cells})
+    kept = q(f"""select plant_code, line, period, sum(arose) arose, sum(released) released, sum(retained) retained from plan.finished_stock_line
+                 where version_id = ? and period in ({ph}) group by all""", version, *[p["period"] for p in periods])
+    said, stock = {k: label for k, label, _ in RECON_LINES}, []
+    for plant in sorted({r["plant_code"] for r in kept}):
+        for key in [k for k in said if any(r["line"] == k and r["plant_code"] == plant for r in kept)]:
+            by = {r["period"]: r for r in kept if r["plant_code"] == plant and r["line"] == key}
+            stock += [{"plant_name": names.get(plant, plant), "label": said[key], "what": what, "total": m == "retained",
+                       "cells": [show((by.get(p["period"]) or {}).get(m)) for p in periods]}
+                      for m, what in (("arose", "arose"), ("released", "released"), ("retained", "retained at the close"))]
+    chosen = one_table.pick(lines, [("plant_name", _words.dim("site", "plant")), ("label", "Line")], request.args)
+    on = {f["key"]: f["on"] for f in chosen["filters"]}
+    return {"rows": chosen["rows"], "filters": chosen["filters"], "keep": _page_args(request.args), "periods": periods,
+            "stock": [x for x in stock if (not on["plant_name"] or x["plant_name"] == on["plant_name"]) and (not on["label"] or x["label"] == on["label"])]}
 
 
 def _invoiced(r: dict) -> dict:
     """An actual period's cell: the cases shipped and what was invoiced, gross and net — what lies between them is held whole
-    (`undivided`), never by promotion and term (ambiguity #462 (l))."""
-    gross, net = r["gross_sales"], r["net_sales"]
-    return {"source": "actual", "cases": r["cases"], "gross_sales": gross, "net_sales": net,
+    (`undivided`), never by promotion and term (ambiguity #462 (l)) — and what was paid beside the invoice, each as its own amount
+    (#479 (d)); empty where the source gives none, and net revenue is then the invoiced one."""
+    gross, net = r["gross_sales"], r["invoiced_net"]
+    return {"source": "actual", "cases": r["cases"], "gross_sales": gross, "net_sales": r["net_sales"], "terms_as_amounts": r["envelope_drawdown"],
+            "funding_amounts": r["fixed_fee"] + r["media_fee"] if r["fixed_fee"] is not None and r["media_fee"] is not None else None,
             "undivided": gross - net if gross is not None and net is not None else 0.0}
 
 
@@ -1622,11 +1644,11 @@ def _cell_refusal(who: str, version: str, v: dict, fc: str, node: str, period: s
     if value is None:
         return f"'{raw}' is not a number"
     if rule["shown_as"] == "share":
-        return None if 0 <= value < 1 else f"{raw} is not a share of gross revenue — from 0 to less than 100 per cent"
-    if (measure == "volume" and value < 0) or (measure == "list_price" and value <= 0):
-        return "cases are zero or more, a list price is above zero"
-    if value > FIN_MAX[measure]:
-        return f"{raw} is beyond what one figure here can be — at most {FIN_MAX['volume']:,.0f} cases, or a list price of {FIN_MAX['list_price']:,.0f} a case"
+        return None if 0 <= value < 1 else f"{raw} is not a share — from 0 to less than 100 per cent"
+    if value < 0 or (measure == "list_price" and value == 0):
+        return "cases, a figure a case and an amount are zero or more; a list price is above zero"
+    if value > FIN_MAX.get(measure, FIN_MAX["volume"]):
+        return f"{raw} is beyond what one figure here can be — at most {FIN_MAX['volume']:,.0f} cases or dollars, or a list price of {FIN_MAX['list_price']:,.0f} a case"
     return None
 
 
@@ -1640,9 +1662,14 @@ def _fin_value(measure: str, raw) -> float | None:
 
 FIN_MAX = {"volume": 100_000_000, "list_price": 100_000}       # one figure: cases at a node in a period; list price per case
 # what a figure typed on Finance's grid pushes, in financial planning (ambiguity #424 (d)): a volume the sales volume, a list price
-# the list prices, a share what promotions or terms take — each owned there by financial planning's owner of the fact
-FIN_FACT = {"volume": "demand_forecast", "list_price": "sales_prices", "promo_rate": "promotions", "terms_rate": "terms"}
-FIN_FACT_NAME = {"volume": "the sales volume", "list_price": "the list prices", "promo_rate": "the promotions", "terms_rate": "the terms"}
+# the list prices, a rate or an amount the terms or the funding it is of — each owned there by financial planning's owner of the fact
+FIN_FACT = {"volume": "demand_forecast", "list_price": "sales_prices", "terms_list_rate": "terms_on_list", "funding_case": "promo_funding_per_case",
+            "terms_invoice_rate": "terms_on_invoice", "terms_as_amounts": "terms_as_amounts", "funding_amounts": "promo_funding_amounts"}
+FIN_FACT_NAME = {"volume": "the sales volume", "list_price": "the list prices", "terms_list_rate": "the terms on list price", "funding_case": "the promotional funding a case",
+                 "terms_invoice_rate": "the terms on invoiced value", "terms_as_amounts": "the terms as amounts", "funding_amounts": "the promotional funding as amounts"}
+
+
+ADDED = ("volume", "list_price", "terms_list_rate", "funding_case", "terms_invoice_rate")      # what starts a material: an amount may be typed on it after
 
 
 def _fin_owns(who: str, measure: str, version: str | None = None) -> bool:
@@ -1782,12 +1809,12 @@ def finance_start():
     f = request.form; who = _who(); page = _page_args(f)
     version = page.get("version") or reads.default_version(); v = reads.version(version) or {}
     fc = page.get("customer") or ""; mat = (f.get("add_material") or "").strip(); period = f.get("add_period") or ""
-    first = [(m, f.get(f"add_{m}"), _fin_value(m, f.get(f"add_{m}"))) for m in FIN_FACT]
+    first = [(m, f.get(f"add_{m}"), _fin_value(m, f.get(f"add_{m}"))) for m in ADDED]
     why = None
     if not reads.is_account(fc):
         why = "a material is started at an account, not above one"
     elif not mat or any(x is None for _, _, x in first):
-        why = f"{mat or 'a material'} needs cases, a list price a case and what promotions and terms take of it to start"
+        why = f"{mat or 'a material'} needs cases, a list price a case, and the terms and the funding taken off it to start"
     else:
         why = next((w for m, raw, x in first if (w := _cell_refusal(who, version, v, fc, mat, period, m, x, raw))), None)
     if why is None:
@@ -1917,7 +1944,7 @@ SLOTS = """<h1>Where each number comes from<small>the financial plan is one chai
 {% for d in sources %}<tr><td>{{ d.account_code }} <span class="small muted">{{ d.account_name }}</span></td><td>{% if d.material_code == 'ALL' %}<span class="small muted">the account's default</span>{% else %}{{ d.material_code }} <span class="small muted">{{ d.material_name }}</span>{% endif %}</td>
 <td>{% if d.source == 'built' %}<b>built by Finance</b>{% else %}fed by the demand plan{% endif %}</td><td class="small">{{ d.declared_by }} · {{ d.declared_on }}</td>
 <td class="n">{{ d.plan|aud if d.plan is not none else '' }}</td><td class="n">{{ d.beneath|aud if d.beneath is not none else ('none' if d.source == 'built' else '') }}</td><td class="small">{{ d.note or '' }}</td></tr>{% endfor %}</tbody></table>
-<p class="hint">Fed: the demand plan valued is the source and Finance types over it. Built: nothing feeds — Finance keeps the volume, the list price and what promotions and terms take itself, and the grid shows no figure beneath. The account's row is its default; a material row is an exception. <a href="{{ url_for('plan.revenue') }}">Revenue</a> reads both, with the demand plan under every fed figure.</p>"""
+<p class="hint">Fed: the demand plan valued is the source and Finance types over it. Built: nothing feeds — Finance keeps the volume, the list price and what terms and promotional funding take itself, and the grid shows no figure beneath. The account's row is its default; a material row is an exception. <a href="{{ url_for('plan.revenue') }}">Revenue</a> reads both, with the demand plan under every fed figure.</p>"""
 SLOT_RUNG = {"cogs": "standard", "inventory": "inventory", "capex": "capex", "balance": "balance"}
 
 
@@ -2165,9 +2192,9 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 <td>{% if not f.taken_in_at and may %}<form class="inline" method="post" action="{{ url_for('plan.take_in') }}"><input type="hidden" name="file_id" value="{{ f.file_id }}"><button class="act">Take in</button></form>{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 <h2 id="calendar">The calendar<span class="count">every event the plan carries, by window — the promotions system's codes beside ours</span></h2>
-<table><thead><tr><th>Event</th><th>Source</th><th>{{ dim('customer', 'account') }}</th><th>Promo group</th><th>Window</th><th>Mechanic</th><th class="n">Uplift</th><th class="n">Dip</th><th>Response</th>
+<table><thead><tr><th>Event</th><th>Source</th><th>{{ dim('customer', 'account') }}</th><th>Promo group or product</th><th>Window</th><th>Mechanic</th><th class="n">Uplift</th><th class="n">Dip</th><th>Response</th>
 <th class="n">Price reduction / case</th><th class="n">Scan / case</th><th class="n">Lump sums</th><th>Status</th><th>Their codes</th><th>Funding not yet priced</th></tr></thead><tbody>
-{% for e in cal %}<tr id="{{ e.event_id }}"><td><a href="{{ url_for('plan.calendar', customer=e.account_code, event=e.event_id) }}">{{ e.event_id }}</a></td><td>{{ 'promotions system' if e.source == 'sender' else 'typed' }}</td><td>{{ e.account_code }}</td><td>{{ e.promo_group_code }}</td>
+{% for e in cal %}<tr id="{{ e.event_id }}"><td><a href="{{ url_for('plan.calendar', customer=e.account_code, event=e.event_id) }}">{{ e.event_id }}</a></td><td>{{ 'promotions system' if e.source == 'sender' else 'typed' }}</td><td>{{ e.account_code }}</td><td title="{{ e.scope_name }}">{{ e.promo_group_code }}</td>
 <td>{{ e.window_start }} – {{ e.window_end }}{% if e.off_week %} <span class="state" title="{{ e.off_week_says }}">off week</span>{% endif %}</td><td>{{ e.mechanic }} <span class="muted small">{{ e.mechanic_family.replace('_', ' ') }}</span></td><td class="n">{{ e.uplift_pct|pct1 }}</td><td class="n">{{ e.dip_pct|pct1 }}</td>
 <td class="small">{{ e.response_source }}{% if e.note %} — {{ e.note }}{% endif %}</td><td class="n">{{ e.tpr_per_case|n(2) }}</td><td class="n">{{ e.scan_funding_per_case|n(2) }}</td>
 <td class="n" title="fixed fee {{ e.fixed_fee|n }} · retail media {{ e.media_fee|n }} · co-op drawdown {{ e.envelope_drawdown|n }}">{{ e.lump_sums|n }}{% if e.media_fee %}<div class="small muted">media {{ e.media_fee|n }}</div>{% endif %}{% if e.envelope_drawdown %}<div class="small muted">co-op {{ e.envelope_drawdown|n }}</div>{% endif %}</td>
@@ -2186,9 +2213,10 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 {% if nbs %}<table><thead><tr><th>Event</th><th>Neighbour</th><th>Effect</th><th class="n">Rate on its baseline</th><th class="n">Materials</th><th>By</th><th>At</th><th>Note</th></tr></thead><tbody>
 {% for n in nbs %}<tr class="{{ '' if n.event_in_calendar else 'off' }}"><td>{{ n.event_id }}</td><td>{{ n.scope_material }}</td><td>{{ n.effect_type }}</td><td class="n">{{ n.rate|pct1s }}</td><td class="n">{{ n.materials }}</td><td>{{ n.entered_by }}</td><td class="small">{{ n.entered_at|shown }}</td><td class="small">{{ n.note or '' }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<p class="muted">No neighbour line is declared.</p>{% endif %}
-{% if may %}<form class="entry" method="post" action="{{ url_for('plan.neighbour_new') }}" style="margin-top:1rem"><input type="hidden" name="version" value="{{ version|plan }}">
+{% if may %}<datalist id="nb_scopes">{% for g in scopes %}<option value="{{ g.code }}">{{ g.name }}</option>{% endfor %}</datalist>
+<form class="entry" method="post" action="{{ url_for('plan.neighbour_new') }}" style="margin-top:1rem"><input type="hidden" name="version" value="{{ version|plan }}">
 <label>event<select name="event_id">{% for e in cal %}{% if e.owner == who %}<option value="{{ e.event_id }}">{{ e.event_id }} · {{ e.account_code }} · {{ e.promo_group_code }} · {{ e.window_start }}</option>{% endif %}{% endfor %}</select></label>
-<label>neighbour (a promo group or a material of ours)<input name="scope_material" list="nb_scopes" required placeholder="PG_VALLEY_825"><datalist id="nb_scopes">{% for g in groups %}<option value="{{ g.promo_group_code }}">{{ g.promo_group_name }}</option>{% endfor %}</datalist></label>
+<label>neighbour (a promo group or a material of ours)<input name="scope_material" list="nb_scopes" required placeholder="PG_VALLEY_825"></label>
 <label>effect<select name="effect_type"><option value="cannibalisation">cannibalisation — takes from it</option><option value="halo">halo — lends to it</option></select></label>
 <label>rate on its baseline in the window (%)<input name="rate_pct" type="number" step="0.1" required placeholder="-12 takes 12%; 0 removes the line"></label>
 <label class="wide">note<textarea name="note" rows="2" placeholder="why the ranges interact"></textarea></label>
@@ -2211,7 +2239,7 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 {% if may %}<h2 id="new">New event<span class="count">for an account whose promotions are typed here — the window defaults to the account's promotional week; the plan supplies the response from the mechanic unless you override it, with a note</span></h2>
 <form class="entry" method="post" action="{{ url_for('plan.event_new') }}" id="newevent"><input type="hidden" name="version" value="{{ version|plan }}">
 <label>account<select name="account_code" id="ne_account">{% for a in accounts %}<option value="{{ a.account_code }}" data-week="{{ a.promo_week_start or '' }}" data-next="{{ next_start[a.account_code] }}">{{ a.account_code }} · {{ a.account_name }}{{ ' (promotions system)' if a.promotions_master == 'TPM' }}{{ ' · weeks start ' + a.promo_week_start if a.promo_week_start }}</option>{% endfor %}</select></label>
-<label>promo group<select name="promo_group_code">{% for g in groups %}<option value="{{ g.promo_group_code }}">{{ g.promo_group_code }} · {{ g.promo_group_name }}</option>{% endfor %}</select></label>
+<label>promo group or product<input name="promo_group_code" list="nb_scopes" required placeholder="a promo group, or one product of ours"></label>
 <label>shopper window from<input name="window_start" id="ne_start" type="date" required></label>
 <label>promotional weeks<input name="weeks" id="ne_weeks" type="number" min="1" step="1" value="2"></label>
 <label>to<input name="window_end" id="ne_end" type="date" required></label>
@@ -2255,7 +2283,7 @@ def events():
                      n_sender=sum(1 for e in cal if e["source"] == "sender"), n_plan=sum(1 for e in cal if e["source"] == "plan"),
                      held_events=reads.events_held(version), refused=reads.events_refused(version), cancelled=reads.events_cancelled(version),
                      files=promotions.sender_files(), waiting=len(promotions.waiting()), accounts=accts,
-                     groups=reads.promo_groups(), mechanics=reads.mechanics(), pending=promotions.pending(), nbs=reads.neighbours(version),
+                     scopes=reads.promo_scopes(), mechanics=reads.mechanics(), pending=promotions.pending(), nbs=reads.neighbours(version),
                      families=sorted(fam.items(), key=lambda x: -x[1]), next_start=next_start,
                      may=roles.may(who, "register.promo_calendar.maintain"),
                      may_map=roles.may(who, "mapping.accept") or roles.may(who, "mapping.alter"), last=session.last, receipt_acts=("take_in", "neighbour", "event"))
@@ -2304,11 +2332,12 @@ def take_in():
          "says": f"{fid}: {len(f['events'])} events, {len(f['funding'])} funding lines" if f and f["events"] and not f["taken_in_at"] else f"{fid} is not waiting" + (f" — taken in {f['taken_in_at']}" if f and f["taken_in_at"] else "")},
         {"check": "version open", "ok": bool(version), "says": f"into {version}" if version else "no open version"},
         *door.declared(promotions.DECLARATIONS, f or {}, (f or {}).get("events", [])),
-        reviews.check_open(version or "", PROMO_FACT),
+        *[reviews.check_open(version or "", x) for x in PROMO_FACTS],
     ]
     placed = receipts.judge(checks)
     if placed:
-        reviews.saved(who, version, PROMO_FACT, None, f"{fid} taken in from the promotions system")
+        for x in PROMO_FACTS:                              # a file carries whole events: their cases and both kinds of funding
+            reviews.saved(who, version, x, None, f"{fid} taken in from the promotions system")
         promotions.take_in(f, version, who)
         n, says, ran = promotions.first_pass(promotions.unmapped(promotions.codes_in(f["events"], f["funding"])), who)
         checks.append({"check": "first pass on new codes", "ok": ran, "flag": True, "says": says})
@@ -2455,12 +2484,12 @@ def neighbour_new():
          "says": f"{scope} is a range of ours outside the promoted group" if resolves and ev and scope != ev["promo_group_code"] else f"{scope or 'nothing'} is not a promo group or material of ours outside the promoted group"},
         {"check": "rate fits the effect", "ok": rate is not None and -1 <= rate <= 1 and (rate == 0 and existing is not None or (effect == "cannibalisation" and rate < 0) or (effect == "halo" and rate > 0)),
          "says": ("removes the line" if rate == 0 else f"{effect} {rate:+.1%} of the neighbour's baseline in the window") if rate is not None else "not a number"},
-        reviews.check_open(version, PROMO_FACT),
+        reviews.check_open(version, "promo_volume"),
     ]
     placed = receipts.judge(checks)
     nid = f"NB-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
     if placed:
-        reviews.saved(who, ev["version_id"], PROMO_FACT, None, f"{scope} beside {ev['event_id']}")
+        reviews.saved(who, ev["version_id"], "promo_volume", None, f"{scope} beside {ev['event_id']}")
         promotions.NEIGHBOURS.place([{"neighbour_id": nid, "version_id": ev["version_id"], "event_id": ev["event_id"], "scope_material": scope,
                                       "effect_type": effect if rate else (existing or {}).get("effect_type", effect), "rate": rate,
                                       "entered_by": who, "entered_at": dt.datetime.now().isoformat(timespec="seconds"), "note": (f.get("note") or "").strip()}], who)
@@ -2477,7 +2506,7 @@ def event_new():
     v = reads.version(version)
     acct = reads.account(f.get("account_code", "")) or {}
     mech = next((m for m in reads.mechanics() if m["mechanic"] == f.get("mechanic")), None)
-    groups = {g["promo_group_code"] for g in reads.promo_groups()}
+    groups = {g["code"] for g in reads.promo_scopes()}
     start, end = _date(f.get("window_start")), _date(f.get("window_end"))
     tpr, scan, fee = _num(f.get("tpr_per_case"), 0.0), _num(f.get("scan_funding_per_case"), 0.0), _num(f.get("fixed_fee"), 0.0)
     media, draw = _num(f.get("media_fee"), 0.0), _num(f.get("envelope_drawdown"), 0.0)
@@ -2487,13 +2516,14 @@ def event_new():
     note = (f.get("note") or "").strip()
     may = roles.may(who, "register.promo_calendar.maintain")
     numbers = all(x is not None and x >= 0 for x in (tpr, scan, fee, media, draw)) and (not up_given or (up is not None and up >= 0)) and (not dip_given or (dip is not None and dip >= 0))
+    sets = _event_sets({"tpr_per_case": tpr, "scan_funding_per_case": scan, "fixed_fee": fee, "media_fee": media})
     checks = [
         {"check": "version open", "ok": bool(v and v["status"] == "open"), "says": f"{version} is {v['status'] if v else 'unknown'}"},
         {"check": "who may enter", "ok": may, "says": f"{who} holds {said('register.promo_calendar.maintain')}" if may else f"{who} does not hold {said('register.promo_calendar.maintain')}"},
         {"check": "account's promotions typed here", "ok": acct.get("promotions_master") == "PLAN",
          "says": f"{acct.get('account_code')} promotions are typed in the plan" if acct.get("promotions_master") == "PLAN"
                  else (f"{acct.get('account_code')} promotions come from the promotions system — enter them there" if acct else "unknown account")},
-        {"check": "promo group known", "ok": f.get("promo_group_code") in groups, "says": f"{f.get('promo_group_code')} is a promo group" if f.get("promo_group_code") in groups else f"{f.get('promo_group_code')} is not a promo group"},
+        {"check": "promo group or product known", "ok": f.get("promo_group_code") in groups, "says": f"{f.get('promo_group_code')} is a promo group or a product of ours" if f.get("promo_group_code") in groups else f"{f.get('promo_group_code')} is not a promo group or a product of ours"},
         _window_checks(start, end, version),
         {"check": "mechanic known", "ok": mech is not None, "says": f"{mech['mechanic']} ({mech['family']})" if mech else f"{f.get('mechanic')} is not a mechanic on the register"},
         {"check": "funding are numbers", "ok": numbers, "says": "price reduction, scan funding, fee and any response are numbers, none below zero" if numbers else "a funding or response value is not a number, or below zero"},
@@ -2505,12 +2535,13 @@ def event_new():
         _week_check(acct, start, end),
         {"check": "scan funding charged", "ok": not scan or bool(acct.get("supplies_scan_data")), "flag": True,
          "says": "no scan funding" if not scan else (f"{acct.get('account_code')} supplies scan data" if acct.get("supplies_scan_data") else f"{acct.get('account_code')} supplies no scan data — the scan funding is carried and not charged")},
-        reviews.check_open(version, PROMO_FACT),
+        *[reviews.check_open(version, x) for x in sets],
     ]
     placed = receipts.judge(checks)
     eid = f"EV-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
     if placed:
-        reviews.saved(who, version, PROMO_FACT, None, f"{eid} at {acct['account_code']}: {mech['mechanic']} from {start}")
+        for x in sets:                                     # one act, each fact it sets pushed (ambiguity #476 (e))
+            reviews.saved(who, version, x, None, f"{eid} at {acct['account_code']}: {mech['mechanic']} from {start}")
         promotions.TYPED.place([{"event_id": eid, "version_id": version, "account_code": acct["account_code"], "promo_group_code": f["promo_group_code"],
                                  "window_start": start.isoformat(), "window_end": end.isoformat(), "mechanic": mech["mechanic"],
                                  "uplift_pct": up if up_given else "", "dip_pct": dip if dip_given else "", "tpr_per_case": tpr,
@@ -2550,7 +2581,7 @@ def mapping():
 STRUCTURE = """<h1>Their structure to ours<small>how the promotions system's codes land on the plan's structure — five subjects, each code to one of ours, and what ours is</small></h1>
 <div class="card note"><table class="pairs"><thead><tr><th>The promotions system keeps</th><th></th><th>The plan reads it as</th><th>Which places the event</th></tr></thead><tbody>
 <tr><td><b>Planning account</b> — who the event is negotiated with</td><td>→</td><td><b>Account</b></td><td>at every ship-to of the account, in its planning unit; its promotions kept in one place only</td></tr>
-<tr><td><b>Product group</b> — the range on promotion</td><td>→</td><td><b>Promo group</b></td><td>on every material in the group: the cases are planned at the material</td></tr>
+<tr><td><b>Product group</b> — the range on promotion</td><td>→</td><td><b>Promo group</b>, or one product</td><td>on every material in the group, or the one: the cases are planned at the material</td></tr>
 <tr><td><b>Tactic</b> — what the shopper sees</td><td>→</td><td><b>Mechanic</b>, in one of seven families</td><td>the volume shape: uplift in the window, dip after</td></tr>
 <tr><td><b>Fund type</b> — what the supplier pays and how</td><td>→</td><td><b>Funding type</b></td><td>a line of the gross-to-net: per case on invoice or off, or a lump sum on the event — or carried, not yet priced</td></tr>
 <tr><td><b>Status</b> — their word for the event's state</td><td>→</td><td><b>Status</b></td><td>whether it is in the calendar</td></tr></tbody></table></div>
@@ -2816,16 +2847,16 @@ TERMS = """<h1 title=\"""" + MAINTAINED_TIP + """ Effective-dated, by account.\"
 """ + READER + """
 {% set act = may_edit and amendable %}{% if act %}<div class="make"><div>
 <form class="card lead" method="post" action="{{ url_for('plan.terms_amend') }}"><h2>Amend an instrument</h2>
-<label class="field">instrument<select name="row" required>{% for r in amendable %}<option value="{{ r.instrument_code }}|{{ r.valid_from }}">{{ r.account_name }} · {{ r.instrument_code }} · {{ r.instrument_kind }} · {{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }} from {{ r.valid_from }}</option>{% endfor %}</select></label>
+<label class="field">instrument<select name="row" required>{% for r in amendable %}<option value="{{ r.instrument_code }}|{{ r.valid_from }}">{{ r.account_name }} · {{ r.instrument_code }} · {{ r.term_name }} · {{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }} from {{ r.valid_from }}</option>{% endfor %}</select></label>
 <div class="fields"><label class="field">rate or amount<input name="rate" type="number" step="any" required placeholder="0.02, or an amount" title="A rate, e.g. 0.02; an amount for a lump sum"></label>
 <label class="field">from<input name="valid_from" type="date" required value="{{ next_from }}"></label></div>
 <label class="field">why<input name="note" required placeholder="what the amendment is for"></label>
 <div class="actions"><button class="primary">Amend</button><span class="hint" title="A rate is read from the week it starts in. The row in force stays on file.">by {{ who }}, in the plan after the next run</span></div></form>
 """ + RECEIPT_UNDER + """</div><div class="stands quiet">{% endif %}
 {% if rows %}<h2>Instruments<span class="count">{{ rows|length }} row{{ '' if rows|length == 1 else 's' }} · {{ accounts }} account{{ '' if accounts == 1 else 's' }}</span></h2>
-<div class="scroll"><table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>Instrument</th><th>Kind</th><th>Driver basis</th><th class="n">Rate</th><th>Flow position</th><th>Conditionality</th><th>Settlement</th><th>Material scope</th><th>Valid</th></tr></thead><tbody>
-{% for r in rows %}<tr class="{{ 'retired' if r.valid_to and r.valid_to < today }}{{ ' added' if r.amended_by_file }}"><td data-account="{{ r.account_code }}" title="{{ r.account_code }}" style="white-space:nowrap">{{ r.account_name }}</td><td>{{ r.instrument_code }}</td><td{% if r.note %} title="{{ r.note }}"{% endif %}>{{ r.instrument_kind }}</td><td>{{ r.driver_basis }}</td>
-<td class="n">{{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }}</td><td>{{ r.flow_position }}</td><td>{{ r.conditionality }}</td><td>{{ r.settlement_timing }}</td><td>{{ r.scope_material or '' }}</td><td style="white-space:nowrap">{% if r.valid_to %}{{ r.valid_from }} – {{ r.valid_to }}{% else %}from {{ r.valid_from }}{% endif %}</td></tr>{% endfor %}
+<div class="scroll"><table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>Instrument</th><th>{{ dim('term', 'term') }}</th><th>Basis</th><th class="n">Rate</th><th>Flow position</th><th>Conditionality</th><th>Settlement</th><th>Material scope</th><th>Valid</th></tr></thead><tbody>
+{% for r in rows %}<tr class="{{ 'retired' if r.valid_to and r.valid_to < today }}{{ ' added' if r.amended_by_file }}"><td data-account="{{ r.account_code }}" title="{{ r.account_code }}" style="white-space:nowrap">{{ r.account_name }}</td><td>{{ r.instrument_code }}</td><td{% if r.note %} title="{{ r.note }}"{% endif %}>{{ r.term_name }}</td><td>{{ r.basis_says }}</td>
+<td class="n">{{ r.rate|n if r.driver_basis == 'lump_sum' else r.rate|pct1 }}</td><td>{{ r.flow_position|replace('_', ' ') }}</td><td>{{ r.conditionality }}</td><td>{{ r.settlement_timing|replace('_', ' ') }}</td><td>{{ r.scope_material or '' }}</td><td style="white-space:nowrap">{% if r.valid_to %}{{ r.valid_from }} – {{ r.valid_to }}{% else %}from {{ r.valid_from }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<p class="muted">No terms are on file for {{ where }}.</p>{% endif %}
 {% if envelopes %}<h2 id="envelopes" style="margin-top:1rem" title="The money is counted once, at the event: a drawdown is a lump sum on the event in the gross-to-net; the envelope itself values nothing.">Co-op envelopes<span class="count">{{ version|plan }} · committed, drawn, remaining</span></h2>
 <div class="scroll"><table><thead><tr><th>Envelope</th><th>{{ dim('customer', 'account') }}</th><th>Year</th><th class="n">Committed</th><th class="n">Drawn</th><th class="n">Remaining</th><th>Drawn by</th></tr></thead><tbody>
@@ -2834,7 +2865,14 @@ TERMS = """<h1 title=\"""" + MAINTAINED_TIP + """ Effective-dated, by account.\"
 {% if act %}</div></div>{% else %}""" + RECEIPT_UNDER + """{% endif %}"""
 
 
-TERMS_FACT, LIST_FACT, PROMO_FACT = "terms", "sales_prices", "promotions"      # what an amended term, a changed list price and an event enter (ambiguity #462, #463)
+LIST_FACT = "sales_prices"                                                    # what a changed list price enters; an amended term, the fact of its basis (reads.terms: fact)
+PROMO_FACTS = {"promo_volume": (), "promo_funding_per_case": ("tpr_per_case", "scan_funding_per_case"), "promo_funding_amounts": ("fixed_fee", "media_fee")}
+
+
+def _event_sets(figures: dict) -> list[str]:
+    """The facts an event sets (ambiguity #476 (e)): its cases always, a kind of funding where it carries any. A draw on a co-op envelope is the
+    envelope's money: the event says how much is drawn, and the amount agreed stays its owner's."""
+    return [x for x, cols in PROMO_FACTS.items() if not cols or any(figures.get(c) for c in cols)]
 
 
 @plan.get("/terms")
@@ -2887,19 +2925,18 @@ def terms_amend():
     within = bool(row and start and start >= row["valid_from"] and (row["valid_to"] is None or start <= row["valid_to"]))
     checks = [
         {"check": "who may amend", "ok": may, "says": f"{who} holds {said(verb)}" if may else f"{who} does not hold {said(verb)} — terms are maintained by {', '.join(reads.holders(verb))}"},
-        {"check": "instrument on file", "ok": row is not None, "says": f"{row['instrument_code']} ({row['instrument_kind']}) from {row['valid_from']}" if row else "no such instrument row"},
+        {"check": "instrument on file", "ok": row is not None, "says": f"{row['instrument_code']} ({row['term_name']}) from {row['valid_from']}" if row else "no such instrument row"},
         {"check": "rate is a number", "ok": rate is not None and rate >= 0 and (row is None or row["driver_basis"] == "lump_sum" or rate < 1),
          "says": (f"{rate:,.0f}" if row and row["driver_basis"] == "lump_sum" else f"{rate:.2%}") if rate is not None and rate >= 0 else "not a number, or below zero"},
         *_from_checks(start),
         {"check": "within the row's validity", "ok": within, "says": f"{start} falls within {row['valid_from']} – {row['valid_to'] or 'open'}" if within else "the date is outside the row being amended"},
         {"check": "a note says why", "ok": bool(note), "says": note or "an amendment says why"},
-        reviews.check_open(reads.default_version() or "", TERMS_FACT),
+        *([reviews.check_open(reads.default_version() or "", row["fact"])] if row else []),
     ]
     placed = receipts.judge(checks)
     if placed:
-        reviews.saved(who, reads.default_version() or "", TERMS_FACT, None, f"{code} from {start}: {note}")      # an amendment is a push (ambiguity #462 (a), (h))
-        TERMS_LANDING.place([{**{k: row[k] for k in ("account_code", "instrument_code", "instrument_kind", "driver_basis", "flow_position", "conditionality",
-                                                    "settlement_timing", "scope_material")},
+        reviews.saved(who, reads.default_version() or "", row["fact"], None, f"{code} from {start}: {note}")      # an amendment is a push (ambiguity #462 (a), (h))
+        TERMS_LANDING.place([{**{k: row[k] for k in ("account_code", "instrument_code", "term", "scope_material")},
                               "rate": rate, "valid_from": start.isoformat(), "valid_to": row["valid_to"].isoformat() if row["valid_to"] else "", "note": note}], who)
     session.last = receipts.write("terms.amend", who, code or "", checks, placed)
     session.say(f"{row['instrument_code']} amended from {start} — in the plan after the next run" if placed

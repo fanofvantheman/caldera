@@ -36,6 +36,8 @@ WITH r AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('steered_by', 'Once any definition is declared, one is steered by, and only one.', 'refused', 'audit:profit_definition_known', NULL),
   ('steered_by', 'The profit steered by takes in all of the lines an amount is held over, or none.', 'refused', 'audit:profit_steered_not_coarse', NULL),
   ('steered_by', 'A change to it says why.', 'refused', 'check:face/profit.py:profit_act', NULL),
+  ('term', 'A term is on one of the bases the plan can work: a share of the list price, a share of what is invoiced, or an amount.', 'refused', 'audit:term_basis_has_fact', NULL),
+  ('promo_group', 'Every finished product is in exactly one promo group, and a group is of one brand.', 'refused', 'audit:promo_group_every_product_once', NULL),
   ('mechanic', 'A mechanic belongs to a family of mechanics the plan has.', 'refused', 'audit:mechanic_family_known', NULL),
   ('assumption', 'It is changed in an open plan, from a period not yet closed, to a value it can be, and says why.', 'refused', 'check:face/assumptions.py:assumption_amend', NULL),
   ('agreement', 'Each entitlement is of a kind the plan has; a clause that fits none waits to be resolved.', 'refused', 'audit:entitlement_kind_known', NULL),

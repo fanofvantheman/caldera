@@ -11,7 +11,9 @@
    Under- or over-absorption is plan.standard_absorption, never folded into the unit cost.
    A component typed where its drivers are missing (plan.unit_cost_act, DEC-20261116-02 point 7) replaces the
    driver-based figure and is marked (typed_*); the driver-based figure is kept beside it (*_driven). The pools beneath
-   stay the drivers' — a typed figure has none. */
+   stay the drivers' — a typed figure has none.
+   A finished good bought in (`bought`) is costed at what it cost, whole in material: no labour, no overhead, no standard
+   (DEC-20270101-02; ambiguity #474 (d)). */
 MODEL (name plan.planned_unit_cost, kind FULL, grain (version_id, material_code, period));
 WITH pools AS (
   SELECT version_id, material_code, period,
@@ -48,5 +50,10 @@ SELECT d.version_id, d.material_code, d.plant_code, d.period,
          AND COALESCE(t.t_variable, d.variable_overhead) IS NOT NULL AND (t.t_fixed IS NOT NULL OR d.fixed_pool IS NOT NULL) AS complete,
        t.t_material IS NOT NULL AS typed_material, t.t_labour IS NOT NULL AS typed_labour,
        t.t_variable IS NOT NULL AS typed_variable, t.t_fixed IS NOT NULL AS typed_fixed,
-       d.material_cost AS material_driven, d.labour_cost AS labour_driven, d.variable_overhead AS variable_driven, d.fixed_overhead AS fixed_driven
+       FALSE AS bought, d.material_cost AS material_driven, d.labour_cost AS labour_driven, d.variable_overhead AS variable_driven, d.fixed_overhead AS fixed_driven
 FROM driven d LEFT JOIN typed t ON t.version_id = d.version_id AND t.material_code = d.material_code AND t.plant_code = d.plant_code AND t.period = d.period
+UNION ALL
+SELECT i.version_id, i.material_code, i.plant_code, i.period, COALESCE(t.t_material, i.per_case), NULL, NULL, 0.0, 0.0, NULL, NULL, NULL, FALSE, 0.0,
+       COALESCE(t.t_material, i.per_case), COALESCE(t.t_material, i.per_case) IS NOT NULL, t.t_material IS NOT NULL, FALSE, FALSE, FALSE, TRUE, i.per_case, NULL, NULL, NULL
+FROM plan.planned_material_input i LEFT JOIN typed t ON t.version_id = i.version_id AND t.material_code = i.material_code AND t.plant_code = i.plant_code AND t.period = i.period
+WHERE i.input_code = i.material_code

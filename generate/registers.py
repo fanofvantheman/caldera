@@ -399,8 +399,10 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "standard_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #371
     # CH's case of a fact in two processes (ambiguity #395 (g), #396 (a)): the price is IBP's, entered by Commercial finance
     "sales_prices": {"COMMERCIAL_FINANCE": "prepare"},      # the list, until the business has a revenue manager (CH, 2027-01-01; ambiguity #462 (c))
-    "terms": {"COMMERCIAL_FINANCE": "prepare"},             # who maintains the terms register
-    "promotions": {"TRADE_MARKETING": "prepare"},           # who keeps the promotions calendar (ambiguity #463 (a))
+    # who maintains the terms register, on each basis
+    "terms_on_list": {"COMMERCIAL_FINANCE": "prepare"}, "terms_on_invoice": {"COMMERCIAL_FINANCE": "prepare"}, "terms_as_amounts": {"COMMERCIAL_FINANCE": "prepare"},
+    # who keeps the promotions calendar (ambiguity #463 (a))
+    "promo_volume": {"TRADE_MARKETING": "prepare"}, "promo_funding_per_case": {"TRADE_MARKETING": "prepare"}, "promo_funding_amounts": {"TRADE_MARKETING": "prepare"},
     "revenue": {"FINANCIAL_PLANNER": "prepare"},
     "gross_revenue": {"FINANCIAL_PLANNER": "prepare"},      # beside net revenue (ambiguity #410 (1))
     # financial planning's typed figures (ambiguity #424 (e), #429 (a)): the budget holder's, told apart by cost centre
@@ -436,7 +438,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
 # left out); the story's rows, and changed like any other. The same register as above: a cell is of its type's process.
 OWNED_IN_ANOTHER_PROCESS = {
     # financial planning: what it takes — the volume, the price, the purchases, the bills — and what its costing and its stock rest on
-    "FINANCIAL_PLANNER": ("demand_forecast", "sales_prices", "terms", "promotions", "purchases_under_contract", "purchases_open_market", "bills_of_materials",
+    "FINANCIAL_PLANNER": ("demand_forecast", "sales_prices", "terms_on_list", "terms_on_invoice", "terms_as_amounts", "promo_volume", "promo_funding_per_case", "promo_funding_amounts", "purchases_under_contract", "purchases_open_market", "bills_of_materials",
                           "shrinkage_volume", "factory_headcount", "labour_rates", "labour_productivity", "production_quantities",
                           "purchase_prices", "material_transfers", "planned_requirement", "scheduled_receipts",
                           "raw_material_opening_stock", "raw_material_in_transit", "expected_supply"),
@@ -522,13 +524,13 @@ def planning_roles() -> dict[str, list[dict]]:
 
 
 SUPPLY_CONTRACTS = [  # code, name, supplier, material, kind, from, through, minimum, maximum, a period's limit, yield a hectare, yield assumption, price, index, note
-    ("SUGAR-A", "Sugar supply agreement", "Murray Valley Sugar", "SUGAR", "continuous", "2026P01", "2028P06", 1200.0, 1700.0, 160.0, "", "", 870.0, "SUGAR_IDX",
+    ("SUGAR-A", "Sugar supply agreement", "Murray Valley Sugar", "SUGAR", "continuous", "2026P01", "2028P06", 1500.0, 2200.0, 300.0, "", "", 870.0, "SUGAR_IDX",
      "annual supply contract tied to the sugar index; both plants call off against it"),
     ("BEANS-A", "Dry bean supply contract", "Wimmera Pulse Traders", "BEANS_DRY", "continuous", "2026P01", "2027P12", 1200.0, 1500.0, 140.0, "", "", 1360.0, "",
      "fixed price to December; spot after it"),
-    ("CANS-A", "Can supply agreement", "Southern Can Company", "CAN_410_E", "continuous", "2026P01", "2028P06", 36000000.0, 54000000.0, 5000000.0, "", "", 0.048, "",
+    ("CANS-A", "Can supply agreement", "Southern Can Company", "CAN_410_E", "continuous", "2026P01", "2028P06", 42000000.0, 66000000.0, 10000000.0, "", "", 0.048, "",
      "fixed for the year; both plants call off against it"),
-    ("JUICE-A", "Pear juice concentrate supply agreement", "Pacific Juice Ingredients", "PEAR_JUICE_CONC", "continuous", "2026P01", "2027P12", 600.0, 900.0, 120.0, "", "", 2100.0, "",
+    ("JUICE-A", "Pear juice concentrate supply agreement", "Pacific Juice Ingredients", "PEAR_JUICE_CONC", "continuous", "2026P01", "2027P12", 800.0, 1300.0, 300.0, "", "", 2100.0, "",
      "bought in bulk, at least 20 t an order; arrives with about a year of life"),
     # crops (ambiguity #299, #304): a grower's contract — the crop, its yield a hectare at contract — over its fields (CONTRACT_ELEMENTS)
     ("TOMATO-ROSSI", "Tomato grower contract, Rossi", "Rossi Farms", "TOMATO", "seasonal", "", "", "", "", "", 100.0, "", "", "", "the whole crop is taken, settled at intake"),
@@ -540,11 +542,17 @@ SUPPLY_CONTRACTS = [  # code, name, supplier, material, kind, from, through, min
     ("PEACH-PETRIE", "Peach grower contract, Petrie", "Petrie Brothers", "PEACH", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken"),
     ("PEAR-LOWE", "Pear grower contract, Lowe", "Lowe Orchards", "PEAR", "seasonal", "", "", "", "", "", 30.0, "", "", "", "the whole crop is taken; its fields deliver to both plants"),
 ]
+# the supply of a finished good bought in (ambiguity #474): one agreement a good, its price a case delivered, one price a pack size
+BOUGHT_IN_SUPPLIER = ("Goulburn Passata Company", "fixed for the year, delivered to the plant in cases ready to sell")
+BOUGHT_IN_COVER = 0.5              # periods of what is asked of the plant, held against a late delivery
+BOUGHT_IN_LEAD = 2
+
+
 SUPPLY_CONTRACT_LINES = [  # contract, plant, the plant's call-off a period (continuous), hectares contracted for delivery to it (seasonal)
-    ("SUGAR-A", "ECH", 80.0, ""), ("SUGAR-A", "LOX", 30.0, ""), ("BEANS-A", "ECH", 110.0, ""), ("CANS-A", "ECH", 2200000.0, ""), ("CANS-A", "LOX", 1100000.0, ""), ("JUICE-A", "ECH", 30.0, ""), ("JUICE-A", "LOX", 40.0, ""),
+    ("SUGAR-A", "ECH", 105.0, ""), ("SUGAR-A", "LOX", 50.0, ""), ("BEANS-A", "ECH", 110.0, ""), ("CANS-A", "ECH", 3000000.0, ""), ("CANS-A", "LOX", 1800000.0, ""), ("JUICE-A", "ECH", 35.0, ""), ("JUICE-A", "LOX", 55.0, ""),
     # a crop's line a plant carries the hectares its fields deliver there (their sum), read where a contract holds no fields
-    ("TOMATO-ROSSI", "ECH", "", 80.0), ("TOMATO-BIANCHI", "ECH", "", 70.0), ("PEACH-KEMP", "LOX", "", 120.0), ("PEACH-ALESSI", "LOX", "", 90.0),
-    ("PEACH-DOYLE", "LOX", "", 90.0), ("PEACH-MURRAY", "ECH", "", 40.0), ("PEACH-PETRIE", "ECH", "", 30.0), ("PEAR-LOWE", "ECH", "", 60.0), ("PEAR-LOWE", "LOX", "", 17.0),
+    ("TOMATO-ROSSI", "ECH", "", 130.0), ("TOMATO-BIANCHI", "ECH", "", 114.0), ("PEACH-KEMP", "LOX", "", 173.0), ("PEACH-ALESSI", "LOX", "", 130.0),
+    ("PEACH-DOYLE", "LOX", "", 129.0), ("PEACH-MURRAY", "ECH", "", 60.0), ("PEACH-PETRIE", "ECH", "", 45.0), ("PEAR-LOWE", "ECH", "", 93.0), ("PEAR-LOWE", "LOX", "", 28.0),
 ]
 
 
@@ -555,8 +563,8 @@ SUPPLY_CONTRACT_LINES = [  # contract, plant, the plant's call-off a period (con
 # input, plant, source, cover, opening periods, opening cost factor, opening quantity, transit periods, transit lands, note
 KEY_MATERIAL_BUYING = [
     ("TOMATO",     "ECH", "campaign", 0.0, 3.2, 1.06, "",    "", "", "grower contracts settled at intake; last season's pack dearer"),
-    ("PEACH",      "LOX", "campaign", 0.0, 2.2, 0.97, "",    "", "", "intake January to March"),
-    ("PEACH",      "ECH", "campaign", 0.0, 2.2, 0.97, "",    "", "", "intake January to March"),
+    ("PEACH",      "LOX", "campaign", 0.0, 2.2, 0.97, "",    "", "", "intake January to April"),
+    ("PEACH",      "ECH", "campaign", 0.0, 2.2, 0.97, "",    "", "", "intake January to April"),
     ("PEAR",       "ECH", "campaign", 0.0, 3.2, 1.02, "",    "", "", "intake February to April"),
     ("PEAR",       "LOX", "campaign", 0.0, 3.2, 1.02, "",    "", "", "intake February to April"),
     ("SUGAR",      "ECH", "contract", 1.0, 1.5, 1.01, "",    "", "", "annual supply contract tied to the sugar index"),
@@ -569,8 +577,35 @@ KEY_MATERIAL_BUYING = [
     ("CUP_120",    "LOX", "spot",     1.5, 1.0, 1.05, "",    0.5, 1, "imported cups bought spot, with the resin index; a shipment on the water"),
     ("PEACH_FROZ", "LOX", "spot",     0.0, 0.0, 1.00, 120.0, "", "", "bought frozen when a frozen-fruit bill is in use; a stock held"),
     ("PEAR_FROZ",  "LOX", "spot",     0.0, 0.0, 1.00, 60.0,  "", "", "bought frozen when a frozen-fruit bill is in use; a stock held"),
+    # made in the campaign and drawn through the year, or bought dearer on the open market; each plan's opening is the world's row (ref_opening_stock)
+    ("PEACH_BULK", "LOX", "spot",     0.0, 2.0, 0.80, "",    "", "", "canned in bulk in the season; bought when the season's runs out"),
+    ("PEAR_BULK",  "LOX", "spot",     0.0, 2.0, 0.80, "",    "", "", "canned in bulk in the season; bought when the season's runs out"),
+    ("TOMATO_PASTE", "ECH", "spot",   0.0, 2.0, 0.80, "",    "", "", "made in the season from the season's tomatoes; bought when the season's runs out"),
     ("PEACH_PUREE_FROZ", "LOX", "spot", 0.0, 0.0, 1.00, 30.0, "", "", "made in season from fresh peach, or bought; a stock held"),
 ]
+
+
+BOUGHT_IN_PRICE = (12.60, 13.40)   # $ a case under the agreement, and on the open market
+
+
+def declare_bought_in(materials: list, asked: dict[str, float]) -> None:
+    """Each finished good bought in, declared as any bought material is (ambiguity #474 (a)): its agreement with the plant's
+    call-off a period, how it is bought there, its price. `asked`: product → what the plant was asked for a period."""
+    from . import costs
+    from .structures import INPUT_STORAGE, bought_at
+    supplier, note = BOUGHT_IN_SUPPLIER
+    for m in materials:
+        pl, code = bought_at(m), f"FG-{m.material_code}"
+        if not pl or any(c[0] == code for c in SUPPLY_CONTRACTS):
+            continue
+        q = float(round(asked.get(m.material_code, 0.0), -1))
+        SUPPLY_CONTRACTS.append((code, f"{m.material_name}, supplied finished", supplier, m.material_code, "continuous", "2026P01", "2028P12", round(q * 9), round(q * 18), round(q * 3), "", "",
+                                 BOUGHT_IN_PRICE[0], "", note))
+        SUPPLY_CONTRACT_LINES.append((code, pl, q, ""))
+        SOURCE_LEAD[code] = BOUGHT_IN_LEAD
+        KEY_MATERIAL_BUYING.append((m.material_code, pl, "contract", BOUGHT_IN_COVER, 0.6, 1.00, "", "", "", "bought finished, received at the plant and sent on with what is made there"))
+        costs.INPUT_PRICES[m.material_code] = BOUGHT_IN_PRICE[1]
+        COVER_HELD[m.material_code] = 2.0
 
 
 def key_material_buying() -> list[dict]:
@@ -585,15 +620,15 @@ CONTRACT_REGION = {"TOMATO-ROSSI": "Goulburn Valley", "TOMATO-BIANCHI": "Goulbur
 # A crop contract's elements (ambiguity #299, #304): a piece of ground — its area, variety, growing region and the plant it
 # delivers to. Their areas sum to the hectares each region's pooled contract had at each plant, so the tonnage is unchanged.
 CONTRACT_ELEMENTS = [  # contract, element, name, hectares, variety, region, plant
-    ("PEACH-KEMP", "KEMP-N", "North", 70.0, "GOLDEN_QUEEN", "Riverland", "LOX"), ("PEACH-KEMP", "KEMP-RF", "River flat", 50.0, "TATURA_204", "Riverland", "LOX"),
-    ("PEACH-ALESSI", "ALESSI-H", "Home", 90.0, "GOLDEN_QUEEN", "Riverland", "LOX"),
-    ("PEACH-DOYLE", "DOYLE-L", "Lake", 50.0, "TATURA_204", "Riverland", "LOX"), ("PEACH-DOYLE", "DOYLE-R", "Ridge", 40.0, "GOLDEN_QUEEN", "Riverland", "LOX"),
-    ("PEACH-MURRAY", "MURRAY-A", "Block A", 40.0, "GOLDEN_QUEEN", "Goulburn Valley", "ECH"), ("PEACH-PETRIE", "PETRIE-C", "Creek", 30.0, "TATURA_204", "Goulburn Valley", "ECH"),
-    ("PEAR-LOWE", "LOWE-O", "Orchard", 60.0, "PACKHAM", "Goulburn Valley", "ECH"), ("PEAR-LOWE", "LOWE-S", "South", 17.0, "PACKHAM", "Goulburn Valley", "LOX"),
-    ("TOMATO-ROSSI", "ROSSI-1", "Field one", 80.0, "H1015", "Goulburn Valley", "ECH"), ("TOMATO-BIANCHI", "BIANCHI-1", "River paddock", 70.0, "H1015", "Goulburn Valley", "ECH"),
+    ("PEACH-KEMP", "KEMP-N", "North", 101.0, "GOLDEN_QUEEN", "Riverland", "LOX"), ("PEACH-KEMP", "KEMP-RF", "River flat", 72.0, "TATURA_204", "Riverland", "LOX"),
+    ("PEACH-ALESSI", "ALESSI-H", "Home", 130.0, "GOLDEN_QUEEN", "Riverland", "LOX"),
+    ("PEACH-DOYLE", "DOYLE-L", "Lake", 72.0, "TATURA_204", "Riverland", "LOX"), ("PEACH-DOYLE", "DOYLE-R", "Ridge", 57.0, "GOLDEN_QUEEN", "Riverland", "LOX"),
+    ("PEACH-MURRAY", "MURRAY-A", "Block A", 60.0, "GOLDEN_QUEEN", "Goulburn Valley", "ECH"), ("PEACH-PETRIE", "PETRIE-C", "Creek", 45.0, "TATURA_204", "Goulburn Valley", "ECH"),
+    ("PEAR-LOWE", "LOWE-O", "Orchard", 93.0, "PACKHAM", "Goulburn Valley", "ECH"), ("PEAR-LOWE", "LOWE-S", "South", 28.0, "PACKHAM", "Goulburn Valley", "LOX"),
+    ("TOMATO-ROSSI", "ROSSI-1", "Field one", 130.0, "H1015", "Goulburn Valley", "ECH"), ("TOMATO-BIANCHI", "BIANCHI-1", "River paddock", 114.0, "H1015", "Goulburn Valley", "ECH"),
 ]
 # Varieties (ambiguity #299 (c)): each of one material, its fruit coming in over a window inside the season
-VARIETIES = [("GOLDEN_QUEEN", "Golden Queen", "PEACH", "Jan-Mar"), ("TATURA_204", "Tatura 204", "PEACH", "Jan-Feb"),
+VARIETIES = [("GOLDEN_QUEEN", "Golden Queen", "PEACH", "Jan-Apr"), ("TATURA_204", "Tatura 204", "PEACH", "Jan-Apr"),
              ("PACKHAM", "Packham's Triumph", "PEAR", "Feb-Apr"), ("H1015", "H 1015", "TOMATO", "Feb-Apr")]
 # The world's words for the build's (ambiguity #304 (b)): what an element of a crop contract is called here
 LABELS = [("element", "field"), ("elements", "fields")]
@@ -690,6 +725,7 @@ CUT_ORDER = [("brand", "private label first"), ("priority", "margin first"), ("c
 DELEGATION_LIMITS = [  # fact, its owner alone up to, its review up to — dollars over the horizon, in the measure the fact is valued in
     ("lost_sales_material", 50_000, 250_000), ("excess_material_write_off", 50_000, 250_000),
     ("stock_above_cover", 250_000, 1_000_000), ("transfer_freight", 25_000, 100_000)]
+HELD_FOR_THE_YEAR = {"PEACH_BULK", "PEAR_BULK", "TOMATO_PASTE"}
 COVER_HELD = {"PEACH_FROZ": 6.0, "PEACH_PUREE_FROZ": 6.0, "PEAR_FROZ": 6.0}     # periods of use; any other key material: its cover planned + 2
 
 
@@ -718,7 +754,8 @@ def delegation_limits() -> list[dict]:
 
 
 def cover_held() -> list[dict]:
-    return [{"input_code": r[0], "plant_code": r[1], "periods_of_use": COVER_HELD.get(r[0], float(r[3] or 0) + 2.0)} for r in KEY_MATERIAL_BUYING]
+    return [{"input_code": r[0], "plant_code": r[1], "periods_of_use": COVER_HELD.get(r[0], float(r[3] or 0) + 2.0)} for r in KEY_MATERIAL_BUYING
+            if r[0] not in HELD_FOR_THE_YEAR]      # what a crop is made into is held for the year by its nature: no cover is declared to read it against (ambiguity #470)
 
 
 def supplier_standard() -> list[dict]:
@@ -893,6 +930,10 @@ def roles() -> tuple[list[dict], list[dict], list[dict]]:
 
 # --- capacity register: machine availability per line per period, campaign windows widen the hours -------------------
 
+# days a week a hall runs in its campaign: all three seven, so a normal crop is packed in it (ambiguity #470 (f))
+CAMPAIGN_DAYS = {"FRUIT": 7, "TOMATO": 7, "CUPS": 7}
+# a line whose campaign runs more shifts than one over its base
+CAMPAIGN_SHIFTS = {"L_LOX_CUP_2": 3}
 CAMPAIGN = {  # hall → fiscal periods in the campaign window (Jan–Apr ≈ P07–P10), at both plants
     "FRUIT": (7, 10), "TOMATO": (8, 10), "CUPS": (7, 10),
 }
@@ -900,14 +941,14 @@ CAMPAIGN = {  # hall → fiscal periods in the campaign window (Jan–Apr ≈ P0
 
 def capacity_register(weeks: list[Week]) -> list[dict]:
     """Each line's tier by period: its base shifts on five days outside the campaign; in the campaign window of its hall,
-    one more shift (to three at most) on six days."""
+    one more shift (to three at most, or the line's own) on six days or the hall's own."""
     rows = []
     for p in periods(weeks):
         for line_code, _plant, area, _name, _uom, _speed, base_shifts in LINES:
             hall = area.split("_", 1)[1]
             in_campaign = hall in CAMPAIGN and CAMPAIGN[hall][0] <= p["fiscal_period"] <= CAMPAIGN[hall][1]
-            shifts = min(3, base_shifts + 1) if in_campaign else base_shifts
-            days = p["weeks"] * (6 if in_campaign else 5)
+            shifts = CAMPAIGN_SHIFTS.get(line_code, min(3, base_shifts + 1)) if in_campaign else base_shifts
+            days = p["weeks"] * (CAMPAIGN_DAYS.get(hall, 6) if in_campaign else 5)
             hours = shifts * 8 * days
             rows.append({"line_code": line_code, "period": p["period"], "tier": f"{shifts}-shift", "shifts": shifts,
                          "working_days": days, "available_hours": hours, "planned_downtime_hours": round(hours * 0.06, 1),

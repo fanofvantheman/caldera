@@ -19,9 +19,7 @@ lines AS (
   FROM acts WHERE recency = 1 AND rate::DOUBLE <> 0
 ),
 scope AS (   -- a neighbour scope resolves to materials: a promo group's members, or a material (its standard material)
-  SELECT promo_group_code AS scope_material, material_code FROM dims.ref_promo_group
-  UNION
-  SELECT material_code, material_code FROM dims.dim_material WHERE material_code = standard_material
+  SELECT scope_code AS scope_material, material_code FROM dims.promo_scope
 )
 SELECT l.*, s.material_code, e.account_code, e.promo_group_code, e.window_start, e.window_end, e.event_id IS NOT NULL AS event_in_calendar,
        s.material_code IS NOT NULL AS scope_resolves,
@@ -30,4 +28,4 @@ FROM lines l
 LEFT JOIN scope s ON s.scope_material = l.scope_material
 LEFT JOIN plan.promo_event e ON e.event_id = l.event_id AND e.version_id = l.version_id AND e.event_known
 WHERE s.material_code IS NULL
-   OR NOT EXISTS (SELECT 1 FROM dims.ref_promo_group g WHERE g.promo_group_code = e.promo_group_code AND g.material_code = s.material_code)
+   OR NOT EXISTS (SELECT 1 FROM dims.promo_scope g WHERE g.scope_code = e.promo_group_code AND g.material_code = s.material_code)

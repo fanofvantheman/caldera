@@ -1,8 +1,9 @@
 /* Each overhead pool at each plant by version × period, from the schedule lines the map puts in it (plan.cost_pool_cell):
      variable pools  rate      a line driven by cases made at the plant gives its own rate, once (a rate is the line's,
-                               for every period); any other line in the pool, its amount ÷ the plant's cases in the period
+                               for every period); any other line in the pool, its amount ÷ the plant's cases
+                               sold in the period, which is what such a line's amount follows
      fixed pools     amount    every line's amount in the period; indirect labour less the direct labour the route's crews
-                               take for the plan's cases at the plant (the wage cell is one cell; the route splits it)
+                               take for the cases the plan makes there (the wage cell is one cell; the route splits it)
    The cost centre stops here: past this model the grain is pool × plant (DEC-20261116-03 point 6). */
 MODEL (name plan.cost_pool_rate, kind FULL, grain (version_id, plant_code, pool_code, period));
 WITH route AS (SELECT material_code, plant_code FROM dims.ref_route WHERE is_primary),
@@ -15,7 +16,7 @@ line AS (
 cases AS (SELECT d.version_id, r.plant_code, d.period, SUM(d.cases) AS cases FROM plan.demand_financialised d JOIN route r USING (material_code) GROUP BY ALL),
 direct AS (
   SELECT d.version_id, l.plant_code, d.period, SUM(d.cases * l.labour_cost) AS direct_labour
-  FROM (SELECT version_id, material_code, period, SUM(cases) cases FROM plan.demand_financialised GROUP BY ALL) d
+  FROM (SELECT version_id, material_code, period, made AS cases FROM plan.cases_made) d
   JOIN plan.planned_labour l USING (version_id, material_code, period) GROUP BY ALL
 ),
 line_rate AS (                                       -- the lines driven by cases made: each line's own rate, once

@@ -34,6 +34,8 @@ def structure_loads(tables: dict[str, list[dict]]) -> dict[str, list[dict]]:
     new = {**tpl, "material_code": f"{tpl['material_code']}-4PK6", "material_name": f"{tpl['material_name']}, six four-packs",
            "lifecycle_status": "launching", "parent_material": "", "base_cases_per_week": 0.0}
     mats.append(new)
+    # its promo group it has: a finished product in none would stop the run (ambiguity #478 (a)), and a new pack of a range is promoted with it
+    tables["ref_promo_group"] += [{**g, "material_code": new["material_code"]} for g in tables["ref_promo_group"] if g["material_code"] == tpl["material_code"]]
 
     prior_mats = [copy.copy(m) for m in mats if m["material_code"] != new["material_code"]]
     # two materials renamed or re-cased since the load before, and one the client has since removed

@@ -7,13 +7,13 @@ Its actual periods are the periods to its Actual to in the fiscal year its horiz
 pages show as actual. A plan named before its year has none and copies nothing.
 
 Two copies, each the actuals' own rows with the plan's key: the shipments at material × ship-to × week with what each
-invoiced, and the ledgers at entity × the ledger's cost centre × account × period. Written by the act of naming (the
+invoiced and what was paid on it beside the invoice, and the ledgers at entity × the ledger's cost centre × account × period. Written by the act of naming (the
 face) and, for a plan named before the copy was built, by the generator from the actuals it made. The same function
 decides the periods for both."""
 from __future__ import annotations
 
 SHIPMENTS = ["version_id", "week_id", "period", "material_code", "ship_to_code", "account_code", "cases", "tonnes", "is_promo_week",
-             "gross_sales", "net_sales", "copied_from", "copied_on"]
+             "gross_sales", "net_sales", "fixed_fee", "media_fee", "envelope_drawdown", "copied_from", "copied_on"]
 LEDGER = ["version_id", "entity_code", "ledger_cost_centre", "account_code", "period", "amount", "copied_from", "copied_on"]
 TABLES = {"version_shipments": ("the shipments", SHIPMENTS), "version_cost_actual": ("the ledgers", LEDGER)}
 

@@ -109,8 +109,8 @@ INCLUDES = {
     "balance": ("purchases_under_contract", "purchases_open_market", "material_transfers", "transfer_freight", "supply_allocation",
                 "lost_sales_material", "excess_material_write_off", "stock_above_cover"),
     "material_assumptions": ("purchase_prices", "supply_contracts", "expected_supply", "material_write_offs", "freight_rates"),
-    "g_pricing": ("sales_prices", "terms"),
-    "g_promo": ("promotions",),
+    "g_pricing": ("sales_prices", "terms_on_list", "terms_on_invoice", "terms_as_amounts"),
+    "g_promo": ("promo_volume", "promo_funding_per_case", "promo_funding_amounts"),
 }
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are
 # the values the guide opens on — the time fence is an assumption not yet declared anywhere, so a stand-in.
@@ -2915,11 +2915,11 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             pallets["prices"] = lst(f"{len(pl)} price lists" if pl else "none loaded",
                 "The list price of a case of each product, by price list — each customer buys on one. It is what turns cases into gross revenue.",
                 [[r["price_list"].replace("PL_", "").capitalize(), f"{r['n']} products", f"${float(r['p']):.2f} a case, on average"] for r in pl])
-            tm = q("select instrument_kind, driver_basis, count(*) n, count(distinct account_code) a, min(rate) lo, max(rate) hi from plan.terms group by 1, 2 order by 1")
+            tm = q("select term_name, driver_basis, count(*) n, count(distinct account_code) a, min(rate) lo, max(rate) hi from plan.terms group by 1, 2 order by 1")
             rate = lambda r, x: f"{float(x):.1%}" if r["driver_basis"].startswith("pct") else money(float(x)) + (" a case" if r["driver_basis"] == "per_case" else "")
             pallets["terms"] = lst(f"{sum(r['n'] for r in tm)} terms · {len({r['account_code'] for r in q('select distinct account_code from plan.terms')})} customers" if tm else "none loaded",
                 "What each customer is given off the list price by agreement: discounts on the invoice, rebates paid afterwards, allowances and the yearly promotional fund. It is what turns gross revenue into net revenue.",
-                [[r["instrument_kind"].replace("_", " ").capitalize(), f"{r['a']} customer{'' if r['a'] == 1 else 's'}", rate(r, r["lo"]) if r["lo"] == r["hi"] else f"{rate(r, r['lo'])} to {rate(r, r['hi'])}"] for r in tm])
+                [[r["term_name"], f"{r['a']} customer{'' if r['a'] == 1 else 's'}", rate(r, r["lo"]) if r["lo"] == r["hi"] else f"{rate(r, r['lo'])} to {rate(r, r['hi'])}"] for r in tm])
             sv = q("""select case when direct then '~' else node_code end node_code, count(*) n, min(transit_days) a, max(transit_days) b,
                              max(case when direct then mode end) "mode" from dims.ref_serving_node group by 1 order by 1""")
             nd = sum(r["n"] for r in sv if r["node_code"] == "~")

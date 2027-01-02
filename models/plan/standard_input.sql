@@ -18,7 +18,9 @@ WITH bp AS (
   WHERE version_kind = 'business_plan' AND base_version IS NULL
   QUALIFY ROW_NUMBER() OVER (PARTITION BY fiscal_year ORDER BY named_on, version_id) = 1
 ),
-cases AS (SELECT version_id, material_code, period, SUM(cases) AS cases FROM plan.demand_financialised GROUP BY ALL),
+cases AS (                                            -- a year's average is taken on the cases made in it (ambiguity #475)
+  SELECT version_id, material_code, period, weight AS cases FROM plan.cases_made
+),
 taken AS (                                            -- what the business plan's own cases took over its year
   SELECT i.material_code, i.plant_code, b.fiscal_year, i.input_code, ANY_VALUE(i.pool_code) AS pool_code, b.bp_version AS set_on,
          SUM(COALESCE(i.bill_quantity, i.quantity * 100 / COALESCE(u.value, 100)) * c.cases) AS bill_qty,

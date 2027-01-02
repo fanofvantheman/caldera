@@ -82,6 +82,11 @@ COPIES = [
      """select b.* from bronze.reg_production_act b join plan.production_act a on a.act_id = b.act_id where b.version_id = ?"""),
     ("reg_purchase_act", "purchases typed", ["act_id"],
      """select b.* from bronze.reg_purchase_act b join plan.purchase_act a on a.act_id = b.act_id where b.version_id = ?"""),
+    # what the plan arrived holding of the season: the crop's allocation and the bills in use (ambiguity #471); pushed ones are carried as the standing copy is
+    ("reg_allocation", "allocations of supply", ["act_id"],
+     """select b.* from bronze.reg_allocation b join plan.allocation_act a on a.act_id = b.act_id where b.version_id = ?"""),
+    ("reg_bill_in_use", "bills in use", ["act_id"],
+     """select b.* from bronze.reg_bill_in_use b join plan.bill_in_use_act a on a.act_id = b.act_id where b.version_id = ?"""),
     # freight typed on the main plan's transfers (ambiguity #377 (c)): carried as the transfers it stands on are
     ("reg_transfer_freight", "freight typed on transfers", ["act_id"],
      """select b.* from bronze.reg_transfer_freight b join plan.transfer_freight_act a on a.act_id = b.act_id where b.version_id = ? and a.amount is not null"""),
@@ -113,7 +118,7 @@ def copies(base: str, new: str, fork: bool = False) -> dict[str, list[dict]]:
     Where a copy of purchasing's receipts stands in the base, that copy is carried across instead (`purchasing_plan.carry`,
     DEC-20261121-02) and the base's typed purchases are not copied: on a plan with a standing copy it is all that is read."""
     from . import purchasing_plan
-    skip = {"reg_purchase_act"} if purchasing_plan.standing(base) else set()
+    skip = {"reg_purchase_act", "reg_allocation", "reg_bill_in_use"} if purchasing_plan.standing(base) else set()
     out: dict[str, list[dict]] = {}
     for table, _, ids, sql in COPIES + (FORK_COPIES if fork else []):
         rows = []
@@ -144,12 +149,12 @@ def actuals(base: str, new: str, from_p: str, start: str, later: bool, when: str
     ph = ",".join("?" * len(ps))
     if later:
         ship = q(f"""select week_id, period, material_code, ship_to_code, account_code, cases, tonnes, case when is_promo_week then 'Y' else 'N' end is_promo_week,
-                            gross_sales, net_sales from history.shipments where period in ({ph})""", *ps)
+                            gross_sales, invoiced_net as net_sales, fixed_fee, media_fee, envelope_drawdown from history.shipments where period in ({ph})""", *ps)
         ledger = q(f"select entity_code, ledger_cost_centre, account_code, period, amount from history.cost_actual where period in ({ph})", *ps)
         source = "actuals"
     else:
         ship = q(f"""select week_id, period, material_code, ship_to_code, account_code, cases, tonnes, case when is_promo_week then 'Y' else 'N' end is_promo_week,
-                            gross_sales, net_sales from plan.version_shipments where version_id = ? and period in ({ph})""", base, *ps)
+                            gross_sales, invoiced_net as net_sales, fixed_fee, media_fee, envelope_drawdown from plan.version_shipments where version_id = ? and period in ({ph})""", base, *ps)
         ledger = q(f"select entity_code, ledger_cost_centre, account_code, period, amount from plan.version_cost_actual where version_id = ? and period in ({ph})", base, *ps)
         source = base
     return actual_copy.from_rows(new, ship, ledger, ps, source, when)
