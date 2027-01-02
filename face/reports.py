@@ -1,4 +1,8 @@
-"""Reports a person makes (DEC-20261114-02): a saved question over the measure register, drawn in the face as whoever
+"""Reports: what the business reads a plan through, and what a person keeps beside it — one list (ambiguity #472 (i)). The business's
+are the pages of the report set (face/review_pages.py): a screen the face already has, read at a cut, in a review or, where its
+process has none, in the process; each opens on the plan in the context and, on a closed one, reads what it closed with.
+
+A report a person makes (DEC-20261114-02): a saved question over the measure register, drawn in the face as whoever
 opens it.
 
 A report declares its measures (from `plan.ref_grid_measure` — every model's outputs, each with where it is read and the
@@ -40,12 +44,12 @@ AXES = {"material": ("material_code", "dims.dim_material_hierarchy", "material",
 AXIS_SAID = {"material": "material", "customer": "customer", "period": "period", "fiscal_year": "fiscal year", "entity": "entity",
              "cost_centre": "cost centre", "account": "account", "category": "category", "channel": "channel"}
 
-PICK = """<h1>Reports<small>a saved question over the plan's own measures — drawn as whoever opens it; every figure is one the plan already stands behind</small></h1>
-<h2>Yours<span class="count">{{ mine|length }}</span></h2>
-<table><thead><tr><th>Report</th><th>Measures</th><th>Rows</th><th>Across</th><th>Plans</th><th>Saved</th></tr></thead><tbody>
-{% for r in mine %}<tr><td><a href="{{ url_for('plan.report', report_id=r.report_id) }}"><b>{{ r.report_name }}</b></a>{% if r.waiting %} <span class="small muted">saved</span>{% endif %}</td><td class="small">{{ r.measures_said }}</td><td class="small">{{ r.rows_said }}</td>
-<td class="small">{{ r.columns_said }}</td><td class="small">{{ (r.versions or '').replace(';', ', ') }}{% if r.compare %} · the first less the second{% endif %}</td><td class="small">{{ (r.saved_on or '')[:10] }}</td></tr>
-{% else %}<tr><td colspan="6" class="muted">None yet — pick one below.</td></tr>{% endfor %}</tbody></table>
+PICK = """<h1>Reports<small>what {{ version|planfull if version else 'a plan' }} is read through{% if closed %} — it is closed, and each report reads the figures it closed with{% endif %} — and the questions you have saved</small></h1>
+""" + one_table.BAR + """
+<table class="reports"><thead><tr><th>Report</th><th>Whose</th><th>Review or process</th><th>Screen</th><th>What it shows</th><th>Read by</th><th>Across</th><th>Plans</th><th>Saved</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{% if r.href %}<a href="{{ r.href }}"><b>{{ r.name }}</b></a>{% else %}<b>{{ r.name }}</b>{% endif %}</td><td>{{ r.whose }}</td><td>{{ r.group }}</td><td class="small">{{ r.screen }}</td><td class="small">{{ r.shows }}</td><td class="small">{{ r.by }}</td>
+<td class="small">{{ r.across }}</td><td class="small">{{ r.plans }}</td><td class="small">{{ r.saved }}</td></tr>
+{% else %}<tr><td colspan="9" class="muted">None.</td></tr>{% endfor %}</tbody></table>
 {% if may %}<h2>Make one<span class="count">choose from what the plan defines</span></h2>
 <form method="post" action="{{ url_for('plan.report_save') }}">
 <div class="form-row"><label class="small grow">name <input name="report_name" required placeholder="what the report answers"></label></div>
@@ -58,8 +62,8 @@ PICK = """<h1>Reports<small>a saved question over the plan's own measures — dr
 <p><button class="primary">Save the report</button> <span class="hint">a question, not a copy of figures: it is drawn fresh each time it is opened, as whoever opens it</span></p></form>{% endif %}
 {% if last and last.act == 'report.save' %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✕' }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-<p class="hint">Asked in a sentence is not offered: the plan has no assistant yet. A report shared by its link reads as whoever opens it.</p>
-<style>fieldset{border:1px solid var(--rule);margin:.6rem 0;padding:.4rem .8rem}legend{font-weight:600}.pick{display:block}.form-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.form-row .grow{flex:1;display:flex;flex-direction:column}.form-row label{display:flex;flex-direction:column;gap:.2rem}</style>"""
+<p class="hint">The business's reports are the screens its reviews and its financial planning read a plan by, set by the build; one you save is yours alone. Asked in a sentence is not offered: the plan has no assistant yet. A report shared by its link reads as whoever opens it.</p>
+<style>table.reports td{vertical-align:top}table.reports th{white-space:normal;vertical-align:bottom}table.reports td:nth-child(5){min-width:20rem}main:has(table.reports){max-width:none}fieldset{border:1px solid var(--rule);margin:.6rem 0;padding:.4rem .8rem}legend{font-weight:600}.pick{display:block}.form-row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.form-row .grow{flex:1;display:flex;flex-direction:column}.form-row label{display:flex;flex-direction:column;gap:.2rem}</style>"""
 
 DRAW = """<h1>{{ r.report_name }}<small>{{ r.rows_said }} × {{ r.columns_said }}{% if r.versions %} · {{ r.versions.replace(';', ', ') }}{% endif %}{% if scope %} · {{ scope }}{% endif %} · made by {{ r.owner }}, drawn as {{ reader }}</small></h1>
 {% if refused %}<p class="lede">{{ refused }}</p>{% else %}
@@ -201,7 +205,24 @@ def draw(d: dict, ms: dict, who: str, roles, node_label=None) -> list[dict]:
     return tables
 
 
-def register(bp, page, who_fn, busy, session, roles) -> None:
+def business_set(who: str | None) -> list[dict]:
+    """The business's reports as the list shows them: the pages of the report set, each opened on the plan in the context by
+    whoever the menu lists its screen to."""
+    from . import held_of, review_pages
+    names = {r["fact"]: r["fact_name"] for r in q("select fact, fact_name from dims.ref_fact")}
+    words = {(x["dimension"], x["level"]): x["level_words"] for x in q("select dimension, level, level_words from dims.ref_dimension")}
+    held = held_of(who)
+    out = []
+    for p in review_pages.pages():
+        cut = words.get((p["cut_dimension"], p["cut_level"]), p["cut_level"]) if p["cut_dimension"] else "the whole business"
+        out.append({"name": p["page_label"], "href": p["href"] if p["entry"] and p["entry"].visible(held) else None, "whose": "the business's", "group": p["group_name"],
+                    "screen": (p["where"] or "").split(" › ", 1)[-1], "shows": ", ".join([names.get(f, f) for f in p["shows"]] or [t.label for t in getattr(p["entry"], "tabs", ())] or dict.fromkeys(m["label"] for m in p["measures"])),
+                    "by": cut + (f", where {names.get(p['condition_fact'], p['condition_fact']).lower()} is {p['condition_value']}" if p["condition_fact"] else ""),
+                    "across": "", "plans": "the plan chosen", "saved": ""})
+    return out
+
+
+def register(bp, page, who_fn, busy, session, roles, ctx_fn) -> None:
     from . import reads
 
     @bp.get("/reports")
@@ -215,7 +236,11 @@ def register(bp, page, who_fn, busy, session, roles) -> None:
                     {**m, "axes_said": ", ".join(AXIS_SAID[a] for a in m["axes_list"] if a in AXIS_SAID)})
             row_options = [{"value": f"{a}:{lv}", "label": f"{AXIS_SAID[a]} by {lv.replace('_', ' ')}"} for a in ("material", "customer") for lv in AXES[a][3][1:]] + \
                           [{"value": a, "label": AXIS_SAID[a]} for a in AXES if not AXES[a][1]]
-            return page(PICK, title="Reports", active="reports", mine=mine, grids=list(grids.values()), row_options=row_options,
+            own = [{"name": r["report_name"], "href": url_for("plan.report", report_id=r["report_id"]), "whose": "mine", "group": "", "screen": "", "shows": r["measures_said"], "by": r["rows_said"],
+                    "across": r["columns_said"], "plans": (r["versions"] or "").replace(";", ", ") + (" · the first less the second" if r["compare"] else ""), "saved": (r["saved_on"] or "")[:10]} for r in mine]
+            version = ctx_fn().get("version") or reads.default_version()
+            return page(PICK, title="Reports", active="reports", version=version, closed=(reads.version(version) or {}).get("status") == "closed",
+                        **one_table.pick(business_set(who) + own, [("whose", "Whose"), ("group", "Review or process")], request.args), grids=list(grids.values()), row_options=row_options,
                         versions=[v for v in reads.versions() if v.get("version_kind") != "actual"], may=roles.may(who, READ), last=session.last)
         except Busy as e:
             return busy("Reports", e)

@@ -95,8 +95,18 @@ def base(version: str, fresh: bool = False) -> dict:
         on_file = acts
         acts = in_force(acts)                     # a withdrawn act, or every act of a withdrawn save, is out of force
         acts = _acts_from(carried(lambda sql: q(sql), lambda n: n, version)) + acts      # a business plan's lines, as first declared
-        _CACHE[version] = {"stamp": stamp, "inp": inp, "rules": rules(), "acts": acts, "on_file": on_file, "cells": compute(inp, acts, rules())}
+        _CACHE[version] = {"stamp": stamp, "inp": inp, "rules": rules(), "acts": acts, "on_file": on_file, "cells": _held_cells(version) or compute(inp, acts, rules())}
         return _CACHE[version]
+
+
+def _held_cells(version: str) -> dict:
+    """A closed plan's schedule as it closed (ambiguity #349, #472 (i)): read, never worked again from the rates, the labour
+    model and the history as they stand now. Empty for a plan still open."""
+    from . import reads
+    if (reads.version(version) or {}).get("status") != "closed":
+        return {}
+    return {(r["entity_code"], r["cost_centre_code"], r["account_code"], r["period"]): r
+            for r in q("select * from plan.opex_schedule where version_id = ?", version)}
 
 
 @dataclass

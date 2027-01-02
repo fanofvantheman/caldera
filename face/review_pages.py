@@ -1,11 +1,14 @@
-"""Review pages (ambiguity #409): each a row of the build's register (dims.ref_review_page) — a screen the face already has, read
-at a cut and a condition, in a review — whose contents are the screen's facts as the menu register names them, and whose one
-addition is a commentary fact, owned and pushed as any fact.
+"""The report set (ambiguity #409, #472): the pages a plan is read through, each a row of the build's register (dims.ref_review_page)
+— a screen the face already has, read at a cut and a condition or whole, in a review, or in a planning process that has none —
+whose contents are the screen's facts as the menu register names them and the measures of its grid, and whose one addition is a
+commentary fact, where someone is named to write it, owned and pushed as any fact.
 
-- `pages()` — the register as it stands, each page with its facts (its screen's, less any commentary fact) and its copies.
+- `pages()` — the register as it stands, each page with its facts (its screen's, less any commentary fact), its measures and its
+  copies. Where two screens of one review name the same fact it is the first page's, in the review's order; the later page shows
+  it (`shows`) without its being that page's (#472 (d)).
+- `groups()` — the reviews, then each process that has pages and no review: what the list of reports and the Fact library read by.
 - `refused()` — what the face refuses as it starts (#409 (h)), beside the menu register's own refusals: a screen the menu does
-  not have, or one that does not apply the choice of the cut's dimension; a fact of a page not held by the cut; a fact on two
-  pages of one review; a fact of a page in a review that is neither the page's nor one it rests on, so the numbers are approved
+  not have, or one that does not apply the choice of the cut's dimension; a fact of a page not held by the cut; a fact of a page in a review that is neither the page's nor one it rests on, so the numbers are approved
   no later than the words; a commentary fact not decided in light of exactly its page's facts.
 - `box(...)` — the commentary on a screen opened at a member with a copy: read by whoever sees the screen; written and pushed by
   whoever prepares the commentary fact there, refused while the page's review is closed. Nothing is shown where there is no copy.
@@ -24,6 +27,7 @@ from flask import redirect, request, url_for
 
 COMMENTARY = LogLanding("plan", "reg_page_commentary", ["act_id", "version_id", "page", "member", "words", "entered_by", "entered_at"])
 FACT = "fact:"
+CHOICE = {"site": "location", "cost_centre": "cc"}      # the context's choice that picks a member of a cut's dimension, where its key is not the dimension's
 
 
 def _safe(sql: str, *params) -> list[dict]:
@@ -41,25 +45,45 @@ def screens() -> dict[str, tuple[str, object]]:
     return {e.key: (where, e) for where, e in _entries()}
 
 
+def _uses(screen: str) -> tuple:
+    """The choices of the context a screen applies: a tab's own where it says, else its entry's."""
+    from . import SHELL
+    return SHELL.uses_of(screen)
+
+
 def pages() -> list[dict]:
-    """The review pages, in their reviews' order, each with its screen, its facts and its copies."""
-    rows = _safe("select p.*, r.review_name, r.process, r.ord as review_ord from dims.ref_review_page p join dims.ref_review r using (review) "
-                 "order by r.process, r.ord, p.ord")
+    """The pages of the report set, in their reviews' order, each with its screen, its facts, its grid's measures and its copies."""
+    rows = _safe("select p.*, r.review_name, c.process_name, coalesce(r.review_name, c.process_name) as group_name, coalesce(p.review, p.process) as group_key "
+                 "from dims.ref_review_page p join dims.ref_process c on c.process = p.process left join dims.ref_review r on r.review = p.review "
+                 "order by c.ord, r.ord nulls last, p.ord")
     copies: dict[str, list[dict]] = {}
     for c in _safe("select * from dims.review_page_copy order by page, member"):
         copies.setdefault(c["page"], []).append(c)
     by_key = screens()
+    measures: dict[str, list[dict]] = {}
+    for m in _safe("select grid, grid_page, measure, label from plan.ref_grid_measure order by grid, ord"):
+        measures.setdefault(m["grid_page"], []).append(m)
+    first: dict[tuple, str] = {}                                  # the page of each review a fact is on: the first that names it
     for p in rows:
         where, e = by_key.get(p["screen"], (None, None))
         p["where"], p["entry"] = where, e
         named = [v[len(FACT):] for v in (getattr(e, "verbs", None) or []) if v.startswith(FACT)]
-        p["facts"] = [f for f in named if f != p["commentary_fact"]]
+        p["shows"] = [f for f in named if f != p["commentary_fact"]]
+        p["facts"] = [f for f in p["shows"] if first.setdefault((p["group_key"], f), p["page"]) == p["page"]]
+        ends = dict.fromkeys(x.endpoint for x in ((e, *getattr(e, "tabs", ())) if e else ()))
+        p["measures"] = [m for x in ends for m in measures.get(x, [])]
         p["copies"] = copies.get(p["page"], [])
         try:
             p["href"] = url_for(e.endpoint, **(getattr(e, "args", None) or {})) if e else None
         except Exception:                  # noqa: BLE001 — outside a request: named, not linked
             p["href"] = None
     return rows
+
+
+def groups(rows: list[dict] | None = None) -> dict[str, str]:
+    """What the set is read by: every review, and each process that has pages and no review (#472 (i))."""
+    out = {r["review"]: r["review_name"] for r in _safe("select review, review_name from dims.ref_review order by process, ord")}
+    return {**out, **{p["group_key"]: p["group_name"] for p in (pages() if rows is None else rows) if not p["review"]}}
 
 
 def refused() -> list[str]:
@@ -77,13 +101,13 @@ def refused() -> list[str]:
         light.setdefault(r["fact"], set()).add(r["other_fact"])
     from . import conform
     steps = conform._steps()
-    bad, seen = [], {}
+    bad = []
     for p in rows:
         name = p["page_label"]
         if not p["entry"]:
             bad.append(f"{name} names the screen {p['screen']}, which the menu does not have")
             continue
-        if p["cut_dimension"] not in (getattr(p["entry"], "uses", None) or ()):
+        if p["cut_dimension"] and not {CHOICE.get(p["cut_dimension"], p["cut_dimension"])} & set(_uses(p["screen"])):
             bad.append(f"{name}: its screen {p['where']} does not apply the choice of {p['cut_dimension'].replace('_', ' ')}")
         under = set()
         r = p["review"]
@@ -91,15 +115,12 @@ def refused() -> list[str]:
             under.add(r); r = rests.get(r)
         for f in p["facts"]:
             cut = (p["cut_dimension"], p["cut_level"])      # held at the cut, or at a level read up to it (ambiguity #417)
-            if not any(lv == cut or conform.path(lv, cut, steps) is not None for lv in held.get(f, set())):
+            if p["cut_dimension"] and not any(lv == cut or conform.path(lv, cut, steps) is not None for lv in held.get(f, set())):
                 bad.append(f"{name}: {f} is not held by {p['cut_dimension'].replace('_', ' ')} at {p['cut_level']}, nor by a level that totals to it")
-            if review_of.get(f) not in under:
+            if p["review"] and review_of.get(f) not in under:
                 bad.append(f"{name}: {f} is of the {review_of.get(f) or 'no'} review, neither the page's nor one it rests on")
-            other = seen.setdefault((p["review"], f), name)
-            if other != name:
-                bad.append(f"{f} is on two pages of the {p['review_name'].lower()}: {other} and {name}")
-        if light.get(p["commentary_fact"], set()) != set(p["facts"]):
-            bad.append(f"{name}: its commentary fact is not decided in light of exactly its page's facts")
+        if p["commentary_fact"] and light.get(p["commentary_fact"], set()) != set(p["shows"]):
+            bad.append(f"{name}: its commentary fact is not decided in light of exactly the facts its page shows")
     return bad
 
 
@@ -108,7 +129,7 @@ def page_at(screen: str, member: str | None) -> tuple[dict, dict] | None:
     if not member:
         return None
     for p in pages():
-        if p["screen"] == screen:
+        if p["screen"] == screen and p["commentary_fact"]:
             c = next((c for c in p["copies"] if c["member"] == member), None)
             if c:
                 return p, c

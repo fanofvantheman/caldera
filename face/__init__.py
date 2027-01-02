@@ -176,7 +176,8 @@ PROCESSES = [
             Section("exits", "Exits", "plan.exits", verbs=["layer.8.enter", "structure.material.maintain", "read.drill"], uses=("version",)),
         ]),
         Area("reconciliation", "Reconciliation", [
-            Section("gap", "Gap to reference", "plan.gap", verbs=["review.reconciliation.close", "delta.allocation.enter", "shaping.enter", "version.name", "decision.accept", "read.proof"], uses=("version",)),
+            # the facts a gap is read in (ambiguity #472 (g)): the supply review's, which the reconciliation rests on
+            Section("gap", "Gap to reference", "plan.gap", verbs=facts("lost_sales_material", "excess_material_write_off", "stock_above_cover", "finished_stock_past_life") + ["review.reconciliation.close", "delta.allocation.enter", "shaping.enter", "version.name", "decision.accept", "read.proof"], uses=("version",)),
             Section("scenarios", "Scenarios", RUNG, {"slug": "scenarios"}, verbs=["scenario.create", "scenario.promote", "decision.accept"]),
         ]),
         Area("management", "Management", [
@@ -206,7 +207,7 @@ PROCESSES = [
     Process("finplan", "Financial planning", says="The plan valued, step by step: revenue, cost of goods, labour, opex, capital, non-operating, the balance sheet and cash, the statements.", areas=[
         Area("revenue", "Revenue", [
             # one tab per measure of the register, each a view of the same working copy, then the versions laid over one another
-            Section("revenue", "Revenue", "plan.revenue", uses=CONTEXT_ALL, tabs=[
+            Section("revenue", "Revenue", "plan.revenue", verbs=facts("gross_revenue", "revenue") + FIN_READ, uses=CONTEXT_ALL, tabs=[
                 Tab("fin_volume", "Volume", "plan.revenue", {"measure": "volume"}, verbs=FIN_READ),
                 Tab("fin_list_price", "List price", "plan.revenue", {"measure": "list_price"}, verbs=FIN_READ),
                 Tab("fin_promo_rate", "Promotions", "plan.revenue", {"measure": "promo_rate"}, verbs=FIN_READ),
@@ -233,7 +234,7 @@ PROCESSES = [
                 Tab("fin_against", "Against standard", "plan.revenue", {"measure": "against"}, verbs=FIN_READ)]),
             # the standard: a unit cost in four components, each read from the model that holds it (DEC-20261115-04)
             Section("standard", "Standard by plant", "plan.standard", uses=("version", "fy", "location", "material"),
-                    verbs=["standard.derive", "standard.declare", "register.cost_input.maintain", *FIN_READ], tabs=[
+                    verbs=facts("standard_cost") + ["standard.derive", "standard.declare", "register.cost_input.maintain", *FIN_READ], tabs=[
                 Tab("std_standard", "Standard", "plan.standard", verbs=["standard.derive", "standard.declare", "register.cost_input.maintain", *FIN_READ]),
                 # a component typed where its drivers are missing, by Finance's entry right (DEC-20261116-02 point 7)
                 Tab("std_typed", "Typed", "plan.unit_cost_typed", verbs=FIN_READ + ["overlay.finance.enter"], uses=("version",))]),
@@ -254,7 +255,7 @@ PROCESSES = [
                 Tab("hc_entitlements", "Entitlements", "plan.entitlements", verbs=COST_READ + ["register.agreement.maintain"], uses=("entity",))]),
         ]),
         Area("opex", "Opex", [
-            Section("schedule", "Opex schedule", "plan.schedule", uses=COST_SIDE, tabs=[
+            Section("schedule", "Opex schedule", "plan.schedule", verbs=facts("operating_expenses") + COST_READ, uses=COST_SIDE, tabs=[
                 Tab("sch_schedule", "Schedule", "plan.schedule", verbs=COST_READ),
                 # the reviewer's and the process owner's views of the same object (DEC-20261115-02 point 5)
                 Tab("sch_review", "Review", "plan.schedule_review", verbs=["review.opex.close"]),
@@ -262,7 +263,7 @@ PROCESSES = [
         ]),
         Area("capital", "Capital", [
             # the capital plan: planned, not approved — projects, sustaining rates, leases, the register walked (DEC-20261115-01)
-            Section("capex", "Projects and depreciation", "plan.capex", uses=("version", "fy"), verbs=["capex.project.enter", *COST_READ, *FIN_READ]),
+            Section("capex", "Projects and depreciation", "plan.capex", uses=("version", "fy"), verbs=facts("capital_plan") + ["capex.project.enter", *COST_READ, *FIN_READ]),
         ]),
         Area("nonop", "Non-operating", [
             Section("nonop", "Interest, tax and other", RUNG, {"slug": "nonop"}, verbs=FIN_READ),

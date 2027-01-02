@@ -111,9 +111,9 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     reviews = {(r["version_id"], r["review"]): r["state"] for r in _records(context.fetchdf(f"select version_id, review, state from {T('plan.review_state')}"))}
     # a review page's commentary fact exists only where its page has a copy (ambiguity #409 (g)): the roles that produce one
     copied: dict[str, set] = {}
-    for r in _records(context.fetchdf(f"select p.commentary_fact, c.role_no from {T('dims.review_page_copy')} c join {T('dims.ref_review_page')} p using (page)")):
+    for r in _records(context.fetchdf(f"select p.commentary_fact, c.role_no from {T('dims.review_page_copy')} c join {T('dims.ref_review_page')} p using (page) where p.commentary_fact is not null")):
         copied.setdefault(r["commentary_fact"], set()).add(r["role_no"])
-    commentary = {r["commentary_fact"] for r in _records(context.fetchdf(f"select commentary_fact from {T('dims.ref_review_page')}"))}
+    commentary = {r["commentary_fact"] for r in _records(context.fetchdf(f"select commentary_fact from {T('dims.ref_review_page')} where commentary_fact is not null"))}
 
     worked_from: dict[str, set[str]] = {}
     in_light_of: dict[str, set[str]] = {}

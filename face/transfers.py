@@ -88,6 +88,12 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             return {}
         upp = {r["item_code"]: r["units_per_pallet"] for r in q("select item_code, units_per_pallet from dims.ref_storage_attribute where item_kind = 'input'")}
         out = {}
+        if (reads.version(version) or {}).get("status") == "closed":      # as it closed, never at the rates as they stand now (ambiguity #472 (i))
+            for h in q("select * from plan.transfer_freight where version_id = ?", version):
+                k = purchasing_plan.transfer_key(h)
+                out[k] = {**{x: h[x] for x in ("input_code", "from_plant", "to_plant", "period", "quantity", "pallets")}, "rate": h["rate_per_pallet"], "worked": h["worked"],
+                          "typed": h["typed"], "amount": h["amount"], "stands": h["stands"], "entered_by": h["entered_by"]}
+            return out
         for t in moves:
             k = purchasing_plan.transfer_key(t)
             rate = F.rate_in_force(rates, t["from_plant"], t["to_plant"], t["period"])

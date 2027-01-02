@@ -225,12 +225,13 @@ AUDIT (name revenue_says_which);
 SELECT @named AS figure FROM @this_model WHERE LOWER(TRIM(@named)) = 'revenue';
 
 AUDIT (name review_page_known);
-/* blocking: a review page naming a review, a level, a condition fact or a commentary fact the registers do not have; a
-   commentary fact not held at its page's cut alone, of another review than its page's, or named by two pages; a condition fact
+/* blocking: a page naming a process, a review, a level, a condition fact or a commentary fact the registers do not have; a page
+   of no review in a process that has them, or of another process than its review's (ambiguity #472 (c)); a commentary fact on a
+   page read whole or of no review, not held at its page's cut alone, of another review than its page's, or named by two pages; a condition fact
    not held by the cut alone, or held in each plan, or a condition without its value; a commentary fact whose owner is held
    below the cut, or that has no owner (ambiguity #409 (h)) */
 SELECT page FROM @this_model
-WHERE NOT (review_known AND cut_known AND condition_known AND commentary_known AND commentary_at_cut AND commentary_review AND commentary_once
+WHERE NOT (process_known AND review_known AND cut_known AND condition_known AND commentary_known AND commentary_at_cut AND commentary_review AND commentary_once
            AND condition_by_cut AND condition_whole AND owner_at_cut);
 
 AUDIT (name dimension_name_known);

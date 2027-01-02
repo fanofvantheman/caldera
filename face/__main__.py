@@ -21,7 +21,7 @@ from chassis import warehouse as _warehouse
 from chassis.warehouse import Busy, q
 
 from . import ENTRY_COLUMNS, HEALTH, MAP_FLOWS, MAP_NODES, FINANCE_COLUMNS, PRICE_LIST_COLUMNS, SHELL, SUBMISSION_COLUMNS, TERMS_COLUMNS, controlled_refused, held_of, roles, session, setup_refused
-from . import conform, reads
+from . import closed_plan, conform, reads
 from . import reads as _day_of
 from . import words as _words
 from . import my_plans
@@ -1963,24 +1963,26 @@ def slots():
 # ---- how each figure is calculated: the measure register ----
 RULES = """<h1>How each figure is calculated<small>every grid a person types into, its figures and the rule behind each — the calculation reads how a figure adds up and how a figure typed at a total spreads from this table, so what it says here is what the grid does</small></h1>
 """ + one_table.BAR + """
-<table class="rules"><thead><tr><th>Grid</th><th>Figure</th><th>How it is set</th><th>At a total</th><th>Typed at a total</th><th>Typed by</th></tr></thead><tbody>
-{% for r in rows %}<tr id="{{ r.grid }}-{{ r.measure }}" class="{{ '' if r.built else 'off' }}"><td class="small">{% if r.first %}<span id="{{ r.grid }}"></span>{% endif %}<a href="{{ r.href }}">{{ r.grid_label }}</a>{% if r.tab %}<div class="muted">a tab of its own</div>{% endif %}</td><td><b>{{ r.label }}</b><div class="small muted">{{ r.unit }}</div></td>
+<table class="rules"><thead><tr><th>Grid</th><th>Figure</th><th title="How the figure reads on a closed plan, in the reports the plan is read through">On a closed plan</th><th>How it is set</th><th>At a total</th><th>Typed at a total</th><th>Typed by</th></tr></thead><tbody>
+{% for r in rows %}<tr id="{{ r.grid }}-{{ r.measure }}" class="{{ '' if r.built else 'off' }}"><td class="small">{% if r.first %}<span id="{{ r.grid }}"></span>{% endif %}<a href="{{ r.href }}">{{ r.grid_label }}</a>{% if r.tab %}<div class="muted">a tab of its own</div>{% endif %}</td><td><b>{{ r.label }}</b><div class="small muted">{{ r.unit }}</div></td><td class="small"><span title="{{ r.closed_why }}"{% if r.closed_kind == 'no_report' %} class="muted"{% endif %}>{{ r.closed_said }}</span></td>
 <td>{% if r.formula_says %}<b>{{ r.label|lower }} = {{ r.formula_says }}</b><div class="small">{{ r.set_says }}</div>{% else %}<span class="small">{{ r.set_says }}</span>{% endif %}{% if not r.built %}<div class="small muted">{{ r.not_built_says }}</div>{% endif %}</td>
 <td class="small">{{ r.rollup_says }}</td><td class="small">{{ r.breakback_says }}</td>
 <td class="small">{% if r.verb %}{{ r.holders|join(', ') or 'nobody yet' }}{% elif r.set_by == 'from a source' %}<span class="muted">kept at its source</span>{% else %}<span class="muted">nobody — calculated</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">How a figure adds up at a total and how a figure typed at a total spreads are settings: the calculation reads them from this table, so a changed row changes what the grid does. The formulas are written into the calculation and checked against the words above every time the build is tested — no formula is worked out from this page. A figure typed at a total is written down to every figure beneath it the moment it is typed; the total is then their sum, and the last figure typed wins. A greyed row is named and not yet calculable. Where each figure's source is declared: <a href="{{ url_for('plan.slots') }}">Where each number comes from</a>.</p>
-<style>table.rules td{vertical-align:top}table.rules th{white-space:normal;vertical-align:bottom}table.rules td:nth-child(2){min-width:18rem}table.rules td:nth-child(3){min-width:20rem}table.rules td:nth-child(4),table.rules td:nth-child(5){min-width:11rem}html main,html.side-closed main{max-width:none}</style>"""
+<style>table.rules td{vertical-align:top}table.rules th{white-space:normal;vertical-align:bottom}table.rules td:nth-child(2){min-width:18rem}table.rules td:nth-child(4){min-width:20rem}table.rules td:nth-child(5),table.rules td:nth-child(6){min-width:11rem}html main,html.side-closed main{max-width:none}</style>"""
 
 
 @plan.get("/rules")
 def rules():
     try:
         rows, seen = [], set()                   # one table (ambiguity #352): the grid is a column and a filter, never a heading
+        at_close = closed_plan.measures()        # how each reads on a closed plan (ambiguity #472 (j))
         for r in reads.grid_measures():
-            rows.append({**r, "href": url_for(r["grid_page"]), "holders": reads.holders(r["verb"]) if r["verb"] else [], "first": r["grid"] not in seen,
+            x = at_close[(r["grid"], r["measure"])]
+            rows.append({**r, "closed_said": x["name"], "closed_kind": x["kind"], "closed_why": x["why"], "href": url_for(r["grid_page"]), "holders": reads.holders(r["verb"]) if r["verb"] else [], "first": r["grid"] not in seen,
                          "tab": r["grid"] == "finance" and r["measure"] in FIN_TABS})
             seen.add(r["grid"])
-        return _page(RULES, title="How each figure is calculated", active="rules", **one_table.pick(rows, [("grid_label", "Grid")], request.args))
+        return _page(RULES, title="How each figure is calculated", active="rules", **one_table.pick(rows, [("grid_label", "Grid"), ("closed_said", "On a closed plan")], request.args))
     except Busy as e:
         return _busy("How each figure is calculated", e)
 
@@ -3073,7 +3075,7 @@ rights.register(plan, _page, _who, _busy, session, roles, _run_plan, SCOPED)
 planning_roles.register(plan, _page, _who, _busy, session, roles, _run_plan, SCOPED)
 entitlements.register(plan, _page, _who, _busy, roles)
 agreements.register(plan, _who, session, roles, _run_plan, SCOPED)
-reports.register(plan, _page, _who, _busy, session, roles)
+reports.register(plan, _page, _who, _busy, session, roles, _ctx)
 strategic.register(plan, _page, _busy)
 capex.register(plan, _page, _who, _ctx, _busy, session, roles, _run_plan, SCOPED)
 workflow.register(plan, _page, _who, _ctx, _busy, session, roles, _run_plan, SCOPED, SUBMISSIONS)

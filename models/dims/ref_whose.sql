@@ -107,7 +107,7 @@ SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('delegation_limit', 'How large a gap an owner may settle alone', 'Workflow', 'business', 'supplied', 'fact:delegation_limits', 'dims.ref_delegation_limit', 'For each fact a gap is judged on: its owner''s limit, and the review''s above it.'),
   ('agent_setting', 'What an agent may do', 'Workflow', 'business', 'supplied', NULL, 'dims.agent_setting', 'For each act of the workflow, whether an agent may do it, the same in every role.'),
   -- Manifestations: an arrangement of what is already meant
-  ('review_page', 'A review page', 'Manifestations', 'model', NULL, NULL, 'dims.ref_review_page', 'The screens each review reads, in order, and the commentary each brings.'),
+  ('review_page', 'A report of the set', 'Manifestations', 'model', NULL, NULL, 'dims.ref_review_page', 'The screens a plan is read through — each review''s, and those of a process with no review — in order, and the commentary one brings.'),
   -- Integrations: where the plan meets the systems beyond
   ('erp_holds', 'What the ERP holds and what planning keeps', 'Integrations', 'business', 'supplied', NULL, 'dims.ref_attribute_holder', 'For a source or a bill, which of its details are the ERP''s.'),
   ('structure_load', 'What each system sent, and when', 'Integrations', 'business', 'loaded', NULL, 'dims.structure_load;dims.structure_change', 'Each load of a structure, and what changed since the one before.'),
