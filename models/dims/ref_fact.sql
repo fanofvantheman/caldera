@@ -31,7 +31,7 @@
                 three of them, and `past_life` (finished stock passing its life, ambiguity #384 (e)) is on no object of the graph
    Where a fact's figures are held is dims.ref_fact_figure; what it is held by, and the grain in words worked from that,
    dims.ref_fact_dimension (ambiguity #373 (a), (c)). The review a fact belongs to (`review`, dims.ref_review) is read from
-   its process, then its function (ambiguity #377 (a), #412 (b)): financial planning's the finance review; Demand's the demand
+   its process, then its function (ambiguity #377 (a), #412 (b), #468 (f)): a fact of financial planning has none; Demand's the demand
    review; Distribution's, Supply's and Materials' the supply review.
    A fact held by no plan (`no_plan`; ambiguity #386 (e)) is one register across every plan — the freight rates between the
    plants, the sources of supply — not a figure each plan holds its own of: an act on it carries no plan, its state is read in
@@ -124,8 +124,10 @@ WITH t AS (SELECT * FROM (VALUES
   -- administrative (ambiguity #377 (g)): who closes a review of the process, and who reopens one — one of each a process
   ('ibp_review_close',         'Closing an IBP review',                 'administrative', NULL, 93, 'ibp', NULL),
   ('ibp_review_reopen',        'Reopening an IBP review',               'administrative', NULL, 94, 'ibp', NULL),
-  ('financial_review_close',   'Closing the finance review',            'administrative', NULL, 95, 'financial', NULL),
-  ('financial_review_reopen',  'Reopening the finance review',          'administrative', NULL, 96, 'financial', NULL),
+  -- administrative (ambiguity #469 (c)): the acts on the main plan whole — one of each a process
+  ('ibp_plan_fork',            'Forking the IBP plan',                  'administrative', NULL, 95, 'ibp', NULL),
+  ('ibp_plan_back',            'Going back from a fork of the IBP plan', 'administrative', NULL, 96, 'ibp', NULL),
+  ('ibp_plan_final',           'Closing the IBP plan',                  'administrative', NULL, 97, 'ibp', NULL),
   -- administrative (ambiguity #425 (b)): the business's definitions of profit, and the one it steers by
   ('profit_steered_by',        'Profit steered by',                     'administrative', NULL, 97, 'financial', NULL),
   -- administrative (ambiguity #440 (b)): the business's guide for a response, read by an agent and held loosely
@@ -192,8 +194,9 @@ s AS (SELECT * FROM (VALUES
   ('delegation_limits',        'set_up', 'none', '$', NULL, NULL, 'How far the role that answers for a fact, and the review the fact belongs to, may settle a gap on it alone.'),
   ('ibp_review_close',         'set_up', 'none', 'none', NULL, NULL, 'Who closes a review of integrated business planning, which approves everything in it.'),
   ('ibp_review_reopen',        'set_up', 'none', 'none', NULL, NULL, 'Who reopens a closed review of integrated business planning, and every review resting on it.'),
-  ('financial_review_close',   'set_up', 'none', 'none', NULL, NULL, 'Who closes the finance review, which approves everything in it.'),
-  ('financial_review_reopen',  'set_up', 'none', 'none', NULL, NULL, 'Who reopens the closed finance review.'),
+  ('ibp_plan_fork',            'set_up', 'none', 'none', NULL, NULL, 'Who forks the plan of integrated business planning: a what-if of it that everyone works in from then.'),
+  ('ibp_plan_back',            'set_up', 'none', 'none', NULL, NULL, 'Who takes the plan back from a fork to the scenario it was forked from.'),
+  ('ibp_plan_final',           'set_up', 'none', 'none', NULL, NULL, 'Who closes the plan of integrated business planning once its reviews are closed: it is then Base, the last finished plan.'),
   ('profit_steered_by',        'set_up', 'none', 'none', NULL, NULL, 'The definitions of profit the business declares — each the statement lines it takes in — and the one it steers by.'),
   ('ibp_response_guide',       'set_up', 'none', 'none', NULL, NULL, 'The business''s standing preference among responses to a gap: short statements in its own words, in an order — a guide an agent reads and follows or departs from, never a rule.'),
   ('strategy_statements',      'set_up', 'none', 'none', NULL, NULL, 'The business''s strategy in its own words: short statements of where it is going, read by an agent and by anyone, never a rule.'),
@@ -224,9 +227,9 @@ SELECT t.fact, t.fact_name,
        (SELECT string_agg(r.level_words || COALESCE(' (' || d.role || ')', ''), ' × ' ORDER BY d.ord)
         FROM dims.ref_fact_dimension d JOIN dims.ref_dimension r ON r.dimension = d.dimension AND r.level = d.level WHERE d.fact = t.fact) AS grain,
        t.kind, t.right_verb, t.ord, t.process, t.function, t.process IN (SELECT process FROM dims.ref_process) AS process_known,
-       -- the review a fact of the plan belongs to (ambiguity #377 (a), #412 (b)): financial planning's the finance review; else read
+       -- the review a fact of the plan belongs to (ambiguity #377 (a), #412 (b)): financial planning has no review (#468 (f)); else read
        -- from its function — Demand's the demand review, the rest of the chain's the supply review
-       CASE WHEN t.kind = 'administrative' THEN NULL WHEN t.process = 'financial' THEN 'finance' WHEN t.function = 'Demand' THEN 'demand'
+       CASE WHEN t.kind = 'administrative' THEN NULL WHEN t.process <> 'ibp' THEN NULL WHEN t.function = 'Demand' THEN 'demand'
             WHEN t.function IN ('Distribution', 'Supply', 'Materials') THEN 'supply' END AS review,
        s.category, s.says,
        -- a reading's unit is its figure's wherever a figure is tied (ambiguity #373 (a)); the words below only where none is

@@ -49,10 +49,7 @@ any_bill AS (                                         -- every input a bill of t
 at_plant AS (SELECT plant_code, fiscal_year, input_code, SUM(cost) / NULLIF(SUM(qty), 0) AS price FROM taken GROUP BY ALL),
 stock AS (                                            -- a key raw material: what the business plan's balance values its consumption at
   SELECT version_id, input_code, plant_code, period, COALESCE(consumption_value / NULLIF(consumption_quantity, 0), average_cost) AS avg_cost
-  FROM plan.material_stock WHERE version_id NOT IN (SELECT version_id FROM plan.purchase_published_version)
-  UNION ALL
-  SELECT version_id, input_code, plant_code, period, COALESCE(consumption_value / NULLIF(consumption_quantity, 0), average_cost) AS avg_cost
-  FROM plan.material_stock_published
+  FROM plan.material_stock
 ),
 valued AS (                                           -- what the business plan values an input at over the year, the mean of its periods
   SELECT x.plant_code, x.fiscal_year, x.input_code, AVG(COALESCE(s.avg_cost, pr.price)) AS price

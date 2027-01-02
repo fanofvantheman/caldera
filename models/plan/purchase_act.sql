@@ -7,8 +7,8 @@
    piece its cell falls in — its fact, by its source, and its plant. A receipt absent from its piece and not typed since is
    gone. A copy of the older form — one file for the whole of purchasing, its marker naming no fact — covers every cell. On a Plan with none, the register as a log: the latest act per cell stands; a withdrawal names an act
    and takes it out, and the one before it stands again.
-   These are the receipts as sent — what the plans feeding supply work from. The stages after supply read the receipts
-   as last published (plan.purchase_published, DEC-20261123-01 point 13); a published-… file is not read here.
+   These are the receipts as pushed, and everything worked after them reads these (ambiguity #468 (c)); a published-… file,
+   the copy a release once made, is kept in the register and read by nothing.
    A planned purchase names its source of supply (ambiguity #298 (b), #303 (b)): the cell is material × plant × source ×
    period, the quantity alone typed; an act written before sources names none and is read as the open market at its price. */
 MODEL (name plan.purchase_act, kind FULL, grain (version_id, input_code, plant_code, source_code, period));

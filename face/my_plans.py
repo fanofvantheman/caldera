@@ -261,7 +261,7 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 {% if chosen_kind != 'My plan' %}<p class="lede">{{ chosen.name }} is a scenario of yours, and a scenario is not pushed: only My plan is.{% if my %} Swap it in to push it — {{ my.name }} becomes a scenario of yours, and nothing in either plan or in the main plan moves.{% endif %}</p>
 {% if may %}<form class="row" method="post" action="{{ url_for('plan.purchasing_swap') }}"><input type="hidden" name="plan" value="{{ chosen.id }}"><button class="primary">Swap in</button></form>{% endif %}
 {% else %}{% if not_pushed %}<p class="warn"><b>Not pushed</b> — {{ not_pushed }}</p>{% endif %}
-<form class="row" method="get" action="{{ url_for('plan.purchasing_plans') }}#send"><input type="hidden" name="purchasing" value="{{ chosen.id }}"><label>into the plan or its scenario <select name="into" onchange="this.form.submit()">{% for g in groups %}<optgroup label="{{ g.plan|planfull }}">{% for v in g.versions %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == into }} {{ 'disabled' if v.status != 'open' }}{{ v.label if not v.n else 'scenario ' ~ v.n ~ ' · ' ~ v.label }}{{ ' · locked' if v.status != 'open' else (' · supply signed off' if locks.get(v.version_id) else '') }}</option>{% endfor %}</optgroup>{% endfor %}</select></label></form>
+<form class="row" method="get" action="{{ url_for('plan.purchasing_plans') }}#send"><input type="hidden" name="purchasing" value="{{ chosen.id }}"><label>into the plan or its scenario <select name="into" onchange="this.form.submit()">{% for g in groups %}<optgroup label="{{ g.plan|planfull }}">{% for v in g.versions %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == into }} {{ 'disabled' if v.status != 'open' }}{{ v.label if not v.n else 'scenario ' ~ v.n ~ ' · ' ~ v.label }}{{ ' · locked' if v.status != 'open' else (' · supply review closed' if review_of.get(v.version_id) == 'closed' else '') }}</option>{% endfor %}</optgroup>{% endfor %}</select></label></form>
 {% if preview %}<table><thead><tr><th>{{ dim('material', 'material') }}</th><th>{{ dim('site', 'plant') }}</th><th>{{ dim('period', 'period') }}</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th></tr></thead><tbody>
 {% for t in preview[:6] %}<tr><td>{% if t.since != 'as last sent' %}<b>{{ names.get(t.input_code, t.input_code) }}</b>{% else %}{{ names.get(t.input_code, t.input_code) }}{% endif %}</td><td>{{ plants.get(t.plant_code, t.plant_code) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ '{:,.0f}'.format(t.quantity) if t.quantity is not none }}</td><td class="n">{{ '{:,.2f}'.format(t.price) if t.price is not none }}</td><td class="small">{{ t.reason ~ " · " if t.reason }}{% if t.since != 'as last sent' %}<b>{{ t.since }}</b>{% else %}{{ t.since }}{% endif %}</td></tr>{% endfor %}
 {% if preview|length > 6 %}<tr><td colspan="6" class="small muted">and {{ preview|length - 6 }} more</td></tr>{% endif %}
@@ -273,8 +273,8 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 <div style="flex-basis:100%"><span class="small muted">What you push — each fact you prepare, at each place you prepare it, goes whole and replaces whole what stood for it there; nothing else moves:</span>
 {% for f, pl in mine_pieces %}<label class="small"><input type="checkbox" id="pc-{{ loop.index }}" name="piece" value="{{ f }}|{{ pl }}" checked> {{ piece_said[f] }}{{ ' at ' ~ plants.get(pl, pl) if pl else '' }}</label>{{ (again_of.get((f, pl)) or {}).get('mark') or '' }}<label class="small" for="pc-{{ loop.index }}" style="margin-right:1rem">{% set w = there_pieces.get((f, pl)) %}<span class="muted">{% if w %} · stands from {{ when(w.at) }} by {{ w.by }}{% else %} · nothing pushed yet{% endif %}</span></label>{% else %}<span class="small">none — nothing of a purchasing plan is yours to push</span>{% endfor %}
 {% if not_mine %}<div class="small muted">Not yours, so not carried by your push: {{ not_mine|join('; ') }}.</div>{% endif %}</div>
-<label class="small" style="flex:1">note <input name="note" style="width:100%" value="{{ note_start }}" placeholder="what changed and why — optional, read with the copy"></label><button class="primary" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push</button>{% if not into_open %}<span class="hint">{{ into|planfull if into else 'no IBP plan' }} is locked: what stands in it is no longer replaced</span>{% elif into_lock %}<span class="hint">{{ into_lock }}</span>{% elif into_shut %}<span class="hint">{{ into_shut }}</span>{% endif %}</form>{% endif %}{% endif %}
-{% if may %}<form class="row" method="post" enctype="multipart/form-data" action="{{ url_for('plan.purchasing_sheet') }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small">or push receipts from a spreadsheet, saved as CSV — {{ sheet_columns|join(', ') }} <input type="file" name="sheet" accept=".csv"></label><label class="small">note <input name="note" placeholder="optional"></label><button class="act" {{ 'disabled' if not into_open or into_lock or into_shut }}>Push the spreadsheet</button></form>{% endif %}
+<label class="small" style="flex:1">note <input name="note" style="width:100%" value="{{ note_start }}" placeholder="what changed and why — optional, read with the copy"></label><button class="primary" {{ 'disabled' if not into_open or into_shut }}>Push</button>{% if not into_open %}<span class="hint">{{ into|planfull if into else 'no IBP plan' }} is locked: what stands in it is no longer replaced</span>{% elif into_shut %}<span class="hint">{{ into_shut }}</span>{% endif %}</form>{% endif %}{% endif %}
+{% if may %}<form class="row" method="post" enctype="multipart/form-data" action="{{ url_for('plan.purchasing_sheet') }}"><input type="hidden" name="into" value="{{ into or '' }}"><label class="small">or push receipts from a spreadsheet, saved as CSV — {{ sheet_columns|join(', ') }} <input type="file" name="sheet" accept=".csv"></label><label class="small">note <input name="note" placeholder="optional"></label><button class="act" {{ 'disabled' if not into_open or into_shut }}>Push the spreadsheet</button></form>{% endif %}
 </div>{% endif %}
 
 {% if asked_of_me %}<h2 id="asked">Asked of you<span class="count">a copy asked for by a planner · share one, or decline</span></h2>
@@ -286,19 +286,18 @@ PAGE = SR.TABLE + REMOVE + """{% macro remove_all_button() %}{% if remove_all_sa
 </tbody></table><p class="hint">What you share is one copy, taken when you share it; it does not follow the source. The planner decides whether to take it.</p>{% endif %}
 
 <h2 id="standing">What stands in each IBP plan<span class="count">one purchasing copy each · read-only, yours included</span></h2>
-<table><thead><tr><th>IBP plan</th><th>Scenario</th><th>Standing there</th><th>Pushed</th><th class="n">Receipts</th><th>Supply</th><th>Used after supply</th><th></th></tr></thead><tbody>
+<table><thead><tr><th>IBP plan</th><th>Scenario</th><th>Standing there</th><th>Pushed</th><th class="n">Receipts</th><th>Supply review</th><th></th></tr></thead><tbody>
 {% for v in targets %}{% set s = standing.get(v.version_id) %}<tr><td class="{{ 'muted' if v.status != 'open' }}">{{ pv[v.version_id].plan|planfull }}{% if v.status != 'open' %}<div class="small">locked</div>{% endif %}</td><td class="small">{{ pv[v.version_id].label if not pv[v.version_id].n else pv[v.version_id].n ~ ' · ' ~ pv[v.version_id].label }}</td>
 <td class="{{ 'muted' if v.status != 'open' }}">{% if s and s.carried %}<span class="muted">carried across from {{ s.carried.from|planfull }}</span><div class="small muted">“{{ s.source }}”, pushed {{ when(s.carried.at) }} by {{ s.carried.by }}{% if s.carried.left_behind %} · {{ s.carried.left_behind|length }} left behind{% endif %} · replaced by the first push to this plan{% if v.status != 'open' %} · closed with it — no longer replaced{% endif %}</div>{% elif s %}{{ s.source }}<div class="small muted">by {{ s.by }}{% if s.replaced %} · replaced “{{ s.replaced.source }}”{% if s.replaced.carried_from %}, carried across from {{ s.replaced.carried_from|plan }}{% else %}, pushed {{ when(s.replaced.at) }}{% endif %}{% endif %}{% if v.status != 'open' %} · closed with it — no longer replaced{% endif %}</div>{% else %}<span class="muted">nothing pushed</span>{% endif %}</td>
 <td class="small">{{ (when(s.at) ~ (' — carried' if s.carried else '')) if s else '' }}</td><td class="n">{{ s.receipts|length if s else '' }}</td>
-<td class="small">{{ stage_said.get(stage_of.get(v.version_id), 'open') }}</td>
-<td class="small">{% set pb = pubs.get(v.version_id) %}{% if pb %}{{ pb.receipts|length }} receipt{{ '' if pb.receipts|length == 1 else 's' }}, {{ pb.says or 'published' }}<div class="muted">{{ when(pb.at) }}{% if waits.get(v.version_id) %} · <b>{{ waits[v.version_id] }} pushed since, not yet published</b>{% endif %}</div>{% else %}<span class="muted">as it stands — never published</span>{% endif %}</td>
+<td class="small">{{ review_of.get(v.version_id, 'open') }}</td>
 <td class="acts">{% if s %}<a class="button act" href="{{ url_for('plan.purchasing_plans', purchasing=chosen.id if chosen else None, view=v.version_id) }}#standing">View</a>{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 {% if viewing %}<h3>Standing in {{ view|planfull }} <span class="small muted" style="font-weight:400">— “{{ viewing.source }}”, {% if viewing.carried %}carried across from {{ viewing.carried.from|planfull }}, pushed {{ when(viewing.carried.at) }} by {{ viewing.carried.by }}{% else %}pushed {{ when(viewing.at) }} by {{ viewing.by }}{% endif %} · read-only</span></h3>{% if viewing.note %}<p class="lede small">Note with it: “{{ viewing.note }}”</p>{% endif %}
 <table><thead><tr><th>{{ dim('material', 'material') }}</th><th>{{ dim('site', 'plant') }}</th><th>{{ dim('period', 'period') }}</th><th class="n">Quantity</th><th class="n">Price</th><th>Note</th></tr></thead><tbody>
 {% for t in viewing.receipts %}<tr><td>{{ names.get(t.input_code, t.input_code) }}</td><td>{{ plants.get(t.plant_code, t.plant_code) }}</td><td>{{ per(t.period) }}</td><td class="n">{{ '{:,.0f}'.format(t.quantity) if t.quantity is not none }}</td><td class="n">{{ '{:,.2f}'.format(t.price) if t.price is not none }}</td><td class="small">{{ t.reason }}</td></tr>{% else %}<tr><td colspan="6" class="muted">no receipts — the copy stands empty</td></tr>{% endfor %}
 </tbody></table>{% if viewing.carried and viewing.carried.left_behind %}<p class="hint">Left behind when it was carried across: {% for t in viewing.carried.left_behind %}{{ names.get(t.input_code, t.input_code) }}, {{ plants.get(t.plant_code, t.plant_code) }}, {{ per(t.period) }} — {{ t.why }}{{ '; ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}{% endif %}
-<p class="hint">Pushing puts what you prepare of the plan into that IBP plan, fact by fact — what you own of each fact goes whole, at each place you own it, and replaces whole what stood there for it; another's figures in your plan are theirs to push. Earlier pushes are not kept. A new IBP plan begins with the copy that stood in the plan it was started from, carried across, less what was planned for periods that have since closed; your first push to it replaces that. Your plan here stays yours to go on working. What you push is seen at once by the other plans working in supply. The stages after supply — the costing, and Finance — go on using what was last published until supply is signed off twice: its owner’s sign-off locks it, and nothing more is taken from you; the IBP process’s publishes it.</p>
+<p class="hint">Pushing puts what you prepare of the plan into that IBP plan, fact by fact — what you own of each fact goes whole, at each place you own it, and replaces whole what stood there for it; another's figures in your plan are theirs to push. Earlier pushes are not kept. A new IBP plan begins with the copy that stood in the plan it was started from, carried across, less what was planned for periods that have since closed; your first push to it replaces that. Your plan here stays yours to go on working. What you push is what everyone after you reads — the costing, the freight, and Finance — from the next run. Once the supply review is closed in that plan, nothing more is taken from you until it is reopened.</p>
 
 {% if may %}<h2 id="new">{{ 'New scenario' if rows else 'Your first plan' }}</h2>
 <div class="card"><form class="entry" method="post" action="{{ url_for('plan.purchasing_new') }}">
@@ -484,12 +483,12 @@ def _pull_doubt(pid: str, plant: str) -> str:
     """Which of a plan's own entries at a plant a pull of its consumption puts in doubt (ambiguity #378 (g), (i)): those of the
     facts decided in light of the material requirement, or of anything worked from it — read from the relations, never named."""
     from . import purchasing_plan as W
-    rel = q("select fact, way, other_fact from dims.ref_fact_relation where relation = 'uses'")
+    rel = q("select fact, way, other_fact, marks from dims.ref_fact_relation where relation = 'uses'")
     moved, grew = {"raw_material_requirements"}, True
     while grew:
         more = {r["fact"] for r in rel if r["way"] == "worked_from" and r["other_fact"] in moved} - moved
         moved |= more; grew = bool(more)
-    doubted = {r["fact"] for r in rel if r["way"] == "decided_in_light_of" and r["other_fact"] in moved}
+    doubted = {r["fact"] for r in rel if r["way"] == "decided_in_light_of" and r["marks"] and r["other_fact"] in moved}      # never a fact a change upstream does not mark (#467)
     reg = W.register_sources()
     n: dict[str, int] = {}
     for r in W.typed(pid):
@@ -683,9 +682,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             g["versions"].append({**v, **pv[v["version_id"]]})
         for g in groups:
             g["versions"].sort(key=lambda x: x["n"])
-        locks = {v["version_id"]: W.stage_lock(v["version_id"]) for v in targets}
-        stage_of = {r["version_id"]: r["state"] for r in q("select version_id, state from plan.stage_state where stage = ?", W.stage_code())}
-        pubs = W.published_all()
+        review_of = {r["version_id"]: r["state"] for r in q("""select s.version_id, s.state from plan.review_state s join dims.ref_fact f on f.review = s.review
+                                                              where f.fact = 'purchases_under_contract'""")}      # the review what is pushed belongs to (#468 (b))
 
         memo: dict = {}                                       # the sources' rows now, read once for every plan on the page
 
@@ -776,7 +774,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                        not_mine=[f"{W.PIECE_SAID[k[0]]}{' at ' + plants.get(k[1], k[1]) if k[1] else ''} — {W.whose_piece(k, who)}"
                                  for k, x in sorted(cut.items()) if k not in mine_pieces and any(x.values())],
                        into_shut=reviews.closed_says(into, "purchases_under_contract") if into else None,
-                       cur=cur, into=into, since=W.typed_since(into) if into else [], into_lock=locks.get(into) if into else None, into_open=bool(into) and (state.get(into) or {}).get("status") == "open", there=there, preview=preview,
+                       cur=cur, into=into, since=W.typed_since(into) if into else [], into_open=bool(into) and (state.get(into) or {}).get("status") == "open", there=there, preview=preview,
                        n_new=sum(1 for t in preview if t["since"] != "as last sent"),
                        left_out=sorted({t["period"] for t in typed if t["period"] not in into_periods}),
                        gone=sorted({x["plant_code"] for x in (there or {}).get("receipts", [])} - {t["plant_code"] for t in typed}),
@@ -794,8 +792,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         if ctx.get("tie_rows") is not None:
             ctx.update(tie_said=SR.TIE, reasons=SR.REASONS)
         return page(PAGE, title="My plan", active="my_plans", width="1240px", rows=rows, chosen=chosen, plants=plants, names=names, targets=targets,
-                    pv=pv, groups=groups, locks=locks, stage_of=stage_of, pubs=pubs, waits={k: W.unpublished(k) for k in pubs},
-                    stage_said={"open": "open", "handed over": "signed off — locked", "published": "published"},
+                    pv=pv, groups=groups, review_of=review_of,
                     standing=standing, n_standing=sum(1 for s in standing.values() if s.get("owner") == who),
                     n_changed=top["changed"] if top else 0, n_scenarios=sum(1 for r in rows if r["kind"] == W.SCENARIO),
                     n_branches=sum(1 for r in rows if r["kind"] == W.BRANCH), side=side, my=top["p"] if top else None, tops=tops,

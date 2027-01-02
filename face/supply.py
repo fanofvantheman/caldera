@@ -173,11 +173,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         except ValueError:
             qty = None
         cell = q("select proposed from plan.production_requirement where version_id = ? and material_code = ? and plant_code = ? and period = ?", version, mat, plant, period)
-        stage = reads.stage_open(version, "production") if hasattr(reads, "stage_open") else (True, "")
         checks = [
             reads.entering(who, FACT, plant),
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
-            {"check": "the stage is open", "ok": stage[0], "says": stage[1] or "production is open on this plan"},
             reviews.check_open(version, FACT),
             {"check": "a proposal to type over", "ok": bool(cell), "says": f"{mat} at {plant} in {period}: {cell[0]['proposed']:,.0f} proposed" if cell else f"{mat or 'nothing'} at {plant or '—'} has no requirement in {period or 'no period'}"},
             {"check": "a quantity", "ok": qty is not None and qty >= 0, "says": f"{qty:,.0f} cases" if qty is not None and qty >= 0 else "a number of cases, not below zero"},
@@ -219,11 +217,9 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             if not reads.may_enter(who, FACT, plant):
                 bad.append(f"{m} at {plant} in {period}: production there is prepared by {reads.fact_preparer(FACT).get('type_name') or 'nobody yet'} at that plant"); continue
             changed[(m, plant, period)] = x
-        stage = reads.stage_open(version, "production") if hasattr(reads, "stage_open") else (True, "")
         checks = [
             reads.entering(who, FACT),
             {"check": "the plan is open", "ok": v.get("status") == "open", "says": f"{version} is {v.get('status', 'unknown')}"},
-            {"check": "the stage is open", "ok": stage[0], "says": stage[1] or "production is open on this plan"},
             reviews.check_open(version, FACT),
             {"check": "quantities typed", "ok": bool(changed) and not bad, "says": ("refused: " + "; ".join(bad)) if bad else ("; ".join(f"{m} at {pl} in {per}: {x:,.0f}" for (m, pl, per), x in sorted(changed.items())) or "no cell differs from the figure it was drawn with")},
             {"check": "a reason", "ok": bool(reason), "says": reason or "a typed quantity says why"},

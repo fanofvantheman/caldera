@@ -191,8 +191,9 @@ w AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('delegation_limits',         'fact',             'fact',             NULL,             'apart', NULL),
   ('ibp_review_close',          'process',          'planning process', NULL,             'apart', NULL),
   ('ibp_review_reopen',         'process',          'planning process', NULL,             'apart', NULL),
-  ('financial_review_close',    'process',          'planning process', NULL,             'apart', NULL),
-  ('financial_review_reopen',   'process',          'planning process', NULL,             'apart', NULL)
+  ('ibp_plan_fork',             'process',          'planning process', NULL,             'apart', NULL),
+  ('ibp_plan_back',             'process',          'planning process', NULL,             'apart', NULL),
+  ('ibp_plan_final',            'process',          'planning process', NULL,             'apart', NULL)
 ) AS t (fact, dimension, level, column_name, combine, role)
 )
 SELECT w.fact, w.dimension, w.level, w.column_name, w.combine, w.role, w.ord, s.held_level, s.held_column, s.spread_by,

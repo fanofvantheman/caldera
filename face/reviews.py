@@ -1,5 +1,5 @@
 """Reviews (ambiguity #377, the first slice of the plan's workflow — push and close): what each role owns of each fact stands
-in the main plan in a state read from the acts on it, and each review stage of the process is closed by an act.
+in the main plan in a state read from the acts on it, and each stage of the process is ended by its review, closed by an act (ambiguity #468).
 
   not yet pushed   what stands is what the plan was started with
   published        its owner has pushed it: everyone reads it and works against it
@@ -99,7 +99,6 @@ def closed_says(version: str, fact: str, process: str | None = None) -> str | No
                         where f.fact = ? and s.state = 'closed' and v.status = 'open' order by s.closed_at, s.version_id""", fact)
         if not shut:
             return None
-        from . import reads
         codes = reads.plan_codes()
         each = "; ".join(f"the {r['review_name'][0].lower() + r['review_name'][1:]} of {(codes.get(r['version_id']) or (r['version_id'],))[0]} — closed by {r['closed_by']}, "
                          f"{reads.shown(r['closed_at'])}" for r in shut)
@@ -115,6 +114,8 @@ def closed_says(version: str, fact: str, process: str | None = None) -> str | No
 def check_open(version: str, facts: str | tuple[str, ...], process: str | None = None) -> dict:
     """The receipt's check that the review of each fact entered is open — in the process the act is made in, where given."""
     facts = (facts,) if isinstance(facts, str) else facts
+    if process and not _safe("select 1 as x from dims.ref_review where process = ?", process):
+        return {"check": "its review is open", "ok": True, "says": "this process has no review: it is open until the plan is closed"}      # #468 (f)
     said = next((x for x in (closed_says(version, f, process) for f in facts) if x), None)
     return {"check": "its review is open", "ok": not said, "says": said or "open"}
 
@@ -221,7 +222,7 @@ PAGE = """<h1>Reviews<small>{{ version|plan }} · {{ process_name }} · what eac
 <label class="wide">why<input name="reason" required placeholder="a promotion counted twice"></label>
 <div class="actions"><button class="primary">Reopen</button><a href="{{ url_for('plan.reviews', review=chosen.review, via=via) }}">not now</a></div></form>{% endif %}
 </div>{% endif %}
-<p class="hint">{% for r in reviews %}{{ r.review_name }}: <b>{{ r.state }}</b>{{ ' · ' if not loop.last }}{% endfor %}. Closing and reopening a review: {{ closers or 'nobody yet' }} and {{ reopeners or 'nobody yet' }} — set under Admin → Planning roles.</p>
+<p class="hint">{% for r in reviews %}{{ r.stage_name }}, ended by the {{ r.review_name[0]|lower }}{{ r.review_name[1:] }}: <b>{{ r.state }}</b>{{ ' · ' if not loop.last }}{% endfor %}. Closing and reopening a review: {{ closers or 'nobody yet' }} and {{ reopeners or 'nobody yet' }} — set under Admin → Planning roles.</p>
 """ + BAR + """
 <table><thead><tr><th>Review</th><th>Fact</th><th>Owned by</th><th>Place</th><th>State</th><th>Last pushed</th><th class="n">Pushes</th></tr></thead><tbody>
 {% for r in rows %}<tr><td class="small">{{ r.review_name }}</td><td><a href="{{ url_for('plan.fact_library_fact', fact=r.fact) }}">{{ r.fact_name }}</a>{{ r.again or '' }}{% if r.worked == 'calculated' %}<div class="small muted">worked from others</div>{% elif r.no_plan %}<div class="small muted">one register across every plan</div>{% endif %}</td>
@@ -242,13 +243,15 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
         return ctx_fn().get("version") or reads.default_version()
 
     def process_of(via: str | None) -> str:
-        return "financial" if via == "finplan" else "ibp"
+        """The process whose reviews the page shows: integrated business planning's, the one with reviews (ambiguity #468 (f))."""
+        return "ibp"
 
     def when(x) -> str:
         return reads.shown(x)
 
     def chain(version: str, process: str) -> list[dict]:
-        return _safe("select * from plan.review_state where version_id = ? and process = ? order by ord", version, process)
+        return _safe("""select s.*, r.stage_name from plan.review_state s join dims.ref_review r on r.review = s.review
+                        where s.version_id = ? and s.process = ? order by s.ord""", version, process)
 
     @bp.get("/reviews")
     def reviews():
@@ -293,7 +296,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                               cut_back=url_for("plan.reviews", via=via or None) + "#cut", cwhen=cuts.when, mine_lines=[])) if cut else ""
             moved_html = Markup(render_template_string(cuts.MOVED, moved=moved, moved_rows=moved_rows, moved_filters=moved_filters, cwhen=cuts.when,
                                                 keep_args=[(k, v_) for k, v_ in request.args.items() if not k.startswith("m_")])) if moved else ""
-            return page(PAGE, title="Reviews", cut_card=cut_card, moved_html=moved_html, active="reviews" if process == "ibp" else "fp_reviews", width="none", version=version, via=via,
+            return page(PAGE, title="Reviews", cut_card=cut_card, moved_html=moved_html, active="reviews", width="none", version=version, via=via,
                         process_name=proc.get("process_name", ""), reviews=revs, chosen=chosen, confirm=confirm, never=never, falls=falls,
                         is_open=v.get("status") == "open", may_close=bool(reads.prepares(who, proc.get("close_fact") or "")),
                         may_reopen=bool(reads.prepares(who, proc.get("reopen_fact") or "")),

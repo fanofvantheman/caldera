@@ -20,6 +20,12 @@ plan's actual periods reads history again, so a restatement after naming never m
 version for a new cycle takes a later one, and copied figures that now fall in actual periods are refused by the checks
 that already refuse them — counted on the receipt first. Released by the whole run.
 
+The main plan is forked (ambiguity #469): a what-if of it, named and made the working scenario in one act, a copy of everything a
+naming copies and of the acts on facts and reviews. The scenario forked from takes no entry — its status says for which it was set
+aside — until the plan goes back to it, which leaves the fork as it stood. To fork, to go back and to close into Base are
+entries of the process (dims.ref_process), owned by a role type. A copy named without forking is someone's own, and never
+becomes the plan.
+
 Promotion makes a version the latest view — the version every page opens on — by a holder of `scenario.promote`, with a
 reason: the version comes back whole; nothing is merged into another and nothing is moved. Naming never moves the latest
 view; promoting the base again is how a promotion is taken back.
@@ -83,6 +89,11 @@ COPIES = [
      """select b.* from bronze.reg_promo_neighbour b where b.version_id = ?
         and b.neighbour_id in (select neighbour_id from plan.promo_neighbour where version_id = b.version_id)"""),
 ]
+# what a fork copies besides: the acts on facts and the closing of reviews, so it stands where the plan it is forked from stood
+FORK_COPIES = [
+    ("reg_fact_act", "pushes", ["act_id"], "select b.* from bronze.reg_fact_act b where b.version_id = ?"),
+    ("reg_review_act", "acts on a review", ["act_id"], "select b.* from bronze.reg_review_act b where b.version_id = ?"),
+]
 NOT_COPIED = "submissions (the new one's units start open), the own acts of the one it is named from, withdrawn, released and refused acts"
 HORIZON_VERB = "version.name"
 LANDING = LogLanding("plan", "reg_version_act", COLUMNS)
@@ -95,7 +106,7 @@ def _columns(table: str) -> list[str]:
     return cols + ([] if "copied_from" in cols else ["copied_from"])
 
 
-def copies(base: str, new: str) -> dict[str, list[dict]]:
+def copies(base: str, new: str, fork: bool = False) -> dict[str, list[dict]]:
     """Every act in force on the base, as a row of its own register on the new version: a new id (`<id>@<version>`,
     the original's prefix kept, so what reads the kind of an id still reads it), the author and time of the act it came
     from, and that act named. The base's own assumption values come too, as the new version's values (from ALL).
@@ -104,7 +115,7 @@ def copies(base: str, new: str) -> dict[str, list[dict]]:
     from . import purchasing_plan
     skip = {"reg_purchase_act"} if purchasing_plan.standing(base) else set()
     out: dict[str, list[dict]] = {}
-    for table, _, ids, sql in COPIES:
+    for table, _, ids, sql in COPIES + (FORK_COPIES if fork else []):
         rows = []
         for r in ([] if table in skip else q(sql, base)):
             r = {k: v for k, v in r.items() if not k.startswith("_dlt") and k not in ("source_file", "file_row_number")}
@@ -144,6 +155,40 @@ def actuals(base: str, new: str, from_p: str, start: str, later: bool, when: str
     return actual_copy.from_rows(new, ship, ledger, ps, source, when)
 
 
+def process_entry(version: dict, entry: str) -> str | None:
+    """The entry of a plan's process whose owner may do an act on the plan whole — `fork_fact`, `back_fact`, `final_fact`
+    (dims.ref_process; ambiguity #469 (c)) — or None: the process has no such act, or the version is not its main plan."""
+    from . import reads
+    if not version.get("is_plan"):
+        return None
+    k = next((x for x in reads.version_kinds() if x["version_kind"] == version.get("version_kind")), {})
+    return (q("select * from dims.ref_process where process = ?", k.get("process") or "") or [{}])[0].get(entry)
+
+
+def entry_check(who: str, fact: str | None, doing: str) -> dict:
+    """The receipt's check that the person owns the process's entry for an act on the plan."""
+    from . import reads
+    ok = bool(fact) and bool(reads.prepares(who, fact))
+    by = (reads.fact_preparer(fact or "") or {}).get("type_name") or "nobody yet"
+    return {"check": f"who may {doing}", "ok": ok, "says": f"{who} may" if ok else f"this is done by the {by} — set under Admin → Planning roles" if fact else "this kind of plan is not forked"}
+
+
+def reviews_check(version: dict) -> dict | None:
+    """A plan is closed only when its reviews are (#349, #469 (b)): None where its process has none, or it is not the plan."""
+    if not version.get("is_plan"):
+        return None
+    k = next((x for x in __import__("face.reads", fromlist=["x"]).version_kinds() if x["version_kind"] == version.get("version_kind")), {})
+    rs = q("select review_name, state from plan.review_state where version_id = ? and process = ? order by ord", version["version_id"], k.get("process") or "")
+    left = [r["review_name"] for r in rs if r["state"] != "closed"]
+    return {"check": "its reviews are closed", "ok": not left, "says": "still open: " + ", ".join(left) if left else "every review is closed"} if rs else None
+
+
+def sent_from(version_id: str) -> list[dict]:
+    """The requests sent to the ERP from a scenario of the plan: said before the plan goes back from it."""
+    from . import supply_requests as SR
+    return [r for r in SR.requests_all().values() if r.get("version_id") == version_id]
+
+
 def takes(base: str) -> list[dict]:
     """What arrived from outside and the base reads — referenced on the new version, never copied: the forecasting run in
     force per account, and every file from the promotions system the base had taken."""
@@ -158,7 +203,9 @@ PAGE = """<h1>Plan administration<small>{{ process_label }} · the plans of its 
 <p class="hint">{% if may %}You close and reopen plans: each is an act with a receipt; reopening asks why. A Plan another is read against is not reopened — a changed reference is a new plan.{% else %}Plans are closed and reopened by {{ holders|join(', ') or 'nobody yet' }}.{% endif %} The actuals are closed by the period, not here.</p>
 <table class="plans"><thead><tr><th>Plan</th><th>Kind</th><th>Cycle</th><th>Actual to</th><th>Horizon</th><th>Calculated</th><th>Read against</th><th>State</th><th>Last act</th><th></th></tr></thead><tbody>
 {% for v in versions %}<tr class="{{ 'off' if v.status == 'closed' or not v.owned }}"><td><b>{{ v.version_id|planfull }}</b> <span class="small muted">{{ v.version_id }}</span>{% if v.is_latest_view %} <span class="state">the latest view</span>{% endif %}<div class="small muted">named {{ v.named_on }} · {{ v.owner }}{% if v.base_version %} · from {{ v.base_version }}{% endif %}</div>
-{% if may_promote and v.owned and v.status == 'open' and v.version_kind == 'latest_view' and not v.is_latest_view %}<form class="inline" method="post" action="{{ url_for('plan.version_promote') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="16" required placeholder="why it becomes the latest view"> <button class="act" onclick="this.textContent='Making it the latest view…'">make it the latest view</button></form>{% endif %}</td><td class="small">{{ v.version_kind.replace('_', ' ') }}</td><td class="small">{{ v.cycle or '' }}</td>
+{% if v.forked_from %}<div class="small muted">forked from {{ v.forked_from|plan }}</div>{% endif %}{% if v.may_fork %}<form class="inline" method="post" action="{{ url_for('plan.version_fork') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="16" required placeholder="what if…"> <button class="act" title="A copy of the plan as it stands, which everyone works in from now. This one takes no entry until the plan goes back to it." onclick="this.textContent='Forking…'">fork</button></form>{% endif %}
+{% if v.may_back %}<form class="inline" method="post" action="{{ url_for('plan.version_back') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="16" required placeholder="why the plan goes back"> <button class="act" onclick="this.textContent='Going back…'">go back to it</button></form>{% if v.sent_n %}<div class="small"><b>{{ v.sent_n }} request{{ '' if v.sent_n == 1 else 's' }}</b> sent to the ERP from {{ v.set_aside_for|plan }}: going back does not take {{ 'it' if v.sent_n == 1 else 'them' }} back.</div>{% endif %}{% endif %}
+{% if may_promote and v.owned and v.status == 'open' and v.version_kind == 'latest_view' and not v.is_latest_view and v.is_plan %}<form class="inline" method="post" action="{{ url_for('plan.version_promote') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="16" required placeholder="why it becomes the latest view"> <button class="act" onclick="this.textContent='Making it the latest view…'">make it the latest view</button></form>{% endif %}</td><td class="small">{{ v.version_kind.replace('_', ' ') }}</td><td class="small">{{ v.cycle or '' }}</td>
 <td class="small">{% if v.version_kind == 'actual' %}{{ v.from_period }}{% elif v.fiscal_year and v.from_period < v.fiscal_year ~ 'P01' %}<span class="muted">none in FY{{ v.fiscal_year }}</span>{% else %}{{ v.from_period }}{% endif %}</td>
 <td class="small">{% if v.horizon_periods %}{{ v.horizon_periods }} periods, to {{ v.plan_through }}{% if v.horizon_quarters %}; then {{ v.horizon_quarters }} quarters{% endif %}{% else %}<span class="muted">nothing planned</span>{% endif %}{% if v.named_horizon_periods is not none and v.named_horizon_periods != v.horizon_periods %}<div class="muted">named with {{ v.named_horizon_periods }}</div>{% endif %}
 {% if may_horizon and v.owned and v.status == 'open' and v.version_kind != 'actual' %}<form class="inline horizon" method="post" action="{{ url_for('plan.version_horizon') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="horizon_periods" size="3" inputmode="numeric" value="{{ v.horizon_periods }}" aria-label="periods by month"> <input name="reason" size="14" required placeholder="why it changes"> <button class="act" onclick="this.textContent='Changing…'">change</button></form>{% endif %}</td>
@@ -166,9 +213,10 @@ PAGE = """<h1>Plan administration<small>{{ process_label }} · the plans of its 
 <td class="stt"><span class="state">{{ v.status }}</span>{% set w = written.get(v.version_id) %}{% if w %}<div class="small muted" title="Closing a plan writes its figures, and what they were worked from, as they stand. They are not worked again: every later run reads them as written.">figures written {{ (w.held_at or '')[:16].replace('T', ' ') }}<br>{{ w.rows|length }} figures · {{ (w.inputs or {})|length }} structures</div>{% elif v.status == 'closed' and v.version_kind != 'actual' %}<div class="small muted">figures not yet written — the next run writes them</div>{% endif %}</td>
 <td class="small says">{% if v.last_act %}{{ v.last_act }} by {{ v.last_act_by }}, {{ v.last_act_on|shown }}{% if v.last_act_reason %} — {{ v.last_act_reason }}{% endif %}{% elif v.version_kind == 'actual' %}closed by the period{% else %}as named{% endif %}</td>
 <td class="acts">{% if not v.owned %}<span class="small muted">{{ v.process_label }}'s — read only here</span>{% elif v.version_kind == 'actual' %}{% elif not v.may %}<span class="small muted">closed and reopened by {{ v.closers|join(', ') or 'nobody yet' }}</span>{% elif v.status == 'open' %}<form class="inline" method="post" action="{{ url_for('plan.version_close') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="18" placeholder="note (optional)"> <button class="act" onclick="this.textContent='Closing…'">close</button></form>
+{% elif v.set_aside_for %}<span class="small muted">takes no entry: the plan was forked, and everyone works in {{ v.set_aside_for|plan }}</span>
 {% elif v.is_reference %}<span class="small muted">not reopened — {{ v.reference_of.split(',')|map('trim')|map('plan')|join(', ') }} {{ 'is' if ',' not in v.reference_of else 'are' }} read against it</span>
 {% else %}<form class="inline" method="post" action="{{ url_for('plan.version_reopen') }}"><input type="hidden" name="version_id" value="{{ v.version_id }}"><input name="reason" size="18" required placeholder="why it reopens"> <button class="act" onclick="this.textContent='Reopening…'">reopen</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
-{% if last and last.act in ('version.close', 'version.reopen', 'version.horizon', 'version.name', 'version.promote') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
+{% if last and last.act in ('version.close', 'version.reopen', 'version.horizon', 'version.name', 'version.promote', 'version.fork', 'version.back') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✕' }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <p class="hint"><b>Actual to</b> is the last period a plan treats as actual, fixed when it was named: every grid on the plan shows the periods of its year up to it as actuals, marked and never typed, by anyone — a later close does not move it; a later close is a new plan. <b>Horizon</b> is how far the plan runs after it, past the year end where it reaches, and it is the plan's own. <b>Calculated</b> is how far the plan's models calculate on the plan; a horizon never runs past it. <b>Read against</b>: the Reference is the plan of the same kind from the cycle before, as it closed — found, never chosen — and what the plan is read against for what has changed; the plan it is compared with is the one it was named against. A plan another reads against is not reopened.</p>
 {% if may_name %}<h2>Name a plan or a scenario from another<span class="count">a copy of what was decided on it; what arrived from outside is read, not copied · <a href="{{ url_for('plan.plan_start') }}">start a plan</a> shows what is carried across first</span></h2>
@@ -180,7 +228,7 @@ PAGE = """<h1>Plan administration<small>{{ process_label }} · the plans of its 
 <label class="small"><input type="checkbox" name="lock_source" value="1"> lock the one it is named from</label>
 <label class="small"><input type="checkbox" name="lock_others" value="1"> lock every other scenario of its plan</label>
 <button class="act" onclick="this.textContent='Naming…'">name</button></form>
-<p class="hint">The new plan or scenario starts as a copy of everything still standing on the one it is named from — the demand plan's entries, Finance's figures, the opex schedule, the assumptions, the promotions typed here and their neighbour lines — each under the name and time of whoever made it, marked with what it was copied from; the forecasting runs and the promotions system's files it reads are the same ones, read, not copied. From then on the two are independent. Keep the period it is actual to for a what-if; take a later one for the next cycle, and anything copied that falls in what is now actual is refused, and counted before it is placed. Not copied: {{ not_copied }}. Each stage starts as it stands on the one it is named from — signed off, published or open. Locking the source, or every other scenario of the plan, is done in the same act, with the same reason. Naming does not change which plan is the latest view; making it the latest view does.</p>{% endif %}
+<p class="hint">The new plan or scenario starts as a copy of everything still standing on the one it is named from — the demand plan's entries, Finance's figures, the opex schedule, the assumptions, the promotions typed here and their neighbour lines — each under the name and time of whoever made it, marked with what it was copied from; the forecasting runs and the promotions system's files it reads are the same ones, read, not copied. From then on the two are independent. Keep the period it is actual to for a what-if; take a later one for the next cycle, and anything copied that falls in what is now actual is refused, and counted before it is placed. Not copied: {{ not_copied }}. Its reviews start open. Locking the source, or every other scenario of the plan, is done in the same act, with the same reason. Naming does not change which plan everyone works in: a copy named here is someone's own. A what-if everyone is to work in is a fork of the plan, on its own row above, and carries the plan's reviews and pushes as they stand.</p>{% endif %}
 {% if steps_due %}<h2 id="due">Steps and their due dates<span class="count">what the workflow page reads as late · <a href="{{ url_for('plan.workflow') }}">workflow</a></span></h2>
 <table><thead><tr><th>Step</th>{% for v in due_versions %}<th>{{ v }}</th>{% endfor %}{% if may_due %}<th></th>{% endif %}</tr></thead><tbody>
 {% for s in steps_due %}<tr><td>{{ s.step_label }}{% if not s.built %} <span class="small muted">not built</span>{% endif %}</td>{% for v in due_versions %}<td class="small">{{ due.get((v, s.step)) or '—' }}</td>{% endfor %}
@@ -301,6 +349,14 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                    "process_label": PROCESS_LABEL.get(process_of.get(v.get("version_kind")), "the close"),
                    "may": roles.may(who, VERB, kind=v.get("version_kind")),          # the right is held for a kind of plan (ambiguity #350)
                    "closers": reads.holders(VERB, v.get("version_kind"))} for v in reads.versions()]
+            for v in vs:                                       # the three acts on the plan whole (#469 (c))
+                ent = {k: process_entry(v, k) for k in ("fork_fact", "back_fact", "final_fact")} if v["owned"] else {}
+                v["may_fork"] = bool(v.get("is_latest_view") and v.get("status") == "open" and ent.get("fork_fact") and reads.prepares(who, ent["fork_fact"]))
+                v["may_back"] = bool(v.get("set_aside_for") and ent.get("back_fact") and reads.prepares(who, ent["back_fact"]))
+                v["sent_n"] = len(sent_from(v["set_aside_for"])) if v["may_back"] else 0
+                if ent.get("final_fact") and v.get("status") == "open":
+                    v["may"] = bool(reads.prepares(who, ent["final_fact"]))
+                    v["closers"] = [(reads.fact_preparer(ent["final_fact"]) or {}).get("type_name") or "nobody yet"]
             vs.sort(key=lambda v: not v["owned"])
             steps_due = q("select * from plan.ref_step where process = ? order by ord", proc)
             due_versions = [v["version_id"] for v in vs if v["owned"] and v.get("status") == "open"]
@@ -356,6 +412,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
         f = request.form; who = who_fn(); vid = f.get("version_id", ""); reason = (f.get("reason") or "").strip()
         v = reads.version(vid) or {}
         may = roles.may(who, VERB, kind=v.get("version_kind"))          # held for the plan's kind (ambiguity #350)
+        final = process_entry(v, "final_fact") if kind == "close" else None      # the main plan closes into Base by its process's entry (#469 (b), (c))
         want = "open" if kind == "close" else "closed"
         checks = [
             {"check": f"who may {kind}", "ok": may, "says": f"{who} holds {said(VERB)}" if may else f"{who} does not hold {said(VERB)} for {(v.get('version_kind') or 'this kind of plan').replace('_', ' ')} — it is closed and reopened by {', '.join(reads.holders(VERB, v.get('version_kind'))) or 'nobody yet'}"},
@@ -363,6 +420,10 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
              "says": f"{vid} · {(v.get('version_kind') or '').replace('_', ' ')}" if v and v.get("version_kind") != "actual" else (f"{vid} is the actuals — closed by the period, not by an act" if v else f"{vid or 'nothing'} is not a plan")},
             {"check": f"the plan is {want}", "ok": v.get("status") == want, "says": f"{vid} is {v.get('status', 'unknown')}"},
         ]
+        if final:
+            checks[0] = entry_check(who, final, "close")
+        if kind == "close" and (rc := reviews_check(v)):
+            checks.append(rc)
         if kind == "reopen":
             checks += [
                 {"check": "not the reference of another", "ok": not v.get("is_reference"),
@@ -402,14 +463,24 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
 
     @bp.post("/versions/name")
     def version_name():
+        return _named(request.form)
+
+    @bp.post("/versions/fork")
+    def version_fork():
+        """The main plan forked: a what-if of it, named and made the working scenario in one act (ambiguity #469 (a)). The plan
+        forked from takes no entry until it is gone back to."""
+        f = request.form; base = reads.version(f.get("version_id", "")) or {}
+        return _named({"base_version": base.get("version_id") or "", "from_period": base.get("from_period") or "", "reason": f.get("reason") or ""}, fork=True)
+
+    def _named(f, fork: bool = False):
         """A version named from a base: a copy at naming of what was decided on the base and stands, and a reference to
         what arrived from outside — checked, counted on the receipt, then placed as files and released by the whole run."""
         import re
-        f = request.form; who = who_fn(); reason = (f.get("reason") or "").strip()
+        who = who_fn(); reason = (f.get("reason") or "").strip()
         base_id = f.get("base_version", ""); base = reads.version(base_id) or {}
         vs = reads.versions(); taken = [v["version_id"] for v in vs] + [w.get("version_id") for w in _waiting() if w.get("act") == "name"]
         from_p = (f.get("from_period") or base.get("from_period") or "").strip()
-        code = (f.get("version_id") or "").strip().upper() or suggest_code(base_id, base.get("from_period"), taken, from_p)
+        code = (f.get("version_id") or "").strip().upper() or suggest_code((base.get("named_first") or base_id) if fork else base_id, base.get("from_period"), taken, from_p)
         last_closed = (q("select max(period) p from dims.dim_period where period_state = 'CLOSED'") or [{}])[0].get("p") or ""
         st = starting(base, from_p)
         known, later, start, horizon = st["known"], st["later"], st["start"], st["horizon"]
@@ -426,8 +497,12 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                       else f"{from_p or 'nothing'} — a plan is actual to the period of the one it is named from or a later one, never after the last closed period ({last_closed})")},
             {"check": "a reason", "ok": bool(reason), "says": reason or "naming a plan or a scenario says why"},
         ]
+        if fork:                                # by the process's entry, and only of the plan everyone is working in
+            checks[0] = entry_check(who, process_entry(base, "fork_fact"), "fork the plan")
+            checks.insert(2, {"check": "the working scenario", "ok": bool(base.get("is_latest_view")) and base.get("status") == "open",
+                              "says": f"{base_id} is the one everyone works in" if base.get("is_latest_view") and base.get("status") == "open" else f"{base_id or 'nothing'} is not the working scenario, open: the plan is forked from where it stands"})
         from . import purchasing_plan
-        rows = copies(base_id, code) if all(c["ok"] for c in checks[:2]) else {}
+        rows = copies(base_id, code, fork) if all(c["ok"] for c in checks[:2]) else {}
         arrivals = takes(base_id) if rows else []
         own = actuals(base_id, code, from_p, start, later, dt.datetime.now().isoformat(timespec="seconds")) if rows and known else {}
         if rows:
@@ -435,7 +510,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             n["reg_finance_overlay"] = sum(1 for r in rows["reg_finance_overlay"] if r.get("action") == "enter")      # a figure, not the cells it wrote
             n["reg_assumption_amend"] = sum(1 for r in rows["reg_assumption_amend"] if r.get("valid_from") != "ALL")
             checks.append({"check": "what is copied", "ok": True,
-                           "says": " · ".join(f"{n[t]} {label}" for t, label, _, _ in COPIES) + f" · {sum(1 for r in rows['reg_assumption_amend'] if r.get('valid_from') == 'ALL')} assumption values"})
+                           "says": " · ".join(f"{n[t]} {label}" for t, label, _, _ in COPIES + (FORK_COPIES if fork else [])) + f" · {sum(1 for r in rows['reg_assumption_amend'] if r.get('valid_from') == 'ALL')} assumption values"})
             checks.append({"check": "what is read, not copied", "ok": True,
                            "says": " · ".join(x for x in [f"{sum(1 for a in arrivals if a['arrival'] == 'forecast_run')} forecasting runs, by account",
                                                          f"{sum(1 for a in arrivals if a['arrival'] == 'sender_file')} files from the promotions system"]) })
@@ -458,18 +533,18 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             checks.append({"check": "purchasing's copy carried", "ok": True, "flag": bool(left),
                            "says": f"{len(carry['receipts'])} receipt{'s' if len(carry['receipts']) != 1 else ''} of “{carry['was']['source']}”, standing in {base_id}"
                                    + (" · left behind: " + "; ".join(f"{r['input_code']} at {r['plant_code']} in {r['period']} — {r['why']}" for r in left) if left else "")})
-        # creating a version: its stage states start as the source's, and it may lock the source or every other version of
-        # its plan in the same act (DEC-20261123-01 points 3, 8, 11; ambiguity #126)
-        stage_from = [r for r in q("select stage, last_action, last_reason from plan.stage_state where version_id = ? and last_action in ('hand_over', 'publish') and ord = unit_to", base_id)] if rows else []
+        # creating a version may lock the source or every other version of its plan in the same act (DEC-20261123-01 points 8, 11)
         pv = purchasing_plan.plan_versions([v for v in vs if v.get("version_kind") != "actual"])
         plan_of = (pv.get(base_id) or {}).get("plan")
         to_lock = ([base_id] if f.get("lock_source") else []) + ([x for x, y in pv.items() if y["plan"] == plan_of and x != base_id] if f.get("lock_others") else [])
         to_lock = [x for x in dict.fromkeys(to_lock) if (reads.version(x) or {}).get("status") == "open"]
-        if stage_from or f.get("lock_source") or f.get("lock_others"):
+        open_reviews = [x for x in to_lock if (rc := reviews_check(reads.version(x) or {})) and not rc["ok"]]
+        if open_reviews:
+            checks.append({"check": "its reviews are closed", "ok": False, "says": f"{', '.join(open_reviews)} cannot be locked: a plan is closed only when its reviews are"})
+        if f.get("lock_source") or f.get("lock_others"):
             may_lock = all(roles.may(who, VERB, kind=(reads.version(x) or {}).get("version_kind")) for x in to_lock) if to_lock else roles.may(who, VERB)
-            checks.append({"check": "stages and locks", "ok": may_lock or not to_lock,
+            checks.append({"check": "locks", "ok": may_lock or not to_lock,
                            "says": " · ".join(x for x in [
-                               ("stages as on " + base_id + ": " + ", ".join(f"{r['stage']} {'published' if r['last_action'] == 'publish' else 'signed off'}" for r in stage_from)) if stage_from else "every stage open, as on " + base_id,
                                (("locks " + ", ".join(to_lock)) if may_lock else f"{who} does not hold {said(VERB)} — plans are locked by {', '.join(reads.holders(VERB)) or 'nobody yet'}") if to_lock else ""] if x)})
         placed = receipts.judge(checks)
         if placed:
@@ -480,11 +555,6 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                         held.at_close(x, CONFIG.db, who, f"locked when {code} was named from {base_id}: {reason}")
                 LANDING.place([{"act_id": f"VA-{stamp}-L{i:02d}", "version_id": x, "act": "close", "reason": f"locked when {code} was named from {base_id}: {reason}",
                                 "entered_by": who, "entered_on": when, "horizon_periods": ""} for i, x in enumerate(to_lock, start=1)], who)
-            if stage_from:
-                from . import stages as S
-                S.ACTS.place([{"act_id": f"SA-{stamp}-{i:02d}", "version_id": code, "stage": r["stage"], "action": r["last_action"],
-                               "reason": f"as on {base_id}" + (f": {r['last_reason']}" if r.get("last_reason") else ""), "entered_by": who, "entered_at": when}
-                              for i, r in enumerate(stage_from, start=1)], who)
             act = {"act_id": f"VA-{stamp}", "version_id": code, "act": "name", "reason": reason, "entered_by": who, "entered_on": when,
                    "horizon_periods": str(horizon), "base_version": base_id, "version_kind": base.get("version_kind"),
                    "cycle": re.sub(r"\d{4}P\d{2}", from_p, base.get("cycle") or "") if later else base.get("cycle"),
@@ -492,7 +562,8 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                    "from_period": from_p, "horizon_start": start, "horizon_end": base.get("horizon_end"), "horizon_quarters": str(base.get("horizon_quarters") or 0),
                    "calendar_variant": base.get("calendar_variant"), "standard_version": base.get("standard_version"),
                    "reference_version": base.get("reference_version") or "", "owner": base.get("owner")}
-            LANDING.place([act] + [{"act_id": f"VA-{stamp}-T{i:02d}", "version_id": code, "act": "take", "reason": f"read from {base_id} at naming",
+            forked = [{"act_id": f"VA-{stamp}-F", "version_id": code, "act": "fork", "reason": reason, "entered_by": who, "entered_on": when, "base_version": base_id}] if fork else []
+            LANDING.place([act] + forked + [{"act_id": f"VA-{stamp}-T{i:02d}", "version_id": code, "act": "take", "reason": f"read from {base_id} at naming",
                                     "entered_by": who, "entered_on": when, "base_version": base_id, **a} for i, a in enumerate(arrivals, start=1)], who)
             for table, rs in rows.items():
                 if rs:
@@ -502,13 +573,46 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
                     LogLanding("plan", table, actual_copy.TABLES[table][1]).place(rs, who)
             if carry:
                 purchasing_plan.carry(base_id, code, from_p, st["periods"], who)
-        session.last = receipts.write("version.name", who, code, checks, placed)
+        session.last = receipts.write("version.fork" if fork else "version.name", who, code, checks, placed)
         if not placed:
-            session.say("not named: " + "; ".join(c["says"] for c in checks if not c["ok"] and not c.get("flag")), False)
+            session.say(("not forked: " if fork else "not named: ") + "; ".join(c["says"] for c in checks if not c["ok"] and not c.get("flag")), False)
             return redirect(url_for(back, base=base_id, actuals_to=from_p) if back == "plan.plan_start" else url_for(back))
         if run_plan(who, ""):
+            if fork:
+                session.say(f"{code} is the plan everyone works in, forked from {base_id} — which takes no entry until it is gone back to", True)
+                return redirect(url_for("plan.versions"))
             session.say(f"{code} named from {base_id}, actual to {from_p} — a copy of what stands on {base_id}; the two are independent from now", True)
             return redirect(url_for(back, version=code) if back == "plan.plan_start" else url_for(back))
+        return redirect(url_for("plan.run"))
+
+    @bp.post("/versions/back")
+    def version_back():
+        """Gone back from a fork (ambiguity #469 (a)): a scenario of the plan named the working one again, by the process's entry.
+        It stands as it was left; the one gone back from is kept as it stands and takes no entry."""
+        f = request.form; who = who_fn(); vid = f.get("version_id", ""); reason = (f.get("reason") or "").strip()
+        v = reads.version(vid) or {}
+        now_ = v.get("set_aside_for")
+        sent = sent_from(now_) if now_ else []
+        checks = [
+            entry_check(who, process_entry(v, "back_fact"), "go back"),
+            {"check": "a scenario set aside", "ok": bool(now_), "says": f"{vid} was set aside for {now_}" if now_ else f"{vid or 'nothing'} is not a scenario the plan was forked away from"},
+            {"check": "the working scenario is open", "ok": (reads.version(now_ or "") or {}).get("status") == "open", "says": f"{now_ or '—'} is {(reads.version(now_ or '') or {}).get('status', 'unknown')}"},
+            {"check": "a reason", "ok": bool(reason), "says": reason or "going back says why"},
+            {"check": "sent from the one gone back from", "ok": True, "flag": bool(sent),
+             "says": f"{len(sent)} request{'s' if len(sent) != 1 else ''} sent to the ERP from {now_}, and not taken back: " + ", ".join(r["request_ref"] for r in sent[:8]) if sent else "nothing was sent to the ERP from it"},
+        ]
+        placed = receipts.judge(checks)
+        if placed:
+            now = dt.datetime.now()
+            LANDING.place([{"act_id": f"VA-{now.strftime('%Y%m%d-%H%M%S-%f')}", "version_id": vid, "act": "promote", "reason": reason,
+                            "entered_by": who, "entered_on": now.isoformat(timespec="seconds")}], who)
+        session.last = receipts.write("version.back", who, vid, checks, placed)
+        if not placed:
+            session.say("not gone back: " + "; ".join(c["says"] for c in checks if not c["ok"] and not c.get("flag")), False)
+            return redirect(url_for("plan.versions"))
+        if run_plan(who, ""):
+            session.say(f"{vid} is the plan everyone works in again, as it was left; {now_} is kept as it stands", True)
+            return redirect(url_for("plan.versions"))
         return redirect(url_for("plan.run"))
 
     @bp.post("/versions/promote")
@@ -522,6 +626,9 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, scoped: dict) -> 
             {"check": "who may make the latest view", "ok": may, "says": f"{who} holds {said(PROMOTE_VERB)}" if may else f"{who} does not hold {said(PROMOTE_VERB)} — the latest view is made by {', '.join(reads.holders(PROMOTE_VERB)) or 'nobody yet'}"},
             {"check": "a latest view, open", "ok": bool(v) and v.get("version_kind") == "latest_view" and v.get("status") == "open",
              "says": f"{vid} · {(v.get('version_kind') or '').replace('_', ' ')} · {v.get('status')}" if v else f"{vid or 'nothing'} is not a plan"},
+            {"check": "a plan, not a copy of one", "ok": bool(v.get("is_plan")) and not v.get("set_aside_for"),
+             "says": f"{vid} is a plan" if v.get("is_plan") and not v.get("set_aside_for") else f"{vid} was set aside by a fork: it is gone back to" if v.get("set_aside_for")
+                     else f"{vid} is a copy someone keeps: a what-if becomes the plan by forking the plan"},
             {"check": "not already the latest view", "ok": not v.get("is_latest_view"), "says": f"{vid} is the latest view already" if v.get("is_latest_view") else f"{vid} becomes the latest view, whole"},
             {"check": "a reason", "ok": bool(reason), "says": reason or "making the latest view says why"},
         ]

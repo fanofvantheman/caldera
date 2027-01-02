@@ -92,6 +92,8 @@ def facts(*names: str) -> list[str]:
     return [FACT + n for n in names]
 
 
+PLAN_ACTS = facts("ibp_plan_fork", "ibp_plan_back", "ibp_plan_final")      # the acts on the IBP plan whole (ambiguity #469 (c))
+
 SCREEN = "read.screen."
 
 
@@ -181,12 +183,12 @@ PROCESSES = [
             # a new IBP plan begins as the prior plan carried across: the naming act, with what is carried shown before (DEC-20261121-02)
             Section("start", "Start a plan", "plan.plan_start", verbs=["version.name"], uses=("version",)),
             # plan administration: the plans of the kinds this process owns, each process its own (DEC-20261115-03 a)
-            Section("versions", "Plan administration", "plan.versions", verbs=VERSION_VERBS + ["read.plan"], tabs=[
-                Tab("versions", "Plans", "plan.versions", verbs=VERSION_VERBS),
+            Section("versions", "Plan administration", "plan.versions", verbs=VERSION_VERBS + PLAN_ACTS + ["read.plan"], tabs=[
+                Tab("versions", "Plans", "plan.versions", verbs=VERSION_VERBS + PLAN_ACTS),
                 # each stage handed over by its owner (DEC-20261118-04)
                 # the plans that feed the IBP plan and the key figures each owns and reads (DEC-20261124-05 point 7)
                 Tab("plan_list", "Plans and their figures", "plan.plan_list", verbs=VERSION_VERBS + ["read.plan", "register.supply_plan.maintain"]),
-                Tab("stages", "Stages", "plan.stages", verbs=VERSION_VERBS + ["read.plan", "demand.plan.submit", "delta.supply.enter", "register.supply_plan.maintain"], uses=("version",)),
+                Tab("stages", "Handovers", "plan.stages", verbs=VERSION_VERBS + ["read.plan", "demand.plan.submit", "delta.supply.enter", "register.supply_plan.maintain"], uses=("version",)),
                 # overrides ported from a sandbox into its Plan, or from a Plan into the next (DEC-20261119-01)
                 Tab("port", "Port", "plan.port", verbs=VERSION_VERBS + ["delta.supply.enter", "register.supply_plan.maintain", "overlay.finance.enter"], uses=("version",)),
                 # the record of acts read as a page: every act on the version, who, when, why, whether it stands (DEC-20261114-01 c)
@@ -277,7 +279,6 @@ PROCESSES = [
             Section("fp_admin", "Plan administration", "plan.versions", {"via": "finplan"}, verbs=VERSION_VERBS + ["read.plan"], tabs=[
                 Tab("fp_versions", "Plans", "plan.versions", {"via": "finplan"}, verbs=VERSION_VERBS + FIN_READ),
                 Tab("fp_history", "Change history", "plan.change_history", {"via": "finplan"}, verbs=VERSION_VERBS + FIN_READ, uses=("version",))]),
-            Section("fp_reviews", "Reviews", "plan.reviews", {"via": "finplan"}, uses=("version",), verbs=facts("financial_review_close", "financial_review_reopen") + FIN_READ),
             Section("fp_profit", "Profit steered by", "plan.profit", {"via": "finplan"}, verbs=facts("profit_steered_by") + FIN_READ),
             Section("fp_workflow", "Workflow", "plan.workflow", {"via": "finplan"}, uses=("version",),
                     verbs=["schedule.line.enter", "headcount.enter", "capex.project.enter", "overlay.finance.enter", "review.opex.close", "read.proof"]),

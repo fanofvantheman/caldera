@@ -191,13 +191,8 @@ def main() -> None:
     manifest = emit_all(Path(args.out), tables, history, plan, args.seed, outbox={**waiting, **fcst_waiting})
     # registers with nothing in them yet: the sourcing rules declared over the primary route, production typed over the
     # requirement (DEC-20261117-02 points 3, 8) — their headers alone
-    # the stages (DEC-20261118-04, DEC-20261119-01): the latest view's first four handed over at onboarding; the rest open
-    from .emit import _write
-    _write(Path(args.out) / "plan" / "reg_stage_act.csv", [
-        {"act_id": f"STG-ONB-{i}", "version_id": lv_id(LATEST_CLOSED), "stage": st, "action": "hand_over", "reason": "handed over at onboarding",
-         "entered_by": by, "entered_at": f"2026-11-06T{8 + i:02d}:00:00"}
-        for i, (st, by) in enumerate([("demand", "head.demand@caldera"), ("valuation", "finance.manager@caldera"),
-                                      ("inventory", "supply.planner@caldera"), ("production", "supply.planner@caldera")], start=1)])
+    # the sign-offs once given on a stage: nobody gives one any more (ambiguity #468 (b)); the register stays for those given
+    header_only(Path(args.out) / "plan" / "reg_stage_act.csv", ["act_id", "version_id", "stage", "action", "reason", "entered_by", "entered_at"])
     header_only(Path(args.out) / "plan" / "reg_stage_setting.csv", ["stage", "kept", "reason", "entered_by", "entered_at"])
     # who sees a fact (ambiguity #364): no act yet — every fact open, the default; the organisation says which are controlled
     header_only(Path(args.out) / "plan" / "reg_fact_access.csv", ["fact", "access", "set_by", "set_on"])

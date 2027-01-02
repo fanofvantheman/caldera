@@ -4,5 +4,7 @@
    when a fact is split or withdrawn, and never taken away. */
 MODEL (name dims.ref_fact_retired, kind FULL, grain (fact));
 SELECT * FROM (VALUES
-  ('purchasing_quantities', 'purchases_under_contract, purchases_open_market')
+  ('purchasing_quantities', 'purchases_under_contract, purchases_open_market'),
+  ('financial_review_close', 'nothing: financial planning has no review (DEC-20270102-02)'),
+  ('financial_review_reopen', 'nothing: financial planning has no review (DEC-20270102-02)')
 ) AS t (fact, became)

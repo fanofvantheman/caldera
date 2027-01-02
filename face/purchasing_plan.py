@@ -67,15 +67,8 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
                                                       replaced, and plan.purchase_act takes the pieces' receipts, with
                                                       what was typed in the plan since its piece over them
 
-  shared/published/purchasing/<IBP plan>.json         purchasing's receipts as last published in an IBP plan — the copy the
-                                                      stages after supply use (DEC-20261123-01 points 12–13): made when
-                                                      supply's second sign-off is given, or carried across when the plan
-                                                      was started; a send never moves it
-  landing/plan/reg_purchase_act/published-purchasing-<IBP plan>-<moment>.csv
-                                                      the same copy in the register, read by plan.purchase_published and
-                                                      never by plan.purchase_act; the previous file removed
-
-A send is refused while supply is signed off in the IBP plan it is sent to: the first sign-off locks the stage.
+A push is refused while the supply review is closed in the IBP plan it is sent to, and everything after purchasing — the costing,
+the freight — reads what stands there from the next run (ambiguity #468 (b), (c)).
 
 What a plan reads: a consumption copy per plant — the plant's production by product in one IBP plan and its usage
 assumption (with the material requirement as the IBP plan worked it, read where a copy is older than the bills), the
@@ -783,6 +776,7 @@ def fork(src: dict, owner: str, name: str, agent: str | None = None, run: str | 
         if agent and at:                               # the branch's chain begins at the question's point: a line off it
             from . import history as H
             H.store().move(f"plans/{pid}/course/main", at, None, agent, "fork")
+        _begin_graph(b, like=src["id"], at=at)
     return b
 
 
@@ -950,7 +944,18 @@ def graph_at(pid: str, code: str, version: str, sid: str | None = None) -> str |
     if sid and k in st.facts(sid):
         rows = st.rows(sid, k)
         return rows[0][1] if rows else None
-    return st.ref(f"plans/{pid}/graph/{_safe_ref(code)}/{_safe_ref(version)}")
+    return st.ref(graph_first(pid, code, version))
+
+
+def graph_first(pid: str, code: str, version: str) -> str:
+    """The name the graph's state a plan began with is kept by, written by the act that made the plan (#466 (b))."""
+    return f"plans/{pid}/graph/{_safe_ref(code)}/{_safe_ref(version)}"
+
+
+def _begin_graph(p: dict, like: str | None = None, at: str | None = None) -> None:
+    """The plan's state of each IBP plan it reads, written by the act in hand where it has none (#466 (b))."""
+    from . import graph as G
+    G.begin_plan(p["id"], [c["source"] for c in reads_of(p)["consumption"].values() if c and c.get("source")], at=at, like=like)
 
 
 def _safe_ref(x) -> str:
@@ -967,7 +972,7 @@ def graph_step(pid: str, code: str, version: str, gname: str, gsid: str, was: st
     if not at:
         return
     k = graph_key(code, version)
-    first = f"plans/{pid}/graph/{_safe_ref(code)}/{_safe_ref(version)}"
+    first = graph_first(pid, code, version)
     if k not in st.facts(at) and was and not st.ref(first):
         st.move(first, was, None, who, "first")
     rec = _record(who, "graph", says)
@@ -1298,6 +1303,7 @@ def swap_in(who: str, p: dict) -> dict:
     for x in (p, was):
         if x:
             fix_role(x)
+            _begin_graph(x)
     now = _now()
     x = {"at": now, "by": who, "from": d["my_plan"], "from_name": (was or {}).get("name"), "to": p["id"], "to_name": p["name"]}
     if was:
@@ -1501,6 +1507,7 @@ def _make(who: str, name: str, source: str, plants: list[str], start_from: str |
         take_consumption(p, pl, source, who)
     _save_plan(p)
     fill(p)                                             # the initial calculation fills the planned requirement (#387 (d))
+    _begin_graph(p)                                     # where it stands from now: the main plan as it stands at this act (#466 (b))
     return p
 
 
@@ -1583,6 +1590,7 @@ def change(pid: str, plant: str, source: str, who: str) -> dict:
         raise ValueError("not a plan of yours")
     c = take_consumption(p, plant, source, who)
     _save_plan(p)
+    _begin_graph(p)                                 # an IBP plan it did not read before
     return c
 
 
@@ -2689,7 +2697,7 @@ def pieces(version: str) -> list[dict]:
 
 
 def _whole(version: str, old: dict | None, ps: list[dict]) -> dict | None:
-    """The pieces read as one copy — what the sign-offs publish, a plan started from this one carries, and the pages read."""
+    """The pieces read as one copy — what a plan started from this one carries, and the pages read."""
     if not ps:
         return old
     last = max(ps, key=lambda x: x["at"])
@@ -3112,7 +3120,6 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     go = {k: cut.get(k, {w: [] for w in PIECE_LISTS}) for k in mine}
     was = standing(version)
     name = reads.plan_codes().get(version, (version, version))[1]
-    lock = stage_lock(version)
     from . import reviews
     shut = reviews.closed_says(version, "purchases_under_contract")
     since = [r for r in (typed_since(version) if v else [])
@@ -3121,7 +3128,6 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     checks = [
         {"check": "the IBP plan is open", "ok": v.get("status") == "open" and v.get("version_kind") != "actual",
          "says": f"{name} is open" if v.get("status") == "open" else f"{name} is {v.get('status', 'unknown')} — what stands in it is no longer replaced"},
-        {"check": "supply is open there", "ok": not lock, "says": lock or f"{STAGE_NAME} is open in {name}"},
         {"check": "the supply review is open", "ok": not shut, "says": shut or f"the supply review is open in {name}"},
         {"check": "what is pushed", "ok": bool(go),
          "says": ("; ".join(f"{PIECE_SAID[f]}{' at ' + pl if pl else ''}: {sum(len(x) for x in go[(f, pl)].values())}"
@@ -3158,8 +3164,6 @@ def send(version: str, rows: list[dict], source: str, who: str, p: dict | None =
     meta = {"plan": p["id"] if p else None, "source": source, "note": note, "owner": p["owner"] if p else None, "by": by, "at": now.isoformat(timespec="seconds"),
             "made_against": ({"actuals_to": p["actuals_to"], "copies": [c for c in reads_of(p)["consumption"].values() if c]} if p else None)}
     if placed:
-        if not published(version):          # the stages after supply keep what stood until supply is published (point 13)
-            publish(version, by, "as it stood before the first push")
         _cut_old(version, by)
         for f in {f for f, pl in go if pl}:
             _cut_whole(version, f, by)                   # a fact now held a plant at a time, standing for the whole from before (#388 (b))
@@ -3277,15 +3281,15 @@ def _place_piece(version: str, fact: str, place: str, copy: dict, who: str, stam
          "dropped": copy.get("dropped") or []}, indent=1))
 
 
-# ── supply's sign-offs: what a lock refuses, what publication moves ──────────────────────────────────────────────────────
+# ── this kind of plan in the list of plans ─────────────────────────────────────────────────────────────────────────────
 
-STAGE, STAGE_NAME = "materials", "Supply"            # the stage purchasing feeds, as the list of plans declares it (stage_code)
+STAGE = "materials"                                  # the handover purchasing feeds, as the list of plans declares it
 KIND = "purchasing"                                  # this module's plan kind in the list of plans (dims.ref_plan_kind)
 FIELD = {"quantity": "quantity", "price": "price", "note": "reason"}     # a field the list names → the column a receipt holds it in
 
 
 def kind() -> dict:
-    """This plan kind's row in the list of plans (DEC-20261124-05): its name, the stage it feeds, the right that owns it,
+    """This plan kind's row in the list of plans (DEC-20261124-05): its name, the handover it feeds, the right that owns it,
     by copy or by request — with the build's own values where the list is not yet built."""
     r = q("select * from dims.ref_plan_kind where plan_kind = ?", KIND)
     return r[0] if r else {"plan_kind": KIND, "plan_kind_name": "Purchasing plan", "stage": STAGE, "owner_verb": "register.supply_plan.maintain", "taken_by": "copy", "submitter": SUBMITTER}
@@ -3296,77 +3300,11 @@ def figures_of(k: str = KIND) -> list[dict]:
     return q("select * from dims.ref_plan_figure where plan_kind = ? order by ord", k)
 
 
-def stage_code() -> str:
-    return kind().get("stage") or STAGE
-
-
 def sheet_columns() -> list[str]:
     """What a send carries and a seed takes back: the cell, and the fields of the figure the kind owns."""
     owned = next((f for f in figures_of() if f["relation"] == "owns"), None)
     fields = [FIELD.get(x.strip(), x.strip()) for x in (owned or {}).get("fields", "").split(",") if x.strip()] if owned else []
     return ["input_code", "plant_code", "source_code", "period"] + (fields or SHEET_COLUMNS[4:])
-
-
-def stage(version: str) -> dict:
-    """The state of the stage purchasing feeds, on an IBP plan: open, handed over (signed off once — locked) or published."""
-    return (q("select * from plan.stage_state where version_id = ? and stage = ?", version, stage_code()) or [{}])[0]
-
-
-def stage_lock(version: str) -> str | None:
-    """Why nothing more is taken from purchasing on this IBP plan, or None: its stage is signed off."""
-    st = stage(version)
-    if st.get("state") in ("handed over", "published"):
-        by = f" by {st['last_by']}, {reads.shown(st.get('last_at'))}" if st.get("last_by") else ""
-        return f"{STAGE_NAME} is {'published' if st['state'] == 'published' else 'signed off'} there{by} — it takes no more until it is reopened"
-    return None
-
-
-def _published_dir() -> pathlib.Path:
-    return _data() / "shared" / "published" / SUBMITTER
-
-
-def published(version: str) -> dict | None:
-    f = _published_dir() / f"{version}.json"
-    return json.loads(f.read_text()) if f.exists() else None
-
-
-def published_all() -> dict[str, dict]:
-    d = _published_dir()
-    return {f.stem: json.loads(f.read_text()) for f in sorted(d.glob("*.json"))} if d.is_dir() else {}
-
-
-def publish(version: str, who: str, says: str = "", rows: list[dict] | None = None, origin: dict | None = None, moves: list[dict] | None = None) -> dict:
-    """Purchasing's receipts as they stand in an IBP plan (or the rows given) made the copy the stages after supply use —
-    the previous one replaced, none kept — and with them the transfers between plants standing there (or those given). The
-    copy says what it was a copy of."""
-    s = standing(version)
-    moved = [{k: t.get(k) for k in TRANSFER_SHEET} for t in ((s or {}).get("transfers", []) if moves is None else moves)]
-    taken = [{k: r.get(k) for k in sheet_columns()} for r in (stands(version) if rows is None else rows)]
-    now = dt.datetime.now(); stamp = now.strftime("%Y%m%d-%H%M%S-%f"); at = now.isoformat(timespec="seconds")
-    copy = {"version": version, "submitter": SUBMITTER, "by": who, "at": at, "says": says, "receipts": taken, "transfers": moved,
-            "of": origin or ({"source": s["source"], "at": s["at"], "by": s["by"], "carried_from": (s.get("carried") or {}).get("from")} if s else None)}
-    for old in ACTS.folder.glob(f"published-{SUBMITTER}-{version}-*.csv") if ACTS.folder.is_dir() else []:
-        old.unlink()
-    ACTS.folder.mkdir(parents=True, exist_ok=True)
-    marker = {"act_id": f"PUB-{stamp}-000", "action": "publish", "version_id": version, "reason": says, "entered_by": who, "entered_at": at}
-    _write_csv(ACTS.folder / f"published-{SUBMITTER}-{version}-{stamp}.csv",
-               [marker] + [{"act_id": f"PUB-{stamp}-{i:03d}", "action": "set", "version_id": version, **t, "entered_by": who, "entered_at": at}
-                           for i, t in enumerate(taken, start=1)] + _sides("PUB", stamp, version, moved, who, at), ACT_COLUMNS)
-    _published_dir().mkdir(parents=True, exist_ok=True)
-    (_published_dir() / f"{version}.json").write_text(json.dumps(copy, indent=1))
-    return copy
-
-
-def unpublished(version: str) -> int:
-    """How many of purchasing's receipts standing in an IBP plan are new or different from what was last published there
-    (every one, with nothing published) — plus those published and no longer standing."""
-    pub = {_cell(r): (_num(r["quantity"]), _num(r["price"])) for r in (published(version) or {}).get("receipts", [])}
-    now = {_cell(r): (_num(r["quantity"]), _num(r["price"])) for r in stands(version)}
-    tk = lambda t: (t["input_code"], t["from_plant"], t["to_plant"], t["period"])
-    pm = {tk(t): _num(t["quantity"]) for t in (published(version) or {}).get("transfers", [])}
-    nm = {tk(t): _num(t["quantity"]) for t in (standing(version) or {}).get("transfers", [])}
-    return (sum(1 for k, x in now.items() if pub.get(k) != x) + sum(1 for k in pub if k not in now)
-            + sum(1 for k, x in nm.items() if pm.get(k) != x) + sum(1 for k in pm if k not in nm))
 
 
 def carried(base: str, actuals_to: str, plan_periods: list[str]) -> dict | None:
@@ -3412,9 +3350,6 @@ def carry(base: str, new: str, actuals_to: str, plan_periods: list[str], who: st
     for (fact, place), rows in split(copy).items():      # kept a piece a fact and place, as a push keeps it (#377 (c)); carried is not pushed
         _place_piece(new, fact, place, {**copy, **rows}, who, stamp)
     copy = standing(new) or copy
-    # a plan is whole from its first moment: what was carried is what the stages after supply use until supply is published
-    publish(new, who, f"carried across from {base}", rows=c["receipts"], moves=c["transfers"],
-            origin={"source": was["source"], "at": copy["at"], "by": who, "carried_from": base})
     return copy
 
 
@@ -3438,7 +3373,7 @@ def read_sheet(text: str) -> list[dict]:
 #                                              the answer once given: one copy shared, or declined with a word
 #   shared/requests/<request>/copy/            the copy shared, taken when the answer was given and never changed
 #
-# Asked of the holders of the right of the stage the figure is read from (the list of plans: consumption from production).
+# Asked of the holders of the right of the handover the figure is read from (the list of plans: consumption from production).
 # The planner takes the shared copy into the plan, or leaves it; one answer is one copy — for a later one, ask again.
 
 def _requests_dir() -> pathlib.Path:
@@ -3446,7 +3381,7 @@ def _requests_dir() -> pathlib.Path:
 
 
 def asked_of(figure: str = "consumption") -> dict:
-    """The stage a figure is read from and the right whose holders are asked for it."""
+    """The handover a figure is read from and the right whose holders are asked for it."""
     f = next((x for x in figures_of() if x["key_figure"] == figure), None)
     st = (f or {}).get("read_from") or "production"
     r = q("select stage, stage_name, verb from dims.ref_stage where stage = ?", st)

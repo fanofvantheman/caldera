@@ -177,10 +177,12 @@ WHERE NOT process_known
    OR (rests_on IS NOT NULL AND rests_on NOT IN (SELECT review FROM @this_model x WHERE x.process = r.process));
 
 AUDIT (name fact_review_known);
-/* blocking: a fact of the plan with no review, or with a review of another process; an administrative entry names none
+/* blocking: a fact of a process with reviews (#468 (f)) with no review, or with a review of another process; an administrative entry names none
    (ambiguity #377 (a)) */
 SELECT f.fact, f.review FROM @this_model f
-WHERE (f.kind <> 'administrative' AND (f.review IS NULL OR f.review NOT IN (SELECT r.review FROM dims.ref_review r WHERE r.process = f.process)))
+WHERE (f.kind <> 'administrative' AND f.process IN (SELECT r.process FROM dims.ref_review r)
+       AND (f.review IS NULL OR f.review NOT IN (SELECT r.review FROM dims.ref_review r WHERE r.process = f.process)))
+   OR (f.review IS NOT NULL AND f.process NOT IN (SELECT r.process FROM dims.ref_review r))
    OR (f.kind = 'administrative' AND f.review IS NOT NULL);
 
 AUDIT (name fact_no_plan_known);

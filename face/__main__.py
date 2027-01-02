@@ -1640,7 +1640,7 @@ def _fin_value(measure: str, raw) -> float | None:
 
 FIN_MAX = {"volume": 100_000_000, "list_price": 100_000}       # one figure: cases at a node in a period; list price per case
 # what a figure typed on Finance's grid pushes, in financial planning (ambiguity #424 (d)): a volume the sales volume, a list price
-# the list prices, a share what promotions or terms take — each owned there by financial planning's owner of the fact, and refused while the finance review is closed in the plan
+# the list prices, a share what promotions or terms take — each owned there by financial planning's owner of the fact
 FIN_FACT = {"volume": "demand_forecast", "list_price": "sales_prices", "promo_rate": "promotions", "terms_rate": "terms"}
 FIN_FACT_NAME = {"volume": "the sales volume", "list_price": "the list prices", "promo_rate": "the promotions", "terms_rate": "the terms"}
 

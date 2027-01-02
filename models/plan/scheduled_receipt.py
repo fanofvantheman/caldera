@@ -27,7 +27,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     name="plan.scheduled_receipt",
     kind="FULL",
     grain=["version_id", "order_no", "line_no"],
-    depends_on=["dims.ref_open_order", "plan.scheduled_receipt_act", "dims.ctl_version", "plan.version_act", "dims.dim_period"],
+    depends_on=["dims.ref_open_order", "plan.scheduled_receipt_act", "dims.ctl_version", "plan.version_act", "plan.version_state", "dims.dim_period"],
     columns=COLUMNS,
     description="The orders standing in each plan: as their owner pushed them at a plant, else as taken with the plan's cut.",
 )
@@ -38,9 +38,11 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     of = period_finder(cal)
     end_of = {c["period"]: c["period_end"] for c in cal}
     versions = fetch(f"""select v.version_id, v.from_period,
-                                coalesce((select min(a.entered_on) from {T('plan.version_act')} a where a.version_id = v.version_id and a.act = 'name'),
-                                         strftime(v.named_on, '%Y-%m-%d'), '') as named_at
-                         from {T('dims.ctl_version')} v where v.version_kind <> 'actual' and v.from_period is not null""")
+                                coalesce((select min(a.entered_on) from {T('plan.version_act')} a where a.version_id = coalesce(s.named_first, v.version_id) and a.act = 'name'),
+                                         strftime(coalesce(f.named_on, v.named_on), '%Y-%m-%d'), '') as named_at
+                         from {T('dims.ctl_version')} v left join {T('plan.version_state')} s on s.version_id = v.version_id
+                         left join {T('dims.ctl_version')} f on f.version_id = s.named_first   -- a fork keeps the cut of the plan it was forked from (#469 (a))
+                         where v.version_kind <> 'actual' and v.from_period is not null""")
     seen = fetch(f"select * from {T('dims.ref_open_order')}")
     pushed = fetch(f"select * from {T('plan.scheduled_receipt_act')} where order_no is not null")
     pieces = {(r["version_id"], r["plant_code"]) for r in fetch(f"select distinct version_id, plant_code from {T('plan.scheduled_receipt_act')}")}

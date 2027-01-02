@@ -216,6 +216,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 .pg-mark>small .pres{display:none}.pg-mark>small.open .pres{display:block;margin-top:.7rem}
 .pg-mark>small .pres a{display:block;margin-bottom:.6rem;font-size:1.05rem;color:var(--muted);text-decoration:none}.pg-mark>small .pres a:hover{color:var(--ink)}
 .pg-mark>small .pres a>i{display:block;margin-top:.2rem;font-size:.8rem;font-style:normal;font-weight:400;letter-spacing:.04em;text-transform:none}
+.pg-mark>.pg-noplan{max-width:17rem;margin:-.9rem 0 1.2rem;font-size:.8rem;line-height:1.35;color:var(--muted)}.pg-canvas.drill .pg-mark>.pg-noplan{display:none}
 .pg-canvas.drill .pg-mark>small .pres a{font-size:.8rem}
 .pg-mark>small>i{display:block;margin-top:.35rem;font-size:.8rem;font-style:normal;font-weight:400;letter-spacing:.04em;text-transform:none}
 .pg-canvas.drill .pg-mark>small{font-size:.8rem;margin-bottom:.5rem}.pg-canvas.drill .pg-mark>small>i{font-size:.72rem;margin-top:.15rem}.pg-canvas.drill .pg-ctl{margin-bottom:.3rem}.pg-canvas.drill .pg-ctl>span{display:none}
@@ -293,7 +294,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background-color:var(-
 </style>
 {% if not d %}<p class="lede">No key raw material stands on this plan yet.</p>{% else %}
 <div class="pg-wrap pg" id="pg-wrap">
-  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-gaps" id="pg-gaps" hidden></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the main plan, its Reference — the plan of the cycle before, as it closed — or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small><div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
+  <div class="pg-canvas" id="pg-canvas"><div class="pg-crumb" id="pg-crumb" hidden></div><div class="pg-demo" id="pg-demo"></div><div class="pg-gaps" id="pg-gaps" hidden></div><div class="pg-goto" id="pg-goto"></div><div class="pg-mark" id="pg-mark"><small id="pg-pres" title="Choose what the graph presents: the main plan, its Reference — the plan of the cycle before, as it closed — or a plan of your own that reads it">{{ d.heading[0] }}<i>{{ d.heading[1] or "" }}</i>{% if d.choices|length > 1 %}<span class="pres">{% for c in d.choices %}{% if c.key != d.presents %}<a href="?presents={{ c.key|urlencode }}">{{ c.kind }}<i>{{ c.name }}</i></a>{% endif %}{% endfor %}</span>{% endif %}</small>{% if d.noplan %}<p class="pg-noplan">{{ d.noplan }}</p>{% endif %}<div class="pg-ctl pg-recalc" id="pg-recalc" hidden><span>Out of step</span><b></b></div><div id="pg-ctls"></div></div><svg id="pg-svg" viewBox="-170 0 1340 500" role="img" aria-label="the planning graph"></svg></div>
   <div class="pg-side" id="pg-side" hidden></div>
 </div>
 <div class="pg-below pg-canvas" id="pg-below" hidden></div>
@@ -337,8 +338,10 @@ let AGAINST = "ref", KEPT = null, VFROM = {};      // what differences are measu
 // A person's own state has its home on the server (`D.mine`): the page opens from it. The browser's copy only stands in
 // where the server holds none yet. It is sent back a moment after each change.
 try { const v = LOOK ? null : (D && D.mine) || JSON.parse(localStorage.getItem(VKEY) || "null"); if (v && v.list && v.list.some(x => x.id === v.cur)) V = v; } catch (e) {}
-let vsent = "", vt = 0;
-const vhome = () => { if (LOOK) return; clearTimeout(vt); vt = setTimeout(() => { const body = JSON.stringify({v: V, presents: D.presents}); if (body === vsent) return; vsent = body;
+// A page only opened sends nothing (ambiguity #466): until the person touches it, what it draws is what it opened with.
+let vsent = "", vt = 0, TOUCHED = false;
+["pointerdown", "keydown", "wheel"].forEach(e => addEventListener(e, () => { TOUCHED = true; }, {capture: true, once: true, passive: true}));
+const vhome = () => { if (LOOK) return; if (!TOUCHED){ vsent = JSON.stringify({v: V, presents: D.presents}); return; } clearTimeout(vt); vt = setTimeout(() => { const body = JSON.stringify({v: V, presents: D.presents}); if (body === vsent) return; vsent = body;
   fetch("graph/mine", {method: "POST", headers: {"Content-Type": "application/json"}, body: body, keepalive: body.length < 60000}).catch(() => { vsent = ""; }); }, 700); };
 // each alternative has a tint of its own, given when it is made: the first of these not in use, then round again
 const TINTS = ["#b98a2e", "#4f8f7a", "#5f7fb5", "#b0607a", "#8670b0", "#3f95a3", "#b8704a", "#8a9440"];
@@ -583,7 +586,7 @@ function promo(){ const k = PR.k, o = OBJ[k], go = b => "<div class='go'>" + b.m
     (r.deps.length ? r.deps.map(d => esc(OBJ[d.k].label) + " rev " + d.held + (d.state === "current" ? "" : " (" + esc(d.state) + ")")).join(", ") : "nothing upstream") +
     " · " + (r.warned ? "a difference was shown and accepted" : "nothing differed") + ".</p>" + go([["pr-close", "Close", 1]]) + "</div>"; }
 // ---- readiness: when an object's content is due in this process and cycle, and where it stands. Acted, like the content
-// above — set up for the demonstration, not read from the sign-offs. started / done / locked / ratified are kept apart.
+// above — set up for the demonstration, not read from any act. started / done / locked / ratified are kept apart.
 if (MAIN.proc && MAIN.proc.g_receipts){ MAIN.proc.balance = MAIN.proc.balance || MAIN.proc.g_receipts; delete MAIN.proc.g_receipts; }
 if (!MAIN.proc){ const inH = h => new Date(Date.now() + h * 36e5).toISOString();
   MAIN.proc = {g_market: {due: inH(-26), started: 1}, g_demand: {due: inH(22), started: 1},
@@ -604,7 +607,7 @@ function pstate(k){ const p = MAIN.proc[k]; if (!p) return null; const now = Dat
 // hover explains, focus reveals: a tip says what the state means, never the dates and names behind it — those are in the object's Process part
 const PTIP = {done: "Completed: the people accountable have finished this step for the cycle, so what depends on it can rely on it.", late: "Overdue: this step was due and is not complete, so everything that depends on it is working from last cycle's position.",
   soon: "Due soon: this step is not yet complete and its time is nearly up.", going: "In progress: this step is being worked on and is not yet something to rely on.", idle: "Not started: nobody has begun this step for the cycle yet."};
-const ptip = k => { const s = pstate(k); return "Readiness — where this step of the planning cycle stands. " + PTIP[s.tone] + (s.p.ratified ? " Ratified: it has been signed off and is the agreed position." : s.p.locked ? " Locked: it is held as it stands; nothing more is pushed into it until it is unlocked." : ""); };
+const ptip = k => { const s = pstate(k); return "Readiness — where this step of the planning cycle stands. " + PTIP[s.tone] + (s.p.ratified ? " Ratified: it is the agreed position." : s.p.locked ? " Locked: it is held as it stands; nothing more is pushed into it until it is unlocked." : ""); };
 // the badge: a small pill on the outline at the top centre — the date, or how near or how late; a padlock when locked, a tick when ratified
 function pill(s, x, y, scale, anchor, lead0, tail){ const text = (lead0 || "") + s.text + (tail || ""), tw = text.length * 3.45, w = tw + 10 + (s.p.locked ? 8 : 0) + (s.p.ratified ? 8 : 0);
   const x0 = anchor === "start" ? 0 : anchor === "end" ? -w : -w / 2, t = el("g", {class: "due " + s.tone, transform: "translate(" + x.toFixed(1) + " " + y.toFixed(1) + ")" + (scale ? " scale(" + scale + ")" : "")});
@@ -2053,24 +2056,79 @@ def read_into_store() -> str:
     return "\n".join(out)
 
 
-def _own(plan_code: str, version: str, who: str, state: str, start: str | None = None, by: str | None = None) -> tuple[str, str | None, str]:
-    """A person's own state of the plan, by the name of the state they are in: (its name in the store, the state it points
-    at — None until they first change something — and the committed state). Until then theirs is the committed state itself.
-    `who` names whose state it is — a person's plan of their own (`_space`); `by`, the person, is what the store logs."""
+def _acted(st, name: str) -> bool:
+    """Whether its holder has ever acted in a plan of their own: a step or a go on any course of it, or a reference point. A
+    state only written by a page opening it, before #466, is no act."""
+    fam = (st.root / "refs" / name).parent
+    tags = st.root / "refs" / "tag" / fam.relative_to(st.root / "refs" / "mine")
+    return (any(e.get("note") != "opened" for e in st.history(name)) or any(tags.glob("*.ref"))
+            or any(x.stem != "base" for x in fam.glob("*.ref")))
+
+
+def _own(plan_code: str, version: str, who: str, state: str, start: str | None = None) -> tuple[str, str | None, str, str]:
+    """A person's own state of the plan, by the name of the state they are in, read and nothing written (ambiguity #466): (its
+    name in the store, the state it points at — None where no act has made it — the state it reads, and the committed state).
+    Where it is not made yet it reads what it would start from: the state it is made from, else the committed.
+    `who` names whose state it is — a person's plan of their own (`_space`)."""
     name = _mine_name(plan_code, version, who, state)
     st, committed = _store(), _committed(plan_code, version)
-    if not st.ref(name):                          # theirs from the moment it is opened: the committed plan moving on does not move it
-        src = st.ref(_mine_name(plan_code, version, who, start)) if start else None      # a version made from another starts as that one stands
-        try:
-            st.move(name, src or committed, None, by or who, "fork" if src else "opened")
-        except Exception:
-            pass
-    return name, st.ref(name), committed
+    at = st.ref(name)
+    if at and "@@" not in who and not _acted(st, name) and not _mat(version, who):
+        at = None                                 # My plan where the person keeps no materials plan: there is none until they act
+    src = st.ref(_mine_name(plan_code, version, who, start)) if start and not at else None      # a version made from another starts as that one stands
+    return name, at, at or src or committed, committed
 
 
-def _heir(plan_code: str, version: str, who: str, own: list[dict]) -> str | None:
-    """The material plan that reads the state a person held before each of their plans had its own (ambiguity #338 (d)):
-    recorded once, the first time the graph sees them with a material plan reading this IBP plan — their newest then."""
+def _mat(version: str, who: str) -> list[dict]:
+    """The person's materials plans reading an IBP plan, newest first."""
+    from . import purchasing_plan as W
+    return [p for p in W.plans(who) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())] if version else []
+
+
+def begin_plan(pid: str, versions, at: str | None = None, like: str | None = None, to: str | None = None) -> list[str]:
+    """A materials plan's state of the inputs of each IBP plan it reads, written by the act that makes the plan or first takes
+    a copy from that IBP plan (ambiguity #466 (b)): the committed state as it stands at the act, or — forked — the state of the
+    plan `like`, at its step `at`. One already written is left: from then only its holder's act moves it. Returns what was written."""
+    from . import purchasing_plan as W
+    st, out = _store(), []
+    for version in dict.fromkeys(x for x in versions if x):
+        v = reads.version(version)
+        code = (v or {}).get("plan_code") or version
+        if W.graph_at(pid, code, version):
+            continue
+        p = W.plan(pid) or {}
+        who = p.get("owner") or ""
+        before = [x for x in _mat(version, who) if x["id"] != pid]
+        heir = _heir(code, version, who, before or [p], record=True) if who and not p.get("branch_of") else None      # the making of a plan: which one reads the state held before (#338 (d))
+        mine = _mine_name(code, version, who, "base")
+        held = st.ref(mine) if heir == pid and _acted(st, mine) else None
+        begins = to or (W.graph_at(like, code, version, at) if like else None) or held or st.ref(f"committed/{_safe(code)}/{_safe(version)}")
+        if begins:
+            st.move(W.graph_first(pid, code, version), begins, None, who, "fork" if like else "made")
+            out.append(version)
+    return out
+
+
+def write_unwritten() -> str:
+    """Once, as #466 is applied (d): every materials plan made before it whose state was never written, set at the committed
+    state as it stands now. One opened on the graph before keeps the state it has there, under the plan's own name from now."""
+    from . import purchasing_plan as W
+    st, out = _store(), []
+    for p in W.all_plans():
+        for version in {c["source"] for c in W.reads_of(p)["consumption"].values() if c and c.get("source")}:
+            v = reads.version(version) or {}
+            code = v.get("plan_code") or version
+            sp = _space(code, version, p.get("owner") or "", {"kind": "plan", "plan": p, "own": _mat(version, p.get("owner") or "") or [p]})
+            old = st.ref(_mine_name(code, version, sp, "base"))
+            if begin_plan(p["id"], [version], to=old) and not old:
+                out.append(f"✓ {p['name']}: its state over {version} written, at the main plan as it stands")
+    return "\n".join(out)
+
+
+def _heir(plan_code: str, version: str, who: str, own: list[dict], record: bool = False) -> str | None:
+    """The material plan that reads the state a person held before each of their plans had its own (ambiguity #338 (d)): their
+    newest reading this IBP plan, until an act could change the answer — their first act in a plan of theirs on the graph, or
+    the making of a material plan — and recorded by that act (`record`), never by a read (ambiguity #460 (e))."""
     import json
     path = _mine_path(plan_code, who).with_suffix(".heir.json")
     try:
@@ -2079,11 +2137,13 @@ def _heir(plan_code: str, version: str, who: str, own: list[dict]) -> str | None
         held = {}
     if not isinstance(held, dict):
         held = {}
-    if str(version) not in held and own:
+    if str(version) in held or not own:
+        return held.get(str(version))
+    if record:
         held[str(version)] = own[0]["id"]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(held), encoding="utf-8")
-    return held.get(str(version))
+    return own[0]["id"]
 
 
 def _space(plan_code: str, version: str, who: str, pres: dict) -> str | None:
@@ -2437,8 +2497,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
     def _own_plans(version: str | None, who: str) -> list[dict]:
         """The person's material plans the graph can present: those holding consumption copied from the IBP plan it is open
         on, newest first."""
-        from . import purchasing_plan as W
-        return [p for p in W.plans(who) if any(c and c.get("source") == version for c in W.reads_of(p)["consumption"].values())] if version else []
+        return _mat(version, who)
 
     def _pres(version: str | None, who: str, pick: str | None = None) -> dict:
         """What presents on the graph (ambiguity #328, #333, #338 (a)): {kind: "ibp" | "plan" | "mine", plan, own}. A person
@@ -2554,17 +2613,28 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 return jsonify({"conflict": "the main plan is looked at only: choose a plan of your own to change it"}), 409
             if sp is None:
                 name, at, committed = None, None, _committed(code, version)
+                start = committed
             else:
-                name, at, committed = _own(code, version, sp, body.get("state"), body.get("from"), by=who)
+                name, at, start, committed = _own(code, version, sp, body.get("state"), body.get("from"))
+
+            def begin():
+                """The act's first write: a plan of one's own no act has made yet stands first at what it started from, then takes
+                the act (ambiguity #466 (c)). Nothing where it stands already."""
+                nonlocal at
+                if pres["own"]:
+                    _heir(code, version, who, pres["own"], record=True)
+                if at is None:
+                    st.move(name, start, st.ref(name), who, "fork" if start != committed else "made")
+                    at = start
             from . import history as H
             from . import purchasing_plan as W
             mp = pres["plan"] if pres["kind"] == "plan" else None      # a materials plan presenting: its one History is the graph's here (#444 (g))
             if mp and act not in ("none", "arrive"):
                 gs = W.graph_at(mp["id"], code, version)
-                if gs and gs != (at or committed) and st.ref(name) != gs:      # the plan stood back on its own page: the graph stands with it
+                if gs and gs != start and st.ref(name) != gs:      # the plan stood back on its own page: the graph stands with it
                     st.move(name, gs, st.ref(name), who, "go")
-                    at = gs
-            cur = sid = at or committed
+                    at = start = gs
+            cur = sid = at or start
             ch = _chain(st, code, version, sp, name) if sp is not None else None
             moved_already = False
             lab = {n["key"]: n["label"] for n in NODES}
@@ -2623,25 +2693,32 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     return jsonify({"conflict": why}), 409
                 gs = W.graph_at(mp["id"], code, version) or committed
                 if gs != cur:
+                    begin()
                     st.move(name, gs, cur, who, "go")
                 sid = gs
                 moved_already = True
             elif act == "mark" and mp:
                 W.set_point(mp["id"], str(body.get("at") or "") or None, str(body.get("name") or ""), str(body.get("id") or ""), who)
             elif act == "go" and sp is not None and H.where(ch, str(body.get("id") or ""), cur):      # back to a step, forward again, or to the end of a line
+                begin()
                 sid = H.go(ch, str(body.get("id")), cur, who) or cur
                 moved_already = True
             elif act == "mark" and sp is not None:    # a reference point set on the step stood at, or a step of the course: nothing undone, nothing recalculated
+                begin()
                 H.set_point(ch, sid, str(body.get("at") or sid), str(body.get("name") or ""), str(body.get("id") or ""), who)
             elif act == "fork" and body.get("to"):    # a version started on purpose from a step: the one the person is in is not moved
                 at_ = str(body.get("id") or sid)
                 if at_ == sid or any(x["id"] == at_ for x in _steps(st, code, version, sp, name, cur)) or any(t["id"] == at_ for t in _tags(st, code, version, sp)):
                     nname = _mine_name(code, version, sp, str(body.get("to")))
                     if not st.ref(nname):
+                        begin()
                         st.move(nname, at_, None, who, "fork")
             if sp is None:
                 sid = committed                       # looked at only: the committed plan as it now stands
+            elif at is None and act in ("none", "arrive"):
+                sid = committed if start != committed and not body.get("from") else start      # no plan of their own yet: the main plan as it now stands
             elif sid != cur and not moved_already:     # something new from an earlier step: the course left behind is kept as a line off it
+                begin()
                 kept = H.advance(ch, sid, at, who, f"{act}|{say}" if say else str(act)) if act in ("move", "pull", "revert", "recalc") else None
                 if act not in ("move", "pull", "revert", "recalc"):
                     st.move(name, sid, at, who, f"{act}|{say}" if say else str(act))
@@ -2890,13 +2967,14 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             # every object is worked from the plan presenting (ambiguity #333, #338): the committed state of the plan's inputs
             # while the IBP plan presents; the person's own state of the plan presenting otherwise — the committed state until
             # they change something
-            own, hist, at, committed, moved = {}, None, None, None, False
+            own, hist, at, committed, moved, noplan = {}, None, None, None, False, False
             if pers:
                 hstate = (mine or {}).get("cur") or "base"
                 if sp is None:
                     committed = _committed(pcode, version)
                 else:
-                    _, at, committed = _own(pcode, version, sp, hstate, by=who_fn())
+                    _, made, at, committed = _own(pcode, version, sp, hstate)
+                    noplan = pres["kind"] == "mine" and not made      # none of their own until they act (ambiguity #466 (c))
                 own = _reading(at or committed, committed, pers)
                 if sp is not None and pres["kind"] == "plan":      # a materials plan presenting: its chain, and the graph's state its head names (#444 (g))
                     gs = W.graph_at(mplan["id"], pcode, version)
@@ -2929,7 +3007,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             d["presents"] = "reference" if isref else "ibp" if sp is None else "mine" if pres["kind"] == "mine" else pres["plan"]["id"]
             d["look"] = sp is None                    # the IBP plan presenting: looked at only (ambiguity #338 (b))
             d["presenting"] = mplan["name"] if mplan and bal else None      # a material plan that proposals can be placed in
-            d["heading"] = ("Reference", v.get("plan_code") or version) if isref else ("Main plan", d["ibp"]) if sp is None else ("My plan", mplan["name"] if mplan else f"over {d['ibp']}")
+            d["heading"] = ("Reference", v.get("plan_code") or version) if isref else ("Main plan", d["ibp"]) if sp is None or noplan else ("My plan", mplan["name"] if mplan else f"over {d['ibp']}")
+            d["noplan"] = "You have no plan of your own on it yet: your first change here makes one, as the main plan then stands." if noplan else None
             d["looksay"] = (f"The Reference is looked at only: {d['heading'][1]}, the plan of the cycle before, as it closed." if isref
                             else "The main plan is looked at only. Choose a plan of your own in the corner to change this in it.")
             d["stands"] = "As they stood in the Reference, as it closed. " if isref else "As they stand in the main plan. "
@@ -2937,7 +3016,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 d["demo"] = dict(d["demo"], arrivals=[])         # what arrives in the main plan from others is no part of the Reference
             d["vkey"] = "ibp" if sp is None else "" if sp == who_fn() else pres["plan"]["id"]      # where the browser keeps this plan's own marks
             d["why"] = url_for("plan.why_moved", fact="__F__")      # a gap's way to what it is worked from, and how each moved (ambiguity #378 (f))
-            d["choices"] = [{"key": "ibp", "kind": "Main plan", "name": d["ibp"]}] + ([{"key": "reference", "kind": "Reference", "name": reads.version(ref).get("plan_code") or ref}] if ref else []) + ([{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in pres["own"]] or [{"key": "mine", "kind": "My plan", "name": f"over {d['ibp']}"}])
+            d["choices"] = [{"key": "ibp", "kind": "Main plan", "name": d["ibp"]}] + ([{"key": "reference", "kind": "Reference", "name": reads.version(ref).get("plan_code") or ref}] if ref else []) + ([{"key": p["id"], "kind": "My plan", "name": p["name"]} for p in pres["own"]] or [{"key": "mine", "kind": "My plan", "name": f"over {d['ibp']}" if _acted(_store(), _mine_name(pcode, version, who_fn(), "base")) else "none yet"}])
             # material objects read what stands in the IBP plan where the plan presenting holds no balance of its own: said so (#338 (e))
             d["matsay"] = None if sp is None or bal else ("As it stands in the main plan: " + (f"{mplan['name']} holds no balance yet." if mplan else "you keep no material plan reading it."))
             # the chain inside a plan of one's own is cut at the material requirement (#333 (e), #338 (f))
@@ -2992,3 +3071,4 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
 
 if __name__ == "__main__":                        # the read after a rebuild made outside the face: uv run python -m face.graph
     print(read_into_store() or "no version to read")
+    print(write_unwritten() or "every materials plan has its state")

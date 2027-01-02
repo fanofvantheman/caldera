@@ -7,12 +7,13 @@ Finance's volume or price, an opex month locked at a figure — each typed with 
 People work in a **sandbox** — a what-if named from its Plan, carrying its code with a letter — so one planner's working moves
 neither the Plan nor anyone else's sandbox. **Porting** is the act that changes the Plan: a planner ports overrides from a
 sandbox into its Plan, or from one Plan into the next for the periods still planned. Only overrides are ported, onto the
-declared points, as the figure typed; calculated figures never are. All of them or a chosen set; where the receiving Plan
+declared points, as the figure typed; calculated figures never are, nor a figure whose fact is declared: that goes by its
+owner's push, or is typed in the plan (ambiguity #469 (d)). Nothing is ported out of a fork of the plan. All of them or a chosen set; where the receiving Plan
 already holds a different override on the cell both are shown and the person porting chooses. A port is an act with a
 receipt.
 
-**Recalculation** after an override or a port is a setting, one for every Plan, beside the compression of stages:
-automatic runs every model after it at once; manual places it and marks the stages after it behind — not yet
+**Recalculation** after an override or a port is a setting, one for every Plan, beside the compression of handovers:
+automatic runs every model after it at once; manual places it and marks what comes after it behind — not yet
 recalculated — until someone recalculates. Behind is read from what waits for a run, never stored.
 
 **Drivers** port the same way (DEC-20261119-03): a row a calculation reads that the models cannot derive — a promotion typed
@@ -132,7 +133,7 @@ def mode() -> str:
 
 
 def waiting(version: str) -> dict[str, int]:
-    """The overrides and ports placed on a Plan that no run has taken in yet, by stage: what makes the stages after them
+    """The overrides and ports placed on a Plan that no run has taken in yet, by handover: what makes those after them
     behind under manual recalculation. A driver counts only when it was ported: an entry or event placed is not an override."""
     out: dict[str, int] = {}
     for p in points():
@@ -145,8 +146,8 @@ def waiting(version: str) -> dict[str, int]:
 
 
 def behind(version: str) -> dict[str, str]:
-    """Each stage's recalculation on a Plan: '' (recalculated), 'overrides waiting' (its own override or port is placed and
-    not yet run) or 'behind' (a stage before it has one)."""
+    """Each handover's recalculation on a Plan: '' (recalculated), 'overrides waiting' (its own override or port is placed and
+    not yet run) or 'behind' (one before it has one)."""
     w = waiting(version)
     ords = {r["stage"]: r["ord"] for r in q("select stage, ord from dims.ref_stage")}
     first = min((ords[s] for s in w), default=None)
@@ -158,15 +159,15 @@ def behind(version: str) -> dict[str, str]:
 
 def released(who: str, point: str, session, placed_says: str, placed: bool) -> bool:
     """After an override is placed: automatic recalculation runs every model after it at once; manual leaves it placed and
-    the stages after it behind. Returns whether a run was attempted and failed (the caller sends the person to the run page)."""
+    what comes after it behind. Returns whether a run was attempted and failed (the caller sends the person to the run page)."""
     if not placed:
         return False
     if mode() == "automatic" and _RUN.get("run"):
         ok = _RUN["run"](who, f"override.{point}")
         if ok:
-            session.say(f"{placed_says} — recalculated: every stage after it reads it now", True)
+            session.say(f"{placed_says} — recalculated: everything after it reads it now", True)
         return not ok
-    session.say(f"{placed_says} — recalculation is manual: the stages after it read behind until someone recalculates (Plan administration → Stages)", True)
+    session.say(f"{placed_says} — recalculation is manual: what comes after it reads behind until someone recalculates (Plan administration → Handovers)", True)
     return False
 
 
@@ -177,6 +178,8 @@ def pair(src: dict, dst: dict) -> tuple[bool, str, str]:
     from, or a Plan into the next — a Plan with a later from point, for the periods it still plans."""
     if not src or not dst or src.get("version_kind") == "actual" or dst.get("version_kind") == "actual":
         return False, "two Plans", ""
+    if src.get("forked_from"):
+        return False, f"{src['version_id']} is the plan forked, not someone's working: nothing is ported out of it — the plan goes back from it, or goes on in it", ""
     if src["version_id"] == dst["version_id"]:
         return False, "a Plan does not port into itself", ""
     if src.get("base_version") == dst["version_id"] and src.get("from_period") == dst.get("from_period"):
@@ -272,7 +275,7 @@ def ported_row(r: dict, dst: str, who: str, stamp: str, when: str, i: int) -> di
 
 
 PAGE = """{% macro n(x) %}{% if x is number %}{{ '{:,.0f}'.format(x) if x|abs >= 100 else '{:,.4g}'.format(x) }}{% else %}{{ x }}{% endif %}{% endmacro %}<h1>Port<small>{{ dst_code }} · overrides and the drivers of demand move into a Plan only by a port — calculated figures never; the receiving Plan calculates its own</small></h1>
-<p class="hint">Work is done in a sandbox — a scenario named from its Plan on <a href="{{ url_for('plan.versions') }}">Plans</a>, carrying its code with a letter — so one planner's working moves neither the Plan nor anyone else's sandbox. A port carries the overrides typed there into the Plan it was named from; or a Plan's overrides into the next Plan, for the periods it still plans. Each ports as the figure typed and reads against the receiving Plan's own calculated figure. A demand figure never ports: what demand is calculated from does — a promotion typed here, a launch, a supersession link, an amended assumption — as its row, whole, and the receiving Plan values it on its own baseline. Where the Plan already holds a different figure on the cell, or a different row under the same key, both are shown and you choose.</p>
+<p class="hint">Work is done in a sandbox — a scenario named from its Plan on <a href="{{ url_for('plan.versions') }}">Plans</a>, carrying its code with a letter — so one planner's working moves neither the Plan nor anyone else's sandbox. A port carries the overrides typed there into the Plan it was named from; or a Plan's overrides into the next Plan, for the periods it still plans. Each ports as the figure typed and reads against the receiving Plan's own calculated figure. A figure whose fact has an owner never ports — it goes by its owner's push, or is typed in the Plan: what is left is listed below, and a launch, a supersession link or an amended assumption goes as its row, whole, the receiving Plan valuing it on its own baseline. Nothing is ported out of a fork of the plan. Where the Plan already holds a different figure on the cell, or a different row under the same key, both are shown and you choose.</p>
 <form class="toolbar" method="get" action="{{ url_for('plan.port') }}"><label>from <select name="from">{% for v in plans %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == src_id }}>{{ v.version_id|plan }} · {{ v.status }}</option>{% endfor %}</select></label>
 <label>into <select name="to">{% for v in plans %}<option value="{{ v.version_id }}" {{ 'selected' if v.version_id == dst_id }}>{{ v.version_id|plan }} · {{ v.status }}</option>{% endfor %}</select></label> <button class="act">show</button></form>
 <p class="{{ 'hint' if ok else 'no' }}">{{ src_code }} → {{ dst_code }}: {{ pair_says }}.{% if ok and dst_status != 'open' %} {{ dst_code }} is {{ dst_status }} — nothing ports into it.{% endif %}</p>
@@ -288,11 +291,11 @@ PAGE = """{% macro n(x) %}{% if x is number %}{{ '{:,.0f}'.format(x) if x|abs >=
 <div><label><input type="radio" name="choose:{{ r.id }}" value="keep" checked> keep {{ dst_code }}'s</label> <label><input type="radio" name="choose:{{ r.id }}" value="take"> take the ported</label></div>{% endif %}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">{{ src_code }} holds no override or driver to port into {{ dst_code }}{{ ' — a sandbox ports what was typed on it since it was named' if kind == 'sandbox' }}.</td></tr>{% endfor %}</tbody></table>
 {% if rows and dst_status == 'open' %}<div class="actions"><input name="reason" required size="40" placeholder="why these go into {{ dst_code }}"> <button class="primary" onclick="this.textContent='Porting…'">Port</button>
-<span class="hint">recalculation is {{ mode }}{{ ': every stage after the overrides recalculates at once' if mode == 'automatic' else ': the stages after them read behind until someone recalculates' }}</span></div>{% endif %}</form>{% endif %}
+<span class="hint">recalculation is {{ mode }}{{ ': everything after the overrides recalculates at once' if mode == 'automatic' else ': what comes after them reads behind until someone recalculates' }}</span></div>{% endif %}</form>{% endif %}
 <h2>What ports<span class="count">override points, where a person's figure replaces the calculated one, and drivers, the rows demand is calculated from — the only things a port carries</span></h2>
-<table><thead><tr><th>Stage</th><th>Kind</th><th>Override or driver</th><th>Replaces</th><th>Typed on</th><th>Typed by</th><th>Ports</th></tr></thead><tbody>
+<table><thead><tr><th>Handover</th><th>Kind</th><th>Override or driver</th><th>Replaces</th><th>Typed on</th><th>Typed by</th><th>Ports</th></tr></thead><tbody>
 {% for p in all_points %}<tr><td class="small">{{ p.stage_name }}</td><td class="small">{{ p.kind }}</td><td>{{ p.point_name }}</td><td class="small">{{ p.replaces }}</td><td class="small">{{ p.typed_on }}</td><td class="small">{{ p.holders }}</td><td class="small">{{ 'yes' if p.ports else p.port_says }}</td></tr>{% endfor %}</tbody></table>
-<p class="hint">A judgement adjustment on a demand layer, with only a reason behind it, is neither: it stays where it was typed, and a planner who wants it in the Plan gives it a driver or types it there. The opex schedule's typed month is an adjustment on top of its driver, a difference, and does not port. A Finance figure ports as typed at its node and is written down by the receiving Plan's own shape; a promotion's neighbour lines are not carried.</p>
+<p class="hint">A judgement adjustment on a demand layer, with only a reason behind it, is neither: it stays where it was typed, and a planner who wants it in the Plan gives it a driver or types it there. The opex schedule's typed month is an adjustment on top of its driver, a difference, and does not port.</p>
 {% if last %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
 {% for c in last.checks %}<tr><td>{{ c.check }}</td><td class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else ('!' if c.flag else '✕') }}</td><td>{{ c.says }}</td></tr>{% endfor %}</tbody></table>{% endif %}"""
 
@@ -307,8 +310,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
         pts = []
     # each act names itself; what the run takes in is read from the landing (DEC-20261119-06)
     for p in [p for p in pts if p["kind"] == "override"]:
-        scoped[f"override.{p['point']}"] = {"what": p["point_name"].lower(), "says": "run completed — every stage after the override reads it"}
-    scoped["port"] = {"what": "port", "says": "run completed — the Plan reads what was ported and every stage after it is recalculated"}
+        scoped[f"override.{p['point']}"] = {"what": p["point_name"].lower(), "says": "run completed — everything after the override reads it"}
+    scoped["port"] = {"what": "port", "says": "run completed — the plan reads what was ported and everything after it is recalculated"}
     scoped["recalc_setting"] = {"what": "recalculation setting", "says": "run completed — the setting is in force"}
 
     def plans() -> list[dict]:
@@ -388,7 +391,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
                 session.say(f"{len(going)} override{'s' if len(going) != 1 else ''} ported into {dst['version_id']} — recalculated", True)
                 return back
             return redirect(url_for("plan.run"))
-        session.say(f"{len(going)} override{'s' if len(going) != 1 else ''} ported into {dst['version_id']} — recalculation is manual: the stages after them read behind until someone recalculates", True)
+        session.say(f"{len(going)} override{'s' if len(going) != 1 else ''} ported into {dst['version_id']} — recalculation is manual: what comes after them reads behind until someone recalculates", True)
         return back
 
     @bp.post("/stages/recalc_setting")
@@ -417,7 +420,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles, run_plan, scoped: d
 
     @bp.post("/stages/recalculate")
     def recalculate():
-        """Manual recalculation, asked for: the whole run, by a holder of run.plan — every stage behind reads what was placed."""
+        """Manual recalculation, asked for: the whole run, by a holder of run.plan — everything behind reads what was placed."""
         who = who_fn()
         if not roles.may(who, RUN_VERB):
             session.say(f"{who} does not hold {said(RUN_VERB)} — the plan is recalculated by {', '.join(reads.holders(RUN_VERB)) or 'nobody yet'}", False)

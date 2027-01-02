@@ -13,7 +13,8 @@ What a movement puts in doubt (ambiguity #378 (g), (h)): when a fact is pushed, 
 anything worked from it, followed down worked from — is in doubt at each place whose own last push is earlier than that
 push. The entry stands and nothing is worked again; its owner pushing again clears it. A place never pushed in a plan that
 *follows* what it is decided in light of (dims.ref_fact_relation.until_pushed) reads it, so a push moving only that puts it
-in no doubt (ambiguity #387 (g), (q)). It is read from the times of the acts
+in no doubt (ambiguity #387 (g), (q)). A use the register of relations says does not mark (dims.ref_fact_relation.marks) puts
+nothing in doubt (ambiguity #467). It is read from the times of the acts
 and nothing else, at the grain of ownership, never by line; a fact only reconciled with another is never put in doubt.
 
 A push marks only the places the movement can reach (ambiguity #393), read from how each fact's place is declared: the push's
@@ -64,7 +65,7 @@ def _records(df: pd.DataFrame) -> list[dict]:
     kind="FULL",
     grain=["version_id", "fact", "place", "process"],
     depends_on=["dims.fact_in_plan", "dims.fact_owner", "dims.ref_process_plan", "dims.ref_review", "dims.ref_fact", "dims.ref_fact_relation", "dims.ref_fact_dimension", "dims.ref_dimension", "dims.planning_entitlement", "dims.planning_role", "dims.ctl_version",
-                "plan.fact_act", "plan.review_state", "plan.version_act", "dims.review_page_copy", "dims.ref_review_page"],
+                "plan.fact_act", "plan.review_state", "plan.version_act", "plan.version_state", "dims.review_page_copy", "dims.ref_review_page"],
     columns=COLUMNS,
     description="What each role owns of each fact, in each plan: not yet pushed, published or approved; and in doubt since a fact it rests on moved.",
 )
@@ -86,7 +87,7 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
         """The review a fact answers to in a process: the process's one review, or the one its function names."""
         revs = reviews_of.get(process) or []
         return revs[0] if len(revs) == 1 else (BY_FUNCTION.get(f.get("function") or "") if BY_FUNCTION.get(f.get("function") or "") in revs else None)
-    rel = _records(context.fetchdf(f"select fact, way, other_fact, until_pushed from {T('dims.ref_fact_relation')} where relation = 'uses'"))
+    rel = _records(context.fetchdf(f"select fact, way, other_fact, until_pushed, marks from {T('dims.ref_fact_relation')} where relation = 'uses'"))
     prep = {r["fact"]: r["type_code"] for r in _records(context.fetchdf(f"select fact, type_code from {T('dims.planning_entitlement')} where level = 'prepare'"))}
     roles = _records(context.fetchdf(f"select role_no, role_name, type_code, site, customer, cost_centre from {T('dims.planning_role')} where live"))
     # when each plan was named: its naming act where the build named it, else the day the business named it
@@ -94,6 +95,9 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
         f"""select v.version_id, coalesce((select min(a.entered_on) from {T('plan.version_act')} a where a.version_id = v.version_id and a.act = 'name'),
                                          strftime(v.named_on, '%Y-%m-%d'), '') as named_at
             from {T('dims.ctl_version')} v where v.version_kind <> 'actual'"""))}
+    # a fork stands where the plan it was forked from stood (ambiguity #469 (a)): named, for what no plan holds, when that was
+    for r in _records(context.fetchdf(f"select version_id, named_first from {T('plan.version_state')} where forked_from is not null")):
+        named[r["version_id"]] = named.get(r["named_first"], named.get(r["version_id"]))
     kind_of_plan = {r["version_id"]: r["version_kind"] for r in _records(context.fetchdf(f"select version_id, version_kind from {T('dims.ctl_version')}"))}
     versions = list(named)
     acts = _records(context.fetchdf(f"select version_id, fact, place, process, act, entered_by, entered_at from {T('plan.fact_act')} where act = 'push' order by entered_at"))
@@ -115,6 +119,8 @@ def execute(context: ExecutionContext, start: datetime, end: datetime, execution
     in_light_of: dict[str, set[str]] = {}
     follows: set[tuple[str, str]] = set()                 # (fact, what it reads at a place until first pushed there)
     for r in rel:
+        if r["way"] == "decided_in_light_of" and not r["marks"]:
+            continue                                     # a use that does not mark (#467)
         (worked_from if r["way"] == "worked_from" else in_light_of).setdefault(r["fact"], set()).add(r["other_fact"])
         if r.get("until_pushed") == "follows":
             follows.add((r["fact"], r["other_fact"]))

@@ -122,7 +122,7 @@ ROLE_DEFINITIONS = [
     ("HEAD_OF_DEMAND",       "Head of demand planning",   "Leads the demand plan: every unit's demand rolls to them; they alone submit the plan."),
     ("ADMINISTRATOR",        "Administrator",             "Installs the plan and can always set up roles, whoever else may: the one fixed way in."),
     ("PLAN_READER",          "Plan reader",               "Reads the plan and its readings at a scope and nothing else."),
-    ("PLAN_ADMINISTRATOR",   "Plan administrator",        "Closes and reopens the plans of a kind, and gives the planning process's sign-off on them (ambiguity #350)."),
+    ("PLAN_ADMINISTRATOR",   "Plan administrator",        "Closes and reopens the plans of a kind (ambiguity #350)."),
     ("AUDITOR",              "Auditor",                   "Reads everything, changes nothing."),
 ]
 
@@ -413,7 +413,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     # who closes a review of the process and who reopens one (ambiguity #377 (g)): as the world supplies them, the IBP manager
     # for integrated business planning, the financial planner for financial planning
     "ibp_review_close": {"IBP_MANAGER": "prepare"}, "ibp_review_reopen": {"IBP_MANAGER": "prepare"},
-    "financial_review_close": {"FINANCIAL_PLANNER": "prepare"}, "financial_review_reopen": {"FINANCIAL_PLANNER": "prepare"},
+    "ibp_plan_fork": {"IBP_MANAGER": "prepare"}, "ibp_plan_back": {"IBP_MANAGER": "prepare"}, "ibp_plan_final": {"IBP_MANAGER": "prepare"},
     # who sets the business's guide for a response (ambiguity #440 (b)): the IBP manager, who sets up the process's roles — a placeholder
     "ibp_response_guide": {"IBP_MANAGER": "prepare"},
     "strategy_statements": {"BUSINESS_REVIEW": "prepare"},    # the business's strategy, the business review's (ambiguity #456 (c))

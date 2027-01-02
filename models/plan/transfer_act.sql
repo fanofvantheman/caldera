@@ -2,8 +2,8 @@
    at another in a period, a quantity. They travel with purchasing's copy and nothing else — the standing-purchasing-<plan>-…
    file of the register of typed purchases carries each as two rows, one a side (move_out at the plant it leaves, move_in
    at the plant it reaches), their act the same but for the last letter; a transfer absent from the copy standing is gone.
-   None is typed in a Plan itself. These are the transfers as sent; the stages after supply read them as last published
-   (plan.transfer_published). */
+   None is typed in a Plan itself. What is worked after them — the cost, the freight — reads these, as pushed
+   (ambiguity #468 (c)). */
 MODEL (name plan.transfer_act, kind FULL, grain (version_id, input_code, from_plant, to_plant, period));
 WITH sides AS (
   SELECT regexp_replace(act_id::TEXT, '-[OI]$', '') AS act_id, action::TEXT AS action, version_id::TEXT AS version_id, input_code::TEXT AS input_code,

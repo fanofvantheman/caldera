@@ -36,7 +36,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                     f["from_says"] = ("" if f["relation"] == "owns" else
                                       names.get(rf) or {"record": "the record — the actuals at the plan's close",
                                                         "assumption": "the IBP plan's assumption"}.get(rf)
-                                      or f"the IBP plan — {stages.get(rf, rf)}, a stage with no plan of its own listed yet")
+                                      or f"the IBP plan — {stages.get(rf, rf)}, a handover with no plan of its own listed yet")
                     out.append({**f, "plan": k["plan_kind_name"], "stage": stages.get(k["stage"], k["stage"]), "owners": owners, "right": right,
                                 "taken": "by copy, unasked" if k["taken_by"] == "copy" else "by request",
                                 "relation_says": "owns" if f["relation"] == "owns" else "reads"})

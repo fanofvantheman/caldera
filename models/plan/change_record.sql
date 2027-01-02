@@ -100,7 +100,7 @@ SELECT 'versions', a.act_id, a.version_id, a.act, a.entered_on::TIMESTAMP, a.ent
                                          WHEN 'name' THEN 'named from ' || a.base_version || ', actual to ' || a.from_period
                                          WHEN 'take' THEN 'takes ' || CASE a.arrival WHEN 'forecast_run' THEN 'run ' || a.arrival_id || ' for ' || a.account_code
                                                                                      ELSE 'the promotions file ' || a.arrival_id END || ' from ' || a.base_version
-                                         WHEN 'promote' THEN 'promoted to the latest view' ELSE a.act END,
+                                         WHEN 'promote' THEN 'made the plan everyone works in' WHEN 'fork' THEN 'forked from ' || a.base_version || ', and made the plan everyone works in' ELSE a.act END,
        CASE WHEN ROW_NUMBER() OVER (PARTITION BY CASE WHEN a.act = 'promote' THEN 'every version' ELSE a.version_id END,
                                                  CASE a.act WHEN 'horizon' THEN 'horizon' WHEN 'close' THEN 'state' WHEN 'reopen' THEN 'state'
                                                             WHEN 'promote' THEN 'promote' ELSE a.act_id END

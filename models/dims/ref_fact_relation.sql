@@ -19,7 +19,10 @@
    A use decided in light of another may say what the fact reads until its owner first pushes it (`until_pushed`):
      follows   at a place never pushed in a plan, the fact reads the other — so a push that moves the other moves it too,
                and puts it in no doubt; from the first push there it stands as pushed (ambiguity #387 (g), (q))
-   Null: what stands before the first push is what the plan was started with, or the world supplied. */
+   Null: what stands before the first push is what the plan was started with, or the world supplied.
+   And it says whether a push of the other marks the fact that uses it with an upstream change (`marks`; ambiguity #467): yes for
+   every fact but one listed as never put in doubt — what a change upstream does to a transfer is read in the stock each place is
+   left with and the load on each lane, both shown already (CH, 2027-01-02). Null where the way is not decided in light of. */
 MODEL (name dims.ref_fact_relation, kind FULL, grain (fact, relation, other_fact), audits (fact_relation_known, fact_worked_from_no_loop));
 WITH r AS (SELECT * FROM (VALUES
   ('demand_forecast',             'uses',            'worked_from',          'baseline_volume'),      -- layer 1 beneath the layers above it (ambiguity #406)
@@ -169,7 +172,10 @@ WITH r AS (SELECT * FROM (VALUES
 -- what a fact reads until its owner first pushes it, a use at a time
 u AS (SELECT * FROM (VALUES
   ('planned_requirement',         'raw_material_requirements',  'follows')
-) AS t (fact, other_fact, until_pushed))
+) AS t (fact, other_fact, until_pushed)),
+-- the facts a change upstream never marks, whatever they are decided in light of (ambiguity #467 (a))
+unmarked AS (SELECT * FROM (VALUES ('material_transfers')) AS t (fact))
 SELECT r.*, r.fact IN (SELECT fact FROM dims.ref_fact) AND r.other_fact IN (SELECT fact FROM dims.ref_fact) AS facts_known,
-       (SELECT u.until_pushed FROM u WHERE u.fact = r.fact AND u.other_fact = r.other_fact AND r.way = 'decided_in_light_of') AS until_pushed
+       (SELECT u.until_pushed FROM u WHERE u.fact = r.fact AND u.other_fact = r.other_fact AND r.way = 'decided_in_light_of') AS until_pushed,
+       CASE WHEN r.way = 'decided_in_light_of' THEN r.fact NOT IN (SELECT fact FROM unmarked) END AS marks
 FROM r
