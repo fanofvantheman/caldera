@@ -898,7 +898,7 @@ def revenue():
         fy = int(v.get("fiscal_year") or fy)              # the grid is the version's year and its horizon, whatever the context names
         c = _ctx()
         page = {**_page_args(request.args), "version": version, "fy": fy, "customer": c.get("customer") or "ALL", "material": c.get("material") or "ALL"}
-        measure = page.get("measure") if page.get("measure") in FIN_TABS else "volume"
+        measure = _fin_tab(page.get("measure"))
         page["measure"] = measure
         with finance_live.COPIES.lock(_who()):
             fin = _finance_ctx(version, fy, page, toast=_TOASTS.pop(_who(), None))
@@ -1060,9 +1060,8 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 # the financial forecast's tabs, one per measure of the register — each a view of the same working copy, showing the
 # measure with the lines it is calculated from above it where that makes it readable (caldera ambiguity #20 f)
 # what makes net revenue is listed apart, each fact on its own basis — a rate with its money beside it, an amount as the dollars — and no net price (ambiguity #462 (e), #476 (g))
-FIN_TABS = {"volume": ["volume"], "list_price": ["list_price", "gross"], "terms_list_rate": ["terms_list_rate", "terms_on_list"],
-            "funding_case": ["funding_case", "funding_per_case", "invoiced"], "terms_invoice_rate": ["invoiced", "terms_invoice_rate", "terms_on_invoice"],
-            "terms_as_amounts": ["terms_as_amounts"], "funding_amounts": ["funding_amounts"],
+FIN_TABS = {"volume": ["volume"], "list_price": ["list_price", "gross"], "terms": ["terms_list_rate", "terms_on_list", "terms_invoice_rate", "terms_on_invoice", "terms_as_amounts"],
+            "funding_case": ["funding_case", "funding_per_case", "invoiced"], "funding_amounts": ["funding_amounts"],
             "revenue": ["gross", "terms_list_rate", "terms_on_list", "funding_case", "funding_per_case", "invoiced", "terms_invoice_rate", "terms_on_invoice",
                         "terms_as_amounts", "funding_amounts", "returns_claims", "undivided", "revenue"],
             # the cost of a case, then the money it makes (DEC-20261116-01): the standard, the variance, then the cost — each
@@ -1076,6 +1075,14 @@ FIN_TABS = {"volume": ["volume"], "list_price": ["list_price", "gross"], "terms_
             "against": ["vs_mat_bill", "vsm_mat_bill", "vs_mat_price", "vsm_mat_price", "vs_mat_usage", "vsm_mat_usage", "vs_material", "vsm_material",
                         "vs_lab_bill", "vsm_lab_bill", "vs_lab_mix", "vsm_lab_mix", "vs_lab_rate", "vsm_lab_rate", "vs_lab_eff", "vsm_lab_eff",
                         "vs_labour", "vsm_labour", "vs_var_oh", "vsm_var_oh", "vs_fixed_oh", "vsm_fixed_oh", "vs_total", "vsm_total"]}
+# a tab of several facts: what is typed on it, and each fact's rate and money, which open to the instances the business names
+# (ambiguity #476 (k)); every other tab takes its own measure
+TAB_TYPES = {"terms": ("terms_list_rate", "terms_invoice_rate", "terms_as_amounts")}
+TAB_FACTS = {"terms": [("terms_on_list", "terms_list_rate", "terms_on_list"), ("terms_on_invoice", "terms_invoice_rate", "terms_on_invoice"), ("terms_as_amounts", None, "terms_as_amounts")]}
+TAB_NAMES = {"unit_cost": "Cost per case", "against": "Against standard", "terms": "Terms"}
+def _fin_tab(measure: str | None) -> str:
+    """The tab a measure is on: its own, or the one that takes it with others."""
+    return measure if measure in FIN_TABS else next((t for t, ms in TAB_TYPES.items() if measure in ms), "volume")
 COST_ENTRY = ("unit_cost", "cogs", "margin", "against")          # the tabs of the Cost of goods entry
 PER_CASE = ("unit_cost", "uc_material", "uc_labour", "uc_variable", "uc_fixed")
 # the standard and each line against it are read over the cells that have a standard: a year with none is not in them
@@ -1320,13 +1327,60 @@ def _once(fn):
     return call
 
 
+def _named_beneath(version: str, row: dict, facts: list[tuple], opened: set, reading: str, L, columns: list[tuple], grid, rules: dict) -> None:
+    """Each fact's line carries a plus that opens it, on every row, to the terms the business names (ambiguity #476 (k)): what each takes in
+    the demand plan — its rate and its money — and, where financial planning differs from it, that difference on a line of its
+    own, so the lines beneath come to the line above. Nothing is typed on a term here: the terms register holds it."""
+    lines, names = [], _once(reads.term_names)()
+    at, part_actual = {m["key"]: m for m in row["lines"]}, any(act for _, _, act in columns)
+    for fact, rate, money in facts:
+        is_open = fact in opened and reading != "variance"
+        head = at[rate or money]
+        more = None if reading == "variance" else {"href": L(open=",".join(sorted(opened - {fact} if is_open else opened | {fact}))), "sign": "−" if is_open else "+",
+                                                    "says": ("close " if is_open else "open ") + head["name"].split(",")[0].lower() + (" again" if is_open else " to the terms it is made of")}
+        says_fact = head["name"].split(",")[0]
+        lines.append({**head, "label": f"{says_fact}, {head['label']}" if rate else says_fact, "more": more})
+        if rate:
+            lines.append({**at[money], "label": f"{says_fact}, AUD"})
+        if not is_open:
+            continue
+        held = _once(reads.named_terms)(version) if grid is not None else {}
+        mine = [t for t in names if t["fact"] == fact]
+        got, rest = {t["term"]: [] for t in mine}, []
+        for p, ks, _ in columns:
+            fed = [k for k in ks if grid.cells[k]["source"] == "fed"]
+            F = _figures([grid.cells[k] for k in ks], rules, [m for m in (rate, money) if m]) if ks else None
+            src = (F or {}).get("src") or {}
+            sums = {t["term"]: sum(held.get(k[1:], {}).get(t["term"], 0.0) for k in fed) for t in mine}
+            for t in mine:
+                part = _div(sums[t["term"]], src.get(money)) if rate else None
+                got[t["term"]].append((p, sums[t["term"]] if fed else None, src[rate] * part if part is not None and src.get(rate) is not None else None))
+            f = (F or {}).get("fin") or {}
+            rest.append((p, (f.get(money) or 0.0) - (src.get(money) or 0.0) if F else None,
+                         (f.get(rate) or 0.0) - (src.get(rate) or 0.0) if F and rate else None))
+        beneath = [(t["term"], t["term_name"], got[t["term"]], "the demand plan's, from the terms register") for t in mine if any(a for _, a, _ in got[t["term"]])]
+        if reading == "finance" and any(abs(a or 0) >= 0.5 for _, a, _ in rest):
+            beneath.append(("rest", "changed in financial planning", rest, "financial planning's figure less the demand plan's"))
+        for term, name, cells, says in beneath:
+            for m, i in ((rate, 2), (money, 1)):
+                if not m:
+                    continue
+                key = f"{fact}:{term}:{m}"
+                lines.append({"key": key, "label": f"{name}, {rules[m]['unit'] if m == rate else 'AUD'}" if rate else name, "beneath": True})
+                row["cells"][key] = [{"show": "" if p.get("actual") else _show(m, x[i - 1]), "src": None, "built": None, "input": None, "moved": False,
+                                      "cls": "actual" if p.get("actual") else "tot" if p.get("total") else "qtr" if p.get("quarter") else "",
+                                      "title": ("what was invoiced is not held by term" if p.get("actual") else says + (" — the plan periods only" if p.get("total") and part_actual else ""))}
+                                     for p, *x in cells]
+    row["lines"] = lines
+
+
 def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = None, say: str | None = None, toast: str | None = None) -> dict:
     """The grid of one tab: the material node shown and the level beneath it, at one customer node, periods across, the
     tab's lines a row — read from the person's working copy if they have one, else from Finance's plan as the last run
     left it. Every tab reads the same copy; what a line may do is read from the measure register."""
     who = who or _who(); v = _once(reads.version)(version) or {}
     rules = finance_live.rules()
-    measure = page.get("measure") if page.get("measure") in FIN_TABS else "volume"
+    measure = _fin_tab(page.get("measure"))
     page = {**page, "measure": measure}
     lines = [m for m in FIN_TABS[measure] if m != "undivided" or (version and _once(reads.version_periods)(version)["actual"])]
     MEASURES = [{"key": m, "label": THREE_SAYS.get(m, rules[m]["unit"]) if measure == "unit_cost" else rules[m]["unit"], "name": rules[m]["label"], "typed": bool(rules[m]["breakback"]), "built": rules[m]["built"],
@@ -1346,7 +1400,9 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
     # who types Finance's figures is who owns, in financial planning, the fact each pushes (ambiguity #424 (d)); no right gates it
     may_type = {m: m in FIN_FACT and _fin_owns(who, m, version) for m in lines}
     may, is_open = any(_fin_owns(who, m, version) for m in FIN_FACT), v.get("status") == "open"
-    editable = bool(version) and may and is_open and reading == "finance" and may_type.get(measure, False) and measure in rules and bool(rules[measure]["breakback"])     # a tab takes input in its own measure only
+    editable = bool(version) and may and is_open and reading == "finance"
+    takes = {m for m in TAB_TYPES.get(measure, (measure,)) if editable and may_type.get(m, False) and m in rules and rules[m]["breakback"]}     # a tab takes input in its own measures only
+    editable = bool(takes)
     kids = dict(_once(reads.material_tree_under)(fm))
     # a category's detail on screen: each product followed by its materials, so the selection is the node and what is
     # beneath it is the rows — two levels, not a drill per product
@@ -1435,6 +1491,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
     levels = {"category": "category", "product": "product", "material": "material", "all": "all materials"}
     rows = []
     opened = {x for x in (page.get("open") or "").split(",") if x}
+    facts_shown = [f for f in TAB_FACTS.get(measure, []) if any(t["fact"] == f[0] for t in _once(reads.term_names)())]
     for code in nodes:
         keys_by_p = {p["period"]: buckets.get((code, p["period"]), []) for p in periods}
         all_keys = [k for ks in keys_by_p.values() for k in ks]
@@ -1508,7 +1565,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
                             x["cls"] += " unsaved"
                             x["title"] = x["title"] or (f"from {_show(k, yt.year_value)} typed for FY{yt.year} at this node — not saved; the mark on the year takes it out" if yt
                                                         else came_from(above) if above else "changed by a figure typed and not saved")
-                        if editable and k == measure and (p["period"] in opens or (p.get("total") and fy_open) or (p.get("quarter") and bool(opens))):
+                        if k in takes and (p["period"] in opens or (p.get("total") and fy_open) or (p.get("quarter") and bool(opens))):
                             val = F["fin"][k]
                             x["input"] = f"{k}|{code}|{p['period']}"
                             x["value"] = "" if val is None else (f"{val:.0f}" if k == "volume" else f"{val * 100:.2f}" if _shown_as(k) == "share" else f"{val:.2f}")
@@ -1522,6 +1579,9 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
                         if touched and any(c in touched.get(k, ()) for c in ks):
                             x["cls"] += " unsaved"; x["title"] = "changed by a figure typed and not saved"
                 row["cells"][k].append(x)
+        if facts_shown:
+            _named_beneath(version, row, facts_shown, opened, reading, L, [(p, [] if p.get("actual") else fy_keys if p.get("total") else
+                           [k for per in p["periods"] for k in buckets.get((code, per), [])] if p.get("quarter") else keys_by_p[p["period"]], fy_actual if p.get("total") else []) for p in cols], grid, rules)
         rows.append(row)
     T = _figures([grid.cells[k] for p in in_fy for k in buckets.get((fm, p["period"]), [])] + [c for p in in_fy for c in actual_at.get((fm, p["period"]), [])],
                  rules, ["volume", "revenue"]) or {} if grid is not None else {}
@@ -1565,7 +1625,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
     typed_uc = _once(reads.typed_unit_costs)(version) if measure in COST_ENTRY and version else 0
     return {"id": "fin", "undo_action": url_for("plan.finance_undo"), "actual_title": f"an actual period of {_plan_code(version)} — what was shipped and invoiced; nothing is typed here",
             "fy": fy, "fc": fc, "fm": fm, "reading": reading, "measure": measure, "pools": pools, "recon": recon, "typed_uc": typed_uc,
-            "tab_label": {"unit_cost": "Cost per case", "against": "Against standard"}.get(measure) or rules[measure]["label"],
+            "tab_label": TAB_NAMES.get(measure) or rules[measure]["label"],
             "entry": "Cost of goods" if measure in COST_ENTRY else "Revenue", "case": case,
             "parts": [{"label": lab, "on": key == part, "href": L(part=key)} for key, lab in tab_parts] if per_case else None,
             "part_says": ("the three of a case" if part == "unit_cost" else "the three of " + dict(tab_parts).get(part, "").lower() + " a case") if measure == "unit_cost"
@@ -2007,7 +2067,7 @@ def rules():
         for r in reads.grid_measures():
             x = at_close[(r["grid"], r["measure"])]
             rows.append({**r, "closed_said": x["name"], "closed_kind": x["kind"], "closed_why": x["why"], "href": url_for(r["grid_page"]), "holders": reads.holders(r["verb"]) if r["verb"] else [], "first": r["grid"] not in seen,
-                         "tab": r["grid"] == "finance" and r["measure"] in FIN_TABS})
+                         "tab": r["grid"] == "finance" and (r["measure"] in FIN_TABS or _fin_tab(r["measure"]) != "volume")})
             seen.add(r["grid"])
         return _page(RULES, title="How each figure is calculated", active="rules", **one_table.pick(rows, [("grid_label", "Grid"), ("closed_said", "On a closed plan")], request.args))
     except Busy as e:

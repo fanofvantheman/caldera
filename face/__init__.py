@@ -210,10 +210,9 @@ PROCESSES = [
             Section("revenue", "Revenue", "plan.revenue", verbs=facts("gross_revenue", "revenue") + FIN_READ, uses=CONTEXT_ALL, tabs=[
                 Tab("fin_volume", "Volume", "plan.revenue", {"measure": "volume"}, verbs=FIN_READ),
                 Tab("fin_list_price", "List price", "plan.revenue", {"measure": "list_price"}, verbs=FIN_READ),
-                Tab("fin_terms_list_rate", "Terms on list price", "plan.revenue", {"measure": "terms_list_rate"}, verbs=FIN_READ),
+                # the terms in one tab, each fact opening to the business's named terms (ambiguity #476 (k))
+                Tab("fin_terms", "Terms", "plan.revenue", {"measure": "terms"}, verbs=FIN_READ),
                 Tab("fin_funding_case", "Funding a case", "plan.revenue", {"measure": "funding_case"}, verbs=FIN_READ),
-                Tab("fin_terms_invoice_rate", "Terms on invoiced value", "plan.revenue", {"measure": "terms_invoice_rate"}, verbs=FIN_READ),
-                Tab("fin_terms_as_amounts", "Terms as amounts", "plan.revenue", {"measure": "terms_as_amounts"}, verbs=FIN_READ),
                 Tab("fin_funding_amounts", "Funding as amounts", "plan.revenue", {"measure": "funding_amounts"}, verbs=FIN_READ),
                 Tab("fin_revenue", "Net revenue", "plan.revenue", {"measure": "revenue"}, verbs=FIN_READ),
                 Tab("fin_versions", "Plans", "plan.revenue_versions", verbs=FIN_READ)]),

@@ -894,6 +894,21 @@ def finance_actuals(version_id: str, periods: list[str]) -> list[dict]:
                  where s.version_id = ? and s.period in ({','.join('?' * len(periods))}) group by all""", version_id, *periods)
 
 
+def named_terms(version_id: str) -> dict[tuple, dict]:
+    """What each of the business's named terms takes in the demand plan, at Finance's grain — (account, material, period) →
+    term → dollars (ambiguity #476 (k)). An actual period is held by no term, and is not here."""
+    out: dict[tuple, dict] = {}
+    for r in q("""select account_code, material_code, period, term, sum(amount) amount from plan.trade_line
+                  where version_id = ? and term is not null group by all""", version_id):
+        out.setdefault((r["account_code"], r["material_code"], r["period"]), {})[r["term"]] = r["amount"]
+    return out
+
+
+def term_names() -> list[dict]:
+    """The business's own terms in its order, each with the fact it is an instance of."""
+    return q("select term, term_name, fact, basis_says from dims.ref_term order by ord, term")
+
+
 def actual_costs(version_id: str, periods: list[str]) -> dict[tuple, dict]:
     """An actual period's cost per case by material (DEC-20261117-01 point 4): the standard plus its share of each pool's
     variance at its plant, read at Finance's grain — a standard material, its own-label variants weighed in by their
