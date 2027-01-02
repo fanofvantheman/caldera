@@ -217,6 +217,11 @@ AUDIT (name fact_pnl_line_known);
 /* blocking: a fact placed on a line of the statement the register of lines does not have (ambiguity #410 (b)) */
 SELECT fact, pnl_line FROM @this_model WHERE NOT pnl_line_known;
 
+AUDIT (name revenue_says_which);
+/* blocking: a figure named Revenue alone, which is two figures — gross and net (ambiguity #461 (f)): no fact, no section of the
+   statement and no measure of a grid is. `named` is the column that holds the figure's name. */
+SELECT @named AS figure FROM @this_model WHERE LOWER(TRIM(@named)) = 'revenue';
+
 AUDIT (name review_page_known);
 /* blocking: a review page naming a review, a level, a condition fact or a commentary fact the registers do not have; a
    commentary fact not held at its page's cut alone, of another review than its page's, or named by two pages; a condition fact

@@ -82,9 +82,9 @@ def effect(grid: str, version: str, subject: str) -> dict:
         rows = finance_live.without(version, subject)
         dv = sum((r["cases_after"] or 0) - (r["cases_now"] or 0) for r in rows)
         dn = sum((r["net_sales_after"] or 0) - (r["net_sales_now"] or 0) for r in rows)
-        return {"says": f"{len(rows):,} cells of Finance's plan at account × material × period; volume {dv:+,.0f} cases, net sales {dn:+,.0f}" if rows else
+        return {"says": f"{len(rows):,} cells of Finance's plan at account × material × period; volume {dv:+,.0f} cases, net revenue {dn:+,.0f}" if rows else
                         "nothing — every figure it wrote has been written over since, so the plan does not move",
-                "head": ["Account", "Material", "Period", "Cases now", "after", "Net sales now", "after"], "nkeys": 3,
+                "head": ["Account", "Material", "Period", "Cases now", "after", "Net revenue now", "after"], "nkeys": 3,
                 "rows": [[r["account_code"], r["material_code"], r["period"], _n(r["cases_now"]), _n(r["cases_after"]), _n(r["net_sales_now"]), _n(r["net_sales_after"])] for r in rows],
                 "total": ["", "", "Change", "", f"{dv:+,.0f}", "", f"{dn:+,.0f}"] if rows else None, "n": len(rows)}
     if grid == "schedule":
@@ -106,7 +106,8 @@ def effect(grid: str, version: str, subject: str) -> dict:
             "head": ["Period", "As", "Change"], "nkeys": 2, "rows": rows, "total": None, "n": len(rows)}
 
 
-FIN_FACT = {"volume": ("demand_forecast", "the sales volume in financial planning"), "price": ("sales_prices", "the sales prices in financial planning")}
+FIN_FACT = {"volume": ("demand_forecast", "the sales volume in financial planning"), "list_price": ("sales_prices", "the list prices in financial planning"),
+            "promo_rate": ("promotions", "the promotions in financial planning"), "terms_rate": ("terms", "the terms in financial planning")}
 
 
 def pushes_of(grid: str, subject: str) -> list[tuple[str, str, str]]:
@@ -228,7 +229,7 @@ def register(bp, page, who_fn, busy, session, roles, run_plan, entries_landing, 
             v = reads.version(version) or {}
             is_open = v.get("status") == "open"
             # who owns what each grid pushes in financial planning offers the withdrawal; its confirmation asks at each place (#424)
-            may = {"finance": bool(reviews.owner_places(who, "demand_forecast", "financial", version) or reviews.owner_places(who, "sales_prices", "financial", version)),
+            may = {"finance": any(reviews.owner_places(who, f, "financial", version) for f, _ in FIN_FACT.values()),
                    "schedule": bool(reviews.owner_places(who, S.FACT, "financial", version))}
             held = set(roles.actions_held(who)) if hasattr(roles, "actions_held") else set()
             for x in acts:

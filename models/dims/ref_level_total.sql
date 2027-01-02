@@ -17,6 +17,8 @@ FROM (VALUES
   ('customer', 'account', 'customer', 'planning unit', 'the customer structure'),
   -- an account trades in one channel (ambiguity #457 (b)): a roll-up beside the planning unit, neither over the other
   ('customer', 'account', 'customer', 'channel',       'the customer structure'),
+  -- an account buys on one price list (ambiguity #462 (c)): where a list price is kept
+  ('customer', 'account', 'customer', 'price list',    'the customer structure'),
   -- the finished structure (ambiguity #417): a material belongs to one product and one format, a product to one category; an
   -- input has none of them, and reads in the level's no member when a fact is read at one (a format spans categories)
   ('material', 'material', 'material', 'product',     'the finished structure'),
@@ -24,5 +26,7 @@ FROM (VALUES
   ('material', 'product',  'material', 'category',    'the finished structure'),
   -- a material is sold under one brand (ambiguity #457 (b)) — the material, not the product: one product is made under our brand
   -- and as private label; a brand spans categories, as a format does
-  ('material', 'material', 'material', 'brand',       'the finished structure')
+  ('material', 'material', 'material', 'brand',       'the finished structure'),
+  -- a cost pool is in exactly one cost component (ambiguity #464 (b))
+  ('cost_component', 'cost pool', 'cost_component', 'cost component', 'the cost pools')
 ) AS t (dimension, level, to_dimension, to_level, through)

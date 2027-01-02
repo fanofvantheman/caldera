@@ -1,11 +1,12 @@
-"""Finance's plan at its grain — account × material × period: volume, price and revenue, with the demand plan beneath;
+"""Finance's plan at its grain — account × material × period: volume, list price, what
+promotions and terms take, and the two revenues, each apart with the demand plan beneath (caldera ambiguity #462 (e));
 cost of goods and margin from the planned unit cost per case by plant (plan.planned_unit_cost).
 
 Fed cells start as the demand plan valued; built cells exist only where Finance has typed at the grain and have no
 source. Every figure in force is then replayed in the order it was typed: the cells it wrote when it was typed are put
 back — the mix fixed as at typing — and a figure saved before spreads were recorded is spread now. A volume on a fed
 cell is put back as Finance's adjustment to the demand plan: the demand plan now plus the difference it was typed at
-(`cases_adjustment`), so the total moves when the demand plan does; a price, and a built cell, as typed. The
+(`cases_adjustment`), so the total moves when the demand plan does; a list price, a share and a built cell, as typed. The
 arithmetic is `calc.finance`, the same function the face calls as a person types, so the grid before a save and this
 model after it agree to the cent; both hand it the rules of `plan.ref_grid_measure`. Ordered, iterative arithmetic,
 which is why it is Python (charter, scope default 2).
@@ -19,14 +20,10 @@ from datetime import datetime
 import pandas as pd
 from sqlmesh import ExecutionContext, model
 
-from calc.finance import AGAINST, COLUMNS, PER_CASE_KEYS, STANDARD, Grid, cost_sql, rules_from
+from calc.finance import COLUMNS, DEMAND, PER_CASE_KEYS, Grid, cost_sql, rules_from
 
-TYPES = {"version_id": "TEXT", "account_code": "TEXT", "material_code": "TEXT", "period": "TEXT", "fiscal_year": "INT",
-         "source": "TEXT", "source_cases": "DOUBLE", "source_net_sales": "DOUBLE", "source_price": "DOUBLE",
-         "cases": "DOUBLE", "price": "DOUBLE", "net_sales": "DOUBLE", "unit_cost": "DOUBLE", "cogs": "DOUBLE", "margin": "DOUBLE",
-         "volume_edit_id": "TEXT", "price_edit_id": "TEXT", "cases_adjustment": "DOUBLE", "uc_material": "DOUBLE", "uc_labour": "DOUBLE", "uc_variable": "DOUBLE",
-         "uc_fixed": "DOUBLE", "cogs_material": "DOUBLE", "cogs_labour": "DOUBLE", "cogs_variable": "DOUBLE", "cogs_fixed": "DOUBLE",
-         **{c: "DOUBLE" for kv in list(STANDARD.items()) + list(AGAINST.items()) for c in kv}}
+TYPES = {c: "INT" if c == "fiscal_year" else "TEXT" if c in ("version_id", "account_code", "material_code", "period", "source") or c.endswith("_edit_id") else "DOUBLE"
+         for c in COLUMNS}
 
 
 @model(
@@ -36,14 +33,18 @@ TYPES = {"version_id": "TEXT", "account_code": "TEXT", "material_code": "TEXT", 
     depends_on=["plan.demand_financialised", "plan.planned_unit_cost", "plan.cost_variance", "plan.finance_edit", "plan.finance_edit_cell", "plan.finance_source", "plan.ref_grid_measure",
                 "dims.dim_customer_hierarchy", "dims.dim_material_hierarchy", "dims.dim_period", "dims.ctl_version"],
     columns={c: TYPES[c] for c in COLUMNS},
-    description="Finance's plan: volume × price = revenue at account × material × period, fed by the demand plan or built by Finance.",
+    description="Finance's plan: volume, list price, promotions, terms, gross and net revenue at account × material × period, fed by the demand plan or built by Finance.",
 )
 def execute(context: ExecutionContext, start: datetime, end: datetime, execution_time: datetime, **kwargs: t.Any) -> pd.DataFrame:
     T = context.resolve_table
     # rounded below a millionth: a parallel sum adds in no fixed order, and a run-out's cancelling lines otherwise leave
     # ±1e-14 cases that flip a price between none and -0 from one run to the next
-    demand = context.fetchdf(f"""select version_id, account_code, material_code, period, round(sum(cases), 6) cases, round(sum(net_sales), 6) net_sales
-                                 from {T('plan.demand_financialised')} group by all""")
+    # an event's lump sums have no quantity and are in no line here, as they are in no net revenue (caldera ambiguity #462 (k))
+    demand = context.fetchdf(f"""select version_id, account_code, material_code, period, round(sum(cases), 6) cases, round(sum(gross_at_list), 6) gross_sales,
+                                        round(sum(temporary_price_reduction + scan_funding), 6) promotions,
+                                        round(sum(standing_discount + retro_rebate + volume_rebate_accrual + warehouse_allowance + settlement_discount), 6) terms,
+                                        round(sum(returns_and_ullage + claims), 6) returns_claims, round(sum(net_sales), 6) net_sales
+                                 from {T('plan.demand_financialised')} group by all""")[["version_id", "account_code", "material_code", "period", *DEMAND]]
     edits = context.fetchdf(f"""select edit_id, version_id, scope_customer, scope_material, period, measure, value, source_at_entry
                                 from {T('plan.finance_edit')} where state = 'in_force' order by entered_on, edit_id""")
     written = context.fetchdf(f"select typed, account_code, material_code, value, source_at_entry from {T('plan.finance_edit_cell')} order by edit_id")

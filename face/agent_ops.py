@@ -442,7 +442,7 @@ class Answering:
                     "priority_of_the_cells_the_gaps_sales_fall_in": [{"channel": k[0], "sub_channel": k[1], "category": k[2], "priority": p or "not said"}
                                                                      for k, p in sorted(seen.items(), key=str)],
                     "note": "the business's, held loosely: say with your recommendation whether it follows the strategy or departs from it, and why. "
-                            "Where share is a cell's priority the sales an option would lose there are read in cases and net sales, where margin is in profit; "
+                            "Where share is a cell's priority the sales an option would lose there are read in cases and net revenue, where margin is in profit; "
                             "the plan holds no market size, so share itself is not worked. The statements' order is the order they are read in, nothing more"
                             if sts or cells else "the business has set no strategy"}
         return self._read("the strategy", asked, "plan.purchasing_plans", go)
@@ -576,7 +576,7 @@ class Answering:
                             "Health is told fact by fact, each by its own test, the worst first: would be refused, over a limit, carries a gap, holds, nothing of it here. "
                             "An option answers for what it changes: its health is the worst of its issues new or worse against the plan asked on - a balance, a store, a lane or a row - "
                             "and an issue standing already there is said once, with whose it is, and held against no option. Storage is read with every shortage made good as it falls. "
-                            "Sales lost by the business's priority: the sales a shortage loses here, by the priority of their cell - share read in cases and net sales, margin and not said in profit; "
+                            "Sales lost by the business's priority: the sales a shortage loses here, by the priority of their cell - share read in cases and net revenue, margin and not said in profit; "
                             "the readings stand side by side and are never added"}
         return self._read("an option's figures", asked, "plan.purchasing_plans", go)
 

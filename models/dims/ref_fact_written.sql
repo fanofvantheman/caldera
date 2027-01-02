@@ -27,7 +27,9 @@ spread (fact, dimension, level, held_level, held_column, spread_by) AS (VALUES
   ('baseline_volume', 'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
   ('demand_forecast', 'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
   ('revenue',         'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
-  ('gross_revenue',   'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape')
+  ('gross_revenue',   'customer', 'account', 'ship-to', 'ship_to_code', 'the history shape'),
+  ('promotions',      'customer', 'account', 'ship-to', 'ship_to_code', 'the baseline of each ship-to'),
+  ('standard_cost',   'cost_component', 'cost component', 'cost pool', 'pool_code', 'each pool as it is worked; the pools add to their component')
 ),
 at_held (fact, dimension) AS (VALUES ('baseline_volume', 'customer'), ('demand_forecast', 'customer')),      -- set at the level held, not the level entered (#457 (c))
 w AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
@@ -102,10 +104,16 @@ w AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('standard_cost',             'material',          'material',          'material_code',  'apart', NULL),
   ('standard_cost',             'site',             'plant',            'plant_code',     'apart', NULL),
   ('standard_cost',             'period',           'fiscal year',      'fiscal_year',    'apart', NULL),
-  -- a price is read one at a time; revenue adds (ambiguity #395 (g))
-  ('sales_prices',              'customer',         'account',         NULL,             'apart', NULL),
+  ('standard_cost',             'cost_component',   'cost component',   'component',      'add', NULL),      -- (ambiguity #464)
+  -- a price is read one at a time, held where it is kept: on a price list, which each account is on one of (ambiguity #462 (c)); revenue adds
+  ('sales_prices',              'customer',         'price list',      NULL,             'apart', NULL),
   ('sales_prices',              'material',          'material',          NULL,             'apart', NULL),
   ('sales_prices',              'period',           'period',           NULL,             'apart', NULL),
+  ('terms',                     'customer',         'account',         'account_code',   'add', NULL),
+  ('terms',                     'term',             'term',            'term',           'add', NULL),
+  ('promotions',                'customer',         'account',         'account_code',   'add', NULL),
+  ('promotions',                'material',         'material',        'material_code',  'add', NULL),
+  ('promotions',                'period',           'period',          'period',         'add', NULL),
   ('revenue',                   'material',          'material',          'material_code',  'add', NULL),
   ('revenue',                   'customer',         'account',         'account_code',   'add', NULL),
   ('revenue',                   'period',           'period',           'period',         'add', NULL),

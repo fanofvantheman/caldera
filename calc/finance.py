@@ -1,5 +1,5 @@
-"""Finance's plan at its grain — account × material × period: volume, price and revenue, with the demand plan beneath;
-cost of goods and margin where a planned unit cost per case is known.
+"""Finance's plan at its grain — account × material × period: volume, list price, what promotions take, what terms take and
+the two revenues, each listed apart with the demand plan beneath, and no net price (caldera ambiguity #462 (e)); cost of goods and margin where a planned unit cost per case is known.
 
 Written once, called from two places:
 
@@ -15,7 +15,8 @@ anywhere beneath or above simply overwrites the cells it reaches, and the mix is
 A volume typed over the demand plan is Finance's adjustment to it, kept as the difference from the demand plan at that
 cell when it was typed: the total is the original plus the adjustment, so the figure reads as typed while the demand
 plan stands and moves with it when it moves (`Grid.reads`; the measure's `kept` in the register). The cell carries the
-adjustment as a figure of its own (`cases_adjustment`). A price, and anything typed on a cell nothing feeds, stands as typed.
+adjustment as a figure of its own (`cases_adjustment`). A list price, a share of gross revenue, and anything typed on a cell
+nothing feeds, stands as typed; a volume typed holds the price and the shares, so the money moves with it.
 
 A version's actual periods — up to its from point — take nothing: given the from point (`actual_through`), the grid
 writes no figure into one, whoever asks and at whatever node, so a figure typed above the grain reaches plan periods only.
@@ -23,7 +24,7 @@ writes no figure into one, whoever asks and at whatever node, so a figure typed 
 The rules are a register, `plan.ref_grid_measure`, which both callers read from the warehouse and hand to the grid
 (`rules_from`). The grid obeys its settings — how a figure reads at a total (`rollup`), how one typed at a total spreads
 (`breakback`) and so which figures are typed — and keeps no copy of them. The formulas are not read from the register:
-they are written below, in `_revalue`, and `tests/measure_register.py` checks them against the register's words.
+they are written below, in `_revalue`; the register says each in words.
 """
 from __future__ import annotations
 
@@ -32,13 +33,20 @@ from typing import Callable, Iterable
 
 ROLLUPS = ("sum", "ratio")
 BREAKBACKS = ("source_shape", "proportional", None)
-NEGLIGIBLE = {"count": 0.5, "rate": 0.005, "money": 0.005}    # half a case, half a cent: a figure that changes nothing
+NEGLIGIBLE = {"count": 0.5, "rate": 0.005, "share": 0.00005, "money": 0.005}    # half a case, half a cent, half a hundredth of a per cent: a figure that changes nothing
 
-COLUMNS = ["version_id", "account_code", "material_code", "period", "fiscal_year", "source", "source_cases", "source_net_sales",
-           "source_price", "cases", "price", "net_sales", "unit_cost", "cogs", "margin", "volume_edit_id", "price_edit_id", "cases_adjustment",
+# what takes gross revenue to net, each an amount and its share of gross revenue (caldera ambiguity #462 (e), (i), (j)): what
+# promotions take and what terms take, each typed as its share; and what is nobody's to type — returns and claims
+TAKEN = {"promotions": "promo_rate", "terms": "terms_rate", "returns_claims": "returns_rate"}
+DEMAND = ["cases", "gross_sales", "promotions", "terms", "returns_claims", "net_sales"]      # what a fed cell starts from: the demand plan's own
+EDITED = ["volume", "list_price", "promo_rate", "terms_rate"]                                 # the measures a person types, each naming its last figure
+COLUMNS = ["version_id", "account_code", "material_code", "period", "fiscal_year", "source",
+           *[f"source_{c}" for c in DEMAND], "source_list_price", *[f"source_{x}" for x in TAKEN.values()],
+           "cases", "list_price", "gross_sales", *TAKEN, *TAKEN.values(), "net_sales", "unit_cost", "cogs", "margin",
+           *[f"{m}_edit_id" for m in EDITED], "cases_adjustment",
            "uc_material", "uc_labour", "uc_variable", "uc_fixed", "cogs_material", "cogs_labour", "cogs_variable", "cogs_fixed"]
 # the planned unit cost's four components (DEC-20261115-04 point 4, DEC-20261116-02): each a figure per case, and its
-# amount — volume × it — carried on the cell, so a node reads each per case as its amount ÷ volume, as price is revenue ÷ volume
+# amount — volume × it — carried on the cell, so a node reads each per case as its amount ÷ volume, as a list price is gross revenue ÷ volume
 COMPONENTS = {"uc_material": "cogs_material", "uc_labour": "cogs_labour", "uc_variable": "cogs_variable", "uc_fixed": "cogs_fixed"}
 # the standard set on the business plan of the year, per case and as cost (volume × it), and the planned unit cost against
 # it — each line of the variance per case and in money (DEC-20261116-02 points 1, 5): read from the models, carried on the
@@ -90,6 +98,13 @@ def typed(rules: Rules) -> list[str]:
     return [m for m, r in rules.items() if r["breakback"]]
 
 
+def divided(cells: Iterable[dict], measure: str, rules: Rules) -> list[dict]:
+    """The cells a ratio is read over. What was invoiced in an actual period is held gross and net, not by what took the one to
+    the other (`undivided` carries the difference), so a share of gross revenue is read over the cells that say it."""
+    num = rules[measure]["rollup_num"]
+    return [c for c in cells if num not in TAKEN or c.get("undivided") is None]
+
+
 def aggregate(cells: Iterable[dict], measure: str, rules: Rules, source: bool = False) -> float | None:
     """A measure read at a node: the cells beneath it rolled up by the measure's registered rule."""
     r = rules[measure]
@@ -100,6 +115,7 @@ def aggregate(cells: Iterable[dict], measure: str, rules: Rules, source: bool = 
             return None
         vals = [c[f] for c in cells if c.get(f) is not None]
         return sum(vals) if vals else None
+    cells = divided(cells, measure, rules)
     a, b = aggregate(cells, r["rollup_num"], rules, source), aggregate(cells, r["rollup_den"], rules, source)
     return a / b if a is not None and b not in (None, 0) else None
 
@@ -119,15 +135,20 @@ class Grid:
         self._owned: set | None = None                                  # None: every cell is this grid's own
 
     # ---- building ----
-    def start(self, key: Key, src: str, source_cases: float | None, source_net_sales: float | None, **now) -> dict:
-        """A cell. Fed: the source is the demand plan valued and the cell starts as it. Built: no source. The planned unit
+    def start(self, key: Key, src: str, source: dict | None = None, **now) -> dict:
+        """A cell. Fed: `source` is the demand plan valued (DEMAND) and the cell starts as it — none beneath it where the demand
+        plan has nothing there. Built: no source. The planned unit
         cost per case comes from the cost of goods step's source — the planned unit cost (plan.planned_unit_cost) — none where it
         has none."""
-        price = source_net_sales / source_cases if source_cases not in (None, 0) and source_net_sales is not None else None
+        s = {c: (source or {}).get(c, 0.0) if src == "fed" else None for c in DEMAND}
+        def over(x, y):
+            return x / y if x is not None and y not in (None, 0) else None
         c = {"version_id": key[0], "account_code": key[1], "material_code": key[2], "period": key[3], "fiscal_year": self.fy_of.get(key[3]),
-             "source": src, "source_cases": source_cases, "source_net_sales": source_net_sales, "source_price": price,
-             "cases": source_cases if source_cases is not None else 0.0, "price": price, "net_sales": source_net_sales,
-             "unit_cost": None, "cogs": None, "margin": None, "volume_edit_id": None, "price_edit_id": None, "cases_adjustment": None,
+             "source": src, **{f"source_{c}": x for c, x in s.items()}, "source_list_price": over(s["gross_sales"], s["cases"]),
+             **{f"source_{rate}": over(s[m], s["gross_sales"]) for m, rate in TAKEN.items()},
+             **s, "cases": s["cases"] if src == "fed" else 0.0, "list_price": over(s["gross_sales"], s["cases"]),
+             **{rate: over(s[m], s["gross_sales"]) for m, rate in TAKEN.items()},
+             "unit_cost": None, "cogs": None, "margin": None, **{f"{m}_edit_id": None for m in EDITED}, "cases_adjustment": None,
              **{k: None for k in CARRIED}, **{k: None for k in CARRIED.values()}}
         std = self.standard.get((key[0], key[2], key[3]))
         c.update(std if isinstance(std, dict) else {"unit_cost": std})
@@ -142,10 +163,10 @@ class Grid:
         return c
 
     def from_source(self, rows: Iterable[tuple]) -> "Grid":
-        """The run's start: (version, account, material, period, cases, net_sales) of the demand plan valued — every fed cell."""
-        for v, a, m, p, sc, sn in rows:
+        """The run's start: (version, account, material, period, then DEMAND) of the demand plan valued — every fed cell."""
+        for v, a, m, p, *s in rows:
             if self.source_of(a, m) == "fed":
-                self.start((v, a, m, p), "fed", float(sc or 0), float(sn or 0))
+                self.start((v, a, m, p), "fed", {c: float(x or 0) for c, x in zip(DEMAND, s)})
         return self
 
     def from_plan(self, rows: Iterable[dict]) -> "Grid":
@@ -182,8 +203,7 @@ class Grid:
         if self.actual(version, period):
             return []
         if self.at_grain(customer, material) and (version, customer, material, period) not in self.cells:
-            src = self.source_of(customer, material)
-            self.start((version, customer, material, period), src, 0.0 if src == "fed" else None, 0.0 if src == "fed" else None)
+            self.start((version, customer, material, period), self.source_of(customer, material))
         keys = self.scope(version, customer, material, period)
         values = self.breakback(keys, measure, value)
         for k, x in zip(keys, values):
@@ -243,8 +263,7 @@ class Grid:
                 for a, m, x, *then in cells:
                     key = (e["version_id"], a, m, e["period"])
                     if key not in self.cells:                          # nothing feeds it now: started, as when it was typed
-                        src = self.source_of(a, m)
-                        self.start(key, src, 0.0 if src == "fed" else None, 0.0 if src == "fed" else None)
+                        self.start(key, self.source_of(a, m))
                     self.put(key, e["measure"], self.reads(key, e["measure"], x, then[0] if then else None), e["edit_id"])
             else:
                 value, then = e["value"], e.get("source_at_entry")
@@ -262,15 +281,19 @@ class Grid:
 
     @staticmethod
     def _revalue(c: dict) -> None:
-        """The formulas — written here, once; the register states each in words (formula_says) and a test holds the two
-        together. Revenue = volume × price, except that a fed cell nothing has been typed on is exactly the demand plan
-        valued, even where it has no cases. Cost of goods = volume × planned unit cost; each component's cost = volume × its
-        figure per case; margin = revenue − cost of goods. Finance's adjustment to the volume = the volume − the demand
-        plan's, on a fed cell a volume has been typed on; none anywhere else."""
-        if c.get("volume_edit_id") is None and c.get("price_edit_id") is None and c["source"] == "fed":
-            c["net_sales"] = c["source_net_sales"]
+        """The formulas — written here, once; the register states each in words (formula_says). Gross revenue = volume × list price; what promotions, terms, and returns and claims take = gross revenue × the
+        share of each; net revenue = gross revenue less the three — except that a fed cell nothing has been typed on is exactly
+        the demand plan valued, even where it has no cases. Cost of goods = volume × planned unit cost; each component's cost =
+        volume × its figure per case; margin = net revenue − cost of goods. Finance's adjustment to the volume = the volume − the
+        demand plan's, on a fed cell a volume has been typed on; none anywhere else."""
+        if c["source"] == "fed" and all(c.get(f"{m}_edit_id") is None for m in EDITED):
+            for f in DEMAND:
+                c[f] = c[f"source_{f}"]
         else:
-            c["net_sales"] = c["cases"] * c["price"] if c["cases"] is not None and c["price"] is not None else None
+            g = c["gross_sales"] = c["cases"] * c["list_price"] if c["cases"] is not None and c["list_price"] is not None else None
+            for amount, rate in TAKEN.items():
+                c[amount] = g * (c[rate] or 0.0) if g is not None else None
+            c["net_sales"] = g - sum(c[x] for x in TAKEN) if g is not None else None
         c["cases_adjustment"] = (c["cases"] - (c["source_cases"] or 0.0)
                                  if c["source"] == "fed" and c.get("volume_edit_id") is not None and c["cases"] is not None else None)
         std = c.get("unit_cost")

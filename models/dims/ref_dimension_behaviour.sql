@@ -31,6 +31,7 @@ WITH b AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('customer', 'channel', TRUE,  'A figure held by account totals to the account''s channel: each account trades in one.', NULL, NULL),
   ('customer', 'channel', FALSE, 'Demand is not entered on a channel: an entry names a member of the customer structure.', 'refused', 'audit:layer_entry_scope_resolves'),
   ('customer', 'channel', TRUE,  'The five-year plan holds its years beyond the latest view by category and channel, the channel mix held.', 'done', 'model:plan.strategic_volume'),
+  ('customer', 'price list', TRUE,  'An account is valued at the list it is on: a price changed on a list reaches every account on it, from its date.', 'done', 'model:plan.demand_financialised'),
   ('customer', 'stores served', TRUE,  'A material with no history at a ship-to reaches it by the stores the ship-to serves.', 'done', 'model:plan.baseline_in_force'),
   ('customer', 'serving node', TRUE,  'Every ship-to is served by a stocking point of our network, and its demand is routed there.', 'refused', 'audit:ship_to_serving_node_exists'),
   -- material
@@ -65,6 +66,10 @@ WITH b AS (SELECT t.*, ROW_NUMBER() OVER () AS ord FROM (VALUES
   ('gl_account', 'cost family', TRUE,  'Every GL account is in one cost family of the plan''s short list; an account in another is refused when the chart is loaded.', 'refused', 'audit:gl_account_family_known'),
   ('gl_account', 'cost family', FALSE, 'A material account is never a line of the cost schedule: material is costed from the bill, and its actuals reach cost of goods through the cost pools.', 'done', 'code:calc/schedule.py:read_inputs'),
   ('gl_account', 'cost family', TRUE,  'A labour account in a cost centre planned by name is individual pay: it is shown only to those who may read pay, and left out of every total for everyone else.', 'done', 'code:face/costs.py:pay_withheld'),
+  -- term (ambiguity #462)
+  ('cost_component', NULL, TRUE,  'The components add to the cost of a case, and the pools to their component; the hours, rates and quantities a pool is worked from are read beside it and never totalled.', 'done', 'model:plan.standard_cost'),
+  ('term', NULL, TRUE,  'The terms add: what each kind takes from gross revenue is counted once, a draw on a co-op envelope under the envelope and not under the promotion that draws it.', 'done', 'model:plan.trade_line'),
+  ('term', NULL, FALSE, 'A term that is none of the kinds the register holds is not taken in.', 'refused', 'audit:terms_vocabulary'),
   -- entity
   ('entity', NULL, FALSE, 'Nothing is consolidated: the companies are read alone and together, with no eliminations.', NULL, NULL)
 ) AS t (dimension, level, does, says, kept, kept_by))

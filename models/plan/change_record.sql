@@ -35,7 +35,9 @@ FROM plan.layer_entry e WHERE e.withdrawn
 UNION ALL
 -- Finance's figures, each in its save, and a release (a whole save) or a withdrawal (one figure)
 SELECT 'Finance''s plan', f.edit_id, f.version_id, 'figure', f.entered_on::TIMESTAMP, f.entered_by, COALESCE(f.reason, f.reason_code) || COALESCE(' · ' || f.note, ''),
-       f.measure || ' ' || ROUND(f.value, 2) || ' at ' || f.scope_customer || ' × ' || f.scope_material || ' in ' || f.period || COALESCE(' · copied from ' || f.copied_from, ''),
+       CASE f.measure WHEN 'volume' THEN 'volume ' || ROUND(f.value, 2) WHEN 'list_price' THEN 'list price ' || ROUND(f.value, 2)
+                      WHEN 'promo_rate' THEN 'promotions ' || ROUND(f.value * 100, 2) || '% of gross revenue' WHEN 'terms_rate' THEN 'terms ' || ROUND(f.value * 100, 2) || '% of gross revenue'
+                      ELSE 'net price ' || ROUND(f.value, 2) END || ' at ' || f.scope_customer || ' × ' || f.scope_material || ' in ' || f.period || COALESCE(' · copied from ' || f.copied_from, ''),
        CASE WHEN f.state IN ('released', 'withdrawn') THEN 'withdrawn' WHEN f.state LIKE 'refused%' THEN 'refused'
             WHEN f.standing = 'overwritten' THEN 'overwritten' ELSE 'stands' END,
        NULL, 'finance', f.edit_id, f.save_id

@@ -256,7 +256,7 @@ def _expected(area_key: str, who: str, held: set[str]) -> list[dict]:
         elif area_key == "reconciliation" and v:
             g = reads.bridge(v)["gap"]
             if g:
-                say(f"{v} reads {g['net_sales_gap']:,.0f} net sales against {g['reference_version']}")
+                say(f"{v} reads {g['net_sales_gap']:,.0f} net revenue against {g['reference_version']}")
         elif area_key == "management":
             vs = reads.versions()
             say(", ".join(f"{x['version_id']} {x['status']}" for x in vs if x["version_kind"] != "actual"))
@@ -408,7 +408,7 @@ def _head(who: str, held: set[str]) -> str:
              "other": L(dim=("material" if dim == "customer" else "customer"), node="ALL"),
              "children": []}
     fig = {"grains": [{"label": g, "on": g == grain, "href": L(grain=g)} for g in ("period", "week")],
-           "measures": [{"label": lab, "on": m == measure, "href": L(measure=m)} for m, lab in (("net_sales", "net sales"), ("cases", "cases"))] if leaf else []}
+           "measures": [{"label": lab, "on": m == measure, "href": L(measure=m)} for m, lab in (("net_sales", "net revenue"), ("cases", "cases"))] if leaf else []}
     for ch in reads.node_children(dim, node):
         cs = reads.demand_series(version, fy, grain=grain, measure=measure, **({"customer": ch["code"]} if dim == "customer" else {"material": ch["code"]}))
         if cs["view"]:
@@ -819,16 +819,16 @@ def submit():
 MONEY = TOOLBAR + """
 <h1>Revenue bridge<small>{{ version|plan }} · every line valued through the gross-to-net at the list and terms in force</small></h1>
 {% if b.gap %}<div class="cards">
-<div class="card stat"><b>{{ b.gap.plan_net_sales|n }}</b><span>net sales, this plan</span></div>
-<div class="card stat"><b>{{ b.gap.reference_net_sales|n }}</b><span>net sales, {{ b.gap.reference_version }}</span></div>
+<div class="card stat"><b>{{ b.gap.plan_net_sales|n }}</b><span>net revenue, this plan</span></div>
+<div class="card stat"><b>{{ b.gap.reference_net_sales|n }}</b><span>net revenue, {{ b.gap.reference_version }}</span></div>
 <div class="card stat"><b>{{ b.gap.net_sales_gap|n }}</b><span>gap to reference</span></div>
 <div class="card stat"><b>{{ b.gap.cases_gap|n }}</b><span>cases gap</span></div></div>{% endif %}
 <h2>By layer</h2>
-<table><thead><tr><th>Layer</th><th class="n">Cases</th><th class="n">Gross at list</th><th class="n">On-invoice</th><th class="n">Gross invoice</th><th class="n">Off-invoice</th><th class="n">Net sales</th></tr></thead><tbody>
+<table><thead><tr><th>Layer</th><th class="n">Cases</th><th class="n">Gross at list</th><th class="n">On-invoice</th><th class="n">Gross invoice</th><th class="n">Off-invoice</th><th class="n">Net revenue</th></tr></thead><tbody>
 {% for r in b.by_layer %}<tr><td>{{ r.layer_no }} {{ r.layer_name }}</td><td class="n">{{ r.cases|n }}</td><td class="n">{{ r.gross_at_list|n }}</td><td class="n">{{ r.on_invoice|n }}</td><td class="n">{{ r.gross_invoice|n }}</td><td class="n">{{ r.off_invoice|n }}</td><td class="n">{{ r.net_sales|n }}</td></tr>{% endfor %}
 </tbody></table>
 <h2>By period</h2>
-<table><thead><tr><th>{{ dim('period', 'period') }}</th><th class="n">Gross at list</th><th class="n">On-invoice</th><th class="n">Gross invoice</th><th class="n">Off-invoice</th><th class="n">Net sales</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('period', 'period') }}</th><th class="n">Gross at list</th><th class="n">On-invoice</th><th class="n">Gross invoice</th><th class="n">Off-invoice</th><th class="n">Net revenue</th></tr></thead><tbody>
 {% for r in b.by_period %}<tr><td>{{ r.period }}</td><td class="n">{{ r.gross_at_list|n }}</td><td class="n">{{ r.on_invoice|n }}</td><td class="n">{{ r.gross_invoice|n }}</td><td class="n">{{ r.off_invoice|n }}</td><td class="n">{{ r.net_sales|n }}</td></tr>{% endfor %}
 </tbody></table>"""
 
@@ -847,11 +847,11 @@ GAP = TOOLBAR + """
 <h1>Gap to reference<small>{% if g.reference %}{{ version|plan }} against {{ g.reference }}{% else %}{{ version|plan }} has no reference{% endif %} · the difference the cycle exists to close</small></h1>
 {% if not g.reference %}<p class="lede">{{ version|plan }} is read against nothing — it is itself the reference a later version is read against. Choose a version that names one (a latest view) to see its gap.</p>{% else %}
 <h2>By period</h2>
-<table><thead><tr><th>{{ dim('period', 'period') }}</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net sales</th><th class="n">Reference net sales</th><th class="n">Gap</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('period', 'period') }}</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net revenue</th><th class="n">Reference net revenue</th><th class="n">Gap</th></tr></thead><tbody>
 {% for r in g.by_period %}<tr><td>{{ r.period }}</td><td class="n">{{ r.plan_cases|n }}</td><td class="n">{{ r.reference_cases|n }}</td><td class="n">{{ r.cases_gap|n }}</td><td class="n">{{ r.plan_net_sales|n }}</td><td class="n">{{ r.reference_net_sales|n }}</td><td class="n">{{ r.net_sales_gap|n }}</td></tr>{% endfor %}
 </tbody></table>
 <h2>By material and account<span class="count">largest shortfall first</span></h2>
-<table><thead><tr><th>{{ dim('material', 'material') }}</th><th>{{ dim('customer', 'account') }}</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net sales</th><th class="n">Reference net sales</th><th class="n">Gap</th></tr></thead><tbody>
+<table><thead><tr><th>{{ dim('material', 'material') }}</th><th>{{ dim('customer', 'account') }}</th><th class="n">Plan cases</th><th class="n">Reference cases</th><th class="n">Gap</th><th class="n">Plan net revenue</th><th class="n">Reference net revenue</th><th class="n">Gap</th></tr></thead><tbody>
 {% for r in g.by_material %}<tr><td>{{ r.standard_material }}</td><td>{{ r.account_code }}</td><td class="n">{{ r.plan_cases|n }}</td><td class="n">{{ r.reference_cases|n }}</td><td class="n">{{ r.cases_gap|n }}</td><td class="n">{{ r.plan_net_sales|n }}</td><td class="n">{{ r.reference_net_sales|n }}</td><td class="n">{{ r.net_sales_gap|n }}</td></tr>{% endfor %}
 </tbody></table>{% endif %}"""
 
@@ -911,7 +911,7 @@ def revenue():
 
 @plan.get("/revenue/versions")
 def revenue_versions():
-    """Net sales by fiscal year across its periods, per week: invoiced, the latest view and its reference over one another,
+    """Net revenue by fiscal year across its periods, per week: invoiced, the latest view and its reference over one another,
     read against the reference only on the periods both value; at the plan or any node of either structure, the level
     below as a split."""
     try:
@@ -963,26 +963,26 @@ def revenue_versions():
         return _busy("Revenue", e)
 
 
-# ---- Finance's plan: volume × price = revenue, with the demand plan beneath every figure ----
+# ---- Finance's plan: volume at list, less promotions and terms, with the demand plan beneath every figure ----
 # The grid recalculates as Finance types: one figure posted (chassis live.js), applied to the person's working copy by the
 # same function the run uses (face/finance_live.py → calc/finance.py), and only the parts of the view it changed sent
 # back. Each part below is a macro so the page and the reply render it the same way.
 FIN_MACROS = figures.MACROS + """{% macro fin_tiles(fin) %}{% if fin.case %}<div id="fin-tiles" class="cards tiles"><div class="card stat"><span>Cost of a case · FY{{ fin.fy }}{% if fin.unsaved_n %} · unsaved{% endif %}</span><b>{{ fin.case.vs if fin.case.against else fin.case.total }}</b><div class="small muted">{% if fin.case.against %}{% if fin.case.held_cases %}against standard a case · {{ fin.case.vs_money|aud }} on {{ fin.case.held_cases|n }} cases · planned {{ fin.case.total }}, standard {{ fin.case.std }}{% else %}no standard for FY{{ fin.fy }} here{% endif %}{% elif fin.case.cases %}cost of goods {{ fin.case.cogs|m }} on {{ fin.case.cases|n }} cases · {{ fin.customer_label }} · the plan periods, weighted by cases{% if fin.case.std %}<br>standard {{ fin.case.std }} · {{ fin.case.vs }}{% endif %}{% else %}no plan period at {{ fin.customer_label }} holds a cost{% endif %}</div></div>
 {% for t in fin.case.parts %}<div class="card stat"><span>{{ t.label }} · a case</span><b>{{ (t.vs or '—') if fin.case.against else t.show }}</b><div class="small muted">{% if fin.case.against %}planned {{ t.show }} · standard {{ t.std or '—' }}{% if t.split %}<br>{{ t.split }}{% endif %}{% else %}{% if t.std %}standard {{ t.std }} · {{ t.vs }}<br>{% endif %}{{ t.says }} — {% for l in t.opens %}<a href="{{ l.href }}">{{ l.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}{% endif %}</div></div>{% endfor %}</div>
-{% else %}<div id="fin-tiles" class="cards tiles"><div class="card stat"><span>Finance's plan · FY{{ fin.fy }}{% if fin.unsaved_n %} · unsaved{% endif %}</span><b>{{ fin.tot.fin_rev|m }}</b><div class="small muted">{{ fin.tot.fin_vol|n }} cases at {{ fin.tot.fin_price }} a case · {{ fin.customer_label }}{% if fin.tot.act_rev is not none %} · {{ fin.tot.act_rev|m }} of it actual{% endif %}</div></div>
-<div class="card stat"><span>The demand plan beneath</span><b>{{ fin.tot.src_rev|m if fin.tot.src_rev is not none else '—' }}</b><div class="small muted">{% if fin.tot.src_rev is not none %}{{ fin.tot.src_vol|n }} cases at {{ fin.tot.src_price }} a case · where it feeds{% else %}nothing feeds this node — Finance builds it{% endif %}</div></div>
+{% else %}<div id="fin-tiles" class="cards tiles"><div class="card stat"><span>Finance's plan · FY{{ fin.fy }}{% if fin.unsaved_n %} · unsaved{% endif %}</span><b>{{ fin.tot.fin_rev|m }}</b><div class="small muted">{{ fin.tot.fin_vol|n }} cases at {{ fin.tot.fin_price }} net a case · {{ fin.customer_label }}{% if fin.tot.act_rev is not none %} · {{ fin.tot.act_rev|m }} of it actual{% endif %}</div></div>
+<div class="card stat"><span>The demand plan beneath</span><b>{{ fin.tot.src_rev|m if fin.tot.src_rev is not none else '—' }}</b><div class="small muted">{% if fin.tot.src_rev is not none %}{{ fin.tot.src_vol|n }} cases at {{ fin.tot.src_price }} net a case · where it feeds{% else %}nothing feeds this node — Finance builds it{% endif %}</div></div>
 <div class="card stat"><span>Variance, where fed</span><b>{{ fin.tot.var_rev|aud if fin.tot.var_rev is not none else '—' }}</b><div class="small delta {{ fin.tot.var_d|dir }}">{% if fin.tot.var_rev is not none %}{{ fin.tot.var_d|pct }} on the demand plan · {{ fin.tot.var_vol|signed }} cases{% else %}no fed figure to differ from{% endif %}</div></div>
 <div class="card stat"><span>Built by Finance</span><b>{{ fin.tot.built_rev|m if fin.tot.built_rev else '—' }}</b><div class="small muted">{{ fin.tot.built_vol|n if fin.tot.built_vol else 'no' }} cases with no demand plan beneath</div></div></div>{% endif %}{% endmacro %}
-{% macro fin_status(fin) %}<div id="fin-status">{% if fin.say %}<p class="flash no">{{ fin.say }}</p>{% endif %}{% if fin.unsaved_n %}<p class="hint unsaved-note"><b>{{ fin.unsaved_n }} figure{{ 's' if fin.unsaved_n != 1 }} typed and not saved</b>{% if fin.unsaved_here != fin.unsaved_n %} ({{ fin.unsaved_here }} at {{ fin.customer_label }}){% endif %} — hatched wherever {{ 'they reach' if fin.unsaved_n != 1 else 'it reaches' }}. They are yours alone until saved: Save changes writes them to the plan with one reason; Discard changes drops them; ↶ on a figure takes that one out.</p>{% elif fin.editable %}<p class="hint">Type a figure and press Enter or Tab: everything in this view recalculates at once — totals above, children beneath by the demand plan's shape, revenue, the variance and the year. A figure typed at a parent is written down to its children as you type it; one typed in the year column is the year, actual and plan together, and only the year's forecast periods move to make it. Every tab shows the same figures. Nothing reaches the rest of the plan until you save.</p>{% elif fin.measure in ('unit_cost', 'against') %}<p class="hint">The planned unit cost is rolled up from the model that holds each component and never typed here — each is changed where its tile above opens; the standard is set on the business plan of the year and held through it.</p>{% elif fin.may and fin.open and fin.reading == 'finance' %}<p class="hint">{{ fin.tab_label }} is calculated, never typed: type a volume or a price on its tab, and this tab shows what it made at once.</p>{% endif %}{% if fin.n_waiting %}<p class="hint">{{ fin.n_waiting }} saved file{{ 's' if fin.n_waiting != 1 }} not yet taken in by a run — shown in the grid already.</p>{% endif %}</div>{% endmacro %}
+{% macro fin_status(fin) %}<div id="fin-status">{% if fin.say %}<p class="flash no">{{ fin.say }}</p>{% endif %}{% if fin.unsaved_n %}<p class="hint unsaved-note"><b>{{ fin.unsaved_n }} figure{{ 's' if fin.unsaved_n != 1 }} typed and not saved</b>{% if fin.unsaved_here != fin.unsaved_n %} ({{ fin.unsaved_here }} at {{ fin.customer_label }}){% endif %} — hatched wherever {{ 'they reach' if fin.unsaved_n != 1 else 'it reaches' }}. They are yours alone until saved: Save changes writes them to the plan with one reason; Discard changes drops them; ↶ on a figure takes that one out.</p>{% elif fin.editable %}<p class="hint">Type a figure and press Enter or Tab: everything in this view recalculates at once — totals above, children beneath by the demand plan's shape, gross and net revenue, the variance and the year. A figure typed at a parent is written down to its children as you type it; one typed in the year column is the year, actual and plan together, and only the year's forecast periods move to make it. Every tab shows the same figures. Nothing reaches the rest of the plan until you save.</p>{% elif fin.measure in ('unit_cost', 'against') %}<p class="hint">The planned unit cost is rolled up from the model that holds each component and never typed here — each is changed where its tile above opens; the standard is set on the business plan of the year and held through it.</p>{% elif fin.may and fin.open and fin.reading == 'finance' %}<p class="hint">{{ fin.tab_label }} is calculated, never typed: type a volume, a list price, or what promotions or terms take on its tab, and this tab shows what it made at once.</p>{% endif %}{% if fin.n_waiting %}<p class="hint">{{ fin.n_waiting }} saved file{{ 's' if fin.n_waiting != 1 }} not yet taken in by a run — shown in the grid already.</p>{% endif %}</div>{% endmacro %}
 {% macro fin_row(fin, r) %}{{ grid_row(fin, r) }}{% endmacro %}
 {% macro fin_steps(fin) %}<span id="fin-steps">{% if fin.undo %}<button class="act"{% if fin.editable %} form="fin-one"{% endif %} formaction="{{ url_for('plan.finance_undo') }}" title="takes out {{ fin.undo }} — the rest stays as typed">Undo</button>{% endif %} <span class="hint">one reason for every figure not yet saved · Save changes writes them to {{ fin.post_keep.version }} and carries them into the plan{% if fin.undo %} · Undo takes out the last figure typed, until you save — to bring it back, type it again{% endif %}</span></span>{% endmacro %}
 {% macro fin_toast(fin) %}<div id="fin-toast">{% if fin.toast %}<p class="toast" role="status">{{ fin.toast }}</p>{% endif %}</div>{% endmacro %}
 {% macro fin_typed(fin) %}<div id="fin-typed">{% if fin.edits %}<h2>Typed here<span class="count">{{ fin.customer_label }} × the rows above · the plan periods shown</span></h2>
 <table><thead><tr><th>Node</th><th>{{ dim('period', 'period') }}</th><th>Figure</th><th class="n">Typed</th><th class="n">At the node now</th><th class="n">Demand plan then</th><th class="n">Demand plan now</th><th>Standing</th><th>Reason</th><th>By</th></tr></thead><tbody>
-{% for e in fin.edits %}<tr class="{{ 'off' if e.state != 'in_force' }}"><td>{{ e.scope_material }}</td><td>{{ e.period }}</td><td>{{ e.measure }}</td><td class="n">{{ e.typed }}</td><td class="n">{{ e.now }}</td><td class="n">{{ e.then }}</td><td class="n">{{ e.src_now }}{% if e.source_moved %} <span class="moved">◆</span>{% endif %}</td>
-<td>{% if e.standing == 'unsaved' %}<span class="state unsaved">unsaved</span>{% elif e.standing == 'held' %}held{% elif e.standing == 'overwritten' %}<span class="state">changed</span> <span class="small muted">by a later figure</span>{% else %}<span class="state">{{ e.standing }}</span>{% endif %}{% if e.state == 'in_force' and e.edit_id and fin.may and fin.open %} <a class="small" tabindex="-1" href="{{ url_for('plan.withdrawal', grid='finance', id=e.edit_id, version=fin.post_keep.version) }}">withdraw…</a>{% endif %}</td><td class="small">{{ e.reason }}</td><td class="small">{{ e.entered_by }}</td></tr>{% endfor %}</tbody></table>{% endif %}</div>{% endmacro %}"""
+{% for e in fin.edits %}<tr class="{{ 'off' if e.state != 'in_force' }}"><td>{{ e.scope_material }}</td><td>{{ e.period }}</td><td>{{ e.figure or e.measure }}</td><td class="n">{{ e.typed }}</td><td class="n">{{ e.now }}</td><td class="n">{{ e.then }}</td><td class="n">{{ e.src_now }}{% if e.source_moved %} <span class="moved">◆</span>{% endif %}</td>
+<td>{% if e.standing == 'unsaved' %}<span class="state unsaved">unsaved</span>{% elif e.standing == 'held' %}held{% elif e.standing == 'mix moved' %}held <span class="small muted">beneath; the mix has moved with the demand plan</span>{% elif e.standing == 'overwritten' %}<span class="state">changed</span> <span class="small muted">by a later figure</span>{% else %}<span class="state">{{ e.standing }}</span>{% endif %}{% if e.state == 'in_force' and e.edit_id and fin.may and fin.open %} <a class="small" tabindex="-1" href="{{ url_for('plan.withdrawal', grid='finance', id=e.edit_id, version=fin.post_keep.version) }}">withdraw…</a>{% endif %}</td><td class="small">{{ e.reason }}</td><td class="small">{{ e.entered_by }}</td></tr>{% endfor %}</tbody></table>{% endif %}</div>{% endmacro %}"""
 
-FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ version|planfull }} · {{ fin.tab_label }} · {% if fin.measure == 'unit_cost' %}the standard of a case, the variance against it and the cost — the standard plus the variance — each opening to its four components{% if fin.n_actual %}; in the actual months a material's figures are apportioned from its plant's ledger{% endif %}{% elif fin.measure == 'against' %}the planned unit cost against the standard, line by line — calculated, never entered; A adverse, F favourable{% elif fin.entry == 'Revenue' %}Finance's volume × price = revenue, the demand plan beneath every figure{% else %}the volume typed under Revenue × the cost per case = cost of goods; margin = revenue − cost of goods, the demand plan beneath every figure{% endif %}</small></h1>
+FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ version|planfull }} · {{ fin.tab_label }} · {% if fin.measure == 'unit_cost' %}the standard of a case, the variance against it and the cost — the standard plus the variance — each opening to its four components{% if fin.n_actual %}; in the actual months a material's figures are apportioned from its plant's ledger{% endif %}{% elif fin.measure == 'against' %}the planned unit cost against the standard, line by line — calculated, never entered; A adverse, F favourable{% elif fin.entry == 'Revenue' %}Finance's volume at the list price is gross revenue; less what promotions and terms take, net revenue — the demand plan beneath every figure{% else %}the volume typed under Revenue × the cost per case = cost of goods; margin = net revenue − cost of goods, the demand plan beneath every figure{% endif %}</small></h1>
 {{ fin_tiles(fin) }}
 {% if unerp %}<p class="hint"><b>Part of the cost here is worked through a bill not yet in the ERP</b>: {% for u in unerp %}{{ u.product }} at {{ u.plant }} on {{ u.bills|join(', ') }}{{ '; ' if not loop.last else '.' }}{% endfor %} It counts as any other until the ERP holds the bill — <a href="{{ url_for('plan.bills_of_materials') }}">Bills of materials</a>.</p>{% endif %}
 <div class="toolbar"><span class="small muted">{{ fin.customer_label }}{% if fin.source_of.get(fin.fc) == 'built' %} · built by Finance{% endif %} ×</span>
@@ -1006,7 +1006,7 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 {% if fin.can_add %}<form method="post" action="{{ url_for('plan.finance_start') }}" class="form-row">{% for k, val in fin.post_keep.items() %}<input type="hidden" name="{{ k }}" value="{{ val }}">{% endfor %}<b class="small">Start a material at {{ fin.customer_label }}</b>
 <label class="small">material <select name="add_material"><option value="">—</option>{% for a in fin.add_materials %}<option value="{{ a.code }}">{{ a.code }} · {{ a.label }}</option>{% endfor %}</select></label>
 <label class="small">period <select name="add_period">{% for p in fin.open_in_fy %}<option>{{ p }}</option>{% endfor %}</select></label>
-<label class="small">cases <input name="add_volume" inputmode="decimal" size="8"></label><label class="small">net per case <input name="add_price" inputmode="decimal" size="8"></label><button class="act">Add to the grid</button></form>{% endif %}
+<label class="small">cases <input name="add_volume" inputmode="decimal" size="8"></label><label class="small">list price a case <input name="add_list_price" inputmode="decimal" size="8"></label><label class="small">promotions, % of gross <input name="add_promo_rate" inputmode="decimal" size="6" value="0"></label><label class="small">terms, % of gross <input name="add_terms_rate" inputmode="decimal" size="6"></label><button class="act">Add to the grid</button></form>{% endif %}
 {% elif not fin.may %}<p class="hint">Finance's figures are typed by {{ fin.holders|join(', ') or 'nobody yet' }}.</p>{% elif not fin.open %}<p class="hint">{{ version|plan }} is {{ fin.status }} — nothing is typed on it.</p>{% endif %}
 </div>
 {% if last and last.act and last.act.startswith('finance') %}<h2>Receipt</h2><table><thead><tr><th>Check</th><th></th><th>Says</th></tr></thead><tbody>
@@ -1054,7 +1054,9 @@ FINANCE_PAGE = FIN_MACROS + """<h1>{{ fin.entry }}<small>FY{{ fy }} · {{ versio
 """
 # the financial forecast's tabs, one per measure of the register — each a view of the same working copy, showing the
 # measure with the lines it is calculated from above it where that makes it readable (caldera ambiguity #20 f)
-FIN_TABS = {"volume": ["volume"], "price": ["price"], "revenue": ["revenue"],
+# what makes net revenue is listed apart, each with its share of gross revenue beside it, and no net price (ambiguity #462 (e))
+FIN_TABS = {"volume": ["volume"], "list_price": ["list_price", "gross"], "promo_rate": ["promo_rate", "promotions"], "terms_rate": ["terms_rate", "terms"],
+            "revenue": ["gross", "promo_rate", "promotions", "terms_rate", "terms", "returns_claims", "undivided", "revenue"],
             # the cost of a case, then the money it makes (DEC-20261116-01): the standard, the variance, then the cost — each
             # opening to its four components (DEC-20261119-04; caldera ambiguity #94)
             "unit_cost": ["std_cost", "std_material", "std_labour", "std_variable", "std_fixed", "vs_total", "vs_material", "vs_labour", "vs_var_oh", "vs_fixed_oh",
@@ -1140,7 +1142,7 @@ def _div(a, b):
 
 def _figures(cs: list[dict], rules: dict, measures: list[str]) -> dict | None:
     """Finance's plan, the demand plan beneath and the variance for one node over some periods, each measure rolled up by
-    its registered rule (plan.ref_grid_measure) — price is always revenue ÷ volume. A measure with nothing to read is
+    its registered rule (plan.ref_grid_measure) — a list price is always gross revenue ÷ volume. A measure with nothing to read is
     None: no planned unit cost, no cost of goods."""
     if not cs:
         return None
@@ -1237,8 +1239,16 @@ def _reconciliation(version: str, in_fy: list[dict], fy: int) -> dict | None:
     return {"plants": out, "periods": periods}
 
 
+def _invoiced(r: dict) -> dict:
+    """An actual period's cell: the cases shipped and what was invoiced, gross and net — what lies between them is held whole
+    (`undivided`), never by promotion and term (ambiguity #462 (l))."""
+    gross, net = r["gross_sales"], r["net_sales"]
+    return {"source": "actual", "cases": r["cases"], "gross_sales": gross, "net_sales": net,
+            "undivided": gross - net if gross is not None and net is not None else 0.0}
+
+
 def _shown_as(m: str) -> str:
-    return finance_live.rules()[m]["shown_as"]
+    return (finance_live.rules().get(m) or {}).get("shown_as") or "rate"      # a figure no longer on the grid — a net price typed before — reads as the rate it was
 
 
 def _show(m: str, x) -> str:
@@ -1247,6 +1257,8 @@ def _show(m: str, x) -> str:
     how = _shown_as(m)
     if how == "rate" and abs(x) < 0.005:
         x = 0.0                                          # a rate that rounds to nothing is shown as nothing, never -0.00
+    if how == "share":
+        return f"{x * 100 + 0.0:.2f}%"
     return _n(x) if how == "count" else (f"{x:,.2f}" if how == "rate" else (f"{x / 1e6:,.2f}M" if abs(x) >= 1e6 else f"{_z(x, 1e3) / 1e3 + 0.0:,.1f}k"))
 
 
@@ -1254,6 +1266,8 @@ def _show_var(m: str, x, d) -> str:
     if x is None:
         return ""
     how = _shown_as(m)
+    if how == "share":
+        return f"{x * 100 + 0.0:+.2f} pts"
     s = (f"{_z(x) + 0.0:+,.0f}" if how == "count" else f"{x:+,.2f}" if how == "rate" else (f"{x / 1e6:+,.2f}M" if abs(x) >= 1e6 else f"{_z(x, 1e2) / 1e3 + 0.0:+,.1f}k"))
     return s + (f" ({d:+.1%})" if d is not None and how != "rate" and abs(x) > 0.5 else "")
 
@@ -1292,7 +1306,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
     rules = finance_live.rules()
     measure = page.get("measure") if page.get("measure") in FIN_TABS else "volume"
     page = {**page, "measure": measure}
-    lines = FIN_TABS[measure]
+    lines = [m for m in FIN_TABS[measure] if m != "undivided" or (version and _once(reads.version_periods)(version)["actual"])]
     MEASURES = [{"key": m, "label": THREE_SAYS.get(m, rules[m]["unit"]) if measure == "unit_cost" else rules[m]["unit"], "name": rules[m]["label"], "typed": bool(rules[m]["breakback"]), "built": rules[m]["built"],
                  "formula": rules[m]["formula_says"], "rollup_says": rules[m]["rollup_says"], "breakback_says": rules[m]["breakback_says"]} for m in lines]
     def L(**kw): return url_for("plan.revenue", **{**page, **kw})
@@ -1352,8 +1366,8 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
         costs_at = _once(reads.actual_costs)(version, vp["actual"])
         for r in _once(reads.finance_actuals)(version, vp["actual"]):
             if r["account_code"] in A and r["material_code"] in M:
-                c = {"source": "actual", "cases": r["cases"], "net_sales": r["net_sales"], "source_cases": r["cases"], "source_net_sales": r["net_sales"],
-                     "price": None, "source_price": None, "unit_cost": None, "cogs": None, "margin": None}
+                c = {**_invoiced(r), "source_cases": r["cases"], "source_net_sales": r["net_sales"], "source_gross_sales": r["gross_sales"],
+                     "unit_cost": None, "cogs": None, "margin": None}
                 pc = costs_at.get((r["material_code"], r["period"]))
                 if pc and pc.get("unit_cost") is not None:
                     n = r["cases"] or 0
@@ -1450,7 +1464,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
                         if p.get("total") and k in PER_CASE:
                             x["title"] = "the year's cost per case — actual periods and plan periods together, weighted by their cases"
                         x["src"] = ((_show(k, F["src"][k]) or "—") if rules[k]["source_field"] else None) if F["src"] else ("no demand plan" if k == "volume" else None)
-                        if F["built"] and _shown_as(k) != "rate" and k not in AT_STANDARD:
+                        if F["built"] and _shown_as(k) not in ("rate", "share") and k not in AT_STANDARD:
                             x["built"] = _show(k, F["built"][k])
                         e = next((typed[(code, per, k)] for per in p["periods"] if (code, per, k) in typed), None) if p.get("quarter") else typed.get((code, p["period"], k))
                         above = None if p.get("total") or p.get("quarter") else over(code, p["period"], k)
@@ -1474,8 +1488,8 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
                                                         else came_from(above) if above else "changed by a figure typed and not saved")
                         if editable and k == measure and (p["period"] in opens or (p.get("total") and fy_open) or (p.get("quarter") and bool(opens))):
                             val = F["fin"][k]
-                            x["input"] = f"{k[0]}|{code}|{p['period']}"
-                            x["value"] = "" if val is None else (f"{val:.0f}" if k == "volume" else f"{val:.2f}")
+                            x["input"] = f"{k}|{code}|{p['period']}"
+                            x["value"] = "" if val is None else (f"{val:.0f}" if k == "volume" else f"{val * 100:.2f}" if _shown_as(k) == "share" else f"{val:.2f}")
                             x["live"] = {"node": code, "period": p["period"], "measure": k}
                     elif reading == "source":
                         x["show"] = _show(k, F["src"][k]) if F["src"] else ("built" if k == "volume" else "")
@@ -1488,10 +1502,13 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
                 row["cells"][k].append(x)
         rows.append(row)
     T = _figures([grid.cells[k] for p in in_fy for k in buckets.get((fm, p["period"]), [])] + [c for p in in_fy for c in actual_at.get((fm, p["period"]), [])],
-                 rules, ["volume", "price", "revenue"]) or {} if grid is not None else {}
+                 rules, ["volume", "revenue"]) or {} if grid is not None else {}
     fin_t, src_t = T.get("fin") or {}, T.get("src") or {}
-    tot = {"fin_rev": fin_t.get("revenue"), "fin_vol": fin_t.get("volume"), "fin_price": _show("price", fin_t.get("price")) or "—",
-           "src_rev": src_t.get("revenue"), "src_vol": src_t.get("volume"), "src_price": _show("price", src_t.get("price")) or "—",
+    def a_case(t: dict) -> str:                            # net revenue over cases: a ratio read here, a figure nowhere (ambiguity #462 (c))
+        x = _div(t.get("revenue"), t.get("volume"))
+        return "—" if x is None else f"{x:,.2f}"
+    tot = {"fin_rev": fin_t.get("revenue"), "fin_vol": fin_t.get("volume"), "fin_price": a_case(fin_t),
+           "src_rev": src_t.get("revenue"), "src_vol": src_t.get("volume"), "src_price": a_case(src_t),
            "var_rev": (T.get("var") or {}).get("revenue"), "var_vol": (T.get("var") or {}).get("volume"), "var_d": (T.get("var_d") or {}).get("revenue"),
            "built_rev": (T.get("built") or {}).get("revenue") if T.get("built") else (fin_t.get("revenue") if T.get("built_only") else None),
            "built_vol": (T.get("built") or {}).get("volume") if T.get("built") else (fin_t.get("volume") if T.get("built_only") else None),
@@ -1516,7 +1533,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
                                      f"bill {fa(std.get('vs_lab_bill'))} · mix {fa(std.get('vs_lab_mix'))} · rate {fa(std.get('vs_lab_rate'))} · efficiency {fa(std.get('vs_lab_eff'))}" if m == "uc_labour" else ""),
                            "opens": [{"label": t, "href": url_for(ep)} for t, ep in PART_OPENS[m][1]]} for m, lab in PARTS[1:]]}
     decl = {d["account_code"]: d["source"] for d in _once(reads.finance_sources)() if d["material_code"] == "ALL" and d["valid"]}
-    unsaved_rows = [{"scope_material": t.material, "period": t.period, "measure": t.measure, "typed": _show(t.measure, t.value),
+    unsaved_rows = [{"figure": rules[t.measure]["label"], "scope_material": t.material, "period": t.period, "measure": t.measure, "typed": _show(t.measure, t.value),
                      "now": _show(t.measure, finance_live.node_value(grid, version, fc, t.material, t.period, t.measure)),
                      "then": _show(t.measure, t.source_at_entry), "src_now": _show(t.measure, t.source_at_entry), "source_moved": False,
                      "standing": "unsaved", "state": "in_force", "reason": "", "entered_by": who}
@@ -1546,7 +1563,7 @@ def _finance_ctx(version: str | None, fy: int, page: dict, who: str | None = Non
             "can_add": editable and _once(reads.is_account)(fc), "add_materials": _once(reads.account_materials)(fc) if editable and _once(reads.is_account)(fc) else [],
             "open_in_fy": [p["period"] for p in periods if p["period"] in opens],      # every plan period, past the year end too
             "reasons": _once(reads.finance_reasons)(), "default_reason": "BUILD" if decl.get(fc) == "built" else "MARKET",
-            "edits": unsaved_rows + [{**e, "typed": _show(e["measure"], e["value"]), "now": _show(e["measure"], e["now_at_node"]), "then": _show(e["measure"], e["source_at_entry"]),
+            "edits": unsaved_rows + [{**e, "figure": (rules.get(e["measure"]) or {}).get("label") or "Net price, no longer typed", "typed": _show(e["measure"], e["value"]), "now": _show(e["measure"], e["now_at_node"]), "then": _show(e["measure"], e["source_at_entry"]),
                                       "src_now": _show(e["measure"], e["source_now"])} for e in edits[:80]],
             "saves": _once(reads.finance_saves)(version) if version else []}
 
@@ -1604,18 +1621,28 @@ def _cell_refusal(who: str, version: str, v: dict, fc: str, node: str, period: s
         return f"{period} is not a plan period of {version} — figures are typed in {vp['plan'][0]} to {vp['plan'][-1]}" if vp["plan"] else f"{version} plans no period"
     if value is None:
         return f"'{raw}' is not a number"
-    if (measure == "volume" and value < 0) or (measure == "price" and value <= 0):
-        return "cases are zero or more, a price is above zero"
-    if (measure == "volume" and value > FIN_MAX["volume"]) or (measure == "price" and value > FIN_MAX["price"]):
-        return f"{raw} is beyond what one figure here can be — at most {FIN_MAX['volume']:,.0f} cases, or a price of {FIN_MAX['price']:,.0f} a case"
+    if rule["shown_as"] == "share":
+        return None if 0 <= value < 1 else f"{raw} is not a share of gross revenue — from 0 to less than 100 per cent"
+    if (measure == "volume" and value < 0) or (measure == "list_price" and value <= 0):
+        return "cases are zero or more, a list price is above zero"
+    if value > FIN_MAX[measure]:
+        return f"{raw} is beyond what one figure here can be — at most {FIN_MAX['volume']:,.0f} cases, or a list price of {FIN_MAX['list_price']:,.0f} a case"
     return None
 
 
-FIN_MAX = {"volume": 100_000_000, "price": 100_000}       # one figure: cases at a node in a period; net per case
-# what a figure typed on Finance's grid pushes, in financial planning (ambiguity #424 (d)): a volume the sales volume, a price the
-# prices — each owned there by financial planning's owner of the fact, and refused while the finance review is closed in the plan
-FIN_FACT = {"volume": "demand_forecast", "price": "sales_prices"}
-FIN_FACT_NAME = {"volume": "the sales volume", "price": "the sales prices"}
+def _fin_value(measure: str, raw) -> float | None:
+    """What was typed on Finance's grid, as the plan holds it: a share is typed and shown as a per cent."""
+    if (finance_live.rules().get(measure) or {}).get("shown_as") != "share":
+        return _num(raw)
+    x = _num(str(raw or "").strip().rstrip("%"))
+    return None if x is None else x / 100
+
+
+FIN_MAX = {"volume": 100_000_000, "list_price": 100_000}       # one figure: cases at a node in a period; list price per case
+# what a figure typed on Finance's grid pushes, in financial planning (ambiguity #424 (d)): a volume the sales volume, a list price
+# the list prices, a share what promotions or terms take — each owned there by financial planning's owner of the fact, and refused while the finance review is closed in the plan
+FIN_FACT = {"volume": "demand_forecast", "list_price": "sales_prices", "promo_rate": "promotions", "terms_rate": "terms"}
+FIN_FACT_NAME = {"volume": "the sales volume", "list_price": "the list prices", "promo_rate": "the promotions", "terms_rate": "the terms"}
 
 
 def _fin_owns(who: str, measure: str, version: str | None = None) -> bool:
@@ -1659,8 +1686,8 @@ def finance_cell():
     if live:
         figures = [(str(data.get("node") or ""), str(data.get("period") or ""), str(data.get("measure") or ""), data.get("value"))]
     else:
-        figures = [(k.split("|")[1], k.split("|")[2], "volume" if k[0] == "v" else "price", val)
-                   for k, val in data.items() if k[:2] in ("v|", "p|") and k.count("|") == 2 and str(val).strip()]
+        figures = [(k.split("|")[1], k.split("|")[2], k.split("|")[0], val)
+                   for k, val in data.items() if k.count("|") == 2 and k.split("|")[0] in FIN_FACT and str(val).strip()]
         # the year column first: every input comes back on a plain post, so a year read before any period moves is
         # unchanged unless the person typed it, and a period typed in the same post then stands as typed
         figures.sort(key=lambda f: f[1] != "FY")
@@ -1668,7 +1695,7 @@ def finance_cell():
         before = _fin_parts(version, fy, page, who) if live else {}
         refused, force, applied = [], [], 0
         for node, period, measure, raw in figures:
-            value = _num(raw)
+            value = _fin_value(measure, raw)
             if _QTR.fullmatch(period):           # a quarter past the months: its periods move by the measure's own spread
                 why = _quarter_figure(who, version, v, fc, node, period, measure, value, raw)
                 if why is None:
@@ -1739,7 +1766,7 @@ def _year_figure(who: str, version: str, v: dict, fy: int, fc: str, node: str, m
         return why
     wc = finance_live.working_copy(who, version, FINANCE, create=True)
     A, M_ = wc.grid.accounts_under.get(fc, set()), wc.grid.materials_under.get(node, set())
-    actual = [{"source": "actual", "cases": r["cases"], "net_sales": r["net_sales"], "price": None, "unit_cost": None, "cogs": None, "margin": None}
+    actual = [{**_invoiced(r), "unit_cost": None, "cogs": None, "margin": None}
               for r in reads.finance_actuals(version, vp["actual"]) if r["account_code"] in A and r["material_code"] in M_
               and int(next((p["fiscal_year"] for p in vp["periods"] if p["period"] == r["period"]), 0)) == fy]
     got = finance_live.type_year(wc, fc, node, fy, fy_plan, measure, value, actual)
@@ -1750,23 +1777,24 @@ def _year_figure(who: str, version: str, v: dict, fy: int, fc: str, node: str, m
 
 @plan.post("/finance/start")
 def finance_start():
-    """Start a material at an account where nothing stands: its first volume and price, into the working copy."""
+    """Start a material at an account where nothing stands: its first volume, its list price and what promotions and
+    terms take of it, into the working copy."""
     f = request.form; who = _who(); page = _page_args(f)
     version = page.get("version") or reads.default_version(); v = reads.version(version) or {}
     fc = page.get("customer") or ""; mat = (f.get("add_material") or "").strip(); period = f.get("add_period") or ""
-    av, ap = _num(f.get("add_volume")), _num(f.get("add_price"))
+    first = [(m, f.get(f"add_{m}"), _fin_value(m, f.get(f"add_{m}"))) for m in FIN_FACT]
     why = None
     if not reads.is_account(fc):
         why = "a material is started at an account, not above one"
-    elif not mat or av is None or ap is None:
-        why = f"{mat or 'a material'} needs both cases and a net price per case to start"
+    elif not mat or any(x is None for _, _, x in first):
+        why = f"{mat or 'a material'} needs cases, a list price a case and what promotions and terms take of it to start"
     else:
-        why = _cell_refusal(who, version, v, fc, mat, period, "volume", av, f.get("add_volume")) or _cell_refusal(who, version, v, fc, mat, period, "price", ap, f.get("add_price"))
+        why = next((w for m, raw, x in first if (w := _cell_refusal(who, version, v, fc, mat, period, m, x, raw))), None)
     if why is None:
         with finance_live.COPIES.lock(who):
             wc = finance_live.working_copy(who, version, FINANCE, create=True)
-            finance_live.type_figure(wc, fc, mat, period, "volume", av)
-            finance_live.type_figure(wc, fc, mat, period, "price", ap, join=True)
+            for i, (m, _, x) in enumerate(first):
+                finance_live.type_figure(wc, fc, mat, period, m, x, join=bool(i))
         session.say(f"{mat} started at {fc} in {period} — not yet saved", True)
     else:
         session.say(why, False)
@@ -1884,12 +1912,12 @@ SLOTS = """<h1>Where each number comes from<small>the financial plan is one chai
 <td>{% if s.declared == 'model' %}the model{% elif s.declared == 'assumption' %}an assumption{% else %}<span class="state">not yet filled</span>{% endif %}</td>
 <td class="small says">{{ s.today or '' }}{% if s.says %}<div class="muted">{{ s.says }}</div>{% endif %}</td></tr>{% endfor %}</tbody></table>
 <p class="hint">A business early in its planning runs the right-hand column — a rate on last year, a standard per material, weeks of cover — and each move replaces one assumption with its model; nothing downstream changes, because downstream reads the step. Where both exist, the assumption is read against the model.</p>
-<h2 id="fed">Fed or built<span class="count">Finance's volume and price, declared per account × material · FY{{ fy }} on {{ version|plan }}</span></h2>
+<h2 id="fed">Fed or built<span class="count">Finance's volume and the components of its price, declared per account × material · FY{{ fy }} on {{ version|plan }}</span></h2>
 <table><thead><tr><th>{{ dim('customer', 'account') }}</th><th>{{ dim('material', 'material', plural=True) }}</th><th>Source</th><th>Declared</th><th class="n">Finance's plan</th><th class="n">Demand plan beneath</th><th>Note</th></tr></thead><tbody>
 {% for d in sources %}<tr><td>{{ d.account_code }} <span class="small muted">{{ d.account_name }}</span></td><td>{% if d.material_code == 'ALL' %}<span class="small muted">the account's default</span>{% else %}{{ d.material_code }} <span class="small muted">{{ d.material_name }}</span>{% endif %}</td>
 <td>{% if d.source == 'built' %}<b>built by Finance</b>{% else %}fed by the demand plan{% endif %}</td><td class="small">{{ d.declared_by }} · {{ d.declared_on }}</td>
 <td class="n">{{ d.plan|aud if d.plan is not none else '' }}</td><td class="n">{{ d.beneath|aud if d.beneath is not none else ('none' if d.source == 'built' else '') }}</td><td class="small">{{ d.note or '' }}</td></tr>{% endfor %}</tbody></table>
-<p class="hint">Fed: the demand plan valued is the source and Finance types over it. Built: nothing feeds — Finance keeps the volume and the price itself, and the grid shows no figure beneath. The account's row is its default; a material row is an exception. <a href="{{ url_for('plan.revenue') }}">Revenue</a> reads both, with the demand plan under every fed figure.</p>"""
+<p class="hint">Fed: the demand plan valued is the source and Finance types over it. Built: nothing feeds — Finance keeps the volume, the list price and what promotions and terms take itself, and the grid shows no figure beneath. The account's row is its default; a material row is an exception. <a href="{{ url_for('plan.revenue') }}">Revenue</a> reads both, with the demand plan under every fed figure.</p>"""
 SLOT_RUNG = {"cogs": "standard", "inventory": "inventory", "capex": "capex", "balance": "balance"}
 
 
@@ -2145,13 +2173,13 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 </tbody></table>
 <h2 id="effect">What each event does<span class="count">gross uplift, the dip after, taken from neighbours, net incremental — and its return on the net</span></h2>
 <table><thead><tr><th>Event</th><th>Account · group</th><th class="n">Gross uplift</th><th class="n">Dip</th><th class="n">From neighbours</th><th class="n">Net incremental</th>
-<th class="n">Net sales, gross uplift</th><th class="n">From neighbours</th><th class="n">Net incremental</th><th class="n">Given on other cases</th><th class="n">Lump sums</th><th class="n">Return</th><th>Neighbours declared</th></tr></thead><tbody>
+<th class="n">Net revenue, gross uplift</th><th class="n">From neighbours</th><th class="n">Net incremental</th><th class="n">Given on other cases</th><th class="n">Lump sums</th><th class="n">Return</th><th>Neighbours declared</th></tr></thead><tbody>
 {% for e in cal %}<tr><td>{{ e.event_id }}</td><td>{{ e.account_code }} · {{ e.promo_group_code }}</td><td class="n">{{ e.uplift_cases|n }}</td><td class="n">{{ e.dip_cases|n }}</td><td class="n">{{ e.neighbour_cases|n if e.neighbours else '' }}</td>
 <td class="n"><b>{{ e.net_incremental_cases|n }}</b></td><td class="n">{{ e.uplift_net_sales|n }}</td><td class="n">{{ e.neighbour_net_sales|n if e.neighbours else '' }}</td><td class="n"><b>{{ e.net_incremental_net_sales|n }}</b></td>
 <td class="n">{{ (-e.given_on_other_cases)|n if e.given_on_other_cases else '' }}</td><td class="n">{{ (-e.lump_sums)|n if e.lump_sums else '' }}</td><td class="n"><b>{{ e.net_return|n }}</b></td>
 <td class="small">{% if e.neighbours %}{{ e.neighbours }}{% else %}<span class="muted">none declared</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table>
-<p class="hint">Cases, then net sales at the list and terms in force. A neighbour line moves cases only — the neighbour carries none of the event's price or funding and is priced at its own list and terms. The return is the net incremental net sales, less the price reduction and scan funding the event gives on every other case sold in its window at the promoted scope (the baseline cases sell at the reduced price too), less its lump sums. A blank under neighbours means none declared, not none assumed; competitors' and other accounts' events are not modelled.</p>
+<p class="hint">Cases, then net revenue at the list and terms in force. A neighbour line moves cases only — the neighbour carries none of the event's price or funding and is priced at its own list and terms. The return is the net incremental net revenue, less the price reduction and scan funding the event gives on every other case sold in its window at the promoted scope (the baseline cases sell at the reduced price too), less its lump sums. A blank under neighbours means none declared, not none assumed; competitors' and other accounts' events are not modelled.</p>
 <h2 id="neighbours">Neighbour lines<span class="count">declared on an event, never estimated — a rate on a neighbouring range's baseline in the event's window</span></h2>
 {% if nbs %}<table><thead><tr><th>Event</th><th>Neighbour</th><th>Effect</th><th class="n">Rate on its baseline</th><th class="n">Materials</th><th>By</th><th>At</th><th>Note</th></tr></thead><tbody>
 {% for n in nbs %}<tr class="{{ '' if n.event_in_calendar else 'off' }}"><td>{{ n.event_id }}</td><td>{{ n.scope_material }}</td><td>{{ n.effect_type }}</td><td class="n">{{ n.rate|pct1s }}</td><td class="n">{{ n.materials }}</td><td>{{ n.entered_by }}</td><td class="small">{{ n.entered_at|shown }}</td><td class="small">{{ n.note or '' }}</td></tr>{% endfor %}
@@ -2164,7 +2192,7 @@ The mix by family: {% for f, n in families %}{{ f.replace('_', ' ') }} {{ n }}{{
 <label class="wide">note<textarea name="note" rows="2" placeholder="why the ranges interact"></textarea></label>
 <div class="actions"><button class="primary">Declare neighbour line</button><span class="hint">on events you own, from either door — recorded as ours, not the sender's; in the plan after the next run</span></div></form>{% endif %}
 <h2 id="held">Held<span class="count">sent, not in the calendar until every code is mapped — what each waits for and what it would bring</span></h2>
-{% if held_events %}<table><thead><tr><th>Event</th><th>Their codes</th><th>Ours so far</th><th>Window</th><th>Waits for</th><th class="n">Cases it would bring</th><th class="n">Net sales it would bring</th><th class="n">Lump sums</th></tr></thead><tbody>
+{% if held_events %}<table><thead><tr><th>Event</th><th>Their codes</th><th>Ours so far</th><th>Window</th><th>Waits for</th><th class="n">Cases it would bring</th><th class="n">Net revenue it would bring</th><th class="n">Lump sums</th></tr></thead><tbody>
 {% for h in held_events %}<tr id="{{ h.event_id }}"><td>{{ h.event_id }}</td><td class="small">{{ h.local_account }} · {{ h.local_product_group }} · {{ h.local_tactic }} · {{ h.local_status }}</td>
 <td class="small">{{ h.account_code or '?' }} · {{ h.promo_group_code or '?' }}</td><td>{{ h.window_start }} – {{ h.window_end }}</td><td class="small">{{ h.waits_for }}</td>
 <td class="n">{{ h.would_bring_cases|n }}</td><td class="n">{{ h.would_bring_net_sales|n }}</td><td class="n">{{ h.would_bring_lump_sums|n }}</td></tr>{% endfor %}
@@ -2274,9 +2302,11 @@ def take_in():
          "says": f"{fid}: {len(f['events'])} events, {len(f['funding'])} funding lines" if f and f["events"] and not f["taken_in_at"] else f"{fid} is not waiting" + (f" — taken in {f['taken_in_at']}" if f and f["taken_in_at"] else "")},
         {"check": "version open", "ok": bool(version), "says": f"into {version}" if version else "no open version"},
         *door.declared(promotions.DECLARATIONS, f or {}, (f or {}).get("events", [])),
+        reviews.check_open(version or "", PROMO_FACT),
     ]
     placed = receipts.judge(checks)
     if placed:
+        reviews.saved(who, version, PROMO_FACT, None, f"{fid} taken in from the promotions system")
         promotions.take_in(f, version, who)
         n, says, ran = promotions.first_pass(promotions.unmapped(promotions.codes_in(f["events"], f["funding"])), who)
         checks.append({"check": "first pass on new codes", "ok": ran, "flag": True, "says": says})
@@ -2423,10 +2453,12 @@ def neighbour_new():
          "says": f"{scope} is a range of ours outside the promoted group" if resolves and ev and scope != ev["promo_group_code"] else f"{scope or 'nothing'} is not a promo group or material of ours outside the promoted group"},
         {"check": "rate fits the effect", "ok": rate is not None and -1 <= rate <= 1 and (rate == 0 and existing is not None or (effect == "cannibalisation" and rate < 0) or (effect == "halo" and rate > 0)),
          "says": ("removes the line" if rate == 0 else f"{effect} {rate:+.1%} of the neighbour's baseline in the window") if rate is not None else "not a number"},
+        reviews.check_open(version, PROMO_FACT),
     ]
     placed = receipts.judge(checks)
     nid = f"NB-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
     if placed:
+        reviews.saved(who, ev["version_id"], PROMO_FACT, None, f"{scope} beside {ev['event_id']}")
         promotions.NEIGHBOURS.place([{"neighbour_id": nid, "version_id": ev["version_id"], "event_id": ev["event_id"], "scope_material": scope,
                                       "effect_type": effect if rate else (existing or {}).get("effect_type", effect), "rate": rate,
                                       "entered_by": who, "entered_at": dt.datetime.now().isoformat(timespec="seconds"), "note": (f.get("note") or "").strip()}], who)
@@ -2471,10 +2503,12 @@ def event_new():
         _week_check(acct, start, end),
         {"check": "scan funding charged", "ok": not scan or bool(acct.get("supplies_scan_data")), "flag": True,
          "says": "no scan funding" if not scan else (f"{acct.get('account_code')} supplies scan data" if acct.get("supplies_scan_data") else f"{acct.get('account_code')} supplies no scan data — the scan funding is carried and not charged")},
+        reviews.check_open(version, PROMO_FACT),
     ]
     placed = receipts.judge(checks)
     eid = f"EV-F-{dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
     if placed:
+        reviews.saved(who, version, PROMO_FACT, None, f"{eid} at {acct['account_code']}: {mech['mechanic']} from {start}")
         promotions.TYPED.place([{"event_id": eid, "version_id": version, "account_code": acct["account_code"], "promo_group_code": f["promo_group_code"],
                                  "window_start": start.isoformat(), "window_end": end.isoformat(), "mechanic": mech["mechanic"],
                                  "uplift_pct": up if up_given else "", "dip_pct": dip if dip_given else "", "tpr_per_case": tpr,
@@ -2798,6 +2832,9 @@ TERMS = """<h1 title=\"""" + MAINTAINED_TIP + """ Effective-dated, by account.\"
 {% if act %}</div></div>{% else %}""" + RECEIPT_UNDER + """{% endif %}"""
 
 
+TERMS_FACT, LIST_FACT, PROMO_FACT = "terms", "sales_prices", "promotions"      # what an amended term, a changed list price and an event enter (ambiguity #462, #463)
+
+
 @plan.get("/terms")
 def terms():
     try:
@@ -2854,9 +2891,11 @@ def terms_amend():
         *_from_checks(start),
         {"check": "within the row's validity", "ok": within, "says": f"{start} falls within {row['valid_from']} – {row['valid_to'] or 'open'}" if within else "the date is outside the row being amended"},
         {"check": "a note says why", "ok": bool(note), "says": note or "an amendment says why"},
+        reviews.check_open(reads.default_version() or "", TERMS_FACT),
     ]
     placed = receipts.judge(checks)
     if placed:
+        reviews.saved(who, reads.default_version() or "", TERMS_FACT, None, f"{code} from {start}: {note}")      # an amendment is a push (ambiguity #462 (a), (h))
         TERMS_LANDING.place([{**{k: row[k] for k in ("account_code", "instrument_code", "instrument_kind", "driver_basis", "flow_position", "conditionality",
                                                     "settlement_timing", "scope_material")},
                               "rate": rate, "valid_from": start.isoformat(), "valid_to": row["valid_to"].isoformat() if row["valid_to"] else "", "note": note}], who)
@@ -2923,9 +2962,11 @@ def price_change():
         *_from_checks(start),
         {"check": "change is modest", "ok": chg is None or abs(chg) <= 0.25, "flag": True, "says": "within ±25% of the price in force" if chg is None or abs(chg) <= 0.25 else f"{chg:+.1%} against the price in force — placed, flagged"},
         {"check": "an event names it", "ok": bool(label), "says": label or "a change belongs to an increase or a correction — name it"},
+        reviews.check_open(reads.default_version() or "", LIST_FACT),
     ]
     placed = receipts.judge(checks)
     if placed:
+        reviews.saved(who, reads.default_version() or "", LIST_FACT, None, f"{mat} on {pl} from {start}: {label}")
         PRICES_LANDING.place([{"price_list": pl, "material_code": mat, "currency": cur["currency"], "price_per_case": price,
                                "valid_from": start.isoformat(), "valid_to": "", "event": label}], who)
     session.last = receipts.write("price.change", who, f"{pl}:{mat}", checks, placed)

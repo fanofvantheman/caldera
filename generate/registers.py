@@ -245,7 +245,7 @@ REPORT_COLUMNS = ["report_id", "owner", "report_name", "measures", "rows_axis", 
 
 
 def reports(plan_fy: int, latest_closed: str) -> list[dict]:
-    return [{"report_id": "RP-00001", "owner": "finance.manager@caldera", "report_name": "Net sales by category and year, the latest view against the business plan",
+    return [{"report_id": "RP-00001", "owner": "finance.manager@caldera", "report_name": "Net revenue by category and year, the latest view against the business plan",
              "measures": "valued.net_sales;finance.revenue", "rows_axis": "material", "rows_level": "category", "columns_axis": "fiscal_year",
              "versions": f"{lv_id(latest_closed)};{bp_id(plan_fy)}", "compare": "Y", "filter_material": "", "filter_customer": "", "saved_on": "2026-11-04T09:00:00"}]
 
@@ -261,6 +261,7 @@ SET = {"set_by": "gm@caldera", "set_on": "2026-06-29T09:00:00"}
 ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, cost centre level[, process — integrated business planning unless said]
     ("HEAD_OF_DEMAND", "Head of demand planning", "Leads the demand plan and its review.", "single", "", "", ""),
     ("DEMAND_PLANNER", "Demand planner", "Plans demand for the customers of one planning unit.", "multiple", "", "planning_unit", ""),
+    ("TRADE_MARKETING", "Trade marketing", "Plans the promotions: what each does to volume and what it is funded with.", "single", "", "", ""),      # ambiguity #463 (i)
     ("SUPPLY_PLANNER", "Supply planner", "Plans what the network needs and holds.", "single", "", "", ""),
     ("PROCUREMENT_MANAGER", "Procurement manager", "Negotiates what materials cost.", "single", "", "", ""),
     ("CENTRAL_MATERIALS_PLANNER", "Central materials planner", "Moves materials between plants and keeps what is assumed written off.", "single", "", "", ""),
@@ -281,7 +282,7 @@ ROLE_TYPES = [  # code, name, purpose, cardinality, site level, customer level, 
      "multiple", "", "", "cost_centre", "financial"),
 ]
 TYPE_DOMAIN = {  # the domain of its process each type plans in (dims.ref_domain)
-    "HEAD_OF_DEMAND": "demand", "DEMAND_PLANNER": "demand", "SUPPLY_PLANNER": "supply", "PLANT_MANAGER": "manufacturing",
+    "HEAD_OF_DEMAND": "demand", "DEMAND_PLANNER": "demand", "TRADE_MARKETING": "demand", "SUPPLY_PLANNER": "supply", "PLANT_MANAGER": "manufacturing",
     "PROCUREMENT_MANAGER": "procurement", "PURCHASING_MANAGER": "procurement", "CENTRAL_MATERIALS_PLANNER": "procurement", "LOGISTICS_PLANNER": "inventory", "GROWER_SERVICES": "procurement", "PEOPLE": "people", "COMMERCIAL_FINANCE": "finance",
     "FINANCIAL_PLANNER": "fpa", "COST_CENTRE_OWNER": "fpa",
 }
@@ -290,6 +291,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
     ("1001", "DEMAND_PLANNER", "Demand planner, Carters", "", "PU_CAR", ""), ("1002", "DEMAND_PLANNER", "Demand planner, Horeca", "", "PU_HOR", ""),
     ("1003", "DEMAND_PLANNER", "Demand planner, Other independents", "", "PU_IND", ""), ("1004", "DEMAND_PLANNER", "Demand planner, Merritt", "", "PU_MER", ""),
     ("1005", "DEMAND_PLANNER", "Demand planner, Westbrook", "", "PU_WES", ""),
+    ("1006", "TRADE_MARKETING", "Trade marketing", "", "", ""),
     ("1010", "SUPPLY_PLANNER", "Supply planner", "", "", ""), ("1015", "PROCUREMENT_MANAGER", "Procurement manager", "", "", ""),
     ("1016", "GROWER_SERVICES", "Grower services", "", "", ""),
     ("1018", "CENTRAL_MATERIALS_PLANNER", "Central materials planner", "", "", ""),
@@ -315,6 +317,7 @@ PLANNING_ROLES = [  # number, type, name, site, customer, cost centre
 PLANNING_ASSIGNMENTS = [
     ("head.demand@caldera", "1000"), ("planner.carters@caldera", "1001"), ("planner.horeca@caldera", "1002"), ("planner.independents@caldera", "1003"),
     ("planner.merritt@caldera", "1004"), ("planner.westbrook@caldera", "1005"),
+    ("trade.marketing@caldera", "1006"),
     # two materials planners — one at Echuca only, one central and at Loxton (CH, 2026-12-30: the story's short crop is
     # Loxton's, and its planner holds every fact its answers enter) — and procurement its own person (world.md, The organisation)
     ("supply.planner@caldera", "1010"), ("procurement@caldera", "1015"),
@@ -395,7 +398,10 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
     "intercompany_material_sales": {"FINANCIAL_PLANNER": "prepare"},        # ambiguity #362
     "standard_cost": {"FINANCIAL_PLANNER": "prepare"},      # ambiguity #371
     # CH's case of a fact in two processes (ambiguity #395 (g), #396 (a)): the price is IBP's, entered by Commercial finance
-    "sales_prices": {"COMMERCIAL_FINANCE": "prepare"}, "revenue": {"FINANCIAL_PLANNER": "prepare"},
+    "sales_prices": {"COMMERCIAL_FINANCE": "prepare"},      # the list, until the business has a revenue manager (CH, 2027-01-01; ambiguity #462 (c))
+    "terms": {"COMMERCIAL_FINANCE": "prepare"},             # who maintains the terms register
+    "promotions": {"TRADE_MARKETING": "prepare"},           # who keeps the promotions calendar (ambiguity #463 (a))
+    "revenue": {"FINANCIAL_PLANNER": "prepare"},
     "gross_revenue": {"FINANCIAL_PLANNER": "prepare"},      # beside net revenue (ambiguity #410 (1))
     # financial planning's typed figures (ambiguity #424 (e), #429 (a)): the budget holder's, told apart by cost centre
     "operating_expenses": {"COST_CENTRE_OWNER": "prepare"}, "capital_plan": {"COST_CENTRE_OWNER": "prepare"},
@@ -430,7 +436,7 @@ PLANNING_ENTITLEMENTS = {  # fact: {role type: level}; exactly one prepares, and
 # left out); the story's rows, and changed like any other. The same register as above: a cell is of its type's process.
 OWNED_IN_ANOTHER_PROCESS = {
     # financial planning: what it takes — the volume, the price, the purchases, the bills — and what its costing and its stock rest on
-    "FINANCIAL_PLANNER": ("demand_forecast", "sales_prices", "purchases_under_contract", "purchases_open_market", "bills_of_materials",
+    "FINANCIAL_PLANNER": ("demand_forecast", "sales_prices", "terms", "promotions", "purchases_under_contract", "purchases_open_market", "bills_of_materials",
                           "shrinkage_volume", "factory_headcount", "labour_rates", "labour_productivity", "production_quantities",
                           "purchase_prices", "material_transfers", "planned_requirement", "scheduled_receipts",
                           "raw_material_opening_stock", "raw_material_in_transit", "expected_supply"),

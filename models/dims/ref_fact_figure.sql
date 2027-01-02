@@ -4,16 +4,19 @@
    The table named is the one the build reads when it works what uses the fact; where two tables hold one fact — the acts as
    typed and the figure as it stands — the figure is the one named. `keyed_by`: where one table holds several facts' figures,
    the column that says which fact a row is of. A fact with no figure tied says *not tied yet*, and is not refused.
+   `worked_in_plan`: the fact is one register across every plan, and this figure is its money, worked in each plan from that one
+   record (ambiguity #462 (h)) — so the table carries a plan though the fact is held by none.
    Refused by the build: a table or a column named that is not there, a reading said twice. */
 MODEL (name dims.ref_fact_figure, kind FULL, grain (fact, reading), audits (fact_figure_there));
-SELECT * FROM (VALUES
+SELECT t.*, (t.fact, t.reading) IN (('terms', 'financial')) AS worked_in_plan FROM (VALUES
   -- words: a third reading, shown and never totalled or split (ambiguity #409 (d)) — a page's commentary, and the class a page's
   -- condition reads
   ('demand_summary_commentary', 'text',      'plan.page_commentary',        'words',                    'fact', 'words'),
   ('customer_class',            'text',      'dims.ref_customer_class',     'customer_class',           NULL,   'a class, A to D'),
   ('baseline_volume',           'physical',  'plan.unconstrained_demand',   'baseline_cases',           NULL,   'cases'),
   ('demand_forecast',           'physical',  'plan.unconstrained_demand',   'cases',                    NULL,   'cases'),
-  ('demand_forecast',           'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net sales'),
+  -- valued at the list price (ambiguity #462 (d)): its reading in net revenue is net revenue's figure
+  ('demand_forecast',           'financial', 'plan.demand_financialised',   'gross_at_list',            NULL,   '$ of gross revenue at list'),
   ('production_quantities',     'physical',  'plan.production_requirement', 'quantity',                 NULL,   'cases'),
   ('raw_material_requirements', 'physical',  'plan.material_requirement',   'quantity',                 NULL,   'the material''s unit'),
   ('planned_requirement',       'physical',  'plan.planned_requirement',    'quantity',                 NULL,   'the material''s unit'),
@@ -32,10 +35,14 @@ SELECT * FROM (VALUES
   ('labour_rates',              'financial', 'dims.reg_agreement',          'hourly_rate',              NULL,   '$ an hour'),
   ('raw_material_average_cost', 'financial', 'plan.material_stock',         'average_cost',             NULL,   '$ a unit of the material'),
   ('inventory_valuation',       'financial', 'plan.material_stock',         'closing_value',            NULL,   '$'),
-  ('standard_cost',             'financial', 'plan.standard_cost',          'std_cost',                 NULL,   '$ a case'),
+  ('standard_cost',             'financial', 'plan.standard_cost_pool',     'std_per_case',             NULL,   '$ a case'),
   -- revenue as integrated business planning works it, the demand plan valued (ambiguity #395 (g)); finance's own is not tied yet
-  ('revenue',                   'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net sales'),
-  ('gross_revenue',             'financial', 'plan.demand_financialised',   'gross_at_list',            NULL,   '$ of gross sales at list'),
+  ('revenue',                   'financial', 'plan.demand_financialised',   'net_sales',                NULL,   '$ of net revenue'),
+  ('gross_revenue',             'financial', 'plan.demand_financialised',   'gross_at_list',            NULL,   '$ of gross revenue at list'),
+  -- the lines of the gross to net by the fact whose money each is, and the promotions' cases beside them (ambiguity #462, #463)
+  ('terms',                     'financial', 'plan.trade_line',            'amount',                   'fact', '$ taken from gross revenue'),
+  ('promotions',                'physical',  'plan.trade_line',            'cases',                    'fact', 'cases on top of the baseline'),
+  ('promotions',                'financial', 'plan.trade_line',            'amount',                   'fact', '$ taken from gross revenue'),
   ('material_transfers',        'physical',  'plan.transfer_act',           'quantity',                 NULL,   'the material''s unit'),
   ('supply_allocation',         'physical',  'plan.allocation_act',         'quantity',                 NULL,   'the material''s unit'),
   ('transfer_freight',          'financial', 'plan.transfer_freight',       'amount',                   NULL,   '$'),

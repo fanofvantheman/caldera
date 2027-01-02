@@ -570,7 +570,7 @@ def is_material(node: str) -> bool:
 
 
 def demand_tree(version_id: str, fy: int) -> dict:
-    """The plan fiscal year by category → product → standard material in net sales — this view's total (closed periods as
+    """The plan fiscal year by category → product → standard material in net revenue — this view's total (closed periods as
     actuals, the rest plan), the prior fiscal year invoiced, the reference version where it has the year — with cases
     beside the money on the material rows only: a case means one thing at a material and nothing above it."""
     v = version(version_id) or {}
@@ -657,7 +657,7 @@ def demand_series(version_id: str, fy: int, customer: str | None = None, materia
     def pt(total, wk, source=None): return {"rate": total / wk if wk else None, "total": total, "weeks": wk, "source": source}
     view = {r["k"]: pt(r["v"], weeks[r["k"]], "actual") for r in actual if r["k"] in weeks}
     view.update({r["k"]: pt(r["v"], weeks[r["k"]], "plan") for r in plan if r["k"] in weeks})
-    return {"grain": grain, "measure": measure, "keys": keys, "unit": "cases / week" if measure == "cases" else "AUD net sales / week",
+    return {"grain": grain, "measure": measure, "keys": keys, "unit": "cases / week" if measure == "cases" else "AUD net revenue / week",
             "view": view, "ref": {r["k"]: pt(r["v"], weeks[r["k"]]) for r in ref if r["k"] in weeks},
             "py": {by_n[r["k"]]: pt(r["v"], py_weeks.get(r["k"], 1)) for r in py if r["k"] in by_n},
             "ref_id": ref_id, "total": sum(x["total"] for x in view.values()), "n_actual": len(actual_p)}
@@ -692,7 +692,7 @@ def node_children(dimension: str, node: str) -> list[dict]:
 
 
 def revenue_fy(version_id: str, fy: int) -> dict | None:
-    """Net sales this fiscal year against the reference, on the periods both versions value — the open view values only
+    """Net revenue this fiscal year against the reference, on the periods both versions value — the open view values only
     the periods ahead of it, so a whole-year figure would not be a like-for-like reading."""
     v = version(version_id) or {}
     r = one("""select min(g.period) p_from, max(g.period) p_to, sum(g.plan_net_sales) net_sales, sum(g.reference_net_sales) ref_net_sales
@@ -702,7 +702,7 @@ def revenue_fy(version_id: str, fy: int) -> dict | None:
 
 
 def unit_status(version_id: str, fy: int) -> list[dict]:
-    """One row per planning unit: its net sales this fiscal year against the prior year invoiced, and its submission state."""
+    """One row per planning unit: its net revenue this fiscal year against the prior year invoiced, and its submission state."""
     rows = q("""select u.code, u.unit_name, s.state, s.open_below, s.acted_by, s.acted_on,
                        (select sum(d.net_sales) from plan.demand_review d join dims.dim_account a on a.account_code = d.account_code
                          where d.version_id = ? and d.fiscal_year = ? and a.planning_unit = u.code) net_value,
@@ -879,10 +879,10 @@ def open_periods(version_id: str) -> list[str]:
 
 def finance_actuals(version_id: str, periods: list[str]) -> list[dict]:
     """What happened in the version's actual periods, at Finance's grain — account × material × period: the cases
-    shipped and the net sales invoiced, as the plan's own copy of the actuals holds them (ambiguity #417 (xiv))."""
+    shipped and the net revenue invoiced, as the plan's own copy of the actuals holds them (ambiguity #417 (xiv))."""
     if not periods:
         return []
-    return q(f"""select s.account_code, m.standard_material material_code, s.period, sum(s.cases) cases, sum(s.net_sales) net_sales
+    return q(f"""select s.account_code, m.standard_material material_code, s.period, sum(s.cases) cases, sum(s.net_sales) net_sales, sum(s.gross_sales) gross_sales
                  from plan.version_shipments s join dims.dim_material m on m.material_code = s.material_code
                  where s.version_id = ? and s.period in ({','.join('?' * len(periods))}) group by all""", version_id, *periods)
 

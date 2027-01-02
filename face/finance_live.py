@@ -28,7 +28,7 @@ from chassis import CONFIG
 from chassis.warehouse import q
 from chassis.working import Copies, History
 
-from calc.finance import NEGLIGIBLE, PER_CASE_KEYS, Grid, aggregate, cost_sql, rules_from
+from calc.finance import DEMAND, NEGLIGIBLE, PER_CASE_KEYS, TAKEN, Grid, aggregate, cost_sql, divided, rules_from
 
 COPIES = Copies()
 _BASE: dict[str, tuple[tuple, Grid]] = {}
@@ -159,8 +159,7 @@ def _put_again(wc: WorkingCopy, t: Typed) -> None:
     for a, m, x, then in t.cells:
         key = (wc.version, a, m, t.period)
         if key not in wc.grid.cells:
-            src = wc.grid.source_of(a, m)
-            wc.grid.start(key, src, 0.0 if src == "fed" else None, 0.0 if src == "fed" else None)
+            wc.grid.start(key, wc.grid.source_of(a, m))
         x = wc.grid.reads(key, t.measure, x, then)
         wc.grid.put(key, t.measure, x, t.edit_id)
         written.append((key, x))
@@ -243,13 +242,14 @@ def type_year(wc: WorkingCopy, customer: str, material: str, year: int | None, p
         plan = max(plan, 0.0)
     else:                                       # a ratio: its denominator stands; the forecast's numerator makes the year's figure
         num, den = r["rollup_num"], r["rollup_den"]
+        actual = divided(actual, measure, rules)            # an actual period not held by component says nothing of a share of gross revenue
         a_num, a_den = (aggregate(actual, num, rules) or 0.0, aggregate(actual, den, rules) or 0.0) if actual else (0.0, 0.0)
         p_den = aggregate(cells, den, rules) or 0.0
         if p_den <= 0:
             return f"nothing in the year's forecast periods to carry a {r['label'].lower()}"
         plan = (value * (a_den + p_den) - a_num) / p_den
-        if plan <= 0:
-            return f"the actual periods already make the year's {r['label'].lower()} — the forecast cannot bring it to {value:,.2f} with one above zero"
+        if plan < 0 or (plan == 0 and r["shown_as"] != "share"):
+            return f"the actual periods already make the year's {r['label'].lower()} — the forecast cannot bring it to what was typed with one above zero"
     shares = dict(zip(keys, g.breakback(keys, measure, plan)))
     out, started = [], False
     for p in periods:
@@ -272,7 +272,7 @@ def type_year(wc: WorkingCopy, customer: str, material: str, year: int | None, p
 def type_figure(wc: WorkingCopy, customer: str, material: str, period: str, measure: str, value: float, join: bool = False) -> Typed | None:
     """One figure into the working copy: spread beneath its node by the rules, kept as that spread. Nothing changes —
     and nothing is recorded — when the node already reads the figure or has nothing beneath it in that period. It is one
-    step for undo, or part of the step just taken (`join`: a material started is its volume and its price)."""
+    step for undo, or part of the step just taken (`join`: a material started is its volume, its list price and what is taken off it)."""
     g, v = wc.grid, wc.version
     now = node_value(g, v, customer, material, period, measure)
     if now is not None and abs(now - value) < NEGLIGIBLE[g.rules[measure]["shown_as"]]:
@@ -346,7 +346,7 @@ def without(version: str, named: str) -> list[dict]:
     upto = {r["version_id"]: r["from_period"] for r in q("select version_id, from_period from dims.ctl_version where version_id = ? and from_period is not null", version)}
     now = {(r["version_id"], r["account_code"], r["material_code"], r["period"]): r for r in q("select * from plan.finance_plan where version_id = ?", version)}
     g = Grid(acc, mat, source_of, fy_of, rules(), upto, standard_of(version)).from_source(
-        (k[0], k[1], k[2], k[3], r["source_cases"], r["source_net_sales"]) for k, r in now.items() if r["source"] == "fed")
+        (*k, *(r[f"source_{c}"] for c in DEMAND)) for k, r in now.items() if r["source"] == "fed")
     figures = [f for f in q("""select edit_id, save_id, version_id, scope_customer, scope_material, period, measure, value, source_at_entry from plan.finance_edit
                                where version_id = ? and state = 'in_force' order by entered_on, edit_id""", version)
                if named not in (f["edit_id"], f["save_id"])]
@@ -357,7 +357,7 @@ def without(version: str, named: str) -> list[dict]:
     out = []
     for k in sorted(set(now) | set(g.cells)):
         a, b = now.get(k) or {}, g.cells.get(k) or {}
-        if any(not _same(a.get(f), b.get(f)) for f in ("cases", "price", "net_sales")):
+        if any(not _same(a.get(f), b.get(f)) for f in ("cases", "list_price", *TAKEN.values(), "net_sales")):
             out.append({"account_code": k[1], "material_code": k[2], "period": k[3], "cases_now": a.get("cases"), "cases_after": b.get("cases"),
-                        "price_now": a.get("price"), "price_after": b.get("price"), "net_sales_now": a.get("net_sales"), "net_sales_after": b.get("net_sales")})
+                        "net_sales_now": a.get("net_sales"), "net_sales_after": b.get("net_sales")})
     return out

@@ -36,6 +36,7 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('customer',         'Customer',         'channel',           4,  'customer',    NULL),
   ('customer',         'Customer',         'account',           5,  'customer',    'account'),
   ('customer',         'Customer',         'ship-to',           6,  'customer',    NULL),
+  ('customer',         'Customer',         'price list',        6.5, 'customer',   NULL),      -- where a list price is kept (ambiguity #462 (c))
   ('material',         'Material',         'category',          7,  NULL,          NULL),
   ('material',         'Material',         'brand',             8,  NULL,          NULL),
   ('material',         'Material',         'product',           9,  NULL,          NULL),
@@ -59,6 +60,9 @@ WITH b AS (SELECT t.* FROM (VALUES
   ('contract_element', 'Contract element', 'contract element',  26, NULL,          NULL),
   ('item',             'Capital item',     'capital item',      27, NULL,          NULL),
   ('reason',           'Reason',           'reason',            28, NULL,          NULL),
+  ('term',             'Term',             'term',              28.5, NULL,        NULL),      -- the kinds of instrument the terms register holds (ambiguity #462 (a))
+  ('cost_component',   'Cost component',   'cost component',    28.6, NULL,        NULL),      -- what a case's cost is made of, and the pools beneath (ambiguity #464)
+  ('cost_component',   'Cost component',   'cost pool',         28.7, NULL,        NULL),
   ('fact',             'Fact',             'fact',              29, NULL,          NULL),
   ('process',          'Planning process', 'planning process',  30, NULL,          NULL)
 ) AS t (dimension, dimension_word, level, ord, role_type, role_level)),
@@ -71,6 +75,7 @@ m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own se
   ('customer',         'channel',          'One of our channels to market — grocery, discount, foodservice and the rest; each account trades in one, and rarely changes it.'),
   ('customer',         'account',          'Who orders from us, is invoiced and holds the terms, and whom demand is planned for — not a banner over stores we never invoice.'),
   ('customer',         'ship-to',          'The customer''s receiving point — their distribution centre, a store, a port — where the product goes; not one of our stocking points.'),
+  ('customer',         'price list',       'The list of prices a customer buys on: each account is on one, and everyone on it sees the same price.'),
   ('material',         '',                 'What we make, sell and buy: every item once, a finished good and an input alike.'),
   ('material',         'category',         'The market definition at which share is read and category growth is planned, in our terms; an input has none.'),
   ('material',         'brand',            'The consumer-facing brand a finished good is sold under — one of ours, or private label; it crosses categories, and an input has none.'),
@@ -107,6 +112,11 @@ m (dimension, level, says) AS (VALUES      -- level '' is the dimension's own se
   ('item',             'capital item',     'One item of the capital plan — a project, a sustaining rate or a lease, or an asset as loaded — as it is entered.'),
   ('reason',           '',                 'Why a sale was lost.'),
   ('reason',           'reason',           'One constraint a sale was lost to — material, production and the rest, each a fact of its own.'),
+  ('term',             '',                 'What is agreed with a customer to be taken off the list price or off the invoice, by kind.'),
+  ('term',             'term',             'One kind of agreement with a customer — a standing discount, a retro rebate, a volume rebate, a warehouse allowance, a settlement discount or a co-op envelope; a promotion is never one.'),
+  ('cost_component',   '',                 'What the cost of a case is made of: material, labour, variable overhead and fixed overhead — the same four for the standard, the planned unit cost and the variance between them.'),
+  ('cost_component',   'cost component',   'One of the four parts a case''s cost is made of; they add to the cost. Not a component of a bill of materials, which is an input.'),
+  ('cost_component',   'cost pool',        'A named kind of factory cost within one cost component — ingredients, direct labour, maintenance — whose costs add to the component''s.'),
   ('fact',             '',                 'The numbers the plan holds, as the Fact library declares them.'),
   ('fact',             'fact',             'One number the plan holds, as the Fact library declares it.'),
   ('process',          '',                 'The planning processes, each keeping its plans and setting up its roles.'),

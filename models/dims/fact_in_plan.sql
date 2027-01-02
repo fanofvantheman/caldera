@@ -16,7 +16,7 @@
    `grain_way` says how (ambiguity #396 (c), (d)): *total* — every dimension left out (`totalled_over`) is one whose
    members add, and every one taken up a level is one whose members add or a balance, read at the end; *ratio* — the fact
    is a rate, and is read as the value over the quantity of the fact it values that the row names (`weighted_by`), whose
-   members add and whose own grain reaches the one asked for.
+   members add and whose own grain reaches the one asked for, and every level the rate itself is held at.
    `owner_type`: the role type that owns the fact in the plan's process (dims.fact_owner) — one owner in every plan a
    process keeps; `falls_to`: the type that prepares the process's set-up entry, which answers for a fact the plan
    neither holds nor rests on.
@@ -90,7 +90,11 @@ rate AS (
          AND (SELECT BOOL_AND(w.combine IS NOT DISTINCT FROM 'add') FROM own_grain w WHERE w.fact = b.weighted_by)
          AND NOT EXISTS (SELECT 1 FROM second s WHERE s.fact = b.fact AND s.plan = b.plan AND NOT EXISTS (
                SELECT 1 FROM own_grain w JOIN reach r ON r.dimension = w.dimension AND r.level = w.level
-               WHERE w.fact = b.weighted_by AND r.to_dimension = s.dimension AND r.to_level = s.level)) AS reads
+               WHERE w.fact = b.weighted_by AND r.to_dimension = s.dimension AND r.to_level = s.level))
+         -- and every level the rate is held at, or the quantity finds no rate (ambiguity #462 (o))
+         AND NOT EXISTS (SELECT 1 FROM own_grain o WHERE o.fact = b.fact AND NOT EXISTS (
+               SELECT 1 FROM own_grain w JOIN reach r ON r.dimension = w.dimension AND r.level = w.level
+               WHERE w.fact = b.weighted_by AND r.to_dimension = o.dimension AND r.to_level = o.level)) AS reads
   FROM base b WHERE b.weighted_by IS NOT NULL
 ),
 -- the owner's levels that reach nothing asked for: totalled over, which only members that add allow
@@ -149,8 +153,8 @@ cells AS (
          b.adjusted, b.taken_from, b.basis_fact, b.weighted_by, wn.fact_name AS weighted_by_name, rs.rested_by, rs.rested_by_code,
          ag.finest_grain, ag.grain_within, ag.grain_against, ag.beyond,
          COALESCE(sd.grain, f.grain, ag.finest_grain) AS grain, sd.grain IS NOT NULL AS grain_declared, sd.grain IS NOT NULL AND sd.grain IS DISTINCT FROM f.grain AS grain_differs,
-         COALESCE(t.reached AND ((COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE)) OR COALESCE(ra.reads, FALSE)), TRUE) AS grain_totals,
-         CASE WHEN sd.grain IS NULL OR NOT t.reached THEN NULL WHEN COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE) THEN 'total' WHEN ra.reads THEN 'ratio' END AS grain_way,
+         COALESCE((t.reached AND COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE)) OR COALESCE(ra.reads, FALSE), TRUE) AS grain_totals,
+         CASE WHEN sd.grain IS NULL THEN NULL WHEN t.reached AND COALESCE(lo.adds, TRUE) AND COALESCE(ru.rolls, TRUE) THEN 'total' WHEN ra.reads THEN 'ratio' END AS grain_way,
          lo.totalled_over,
          o.type_code AS owner_type, o.type_name AS owner_name, w.type_code AS falls_to, w.type_name AS falls_to_name,
          b.fact IN (SELECT other_fact FROM rel WHERE relation = 'part_of') AS whole,

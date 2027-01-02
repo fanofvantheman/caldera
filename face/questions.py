@@ -350,7 +350,7 @@ def gaps_left(r: dict, cols: list[dict], worked: dict) -> list[dict]:
 
 def lost_by_priority(r: dict, cols: list[dict], worked: dict) -> list[dict]:
     """The sales the gaps asked from lose, by the business's priority for their cell (#456 (e1)): a row a priority for the plan
-    asked on and for each option — cases, net sales and profit lost, each reading beside the others and never added. `worked`:
+    asked on and for each option — cases, net revenue and profit lost, each reading beside the others and never added. `worked`:
     each plan's `levers.worked` as planned, by plan id; a plan whose gaps are not worked is left out."""
     from . import gaps as GA
     keys = {(g["material"], g["plant"]) for g in r.get("gaps") or [] if g.get("kind") == "short"}

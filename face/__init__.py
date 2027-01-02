@@ -135,14 +135,14 @@ PROCESSES = [
                 Tab("forecast", "Statistical forecast", "plan.forecast", verbs=["layer.1.enter", "read.drill"]),
                 Tab("accuracy", "Forecast accuracy", "plan.accuracy", verbs=READ)]),
             Section("promotions", "Promotions", "plan.events", tabs=[
-                Tab("events", "Events", "plan.events", verbs=["register.promo_calendar.maintain", "layer.6.enter", "read.drill"]),
-                Tab("calendar", "Calendar", "plan.calendar", verbs=["register.promo_calendar.maintain", "layer.6.enter", "read.drill", "read.plan"], uses=("customer",)),
+                Tab("events", "Events", "plan.events", verbs=facts("promotions") + ["register.promo_calendar.maintain", "layer.6.enter", "read.drill"]),
+                Tab("calendar", "Calendar", "plan.calendar", verbs=facts("promotions") + ["register.promo_calendar.maintain", "layer.6.enter", "read.drill", "read.plan"], uses=("customer",)),
                 Tab("mapping", "Mapping review", "plan.mapping", verbs=["mapping.accept", "mapping.alter"]),
                 Tab("structure", "Their structure to ours", "plan.mapping_structure", verbs=["mapping.accept", "mapping.alter", "register.promo_calendar.maintain", "read.drill"])]),
             # the rate registers: every planner reads them; only Finance (the holders of the maintain verbs) amends them
             Section("prices", "Prices and terms", "plan.terms", uses=("customer",), tabs=[
-                Tab("terms", "Terms", "plan.terms", verbs=["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
-                Tab("pricelists", "Price lists", "plan.price_lists", verbs=["register.price_list.maintain", "read.drill", "read.plan"])]),
+                Tab("terms", "Terms", "plan.terms", verbs=facts("terms") + ["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
+                Tab("pricelists", "Price lists", "plan.price_lists", verbs=facts("sales_prices") + ["register.price_list.maintain", "read.drill", "read.plan"])]),
             Section("money", "Revenue bridge", "plan.money", verbs=["read.drill", "read.proof", "register.terms.maintain"], uses=("version",)),
         ]),
         Area("supply", "Supply", [
@@ -206,14 +206,16 @@ PROCESSES = [
             # one tab per measure of the register, each a view of the same working copy, then the versions laid over one another
             Section("revenue", "Revenue", "plan.revenue", uses=CONTEXT_ALL, tabs=[
                 Tab("fin_volume", "Volume", "plan.revenue", {"measure": "volume"}, verbs=FIN_READ),
-                Tab("fin_price", "Price", "plan.revenue", {"measure": "price"}, verbs=FIN_READ),
-                Tab("fin_revenue", "Revenue", "plan.revenue", {"measure": "revenue"}, verbs=FIN_READ),
+                Tab("fin_list_price", "List price", "plan.revenue", {"measure": "list_price"}, verbs=FIN_READ),
+                Tab("fin_promo_rate", "Promotions", "plan.revenue", {"measure": "promo_rate"}, verbs=FIN_READ),
+                Tab("fin_terms_rate", "Terms", "plan.revenue", {"measure": "terms_rate"}, verbs=FIN_READ),
+                Tab("fin_revenue", "Net revenue", "plan.revenue", {"measure": "revenue"}, verbs=FIN_READ),
                 Tab("fin_versions", "Plans", "plan.revenue_versions", verbs=FIN_READ)]),
             # the same page as Demand's, listed here too: the menu stays in Financial planning (via), and whoever holds the
             # maintain right amends it from either process — nothing says where it lives
             Section("rev_prices", "Prices and terms", "plan.terms", {"via": "finplan"}, uses=("customer",), tabs=[
-                Tab("fin_terms", "Terms", "plan.terms", {"via": "finplan"}, verbs=["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
-                Tab("fin_pricelists", "Price lists", "plan.price_lists", {"via": "finplan"}, verbs=["register.price_list.maintain", "read.drill", "read.plan"])]),
+                Tab("fin_terms", "Terms", "plan.terms", {"via": "finplan"}, verbs=facts("terms") + ["register.terms.maintain", "register.price_list.maintain", "read.drill", "read.plan"]),
+                Tab("fin_pricelists", "Price lists", "plan.price_lists", {"via": "finplan"}, verbs=facts("sales_prices") + ["register.price_list.maintain", "read.drill", "read.plan"])]),
             # steps of the chain whose registers live under Demand, where the planners read them: shown here as links, not moved
             Section("rev_promotions", "Promotions · in Demand", "plan.events", verbs=["register.promo_calendar.maintain", "layer.6.enter", "read.drill"]),
         ]),
@@ -494,8 +496,8 @@ MAP_NODES = [
     Node("capital", "plan", "Capital plan", "projects, sustaining, leases; depreciation", "plan.capex"),
     Node("accuracy", "read", "Forecast accuracy", "the plan judged as a forecast", "plan.accuracy"),
     Node("gap", "read", "Gap to reference", "what the cycle exists to close", "plan.gap"),
-    Node("revenue", "read", "Plans in net sales", "the Plans over one another", "plan.revenue_versions"),
-    Node("finance", "read", "Revenue", "volume × price, fed or built", "plan.revenue"),
+    Node("revenue", "read", "Plans in net revenue", "the Plans over one another", "plan.revenue_versions"),
+    Node("finance", "read", "Revenue", "volume at list, less promotions and terms, fed or built", "plan.revenue"),
     Node("strategic", "read", "Five-year plan", "category × channel × year; the few capacities", "plan.strategic"),
     Node("statements", "read", "Statements", "the P&L read across the chain; the balance sheet", "plan.rung", {"slug": "pnl"}, built=False),
 ]

@@ -20,7 +20,7 @@ def _one(kinds: list[dict]) -> dict:
 
 PAGE = """<h1>Five-year plan<small>{{ sp.plan_name }} · {{ sp.plan_id }} · the latest view {{ sp.latest_view }} rolled up where it reaches, grown by category beyond; the few capacities that would force a decision, by year</small></h1>
 <p class="hint">Year one is the business plan's year, read here as the latest view reads it — its closed periods as shipped. A year counts as inside when its closed periods and the latest view's periods make all of it — {{ inside|join(', ') }}; {{ beyond|join(' and ') }} {{ 'is' if beyond|length == 1 else 'are' }} grown from FY{{ last_inside }} by the rates below, with the channel mix and the net price per case held. Nothing here is re-entered: change the latest view and this page follows on the next run.</p>
-<h2>Volume and net revenue<span class="count">category × channel × year · cases and net sales</span></h2>
+<h2>Volume and net revenue<span class="count">category × channel × year · cases and net revenue</span></h2>
 <div class="finwrap"><table class="sp"><thead><tr><th>{{ dim('material', 'category') }}</th><th>Channel</th>{% for y in years %}<th class="n {{ 'beyond' if y.beyond }}">FY{{ y.fy }}<div class="small muted">{{ y.says }}</div></th>{% endfor %}</tr></thead><tbody>
 {% for c in cats %}{% for r in c.rows %}<tr class="{{ 'first' if loop.first }}">{% if loop.first %}<td rowspan="{{ c.rows|length + 1 }}" class="node"><b>{{ c.name }}</b></td>{% endif %}<td class="small">{{ r.channel }}</td>
 {% for y in years %}{% set x = r.by.get(y.fy) %}<td class="n {{ 'beyond' if y.beyond }}">{% if x %}{{ x.cases|n }}<span class="src">{{ x.net_sales|aud }}</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}

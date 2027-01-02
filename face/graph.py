@@ -109,7 +109,8 @@ INCLUDES = {
     "balance": ("purchases_under_contract", "purchases_open_market", "material_transfers", "transfer_freight", "supply_allocation",
                 "lost_sales_material", "excess_material_write_off", "stock_above_cover"),
     "material_assumptions": ("purchase_prices", "supply_contracts", "expected_supply", "material_write_offs", "freight_rates"),
-    "g_pricing": ("sales_prices",),
+    "g_pricing": ("sales_prices", "terms"),
+    "g_promo": ("promotions",),
 }
 # what may be done from a node: asked for by a right-click on it, then guided step by step. `fence` and `uplift` are
 # the values the guide opens on — the time fence is an assumption not yet declared anywhere, so a stand-in.
@@ -2713,8 +2714,8 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                 members.append({"key": code, "label": label, **_pooled(parts), "plants": [{"label": pl, "production": {"phys": d["series"]["production"]["phys"], "fin": None},
                                             "balance": {"phys": d["series"]["balance"]["phys"], "fin": d["series"]["balance"]["fin"]}, "moves": d["moves"], "parents": d["parents"]} for pl, d in parts]})
             cpi = {r["period"]: float(r["value"] or 0) for r in q("select period, value from plan.assumption_in_force where version_id = ? and assumption_code = 'CPI'", version)}
-            # what each plant is planned to make, product by product, in cases and at the plan's net sales a case: what a material
-            # running out puts at risk. Net sales a case is the finance plan's, by period; the product's average where a period has none.
+            # what each plant is planned to make, product by product, in cases and at the plan's net revenue a case: what a material
+            # running out puts at risk. Net revenue a case is the finance plan's, by period; the product's average where a period has none.
             products = {}
             if members:
                 pers = members[0]["periods"]
@@ -2799,7 +2800,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                         live[key] = {"dim": "planning unit", "members": units, "sub": "cases a period, on average", "tip": tip, "says": says,
                                      "by": {u: {"s": [round(x) for x in e], "fig": sh(sum(e) / len(pers)), "line": f"{sh(sum(e))} over the plan"}
                                             for u in [""] + units for e in [lay[no].get(u, [0.0] * len(pers))]}}
-                # the same objects under the financial basis: net sales, from the plan's own valuation of every demand line
+                # the same objects under the financial basis: net revenue, from the plan's own valuation of every demand line
                 fin = {}
                 for r in q("""select f.layer_no, coalesce(a.planning_unit_name, 'Other') u, f.period, sum(f.net_sales) c from plan.demand_financialised f
                               left join dims.dim_account a using (account_code) where f.version_id = ? group by 1, 2, 3""", version):
@@ -2809,7 +2810,7 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
                                 fin.setdefault(k, {}).setdefault(u, [0.0] * len(pers))[pers.index(r["period"])] += float(r["c"] or 0)
                 for key, no in (("baseline", 1), ("promos", 6), ("demand", 0)):
                     if key in live and no in fin:
-                        live[key]["fin"] = {"sub": "net sales a period, on average",
+                        live[key]["fin"] = {"sub": "net revenue a period, on average",
                                             "by": {u: {"s": [round(x) for x in e], "fig": "$" + sh(sum(e) / len(pers)), "line": f"${sh(sum(e))} over the plan"}
                                                    for u in [""] + live[key]["members"] for e in [fin[no].get(u, [0.0] * len(pers))]}}
             def lst(says, intro, rows):
@@ -2831,16 +2832,16 @@ def register(bp, page, who_fn, ctx_fn, busy, session, roles) -> None:
             bname = {"on_invoice": "Discounts on the invoice", "volume_terms": "Rebates", "service": "Warehouse allowance", "promotion": "Promotional funding", "payment": "Settlement discount", "compliance": "Returns and claims"}
             pallets["pricing"] = lst(f"{money(gross)} at list · {money(net)} net" if gross else "not in this plan",
                 "What the plan's demand is worth: every case at the list price in force for its customer, less what the terms and the promotions give away. Calculated from the demand plan, the price lists and the terms — nothing here is typed.",
-                [["Gross sales at list", money(gross), ""]] + [[bname.get(b, b), "−" + money(a), f"{a / gross:.1%} of gross"] for b, a in sorted(bands.items(), key=lambda x: -x[1]) if gross]
-                + [["Net sales", money(net), f"{net / gross:.1%} of gross" if gross else ""]])
+                [["Gross revenue at list", money(gross), ""]] + [[bname.get(b, b), "−" + money(a), f"{a / gross:.1%} of gross"] for b, a in sorted(bands.items(), key=lambda x: -x[1]) if gross]
+                + [["Net revenue", money(net), f"{net / gross:.1%} of gross" if gross else ""]])
             pl = q("select price_list, count(distinct material_code) n, avg(price_per_case) p from history.price_list where valid_to is null group by 1 order by 1")
             pallets["prices"] = lst(f"{len(pl)} price lists" if pl else "none loaded",
-                "The list price of a case of each product, by price list — each customer buys on one. It is what turns cases into gross sales.",
+                "The list price of a case of each product, by price list — each customer buys on one. It is what turns cases into gross revenue.",
                 [[r["price_list"].replace("PL_", "").capitalize(), f"{r['n']} products", f"${float(r['p']):.2f} a case, on average"] for r in pl])
             tm = q("select instrument_kind, driver_basis, count(*) n, count(distinct account_code) a, min(rate) lo, max(rate) hi from plan.terms group by 1, 2 order by 1")
             rate = lambda r, x: f"{float(x):.1%}" if r["driver_basis"].startswith("pct") else money(float(x)) + (" a case" if r["driver_basis"] == "per_case" else "")
             pallets["terms"] = lst(f"{sum(r['n'] for r in tm)} terms · {len({r['account_code'] for r in q('select distinct account_code from plan.terms')})} customers" if tm else "none loaded",
-                "What each customer is given off the list price by agreement: discounts on the invoice, rebates paid afterwards, allowances and the yearly promotional fund. It is what turns gross sales into net.",
+                "What each customer is given off the list price by agreement: discounts on the invoice, rebates paid afterwards, allowances and the yearly promotional fund. It is what turns gross revenue into net revenue.",
                 [[r["instrument_kind"].replace("_", " ").capitalize(), f"{r['a']} customer{'' if r['a'] == 1 else 's'}", rate(r, r["lo"]) if r["lo"] == r["hi"] else f"{rate(r, r['lo'])} to {rate(r, r['hi'])}"] for r in tm])
             sv = q("""select case when direct then '~' else node_code end node_code, count(*) n, min(transit_days) a, max(transit_days) b,
                              max(case when direct then mode end) "mode" from dims.ref_serving_node group by 1 order by 1""")

@@ -14,8 +14,7 @@ makes of it after.
 
 The rules the calculation obeys from the register: how a figure reads at a total (`rollup`: the sum of every figure
 beneath; the sum of one line's months; or the line's own figure, not added across lines) and which figures are typed
-(a `verb`). The formulas are written below, in `compute`, and `tests/measure_register.py` checks them against the
-register's words.
+(a `verb`). The formulas are written below, in `compute`; the register says each in words.
 
 A month is in one of three states (DEC-20261115-05): *calculated* (driver × rate), *adjusted* (driver × rate + an
 adjustment, an amount — it goes on following the driver), *locked* (the amount as it stood when locked — the driver no

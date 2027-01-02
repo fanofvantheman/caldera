@@ -5,7 +5,7 @@
 MODEL (name dims.ref_stage, kind FULL, grain stage);
 SELECT * FROM (VALUES
   (1, 'demand',     'Demand',             'the demand plan',                                      'demand.plan.submit'),
-  (2, 'valuation',  'Demand valuation',   'net sales — the demand plan''s cases valued',          'register.terms.maintain'),
+  (2, 'valuation',  'Demand valuation',   'net revenue — the demand plan''s cases valued',          'register.terms.maintain'),
   (3, 'inventory',  'Inventory',          'the requirement on each plant, by material and period', 'register.service_level.maintain'),
   (4, 'production', 'Production',         'cases to make',                                        'delta.supply.enter'),
   (5, 'materials',  'Materials',          'material purchases, with the stock and average cost they make', 'register.supply_plan.maintain'),

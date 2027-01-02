@@ -10,7 +10,7 @@ out. The plants stay one supply network; the entity is a dimension of the cost s
 The plan's cost centres are the organisation's (`structures.COST_CENTRES`); the mapping carries each ledger cost centre
 up to one of them, effective-dated. One of Riverbend's is left unmapped, so the queue has something true to show.
 
-Actuals come from a declared driver and rate per ledger line — the plant's cases made, cases shipped, net sales, a flat
+Actuals come from a declared driver and rate per ledger line — the plant's cases made, cases shipped, net revenue, a flat
 amount, or last year's amount carried forward — read off the shipments already generated, with noise from a random
 stream of their own: nothing already generated moves. Labour accounts are a declared headcount × average cost per
 ledger centre, with a casual pool in the campaign periods. Everything is invented; no figure is any real company's.
@@ -86,7 +86,7 @@ DRIVERS = [
     ("cases_made_ech", "Cases made at Echuca", "cases",     "the demand plan's cases of the materials whose primary route is at Echuca"),
     ("cases_made_lox", "Cases made at Loxton", "cases",     "the demand plan's cases of the materials whose primary route is at Loxton"),
     ("cases_shipped",  "Cases shipped",        "cases",     "the demand plan's cases"),
-    ("net_sales",      "Net sales",            "$",         "the demand plan valued through the gross-to-net"),
+    ("net_sales",      "Net revenue",            "$",         "the demand plan valued through the gross-to-net"),
     ("none",           "None — a flat amount", "period",    "one per period: the rate is the amount"),
     ("last_year",      "Last year",            "$",         "the same period's actual a year earlier; the rate is the index on it"),
 ]
@@ -133,7 +133,7 @@ def plant_of(routes: list[dict]) -> dict[str, str]:
 def driver_actuals(shipments: list[dict], routes: list[dict]) -> dict[tuple[str, str], float]:
     """(driver, period) → the quantity the actuals were made from: cases made at each plant (cases shipped of the
     materials whose primary route is there — Caldera has no production history; shipments stand in), cases shipped,
-    net sales."""
+    net revenue."""
     plant = plant_of(routes)
     out: dict[tuple[str, str], float] = defaultdict(float)
     for s in shipments:

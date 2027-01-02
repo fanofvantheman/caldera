@@ -32,10 +32,20 @@ FROM (VALUES
   -- from IBP for budget. It's really the same relationship for forecast."); revenue is worked in each
   ('demand_forecast',          'forecast', 'taken',  TRUE,  'ibp',    NULL, NULL),
   ('demand_forecast',          'budget',   'taken',  TRUE,  'ibp',    NULL, NULL),
-  ('sales_prices',             'forecast', 'taken',  TRUE,  'ibp',    NULL, NULL),
-  ('sales_prices',             'budget',   'taken',  TRUE,  'ibp',    NULL, NULL),
+  ('sales_prices',             'forecast', 'taken',  TRUE,  'ibp',    NULL, 'demand_forecast'),
+  ('sales_prices',             'budget',   'taken',  TRUE,  'ibp',    NULL, 'demand_forecast'),
+  -- no net price in any plan (CH, 2027-01-01; ambiguity #462 (e)): what promotions and terms take are taken beside the list price, each
+  -- adjusted there as a figure of its own
+  ('terms',                    'forecast', 'taken',  TRUE,  'ibp',    NULL, NULL),
+  ('terms',                    'budget',   'taken',  TRUE,  'ibp',    NULL, NULL),
+  ('promotions',               'forecast', 'taken',  TRUE,  'ibp',    NULL, NULL),
+  ('promotions',               'budget',   'taken',  TRUE,  'ibp',    NULL, NULL),
   ('revenue',                  'ibp',      'worked', NULL,  NULL,     NULL, NULL),
   ('gross_revenue',            'ibp',      'worked', NULL,  NULL,     NULL, NULL),
+  ('revenue',                  'forecast', 'worked', NULL,  NULL,     NULL, NULL),
+  ('revenue',                  'budget',   'worked', NULL,  NULL,     NULL, NULL),
+  ('gross_revenue',            'forecast', 'worked', NULL,  NULL,     NULL, NULL),
+  ('gross_revenue',            'budget',   'worked', NULL,  NULL,     NULL, NULL),
   -- finance takes the purchases exactly as given, the sources summed (DEC-20261116-04 point 5)
   ('purchases_under_contract', 'forecast', 'taken',  FALSE, 'ibp',    NULL, NULL),
   ('purchases_under_contract', 'budget',   'taken',  FALSE, 'ibp',    NULL, NULL),

@@ -295,7 +295,7 @@ def finance_sources() -> list[dict]:
 
 def finance_edits(shipments: list[dict], materials: list[Material], plan_fy: int, latest_closed: str) -> list[dict]:
     """Finance's figures on the latest view. Built: Export, and the three Bradfield cans, for the year's open periods at the
-    grain — last year's same period, cases +4% and net sales per case +3%. Fed: one figure typed at Merritt × pear cups ×
+    grain — last year's same period, cases +4% and the list price +3% with promotions and terms at last year's share of it. Fed: one figure typed at Merritt × pear cups ×
     P08 on 2 Nov, when the demand plan had nothing there; the listing entry of 3 Nov has since moved the source, so the
     figure is marked. A built figure is kept at the standard material: a variant's history (a bonus pack, a private
     label) is folded into the material it rolls to, since a figure there spans its variants. Each figure is typed at the
@@ -303,12 +303,14 @@ def finance_edits(shipments: list[dict], materials: list[Material], plan_fy: int
     standard = {m.material_code: (m.parent_material or m.material_code) for m in materials}
     v, by = lv_id(latest_closed), "finance.manager@caldera"
     last = int(latest_closed[-2:])
-    ly: dict[tuple[str, str, int], list[float]] = defaultdict(lambda: [0.0, 0.0])
+    ly: dict[tuple[str, str, int], list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
     built = {(BUILT_ACCOUNT, None)} | {(a, m) for a, ms in BUILT_MATERIALS.items() for m in ms}
     for r in shipments:
         if int(r["period"][:4]) == plan_fy - 1 and ((r["account_code"], None) in built or (r["account_code"], r["material_code"]) in built):
             c = ly[(r["account_code"], standard.get(r["material_code"], r["material_code"]), int(r["period"][-2:]))]
-            c[0] += r["cases"]; c[1] += r["net_sales"]
+            c[0] += r["cases"]; c[1] += r["net_sales"]; c[2] += r["gross_sales"]
+            if r["is_promo_week"] == "Y":                # what promotions took: the price reduction of a fifth of the list (history.value_shipments)
+                c[3] += r["gross_sales"] * 0.20
     rows: list[dict] = []
     def add(save: str, acct: str, mat: str, period: str, measure: str, value: float, src, reason: str, on: str, note: str = "") -> None:
         eid = f"FE-{len(rows) // 2 + 1:05d}"
@@ -318,12 +320,19 @@ def finance_edits(shipments: list[dict], materials: list[Material], plan_fy: int
         rows.extend([row, {**row, "edit_id": f"{eid}-C0001", "action": "cell", "note": "", "typed": eid}])
     add("FS-0001", "MER", "CUP_PEAR-CUP_4x120", f"{plan_fy}P08", "volume", 800.0, 0.0, "CUSTOMER", "2026-11-02T16:10:00",
         "Merritt will range pear cups from P08 at about 800 cases; the account team's listing is not in yet")
-    for (acct, mat, p), (cases, ns) in sorted(ly.items()):
+    for (acct, mat, p), (cases, ns, gs, promo) in sorted(ly.items()):
         if p <= last or cases <= 0:
             continue
         save = "FS-0002" if acct == BUILT_ACCOUNT else "FS-0003"
         on = "2026-11-04T09:30:00" if acct == BUILT_ACCOUNT else "2026-11-04T11:00:00"
         note = "Export built from last year's shipments, +4% cases, +3% price" if acct == BUILT_ACCOUNT else "Tender volume at last year's run-rate +4%, price +3%"
         add(save, acct, mat, f"{plan_fy}P{p:02d}", "volume", float(round(cases * 1.04 / 10) * 10), None, "BUILD", on, note)
-        add(save, acct, mat, f"{plan_fy}P{p:02d}", "price", round(ns / cases * 1.03, 2), None, "BUILD", on, note)
+        # the list price and what promotions and terms take of it, in place of a net price (ambiguity #462 (n)): last year's, the
+        # terms what is left once the promotions are out, returns within them — so net revenue is last year's a case, +3%
+        per, listed = f"{plan_fy}P{p:02d}", round(gs / cases * 1.03, 2)
+        taken = round(1 - round(ns / cases * 1.03, 2) / listed, 10)        # all that stands between the list price and the net
+        share = max(min(round(promo / gs, 6), taken), 0.0)
+        add(save, acct, mat, per, "list_price", listed, None, "BUILD", on, note)
+        add(save, acct, mat, per, "promo_rate", share, None, "BUILD", on, note)
+        add(save, acct, mat, per, "terms_rate", round(max(taken - share, 0.0), 10), None, "BUILD", on, note)
     return rows

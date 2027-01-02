@@ -128,8 +128,8 @@ SELECT resolution_id, resolution, target_code FROM @this_model WHERE NOT target_
 
 AUDIT (name finance_figure_holds);
 /* blocking: every figure Finance typed that is in force reads, at its node, what it stands at — a volume what was typed plus
-   what the demand plan has moved since, a price what was typed, as revenue ÷ volume — or names the later figure that has
-   since reached its cells */
+   what the demand plan has moved since, a list price or a share what was typed — or names the later figure that has since
+   reached its cells, or that the mix beneath its node has moved with the demand plan */
 SELECT edit_id, measure, value, now_at_node FROM @this_model WHERE standing = 'drifted';
 
 AUDIT (name finance_volume_is_original_plus_adjustment);
@@ -149,10 +149,13 @@ WHERE p.source = 'fed'
                           ELSE COALESCE(p.source_cases, 0) + l.value - l.source_at_entry END) > 0.01
        OR ABS(COALESCE(p.cases_adjustment, 0) - (p.cases - COALESCE(p.source_cases, 0))) > 0.01);
 
-AUDIT (name finance_revenue_is_volume_times_price);
-/* blocking: in Finance's plan revenue is always volume × price at the grain */
-SELECT version_id, account_code, material_code, period, cases, price, net_sales FROM plan.finance_plan
-WHERE price IS NOT NULL AND ABS(net_sales - cases * price) > 0.01;
+AUDIT (name finance_revenue_is_its_components);
+/* blocking: in Finance's plan gross revenue is volume × the list price at the grain, and net revenue is gross revenue less what
+   promotions, terms, and returns and claims take — no net price anywhere (ambiguity #462 (e)). A plan closed before its
+   components were listed apart holds none, and is not asked */
+SELECT version_id, account_code, material_code, period, cases, list_price, gross_sales, net_sales FROM plan.finance_plan
+WHERE (list_price IS NOT NULL AND ABS(gross_sales - cases * list_price) > 0.01)
+   OR (gross_sales IS NOT NULL AND ABS(net_sales - (gross_sales - promotions - terms - returns_claims)) > 0.01);
 
 AUDIT (name cost_centre_map_one_target);
 /* blocking: a ledger cost centre maps to one planning cost centre at a time (many to one, never one to many), and a

@@ -138,8 +138,13 @@ WITH r AS (SELECT * FROM (VALUES
   ('stock_above_cover',           'uses',            'worked_from',          'material_transfers'),
   ('stock_above_cover',           'uses',            'worked_from',          'supply_allocation'),
   -- revenue is the volume at the price (DEC-20261218-01; ambiguity #395 (g))
-  ('revenue',                     'uses',            'worked_from',          'demand_forecast'),
-  ('revenue',                     'uses',            'worked_from',          'sales_prices'),
+  ('revenue',                     'uses',            'worked_from',          'gross_revenue'),
+  ('revenue',                     'uses',            'worked_from',          'terms'),
+  ('revenue',                     'uses',            'worked_from',          'promotions'),
+  -- a promotion's cases are on top of the baseline and in the volume; its owner reads the baseline and the terms (ambiguity #463 (e))
+  ('demand_forecast',             'uses',            'worked_from',          'promotions'),
+  ('promotions',                  'uses',            'decided_in_light_of',  'baseline_volume'),
+  ('promotions',                  'uses',            'decided_in_light_of',  'terms'),
   ('gross_revenue',               'uses',            'worked_from',          'demand_forecast'),
   -- a page's commentary is decided in light of each fact of its page (ambiguity #409 (d)): a number pushed after it marks it to look again
   ('demand_summary_commentary',   'uses',            'decided_in_light_of',  'baseline_volume'),

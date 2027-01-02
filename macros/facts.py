@@ -15,6 +15,7 @@ def facts_tied(evaluator):
                                                      "WHERE database_name = current_database() AND schema_name IN ('dims', 'plan')")}
     tables = {x for x, _ in have}
     figs = fetch("SELECT fact, reading, held_in, column_name, keyed_by FROM dims.ref_fact_figure")
+    in_plan = {(f, t) for f, t in fetch("SELECT fact, held_in FROM dims.ref_fact_figure WHERE worked_in_plan")}      # its money, worked in each plan from the one record (#462 (h))
     bad = [f"{f} ({r}): {t} is not a table of the build" if t not in tables else f"{f} ({r}): {t} has no column {c}"
            for f, r, t, c, k in figs if (t, c) not in have]
     bad += [f"{f} ({r}): {t} has no column {k} to say whose a row is" for f, r, t, c, k in figs if k and t in tables and (t, k) not in have]
@@ -32,8 +33,9 @@ def facts_tied(evaluator):
     planned = {t for t, c in have if c == "version_id"}
     for f, no_plan in fetch("SELECT fact, no_plan FROM dims.ref_fact WHERE no_plan IS NOT NULL"):
         ts = held.get(f, set()) & tables
-        if no_plan and ts & planned:
-            bad.append(f"{f} is held by no plan, but {', '.join(sorted(ts & planned))} holds it by plan")
+        by_plan = {t for t in ts & planned if (f, t) not in in_plan}
+        if no_plan and by_plan:
+            bad.append(f"{f} is held by no plan, but {', '.join(sorted(by_plan))} holds it by plan")
         elif not no_plan and ts and not ts & planned:
             bad.append(f"{f} is held in each plan, but {', '.join(sorted(ts))} holds it by none — it is one register across every plan")
     if bad:

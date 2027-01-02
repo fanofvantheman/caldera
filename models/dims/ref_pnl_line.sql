@@ -6,9 +6,9 @@
    Since ambiguity #420 (α) the six are the sections the statement lines are laid out in (dims.ref_statement_line, the method's
    line items, each under one): the keys are untouched, and a fact still names one of them. The method declares no balance
    sheet, so that section has no statement line — the story's thinness there is not design. */
-MODEL (name dims.ref_pnl_line, kind FULL, grain (pnl_line));
+MODEL (name dims.ref_pnl_line, kind FULL, grain (pnl_line), audits (revenue_says_which(named := line_name)));
 SELECT * FROM (VALUES
-  ('revenue',            'Revenue',            1),
+  ('revenue',            'Gross revenue',      1),
   ('net_revenue',        'Net revenue',        2),
   ('cost_of_goods',      'Cost of goods',      3),
   ('variance',           'Variances',          4),

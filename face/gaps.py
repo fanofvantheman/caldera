@@ -98,7 +98,7 @@ def counted(defs: dict, amounts: dict, parts: list[tuple[tuple, float]]) -> tupl
 
 
 def parts_of(d: dict, amounts: dict) -> list[tuple[tuple, float]]:
-    """The parts of a gap row's amount, each with its lines' key: a sale lost's net sales and cost apart; one written before
+    """The parts of a gap row's amount, each with its lines' key: a sale lost's net revenue and cost apart; one written before
     the two were held apart (a closed plan's), as one figure over both."""
     ak = d.get("amount_kind") or {"short": "sale_lost", "excess": "write_off", "past_life": "write_off", "above_cover": "above_cover"}.get(d.get("kind") or "")
     if ak == "sale_lost":
@@ -361,14 +361,14 @@ def _planned(world: dict, mat: str, pl: str, rs: list[dict], bills_in_use: list[
     return out
 
 
-PRIORITY_READ = {"share": "share — read in cases and net sales", "margin": "margin — read in profit", None: "not said — read in profit"}
+PRIORITY_READ = {"share": "share — read in cases and net revenue", "margin": "margin — read in profit", None: "not said — read in profit"}
 
 
 def lost_by_priority(gz: dict | None, keys) -> list[dict]:
     """The sales a shortage loses, by the business's priority for their cell (ambiguity #456 (e1)): for the gaps of `keys` —
     (material, plant) — the lines lost, each in the cell of its account's channel and sub-channel and its product's category,
-    summed by priority: cases, net sales and the profit steered by, each lost. Where share is the priority the reading is cases
-    and net sales, where margin is it is profit, where none is said it is profit and says so; the three stand side by side and
+    summed by priority: cases, net revenue and the profit steered by, each lost. Where share is the priority the reading is cases
+    and net revenue, where margin is it is profit, where none is said it is profit and says so; the three stand side by side and
     are never added. Nothing new is worked: the lines are the gap's own figures (plan.gap, or as the page works them)."""
     from calc.gaps import priority_of
     if not gz:

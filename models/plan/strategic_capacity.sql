@@ -6,7 +6,7 @@
                   a year past the register holds its last year. Load: inside the latest view, cases ÷ the primary route's
                   rate, material by material (closed periods as shipped — no production history, so shipments stand in);
                   beyond, the category's cases × its hours per case at the plant in the last inside year — a factor, not a route.
-     working capital  receivables at the accounts' payment terms — net sales × days ÷ 365 — as load only: no limit is
+     working capital  receivables at the accounts' payment terms — net revenue × days ÷ 365 — as load only: no limit is
                   declared, and inventory and payables are not planned, so there is no availability to read it against.
    Storage, material and logistics have no data behind a capacity and are declared, not computed (plan.ref_strategic_capacity). */
 MODEL (name plan.strategic_capacity, kind FULL, grain (plan_id, kind, node, fiscal_year));
@@ -54,7 +54,7 @@ load AS (
   FROM cat_cases cc JOIN per_case pc ON pc.category_code = cc.category_code
   WHERE cc.fiscal_year > (SELECT fy FROM last_inside) GROUP BY 1, 2
 ),
-terms AS (                            -- receivables at terms: net sales × days ÷ 365, account by account inside; the ratio held beyond
+terms AS (                            -- receivables at terms: net revenue × days ÷ 365, account by account inside; the ratio held beyond
   SELECT x.fiscal_year, SUM(x.net_sales * a.payment_terms_days / 365.0) AS receivables, SUM(x.net_sales) AS net_sales
   FROM (SELECT s.account_code, s.fiscal_year, s.net_sales FROM history.shipments s JOIN dims.dim_period p ON p.period = s.period AND p.period_state = 'CLOSED'
         WHERE s.fiscal_year IN (SELECT fiscal_year FROM inside_years)
@@ -70,5 +70,5 @@ UNION ALL
 SELECT sp.plan_id, 'working_capital', 'Caldera', y.fiscal_year, 'dollars of receivables', NULL, NULL, NULL, NULL,
        COALESCE(t.receivables, (SELECT t2.receivables / t2.net_sales FROM terms t2 WHERE t2.fiscal_year = (SELECT fy FROM last_inside))
                                * (SELECT SUM(v.net_sales) FROM plan.strategic_volume v WHERE v.fiscal_year = y.fiscal_year)),
-       CASE WHEN t.receivables IS NOT NULL THEN 'net sales × each account''s terms' ELSE 'net sales × the FY' || (SELECT fy FROM last_inside) || ' ratio' END
+       CASE WHEN t.receivables IS NOT NULL THEN 'net revenue × each account''s terms' ELSE 'net revenue × the FY' || (SELECT fy FROM last_inside) || ' ratio' END
 FROM years y CROSS JOIN sp LEFT JOIN terms t ON t.fiscal_year = y.fiscal_year

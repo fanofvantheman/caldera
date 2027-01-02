@@ -37,9 +37,9 @@
    plants, the sources of supply — not a figure each plan holds its own of: an act on it carries no plan, its state is read in
    every plan from the one record, and its save is refused while its review is closed in any plan still open. It is the third
    list below; only a standing fact can be on it. Where its figures are tied, the tables they are held in say the same — no
-   plan on any of them; and a fact whose tied figures are all in tables with no plan is on the list (macros/facts.py). */
+   plan on any of them — unless a figure is its money worked in each plan from the one record (dims.ref_fact_figure.worked_in_plan); and a fact whose tied figures are all in tables with no plan is on the list (macros/facts.py). */
 MODEL (name dims.ref_fact, kind FULL, grain (fact), depends_on (dims.ref_review),  -- its audit reads the reviews
-       audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known, fact_no_plan_known, fact_pnl_line_known));
+       audits (fact_process_known, fact_shape_known, fact_registers_known, fact_review_known, fact_no_plan_known, fact_pnl_line_known, revenue_says_which(named := fact_name)));
 WITH t AS (SELECT * FROM (VALUES
   -- the demand plan's layer 1, beneath the forecast (ambiguity #406)
   ('baseline_volume',          'Baseline volume',       'calculated', NULL, 1, 'ibp', 'Demand'),
@@ -82,10 +82,15 @@ WITH t AS (SELECT * FROM (VALUES
   -- what a case is expected to cost, set on the year's business plan and held: what a plan's cost is read against (ambiguity #371)
   ('standard_cost',            'Standard cost', 'standing',   NULL, 32, 'financial', 'Supply'),
   -- CH's case of a fact in two processes (DEC-20261218-01; ambiguity #395 (g), #396 (a)): the price is integrated business planning's
-  -- number, as the volume is — Finance's people keep the lists (DEC-20261111-05) in the process whose plan they price — and revenue is
-  -- worked from the two
-  ('sales_prices',             'Sales prices', 'standing',   NULL, 33, 'ibp',       'Demand'),
-  ('revenue',                  'Revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
+  -- number, as the volume is — Finance's people keep the lists (DEC-20261111-05) in the process whose plan they price. It is the list
+  -- price: the net price of a case is a ratio, net revenue over cases, and no fact (ambiguity #462 (c)). Gross revenue is worked from the
+  -- volume at it, and net revenue from gross revenue, the terms and the promotions
+  ('sales_prices',             'List prices', 'standing',   NULL, 33, 'ibp',       'Demand'),
+  -- what takes gross revenue to net, each a fact with an owner of its own (ambiguity #462, #463): what is agreed with each customer,
+  -- and the events planned there
+  ('terms',                    'Terms',       'standing',   NULL, 33, 'ibp',       'Demand'),
+  ('promotions',               'Promotions',  'calculated', NULL, 2,  'ibp',       'Demand'),
+  ('revenue',                  'Net revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
   -- volume at the list price, before promotions and terms: the revenue line, net revenue's beside it (ambiguity #410 (1))
   ('gross_revenue',            'Gross revenue', 'calculated', NULL, 34, 'financial', 'Demand'),
   -- financial planning's typed figures (ambiguity #424 (e)): what each cost centre is expected to spend, and the capital plan —
@@ -159,9 +164,11 @@ s AS (SELECT * FROM (VALUES
   ('raw_material_average_cost','calculated', 'none', NULL, NULL, NULL, 'What a unit of each key raw material in stock has cost, at each plant in each period: the value held at the opening and of what has been received since, over their quantity. Its standard, the price the standard cost holds for it, is what it came to over the year on the year''s business plan.'),
   ('standard_cost',            'atomic', 'none', NULL, NULL, NULL, 'What a case of each product is expected to cost at its plant in a fiscal year — its materials, labour and overhead — set on the year''s business plan and held through the year: what every plan of the year is read against.'),
   ('inventory_valuation',      'consumption', 'none', NULL, NULL, NULL, 'The value of the stock held of each material at each plant at the end of each period.'),
-  ('sales_prices',             'atomic', 'none', '$ a case, net of terms', NULL, NULL, 'What a case of each product sells for to each customer in a period, after the terms agreed with them: the price lists and the terms as they stand.'),
-  ('revenue',                  'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at their price, by product and period: net sales.'),
-  ('gross_revenue',            'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at the list price, before promotions and terms, by product and period: gross sales. Promotions and terms take it to net sales.'),
+  ('sales_prices',             'atomic', 'none', '$ a case at list', NULL, NULL, 'What a case of each product sells for on each price list, from a date. Each customer buys on one list.'),
+  ('terms',                    'atomic', 'none', NULL, NULL, NULL, 'What is agreed with each customer to be taken off the list price or off the invoice: each instrument''s rate or amount, from a date. In money, what the terms take from gross revenue — what promotions draw on a co-op envelope among it, counted here and nowhere else.'),
+  ('promotions',               'atomic', NULL, NULL, NULL, NULL, 'The promotions planned at each customer: the window, the mechanic, the response expected and the funding. Its cases are those on top of the baseline — the uplift, the dip after, and what it takes from a neighbour; its money is the funding taken from gross revenue.'),
+  ('revenue',                  'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to after promotions and terms, by product and period: gross revenue less what each takes, and less returns and claims.'),
+  ('gross_revenue',            'consumption', 'none', NULL, NULL, NULL, 'What the cases each customer is expected to buy come to at the list price, before promotions and terms, by product and period. Promotions and terms take it to net revenue.'),
   ('operating_expenses',       'atomic', 'none', NULL, NULL, NULL, 'What each cost centre is expected to spend on each account in each period: a line''s driver and rate, and a month following them until its owner adjusts or locks it. It reaches a line of the statement through the map of cost centres and accounts, and names none itself. The lines filled by the labour model, the capital plan and the freight on transfers are worked, and are not this.'),
   ('capital_plan',             'atomic', 'none', NULL, NULL, NULL, 'What is planned to be spent on each project, sustaining rate and lease, with the period it comes into service, its class and its life.'),
   ('material_transfers',       'atomic', NULL, '$', NULL, NULL, 'Key raw material moved from one plant to another in a period. Between plants of two companies it is a sale by the one to the other, at what the stock has cost: no price is set and no margin made.'),
@@ -195,15 +202,16 @@ s AS (SELECT * FROM (VALUES
 ) AS s (fact, category, physical, financial, valued_in, gap_kind, says)),
 -- held by no plan (ambiguity #386 (e)): the registers every plan reads one of. Tied, and their tables carry no plan: the rates,
 -- the sources, storage, headcount, the agreements' rates, the bills and the standard cost. Not tied, and held in registers
--- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes
+-- with no plan: the supply expected (one record, a person's own plan reading its own revisions over it) and the two classes. The terms are one register, and what they take is worked in each plan from it (ambiguity #462 (h))
 n AS (SELECT * FROM (VALUES ('raw_material_cover'), ('freight_rates'), ('supply_contracts'), ('storage_capacity'), ('overflow_storage_rates'), ('factory_headcount'),
-  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices')) AS n (fact)),
+  ('labour_rates'), ('bills_of_materials'), ('standard_cost'), ('expected_supply'), ('customer_class'), ('product_class'), ('sales_prices'), ('terms')) AS n (fact)),
 -- the line of the statement each fact carries money into (ambiguity #410): one or none (dims.ref_pnl_line). A rate is on the line of
 -- what it prices; a quantity valued at a rate, on the line its money reaches. None: no reading in money, or money that is no
 -- trial-balance number — lost sales, a gap judged, a sale between the business's own companies, a transfer at cost (CH, 2026-12-20)
 m AS (SELECT * FROM (VALUES
   ('gross_revenue', 'revenue'),
-  ('revenue', 'net_revenue'), ('sales_prices', 'net_revenue'),
+  ('sales_prices', 'revenue'),
+  ('revenue', 'net_revenue'), ('terms', 'net_revenue'), ('promotions', 'net_revenue'),
   ('standard_cost', 'cost_of_goods'), ('bills_in_use', 'cost_of_goods'), ('shrinkage_expense', 'cost_of_goods'), ('material_write_offs', 'cost_of_goods'),
   ('excess_material_write_off', 'cost_of_goods'), ('finished_stock_past_life', 'cost_of_goods'),
   ('purchase_prices', 'variance'), ('raw_material_average_cost', 'variance'), ('purchases_under_contract', 'variance'), ('purchases_open_market', 'variance'),
