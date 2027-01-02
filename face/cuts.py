@@ -8,8 +8,8 @@ moment through each holder's own checked push — one basis at one moment, the o
                  reading that IBP plan and on Reviews
   due            from its moment, until someone holding the right takes it or withdraws it. Nothing runs on a clock; a page
                  that is only read writes nothing. Before the moment the taking is refused, saying when
-  what it takes  from each My plan among the materials plans reading that IBP plan — one a person, My plan being a person's
-                 today — the pieces its holder's push would carry (`purchasing_plan.held_by`), through the same checked push
+  what it takes  from each My plan among the materials plans reading that IBP plan, or still standing on an earlier one it
+                 has rolled from (#473 (g)) — one a role — the pieces its holder's push would carry (`purchasing_plan.held_by`), through the same checked push
                  (`purchasing_plan.send`), entered by whoever took the cut and naming it. Nothing from a scenario or a branch.
                  Where two people's plans hold one fact at one place, the cut takes neither and says so. A role with no plan,
                  and every fact typed in the main plan, stands as it is, published already
@@ -111,8 +111,8 @@ def holders(version: str) -> list[dict]:
     from . import levers, reviews
     out, seen = [], set()
     for p in [x for x in W.all_plans() if not x.get("branch_of")]:
-        if p["id"] in seen or reviews.is_agent(p["owner"]) or not W.is_my_plan(p) or levers.source(p) != version:
-            continue
+        if p["id"] in seen or reviews.is_agent(p["owner"]) or not W.is_my_plan(p) or (levers.source(p) != version and (W.rolled_to(p) or {}).get("version_id") != version):
+            continue                                        # one still on an earlier plan is taken as it stands (#473 (g))
         seen.add(p["id"])
         role = W.role_of(p)[0]
         out.append({"who": role or p["owner"], "role": role, "role_name": W.role_name(role) if role else p["owner"], "plan": p,
@@ -152,6 +152,10 @@ def take(version: str, taker: str) -> dict:
     for h in hs:
         who, p = h["who"], h["plan"]
         base = {"holder": who, "holder_name": h["role_name"], "plan": p["id"], "plan_name": p["name"]}
+        late = W.rolled_to(p)                              # the plan is not moved: it still reads behind (#473 (g))
+        stood = f"; the plan stood on {W.plan_name(W.stands_on(p))}: what it held in a period now the record was not taken" if late else ""
+        if late:
+            base["stood_on"] = W.stands_on(p)
         mine = [k for k in h["pieces"] if k not in two]
         c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TWO, "says": f"{_said(k)} is held by {' and '.join(claim[k])}: taken from neither"}
                        for k in h["pieces"] if k in two]
@@ -160,7 +164,7 @@ def take(version: str, taker: str) -> dict:
         elif mine:
             checks, placed, _ = W.send(version, W.typed(p["id"]), p["name"], h["keeper"], p, note=note, pick=mine, by=taker, at_cut=c["no"])
             if placed:
-                c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TAKEN, "says": "taken as it stood"} for k in sorted(mine)]
+                c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TAKEN, "says": "taken as it stood" + stood} for k in sorted(mine)]
             else:                                          # piece by piece: what holds is taken, what a check refuses is said
                 groups: dict = {}
                 for k in mine:
@@ -168,7 +172,7 @@ def take(version: str, taker: str) -> dict:
                 for place, ks in sorted(groups.items()):
                     checks, placed, _ = W.send(version, W.typed(p["id"]), p["name"], h["keeper"], p, note=note, pick=ks, by=taker, at_cut=c["no"])
                     why = "; ".join(x["says"] for x in checks if not x["ok"])
-                    c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TAKEN if placed else REFUSED, "says": "taken as it stood" if placed else why}
+                    c["lines"] += [{**base, "fact": k[0], "place": k[1], "outcome": TAKEN if placed else REFUSED, "says": ("taken as it stood" if placed else why) + stood}
                                    for k in sorted(ks)]
         else:
             c["lines"].append({**base, "fact": "", "place": "", "outcome": UNCHANGED, "says": "nothing of the plan is its holder's to push"})
@@ -300,7 +304,7 @@ def register(bp, page, who_fn, busy, session, run_plan, scoped: dict) -> None:
 CARD = """{% if cut and (cut.announced or cut.last or cut.interrupted or may_cut) %}<div class="card" id="cut" style="margin-bottom:1.2rem"><h3>The cut<span class="small muted" style="font-weight:400"> — {{ cut.version|plan }}: one basis at one moment, every holder's plan taken as it stands then</span></h3>
 {% if cut.announced %}<p>{% if cut.announced.due %}<b>Due</b> since {{ cwhen(cut.announced.moment) }}{% else %}Announced for <b>{{ cwhen(cut.announced.moment) }}</b>{% endif %} — called by {{ cut.announced.called_by }} {{ cwhen(cut.announced.called_at) }}{% if cut.announced.moved %}, moved {{ cut.announced.moved|length }} time{{ 's' if cut.announced.moved|length != 1 }}, last by {{ cut.announced.moved[-1].by }}: “{{ cut.announced.moved[-1].why }}”{% endif %}{% if cut.announced.note %} · “{{ cut.announced.note }}”{% endif %}. At its moment each My plan reading this plan is pushed as it stands then, through its holder's own checks; {% if cut.announced.due %}it is taken by whoever calls the cut.{% else %}it is not taken before then.{% endif %}</p>{% endif %}
 {% if cut.interrupted %}<p><b>Cut {{ cut.interrupted.no }} was interrupted</b> after {{ cut.interrupted.lines|length }} line{{ 's' if cut.interrupted.lines|length != 1 }}: what it took stands; taken again under its number, it takes only what has changed.</p>{% endif %}
-{% if cut.last %}<p class="small">Last cut: <b>{{ cut.last.no }}</b>, the cut of {{ cwhen(cut.last.moment) }}, taken {{ cwhen(cut.last.ended_at) }} by {{ cut.last.taken_by }} — {% for o in ('taken', 'refused', 'unchanged', 'held by two') %}{% set n = cut.last.lines|selectattr('outcome', 'equalto', o)|list|length %}{% if n %}{{ n }} {{ o }}{{ ' · ' }}{% endif %}{% endfor %}{% if mine_lines %}your plan: {% for x in mine_lines %}{{ x.outcome }}{% if x.fact %} ({{ x.fact|replace('_', ' ') }}{{ ' at ' ~ x.place if x.place }}){% endif %}{% if x.outcome in ('refused', 'held by two') %} — {{ x.says }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}{% endif %}</p>{% endif %}
+{% if cut.last %}<p class="small">Last cut: <b>{{ cut.last.no }}</b>, the cut of {{ cwhen(cut.last.moment) }}, taken {{ cwhen(cut.last.ended_at) }} by {{ cut.last.taken_by }} — {% for o in ('taken', 'refused', 'unchanged', 'held by two') %}{% set n = cut.last.lines|selectattr('outcome', 'equalto', o)|list|length %}{% if n %}{{ n }} {{ o }}{{ ' · ' }}{% endif %}{% endfor %}{% if mine_lines %}your plan: {% for x in mine_lines %}{% if loop.first and x.stood_on %}stood on {{ x.stood_on|planfull }}, and what it held in a period now the record was not taken — {% endif %}{{ x.outcome }}{% if x.fact %} ({{ x.fact|replace('_', ' ') }}{{ ' at ' ~ x.place if x.place }}){% endif %}{% if x.outcome in ('refused', 'held by two') %} — {{ x.says }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}{% endif %}</p>{% endif %}
 {% if may_cut %}{% if not cut.announced %}<form class="row" method="post" action="{{ url_for('plan.cut_act') }}"><input type="hidden" name="act" value="announce"><input type="hidden" name="version" value="{{ cut.version }}"><input type="hidden" name="back" value="{{ cut_back }}"><label>Announce a cut at <input type="datetime-local" name="moment" required></label> <label>Note <input name="note" size="32" placeholder="for the S&amp;OP meeting"></label> <button class="act">Announce</button></form>
 {% else %}<form class="row" method="post" action="{{ url_for('plan.cut_act') }}"><input type="hidden" name="act" value="take"><input type="hidden" name="version" value="{{ cut.version }}"><input type="hidden" name="back" value="{{ cut_back }}"><button class="act"{% if not cut.announced.due %} title="refused before {{ cwhen(cut.announced.moment) }}"{% endif %}>Take the cut</button></form>
 <form class="row" method="post" action="{{ url_for('plan.cut_act') }}"><input type="hidden" name="act" value="move"><input type="hidden" name="version" value="{{ cut.version }}"><input type="hidden" name="back" value="{{ cut_back }}"><label>Move it to <input type="datetime-local" name="moment" required></label> <label>Why <input name="reason" required size="28"></label> <button class="act">Move</button></form>

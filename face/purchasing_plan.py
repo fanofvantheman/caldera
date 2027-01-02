@@ -43,6 +43,8 @@ Where things are — folders under the build's data, the cheapest form (DEC-2026
   A branch (#430 (a)) is a plan like any other, marked `branch_of` the plan asked on, forked from the plan as it stood when
   asked (its `point`, #444 (h)) — every row and the same copies; its chain begins at the point. Only the agent that made it,
   on that run, writes it.
+  A plan stands on one IBP plan: its close and last period. When the main plan rolls it stays where it is, until its holder
+  pulls it across whole (#473, `pull_across`); each such pull is kept in plan.json (`rolls`), with what it left behind.
   A scenario forked (#431 (d)) is made the same way and marked as nothing: every row and the same copies, none of the
   pushes and none of the steps of the plan it was forked from.
   workspaces/purchasing/people/<person>.json          a person's side (ambiguity #431 (b), (f), #432 (c)): which plan is
@@ -768,6 +770,7 @@ def fork(src: dict, owner: str, name: str, agent: str | None = None, run: str | 
             rd = _write_out(_plans_dir() / pid, H.store(), at)
             if rd:
                 b["reads"] = rd
+                b.update(_horizon_at(src, rd))
         if agent:
             b.update({"made_by": agent, "run": run, "branch_of": src["id"], "forked_at": stamp.isoformat(timespec="microseconds")})
             if at:
@@ -858,6 +861,7 @@ def go(pid: str, to: str, who: str) -> tuple[bool, str]:
     if rd and rd != p.get("reads"):
         p = plan(pid)
         p["reads"] = rd
+        p.update(_horizon_at(p, rd))                    # a step before a pull across a roll stands on the close it had (#473 (d))
         with quiet():
             _save_plan(p)
     return True, now
@@ -924,7 +928,7 @@ def as_at(p: dict, sid: str | None) -> dict:
     cp = tmp / "copies"
     if not cp.exists():
         cp.symlink_to(pathlib.Path("..") / ".." / "copies")
-    q_ = {**p, "id": rel, "reads": rd or p.get("reads"), "at_state": sid, "as_at": True}
+    q_ = {**p, "id": rel, "reads": rd or p.get("reads"), "at_state": sid, "as_at": True, **_horizon_at(p, rd)}
     (tmp / "plan.json").write_text(json.dumps(q_, indent=1))
     try:
         tmp.rename(d)
@@ -1120,6 +1124,9 @@ def role_side(role: str | None) -> dict:
         base = {**d, "my_plan": None}
     holders = role_holders(role)
     cand = [p for who in holders for p in _own(who) if not p.get("branch_of") and role_of(p)[0] == role]
+    if cand:                                            # a plan made for each of two IBP plans: the one on the later is My plan (#473 (h))
+        last = max(p["actuals_to"] for p in cand)
+        cand = [p for p in cand if p["actuals_to"] == last]
     ids = {p["id"] for p in cand}
     for who in holders:
         s = side(who)
@@ -1588,6 +1595,7 @@ def change(pid: str, plant: str, source: str, who: str) -> dict:
     p = plan(pid)
     if not may_open(who, p):                       # its keeper, and on a role's My plan every holder (#445 (e))
         raise ValueError("not a plan of yours")
+    _one_close(p)
     c = take_consumption(p, plant, source, who)
     _save_plan(p)
     _begin_graph(p)                                 # an IBP plan it did not read before
@@ -1599,6 +1607,7 @@ def refresh(pid: str, who: str) -> list[dict]:
     p = plan(pid)
     if not may_open(who, p):                       # its keeper, and on a role's My plan every holder (#445 (e))
         raise ValueError("not a plan of yours")
+    _one_close(p)
     out = [take_structures(p, who)]
     for pl, c in reads_of(p)["consumption"].items():
         if c and c.get("source") and c.get("how") != "by request":     # a copy shared on request changes only by asking again
@@ -1618,6 +1627,7 @@ def refresh_one(pid: str, what: str, who: str, plant: str | None = None) -> str:
     p = plan(pid)
     if not may_open(who, p):                       # its keeper, and on a role's My plan every holder (#445 (e))
         raise ValueError("not a plan of yours")
+    _one_close(p)
     if what == "consumption":
         c = reads_of(p)["consumption"].get(plant or "")
         if not c or not c.get("source"):
@@ -1759,6 +1769,144 @@ def take_pushed(p: dict, fact: str, place: str, who: str) -> dict:
 def take_pushed_changed(p: dict, who: str) -> list[dict]:
     """Every other role's pushed figure that reads changed, taken; one unchanged is left, and the entry with it (#450 (f))."""
     return [take_pushed(plan(p["id"]), r["fact"], r["place"], who) for r in others_pushed(p) if r["changed"]]
+
+
+# ── across a roll: the plan moved whole onto the plan the main side is on (ambiguity #473) ─────────────────────────────────
+
+NOW_RECORD, PAST_END = "now the record", "past where that plan runs"
+
+
+def stands_on(p: dict) -> str | None:
+    """The IBP plan a plan stands on (#473 (b)): the one its consumption was taken from when it was made or at its last pull
+    across a roll."""
+    from . import levers
+    return levers.source(p)
+
+
+def plan_name(code: str | None) -> str:
+    from . import reads
+    return reads.plan_codes().get(code, (code, code))[1] if code else "no plan"
+
+
+def rolled_to(p: dict | None) -> dict | None:
+    """The IBP plan the main side is on, where it has rolled past the one this plan stands on (#473 (b)): the plan everyone works
+    in, of the same kind, its actuals later than the plan's. None where the plan is level with it, and for a branch, never pulled."""
+    if not p or p.get("branch_of"):
+        return None
+    from . import reads
+    v = reads.version(reads.default_version() or "") or {}
+    on = reads.version(stands_on(p) or "") or {}
+    if not v.get("from_period") or v["from_period"] <= p["actuals_to"] or (on and on.get("version_kind") != v.get("version_kind")):
+        return None
+    return v
+
+
+def _one_close(p: dict | None) -> None:
+    """A dependency is not taken alone while the main side has rolled past the plan (#473 (c)): a plan has one close."""
+    v = rolled_to(p)
+    if v:
+        raise ValueError(f"the main plan has rolled to {plan_name(v['version_id'])}: pull it into the plan whole first — "
+                         "one dependency from it beside another from the earlier plan would be two closes in one balance")
+
+
+def left_behind(p: dict, v: dict) -> list[dict]:
+    """What the holder entered that the pull across a roll leaves behind, a row an entry (#473 (d)): its fact, place and period,
+    the material, the quantity, and why — *now the record*, or past where the later plan runs. A bill held over the close
+    stays: it is in use in the periods still planned."""
+    a, t = v["from_period"], v["plan_through"]
+    why = lambda per: NOW_RECORD if str(per) <= a else PAST_END if str(per) > t else None
+    reg, out = register_sources(), []
+    def add(fact, place, per, material, quantity, w):
+        out.append({"fact": PIECE_SAID.get(fact, fact), "place": place, "period": per, "material": material, "quantity": quantity, "why": w})
+    for r in typed(p["id"]):
+        if w := why(r["period"]):
+            add(_receipt_fact(r, reg), r["plant_code"], r["period"], r["input_code"], r["quantity"], w)
+    for r in transfers(p["id"]):
+        if w := why(r["period"]):
+            add("material_transfers", f"{r['from_plant']} to {r['to_plant']}", r["period"], r["input_code"], _num(r.get("quantity")), w)
+    for r in bills(p["id"]):
+        w = NOW_RECORD if str(r["to_period"]) <= a else PAST_END if str(r["from_period"]) > t else None
+        if w:
+            add("bills_in_use", r["plant_code"], r["to_period"], r["material_code"], None, w)
+    for r in allocation(p["id"]):
+        if w := why(r["period"]):
+            add("supply_allocation", r["plant_code"], r["period"], r["input_code"], _num(r.get("quantity")), w)
+    for r in planned(p["id"]):
+        if str(r.get("adjusted") or "").lower() == "true" and (w := why(r["period"])):
+            add(REQ_FACT, r["plant_code"], r["period"], r["input_code"], _num(r.get("quantity")), w)
+    return sorted(out, key=lambda r: (r["fact"], r["place"], r["period"], r["material"]))
+
+
+def _horizon_at(p: dict, rd: dict | None) -> dict:
+    """The close and last period of a state of the plan, by the structures copy it reads: each pull across a roll is kept on the
+    plan with the copy it took, and a copy's name begins with its moment — so a step gone back to stands on the close it had."""
+    rolls, s = p.get("rolls") or [], str((rd or {}).get("structures") or "")
+    if not rolls:
+        return {}
+    h = rolls[0]["was"]
+    for r in rolls:
+        if s >= r["structures"]:
+            h = r["now"]
+    return {"actuals_to": h[0], "through": h[1]}
+
+
+def pull_across(p: dict, who: str) -> dict:
+    """The pull that crosses a roll (#473 (c), (d), (e)): the plan moved whole onto the plan the main side is on, however many
+    rolls have passed — its close, its last period, each place's consumption, the structures with the actuals at the close, and
+    what other roles have pushed there. The holder's entries in the periods still planned stay; those in a period that is now
+    the record are left behind, on the step before; a period the later plan adds is filled by the initial calculation. One step
+    of its History; where anything fails the plan is as it was."""
+    if not may_open(who, p):
+        raise ValueError("not a plan of yours")
+    v = rolled_to(p)
+    if not v:
+        raise ValueError("the plan stands on the plan the main side is on")
+    name = plan_name
+    pid, was_on, left = p["id"], stands_on(p), left_behind(p, v)
+    gone = {(r["fact"], r["place"], r["period"], r["material"]) for r in left}
+    d = _plans_dir() / pid
+    files = {f: (d / f).read_bytes() if (d / f).exists() else None for f in ("plan.json", *KEYS)}
+    ensure(pid)
+    fix_role(p)
+    p = plan(pid)
+    was = [p["actuals_to"], p["through"]]
+    a, t = v["from_period"], v["plan_through"]
+    inside = lambda per: a < str(per) <= t
+    try:
+        with step(pid, who, "pull_across", f"pulled {name(v['version_id'])}, from {name(was_on)}"
+                  + (f": {len(left)} entr{'ies' if len(left) != 1 else 'y'} left behind" if left else ""), {"from": was_on, "version": v["version_id"]}):
+            p.update(actuals_to=a, through=t)
+            take_structures(p, who)
+            for pl in p["plants"]:
+                take_consumption(p, pl, v["version_id"], who)
+            p["rolls"] = (p.get("rolls") or []) + [{"at": _now(), "by": who, "from": was_on, "to": v["version_id"], "was": was, "now": [a, t],
+                                                    "structures": p["reads"]["structures"], "left_behind": left}]
+            _save_plan(p)
+            _save_receipts(pid, [r for r in typed(pid) if inside(r["period"])])
+            _save_transfers(pid, [r for r in transfers(pid) if inside(r["period"])])
+            _save_bills(pid, [r for r in bills(pid) if str(r["to_period"]) > a and str(r["from_period"]) <= t])
+            if allocation(pid):
+                _write_csv(d / "allocation.csv", [r for r in allocation(pid) if inside(r["period"])], ALLOCATION_COLUMNS)
+            rows = [r for r in planned(pid) if inside(r["period"])]
+            have = {(r["plant_code"], r["period"]) for r in rows}
+            for pl in p["plants"]:
+                if keeps_requirement(p, pl):
+                    rows += [{"input_code": m, "plant_code": pl_, "period": per, "quantity": x, "calculated": x, "adjusted": "", "reason": "",
+                              "entered_by": who, "entered_at": _now()} for (m, pl_, per), x in sorted(calculated(p, pl).items())
+                             if inside(per) and (pl_, per) not in have]
+            if rows or planned(pid):
+                _save_planned(pid, rows)
+            took = [take_pushed(plan(pid), r["fact"], r["place"], who) for r in others_pushed(plan(pid))]
+            _begin_graph(plan(pid))
+    except BaseException:
+        for f, b in files.items():
+            if b is None:
+                (d / f).unlink(missing_ok=True)
+            else:
+                (d / f).write_bytes(b)
+        raise
+    return {"from": was_on, "from_name": name(was_on), "to": v["version_id"], "to_name": name(v["version_id"]), "left": left, "took": took,
+            "was": was, "now": [a, t], "plan": plan(pid)}
 
 
 # ── changed since: has a dependency's source moved on from the copy the plan holds (ambiguity #309) ─────────────────────
@@ -2535,7 +2683,7 @@ def refresh_requirement(pid: str, plant: str, who: str, keep: bool) -> dict:
     c = reads_of(p)["consumption"].get(plant)
     if not c:
         raise ValueError("no consumption at this plant has been received")
-    if c.get("source") and c.get("how") != "by request":
+    if c.get("source") and c.get("how") != "by request" and not rolled_to(p):     # past a roll it is worked over the copy held (#473 (c))
         take_consumption(p, plant, c["source"], who)
         _save_plan(p)
     now = calculated(p, plant)
@@ -3440,6 +3588,9 @@ def take_shared(pid: str, rid: str, who: str) -> dict:
         raise ValueError("not a request of this plan of yours")
     if not (r.get("answer") or {}).get("shared"):
         raise ValueError("nothing was shared in answer")
+    _one_close(p)
+    if r.get("actuals_to") and r["actuals_to"] != p["actuals_to"]:
+        raise ValueError(f"the copy shared is at the close of {r['actuals_to']}; this plan has actuals to {p['actuals_to']} — ask again")
     c, d = _new_copy(p, "consumption", who, plant=r["plant"], source=r["answer"]["shared"], how="by request", request=rid,
                      shared_by=r["answer"]["by"], shared_at=r["answer"]["at"])
     for t in CONSUMPTION:

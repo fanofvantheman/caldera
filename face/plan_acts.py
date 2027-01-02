@@ -136,6 +136,8 @@ def start(actor: str, owner: str, name: str, source: str, plants: list[str], sta
         ok = any(r["role"] == role for r in held)
         checks.append({"check": "a role of the owner's", "ok": ok, "says": W.role_name(role) if ok else
                        f"choose which of {' or '.join(r['name'] for r in held)} the plan is of"})
+    if src and role and not W.role_side(role)["my_plan"]:       # a role's plan is made once; another plan is where a scenario begins (#473 (h))
+        checks.append({"check": "a scenario", "ok": False, "says": f"{W.role_name(role)} has no My plan yet: it is made from the main plan — start from another plan for a scenario"})
     if is_agent(actor):
         checks.append({"check": "for whoever invoked it", "ok": bool(run) and owner != actor, "says": f"for {owner}" if run else "an agent makes a plan only when invoked"})
     elif owner != actor:
@@ -152,6 +154,33 @@ def start(actor: str, owner: str, name: str, source: str, plants: list[str], sta
         p.update({"made_by": actor, "run": run})
         W._save_plan(p)
     return checks, True, p
+
+
+def pull_across(actor: str, p: dict | None, seen: str | None = None) -> tuple[list[dict], bool, dict | None]:
+    """The pull that crosses a roll (#473): My plan or a scenario moved whole onto the plan the main side is on. It asks first
+    where entries would be left behind: `seen` is how many the actor was shown, and the act is refused, naming none as gone,
+    until they have been. One act: what was taken, what was left behind, and the plan now stood on."""
+    v = W.rolled_to(p)
+    left = W.left_behind(p, v) if v else []
+    checks = [{**may_work(actor, p), "check": "a plan of yours"},
+              {"check": "the main plan has rolled", "ok": bool(v), "says": f"to {W.plan_name(v['version_id'])}, from {W.plan_name(W.stands_on(p))}" if v
+               else "the plan stands on the plan the main side is on, or is a branch — a pull is by dependency"},
+              {"check": "a person's act", "ok": not is_agent(actor), "says": "pulled by whoever works the plan"},
+              {"check": "what it leaves behind, seen first", "ok": not left or str(seen or "") == str(len(left)),
+               "says": "nothing" if not left else f"{len(left)} entr{'ies' if len(left) != 1 else 'y'} — read them on My plan, then pull" if str(seen or "") != str(len(left))
+               else f"{len(left)} entr{'ies' if len(left) != 1 else 'y'}"}]
+    if not all(c["ok"] for c in checks):
+        return checks, False, None
+    try:
+        r = W.pull_across(p, actor)
+    except ValueError as e:
+        return checks + [{"check": "pulled", "ok": False, "says": str(e)}], False, None
+    checks.append({"check": "taken", "ok": True, "says": f"each place's consumption, the structures and the actuals to {r['now'][0]}, planned through {r['now'][1]}"})
+    checks += [{"check": "another role's figures", "ok": True, "says": t["says"]} for t in r["took"]]
+    checks += [{"check": "left behind", "ok": True, "flag": True,
+                "says": f"{x['fact']} at {x['place']} in {x['period']}: {x['material']}" + (f", {x['quantity']:,.0f}" if x["quantity"] is not None else "") + f" — {x['why']}"} for x in r["left"]]
+    checks.append({"check": "now stands on", "ok": True, "says": r["to_name"]})
+    return checks, True, r
 
 
 def branch(actor: str, owner: str, asked: dict | None, name: str, run: str | None) -> tuple[list[dict], bool, dict | None]:
